@@ -6,14 +6,14 @@ module Pages = Map.Make (String)
 
 type sent = { state : string; nonce : string; pkce : Openid.Pkce.t }
 type step = Shown | Sent of sent | Signed of Cloud_wire.Sign_in.answer | Failed of string
-type pending = { page : Page.t; code : Cloud_wire.User_code.t; way : Cloud_wire.Pending.way; step : step; until : float }
+type pending = { page : Page.t; code : Cloud_wire.User_code.t; way : Cloud_wire.Pending.way; back : Cloud_wire.Pending.back; step : step; until : float }
 type entry = { pending : pending; poll : string }
 type t = { pages : entry Pages.t; most : int }
 
 let empty ~most = { pages = Pages.empty; most = max 1 most }
 let digest secret = Digestif.SHA256.(to_raw_string (digest_string secret))
 
-let start t ~now ~random way =
+let start t ~now ~random ?(back = Cloud_wire.Pending.Core) way =
   let alive = Pages.filter (fun _ entry -> entry.pending.until > now) t.pages in
   match Pages.cardinal alive < t.most with
   | false ->
@@ -21,7 +21,7 @@ let start t ~now ~random way =
       Error (`Problem (Cloud_wire.Problem.Sign_ins_full { retry_after = oldest -. now }))
   | true ->
       let page = Page.fresh random and poll = Cloud_wire.Pending.Poll.fresh random in
-      let pending = { page; code = Cloud_wire.User_code.fresh random; way; step = Shown; until = now +. Cloud_wire.Pending.lifetime } in
+      let pending = { page; code = Cloud_wire.User_code.fresh random; way; back; step = Shown; until = now +. Cloud_wire.Pending.lifetime } in
       Ok ({ t with pages = Pages.add (Page.to_string page) { pending; poll = digest (Cloud_wire.Pending.Poll.secret poll) } alive }, pending, poll)
 
 let held t = List.map (fun (_, entry) -> entry.pending) (Pages.bindings t.pages)

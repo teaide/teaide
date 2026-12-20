@@ -82,7 +82,7 @@ figure.code.journal pre, figure.code.git pre, figure.code.mem pre, figure.code.w
 .screens { display: grid; gap: 8px; align-content: start; }
 .screen { background: var(--l1); padding: 10px 12px; border-left: 3px solid var(--line1); font-size: 14px; line-height: 21px; color: var(--sec); }
 .screen b.who { display: block; color: var(--text); font-weight: 600; font-size: 13px; margin-bottom: 2px; }
-.screen.gleb { border-left-color: var(--purple); }
+.screen.greg { border-left-color: var(--purple); }
 .screen.anna { border-left-color: var(--teal); }
 .screen.phone { border-left-color: var(--cyan); }
 .rules { display: grid; gap: 0; margin-top: 16px; }
@@ -119,7 +119,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
 <header class="top"><div class="wrap">
   <p class="eyebrow">TeaIDE · architecture explainer · 12 Dec 2026 · board L, <a href="../design/mockups/People.dc.html?s=scene">People and phones</a></p>
   <h1>Rooms: people, their agents and one codebase, all at full strength</h1>
-  <p class="lede">Gleb and Asya share a chat. Each brings their own agent, on their own machine, paid by their own account, and the agents work in parallel as a team: one shared plan, one lane each, claims on definitions so they never contradict each other, and a room head that every lane rebases onto the moment it moves. Under it all, nothing new: the journal, folded into views, the way <code>wheel.ml</code> already does it.</p>
+  <p class="lede">Greg and Asya share a chat. Each brings their own agent, on their own machine, paid by their own account, and the agents work in parallel as a team: one shared plan, one lane each, claims on definitions so they never contradict each other, and a room head that every lane rebases onto the moment it moves. Under it all, nothing new: the journal, folded into views, the way <code>wheel.ml</code> already does it.</p>
   <nav class="toc" aria-label="Sections">
     <a href="#picture">1 · The picture</a><a href="#exists">2 · What exists</a><a href="#modules">3 · New modules</a><a href="#scene">4 · The scene</a><a href="#beauty">5 · Beauty rules</a><a href="#build">6 · Build order</a>
   </nav>
@@ -131,7 +131,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
   <p class="intro">Two laptop cores and a phone. Every core has the same parts; the cores talk only through their <b>Link</b>, on separate streams. The browser never talks to another core: it stays on the WebSocket to its own core. The person's own git and GitHub see only branches, checkpoint commits, notes and PRs; everything finer lives in the room store underneath.</p>
 
   <p class="hint">The drawing is wide: scroll it sideways. The list below it says the same in words.</p>
-  <div class="figure-scroll" role="img" aria-label="Gleb's laptop core and Asya's laptop core, each with Room, Plan, Payer, agents in lanes, Journal, Room store, Yjs relay, Claims, Integrator and Decisions, joined by a Link carrying journal events, git objects, Yjs updates, presence, model calls, decisions and shared tools. GitHub above, model providers top right, Asya's phone bottom right, the cloud node and relay dashed at the bottom.">
+  <div class="figure-scroll" role="img" aria-label="Greg's laptop core and Asya's laptop core, each with Room, Plan, Payer, agents in lanes, Journal, Room store, Yjs relay, Claims, Integrator and Decisions, joined by a Link carrying journal events, git objects, Yjs updates, presence, model calls, decisions and shared tools. GitHub above, model providers top right, Asya's phone bottom right, the cloud node and relay dashed at the bottom.">
   <svg viewBox="0 0 1400 960" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Sans, sans-serif">
     <defs>
       <marker id="mTeal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3ddbd9"/></marker>
@@ -160,7 +160,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
     <!-- GitHub -->
     <rect class="ext" x="540" y="16" width="320" height="104"/>
     <text class="t" x="556" y="42">GitHub · the people's own git</text>
-    <text class="s" x="556" y="64">fix-cte · fix-cte/gleb-claude · fix-cte/anna-codex</text>
+    <text class="s" x="556" y="64">fix-cte · fix-cte/greg-claude · fix-cte/anna-codex</text>
     <text class="s" x="556" y="84">checkpoint commits with TeaIDE-* trailers</text>
     <text class="s" x="556" y="104">refs/notes/teaide-trace · pull requests</text>
     <path d="M300 150 V68 H536" fill="none" stroke="#be95ff" stroke-width="2" marker-end="url(#mPurple)"/>
@@ -176,9 +176,9 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
     <text class="s" x="1196" y="104">Asya's core</text>
     <path d="M1300 214 V124" fill="none" stroke="#f1c21b" stroke-width="2" marker-end="url(#mAmber)"/>
 
-    <!-- Gleb core -->
+    <!-- Greg core -->
     <rect class="core" x="20" y="150" width="520" height="524"/>
-    <text class="h" x="40" y="180">Gleb's laptop · TeaIDE core</text>
+    <text class="h" x="40" y="180">Greg's laptop · TeaIDE core</text>
     <text class="hs" x="40" y="200">his browser ⇄ his core over WebSocket · his clone of sqlgg</text>
 
     <rect class="both" x="40" y="214" width="140" height="72"/><text class="t" x="52" y="238">Room</text><text class="s" x="52" y="258">roles · members</text><text class="s" x="52" y="276">parent room</text>
@@ -188,12 +188,12 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
     <rect class="both" x="40" y="298" width="440" height="146"/>
     <text class="t" x="52" y="320">Agents in teagent · one lane each</text>
     <rect class="old" x="52" y="330" width="206" height="102"/>
-    <text class="t" x="64" y="352" font-size="14">Claude · Gleb's</text>
-    <text class="mono" x="64" y="372">fix-cte/gleb-claude</text>
+    <text class="t" x="64" y="352" font-size="14">Claude · Greg's</text>
+    <text class="mono" x="64" y="372">fix-cte/greg-claude</text>
     <text class="s" x="64" y="392">worktree · goal job · wheel</text>
     <text class="s" x="64" y="412">claims parse_cte@6</text>
     <rect class="neu" x="266" y="330" width="204" height="102"/>
-    <text class="t" x="278" y="352" font-size="14">screen (Gleb's)</text>
+    <text class="t" x="278" y="352" font-size="14">screen (Greg's)</text>
     <text class="s" x="278" y="372">room MCP server</text>
     <text class="s" x="278" y="392">frame · describe · pointer</text>
     <text class="s" x="278" y="412">granted per ask (R-T189)</text>
@@ -205,7 +205,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
     <rect class="neu" x="40" y="540" width="140" height="72"/><text class="t" x="52" y="564">Claims</text><text class="s" x="52" y="584">per definition</text><text class="s" x="52" y="602">Authority · term</text>
     <rect class="neu" x="190" y="540" width="140" height="72"/><text class="t" x="202" y="564">Integrator</text><text class="s" x="202" y="584">merge · checks</text><text class="s" x="202" y="602">head by CAS</text>
     <rect class="both" x="340" y="540" width="140" height="72"/><text class="t" x="352" y="564">Decisions</text><text class="s" x="352" y="584">addressed to one</text><text class="s" x="352" y="602">person, every device</text>
-    <text class="hs" x="40" y="650">the room's Authority lives here while Gleb's lid is open</text>
+    <text class="hs" x="40" y="650">the room's Authority lives here while Greg's lid is open</text>
 
     <rect class="neu" x="494" y="214" width="38" height="398"/>
     <text class="t" transform="translate(519 470) rotate(-90)" font-size="14">LINK · LAN / Tailscale</text>
@@ -234,7 +234,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
 
     <rect class="old" x="920" y="456" width="140" height="72"/><text class="t" x="932" y="480">Journal</text><text class="s" x="932" y="500">her own, plus the</text><text class="s" x="932" y="518">room's events</text>
     <rect class="neu" x="1070" y="456" width="140" height="72"/><text class="t" x="1082" y="480">Room store</text><text class="s" x="1082" y="500">same objects,</text><text class="s" x="1082" y="518">fetched by hash</text>
-    <rect class="old" x="1220" y="456" width="140" height="72"/><text class="t" x="1232" y="480">Yjs relay</text><text class="s" x="1232" y="500">bridged to Gleb's</text><text class="s" x="1232" y="518">for shared files</text>
+    <rect class="old" x="1220" y="456" width="140" height="72"/><text class="t" x="1232" y="480">Yjs relay</text><text class="s" x="1232" y="500">bridged to Greg's</text><text class="s" x="1232" y="518">for shared files</text>
 
     <rect class="neu" x="920" y="540" width="140" height="72"/><text class="t" x="932" y="564">Claims</text><text class="s" x="932" y="584">replica of the</text><text class="s" x="932" y="602">authority's book</text>
     <rect class="neu" x="1070" y="540" width="140" height="72"/><text class="t" x="1082" y="564">Integrator</text><text class="s" x="1082" y="584">takes over with</text><text class="s" x="1082" y="602">the Authority</text>
@@ -258,7 +258,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
       <text x="700" y="288" fill="#be95ff">git objects · lane snapshots, checkpoints</text>
       <text x="700" y="344" fill="#82cfff">Yjs updates · files open on both sides</text>
       <text x="700" y="400" fill="#c6c6c6">presence · who is where, cursors</text>
-      <text x="700" y="456" fill="#f1c21b">model calls of Gleb's lane → Asya's payer</text>
+      <text x="700" y="456" fill="#f1c21b">model calls of Greg's lane → Asya's payer</text>
       <text x="700" y="512" fill="#ff7eb6">decisions and answers · addressed</text>
       <text x="700" y="568" fill="#6fdc8c">shared tools and screen · MCP calls</text>
     </g>
@@ -269,7 +269,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
     <text class="t" x="1140" y="752">Asya's phone · PWA</text>
     <text class="s" x="1140" y="772">paired to her core (device credential)</text>
     <rect x="1136" y="786" width="228" height="134" fill="#262626" stroke="#393939"/>
-    <text x="1148" y="808" fill="#ff7eb6" font-size="12.5" font-weight="600">▲ Needs you · Gleb asks</text>
+    <text x="1148" y="808" fill="#ff7eb6" font-size="12.5" font-weight="600">▲ Needs you · Greg asks</text>
     <text class="t" x="1148" y="830" font-size="14">Continue this chat on</text>
     <text class="t" x="1148" y="848" font-size="14">your Claude?</text>
     <rect x="1148" y="864" width="120" height="32" fill="#0f62fe"/><text x="1158" y="885" fill="#fff" font-size="13">Continue on mine</text>
@@ -336,7 +336,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
 <span class="k">val</span> since : t -&gt; int -&gt; Protocol.event list
 <span class="k">val</span> after : t -&gt; int -&gt; Protocol.event list Lwt.t
 <span class="k">val</span> awaited : t -&gt; from:int -&gt; (Protocol.body -&gt; 'a option) -&gt; 'a Lwt.t</pre></figure>
-      <figure class="code real"><figcaption><span class="tag real">real</span><code>test/agents/sqlgg-g71.jsonl:2</code></figcaption><pre>{<span class="p">"seq"</span>:<span class="n">72</span>,<span class="p">"ts"</span>:<span class="n">1795782971.464789</span>,<span class="p">"session"</span>:<span class="s">"s_6b0977a8"</span>,<span class="p">"kind"</span>:<span class="s">"goal.asked"</span>,<span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"by"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"gleb"</span>}}</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>test/agents/sqlgg-g71.jsonl:2</code></figcaption><pre>{<span class="p">"seq"</span>:<span class="n">72</span>,<span class="p">"ts"</span>:<span class="n">1795782971.464789</span>,<span class="p">"session"</span>:<span class="s">"s_6b0977a8"</span>,<span class="p">"kind"</span>:<span class="s">"goal.asked"</span>,<span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"by"</span>:<span class="s">"greg"</span>,<span class="p">"name"</span>:<span class="s">"greg"</span>}}</pre></figure>
     </div>
   </div>
 
@@ -344,7 +344,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
     <div class="text">
       <h3 class="st">The shared wheel, folded from the journal</h3>
       <p>This is the pattern the whole design copies: <b>a view is a left fold over events</b>, and a command checks the folded view and answers with the event to append, or a refusal. Nothing is stored twice.</p>
-      <p>In the parallel room the wheel stays, but <b>per agent</b>: the agent's owner holds it, and words someone else sends to that agent queue for the owner (Asya's message to Gleb's Claude). There is no room-wide write lock any more; claims take that job (section 3).</p>
+      <p>In the parallel room the wheel stays, but <b>per agent</b>: the agent's owner holds it, and words someone else sends to that agent queue for the owner (Asya's message to Greg's Claude). There is no room-wide write lock any more; claims take that job (section 3).</p>
     </div>
     <div class="codes">
       <figure class="code real"><figcaption><span class="tag real">real</span><code>core/sessions/wheel.ml:22–37, 45–52</code></figcaption><pre><span class="k">let</span> of_events goal events =
@@ -759,7 +759,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
       <tr><td>Share · Your phone</td><td><code>Pairing</code>, <code>Registry</code>, <code>Lan</code>, <code>device.paired</code></td><td>Share button and sheet in the new UI (M1)</td></tr>
       <tr><td>Share · People, a link to this chat</td><td><code>Invite</code>, <code>Permit</code>, <code>person.invite</code></td><td>scope Chat | Project on an invite; the sheet (M1)</td></tr>
       <tr><td>Avatars, attribution, queued words</td><td><code>wheel.*</code> events, <code>Chat.Author</code>, the feed</td><td>people bar in the chat; the room fold (M2)</td></tr>
-      <tr><td>"Waiting for Gleb"</td><td><code>decision.asked</code></td><td>an addressee on the decision (M2)</td></tr>
+      <tr><td>"Waiting for Greg"</td><td><code>decision.asked</code></td><td>an addressee on the decision (M2)</td></tr>
       <tr><td>Two agents, one branch</td><td>worktrees, <code>Worktree.merged</code></td><td>lanes, claims, checkpoints, the integrator (M3)</td></tr>
       <tr><td>Asya's core, her Codex</td><td>pairing, the relay protocol</td><td>Link, Authority, room-store sync (M4)</td></tr>
       <tr><td>Continue on Asya's model, pool</td><td><code>Servers.Meter</code>, <code>budget.tick</code>, R-T167 donations</td><td>Payer, Pool, relay by fatigue (M5)</td></tr>
@@ -865,7 +865,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
   <div class="station">
     <div class="text">
       <h3 class="st">Decision: addressed to one person</h3>
-      <p>One object per question, folded from the journal the same way on every device: the addressee gets the buttons, everyone else sees "Waiting for Gleb". A push notification carries only its id. The answer must be one of the options, and only the addressee can give it.</p>
+      <p>One object per question, folded from the journal the same way on every device: the addressee gets the buttons, everyone else sees "Waiting for Greg". A push notification carries only its id. The answer must be one of the options, and only the addressee can give it.</p>
     </div>
     <div class="codes">
 <figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/decision.mli</code></figcaption><pre><span class="c">(** A question addressed to one named person, the same object on every device of every member. *)</span>
@@ -1060,7 +1060,7 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
   <div class="station">
     <div class="text">
       <h3 class="st">Authority: one core orders the room</h3>
-      <p>Claims and the head need one place that says who was first. That is the room's <b>Authority</b>: the lease from <code>docs/network.md</code> §8.4, with a term that grows with every new holder. It is not a write lock; agents on every core keep working. It only orders <code>claim.*</code> and <code>head.*</code>. While Gleb's lid is open his core holds it; when he leaves, another member's core (later, the cloud node) takes it at term + 1. Entries from a stale term are refused.</p>
+      <p>Claims and the head need one place that says who was first. That is the room's <b>Authority</b>: the lease from <code>docs/network.md</code> §8.4, with a term that grows with every new holder. It is not a write lock; agents on every core keep working. It only orders <code>claim.*</code> and <code>head.*</code>. While Greg's lid is open his core holds it; when he leaves, another member's core (later, the cloud node) takes it at term + 1. Entries from a stale term are refused.</p>
     </div>
     <div class="codes">
 <figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/authority.mli</code></figcaption><pre><span class="c">(** The one core that orders a room's claims and moves its head: a lease with a term (docs/network.md 8.4). *)</span>
@@ -1138,16 +1138,16 @@ footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
 <span class="k">val</span> cut : Room_store.t -&gt; Claim.covered -&gt; cut -&gt; message:string -&gt; (t, [&gt; `Room_store <span class="k">of</span> Room_store.error ]) result Lwt.t
 <span class="k">val</span> of_message : Room_store.Oid.t -&gt; string -&gt; (t, [&gt; `Checkpoint <span class="k">of</span> refusal ]) result
 <span class="k">val</span> message : t -&gt; string -&gt; string</pre></figure>
-<figure class="code git"><figcaption><span class="tag wire">git</span><code>git log -1 fix-cte/gleb-claude, what the person&#x27;s git shows</code></figcaption><pre>commit 9f3c2e1a7d…
-Author: Gleb &lt;10594395+jongleb@users.noreply.github.com&gt;
+<figure class="code git"><figcaption><span class="tag wire">git</span><code>git log -1 fix-cte/greg-claude, what the person&#x27;s git shows</code></figcaption><pre>commit 9f3c2e1a7d…
+Author: Greg &lt;greg@example.com&gt;
 
     checkpoint: parse_cte reads the CTE's column list
 
     TeaIDE-Room: r_fixcte
-    TeaIDE-Lane: fix-cte/gleb-claude
+    TeaIDE-Lane: fix-cte/greg-claude
     TeaIDE-Turn: g71/4
     TeaIDE-Agent: claude (claude-opus-5-5)
-    TeaIDE-Payer: gleb
+    TeaIDE-Payer: greg
     TeaIDE-Claim: lib/syntax.ml#parse_cte@6
     TeaIDE-Head: 4b1d0aa</pre></figure>
     </div>
@@ -1319,7 +1319,7 @@ Author: Gleb &lt;10594395+jongleb@users.noreply.github.com&gt;
     <div class="text">
       <h3 class="st">Shared_widget, Shared_tool and Screen</h3>
       <p><b>Shared widgets</b>: See (a live tile), Use (calls run on the owner's computer), Copy (the source, AirDropped into your own layer). <b>Shared tools</b>: an MCP server running on the sharer's machine, offered to every member's agent as "<code>github (Asya's)</code>"; See lists and reads, Use also calls; a changing call is a decision addressed to the sharer.</p>
-      <p><b>Screen</b> is just another room MCP server, "<code>screen (Gleb's)</code>", with <code>screen.frame</code>, <code>screen.describe</code> and <code>screen.pointer</code>. It is <b>not in any agent's tools by default</b>. When a person asks an agent about the screen, the sharer gets one addressed decision: This time, While I'm showing, or No; a yes grants the capability to the running session mid-turn, which is R-T189. The consent names every model that will receive frames. Frames reach the model as <code>Llm.Image</code>, like attachments.</p>
+      <p><b>Screen</b> is just another room MCP server, "<code>screen (Greg's)</code>", with <code>screen.frame</code>, <code>screen.describe</code> and <code>screen.pointer</code>. It is <b>not in any agent's tools by default</b>. When a person asks an agent about the screen, the sharer gets one addressed decision: This time, While I'm showing, or No; a yes grants the capability to the running session mid-turn, which is R-T189. The consent names every model that will receive frames. Frames reach the model as <code>Llm.Image</code>, like attachments.</p>
       <p>People watch over <b>frames on the core's existing socket</b>, not WebRTC: no new transport for the browser, masking and consent are enforced at one place (the sharer's core) before bytes leave, agents need still frames anyway, and a code demo needs 2 to 5 frames a second, not video. A window is shared, not the whole screen, so notifications and other windows never enter a frame; a full-screen share masks the notification area.</p>
     </div>
     <div class="codes">
@@ -1449,42 +1449,42 @@ Author: Gleb &lt;10594395+jongleb@users.noreply.github.com&gt;
 <!-- ============================================================ 4 -->
 <section id="scene"><div class="wrap">
   <h2><span class="n">4</span>One scene, end to end</h2>
-  <p class="intro">Board L's scene, replayed on the parallel design: Gleb at 1440, Asya first on her phone, then on her laptop with Codex. Each step shows the journal lines (the envelope is <code>seq</code>, <code>ts</code>, <code>session</code>, <code>kind</code>, <code>payload</code>; only <code>kind</code> and <code>payload</code> are printed after the first), the module that acts, and what each screen shows. Room events carry <code>at</code>, the Authority's term and room sequence.</p>
+  <p class="intro">Board L's scene, replayed on the parallel design: Greg at 1440, Asya first on her phone, then on her laptop with Codex. Each step shows the journal lines (the envelope is <code>seq</code>, <code>ts</code>, <code>session</code>, <code>kind</code>, <code>payload</code>; only <code>kind</code> and <code>payload</code> are printed after the first), the module that acts, and what each screen shows. Room events carry <code>at</code>, the Authority's term and room sequence.</p>
 
   <div class="step">
-    <div class="head"><span class="num">Step 1</span><h3>Gleb works alone</h3><span class="mods"><code>Agents</code><code>Wheel</code></span></div>
+    <div class="head"><span class="num">Step 1</span><h3>Greg works alone</h3><span class="mods"><code>Agents</code><code>Wheel</code></span></div>
 <div class="codes">
-<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Gleb&#x27;s journal</code></figcaption><pre>{<span class="p">"seq"</span>:<span class="n">401</span>,<span class="p">"ts"</span>:<span class="n">1797084000.1</span>,<span class="p">"session"</span>:<span class="s">"s_6b0977a8"</span>,<span class="p">"kind"</span>:<span class="s">"goal.asked"</span>,
- <span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"by"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"Gleb"</span>}}</pre></figure>
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Greg&#x27;s journal</code></figcaption><pre>{<span class="p">"seq"</span>:<span class="n">401</span>,<span class="p">"ts"</span>:<span class="n">1797084000.1</span>,<span class="p">"session"</span>:<span class="s">"s_6b0977a8"</span>,<span class="p">"kind"</span>:<span class="s">"goal.asked"</span>,
+ <span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"by"</span>:<span class="s">"greg"</span>,<span class="p">"name"</span>:<span class="s">"Greg"</span>}}</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>Single-player. The bar has only Share. No room exists yet; nothing new is journaled.</div>
-      <div class="screen phone"><b class="who">Asya · phone</b>A message from Gleb, outside TeaIDE.</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>Single-player. The bar has only Share. No room exists yet; nothing new is journaled.</div>
+      <div class="screen phone"><b class="who">Asya · phone</b>A message from Greg, outside TeaIDE.</div>
     </div>
   </div>
 
   <div class="step">
-    <div class="head"><span class="num">Step 2–3</span><h3>Gleb invites Asya to this chat, to drive; she opens the link on her phone</h3><span class="mods"><code>Team.Invite</code><code>Room</code><code>Chat.Redaction</code></span></div>
+    <div class="head"><span class="num">Step 2–3</span><h3>Greg invites Asya to this chat, to drive; she opens the link on her phone</h3><span class="mods"><code>Team.Invite</code><code>Room</code><code>Chat.Redaction</code></span></div>
 <div class="codes">
-<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Gleb&#x27;s journal</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"room.opened"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"scope"</span>:[<span class="s">"chat"</span>,[<span class="s">"goal"</span>,<span class="s">"g71"</span>]],
- <span class="p">"parent"</span>:null,<span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"Gleb"</span>}}}
-{<span class="p">"kind"</span>:<span class="s">"authority.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"device"</span>:<span class="s">"d_gleb_mac"</span>,<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"until"</span>:<span class="n">1797084090.0</span>}}
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Greg&#x27;s journal</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"room.opened"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"scope"</span>:[<span class="s">"chat"</span>,[<span class="s">"goal"</span>,<span class="s">"g71"</span>]],
+ <span class="p">"parent"</span>:null,<span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"greg"</span>,<span class="p">"name"</span>:<span class="s">"Greg"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"authority.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"device"</span>:<span class="s">"d_greg_mac"</span>,<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"until"</span>:<span class="n">1797084090.0</span>}}
 {<span class="p">"kind"</span>:<span class="s">"invite.issued"</span>,<span class="p">"payload"</span>:{<span class="p">"invite"</span>:<span class="s">"8f1c…"</span>,<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Asya"</span>,<span class="p">"role"</span>:<span class="s">"builder"</span>,
- <span class="p">"expires"</span>:<span class="n">1797170400</span>,<span class="p">"by"</span>:<span class="s">"gleb"</span>}}
+ <span class="p">"expires"</span>:<span class="n">1797170400</span>,<span class="p">"by"</span>:<span class="s">"greg"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"room.joined"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Asya"</span>,<span class="p">"role"</span>:<span class="s">"drive"</span>,
  <span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">3</span>}}}</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>Share › People: "Asya · Drive the agents · This chat · until Sun 13 Dec, 18:40". Before the link exists, the secrets check hides a token found in the chat from her.</div>
-      <div class="screen phone"><b class="who">Asya · phone</b>The guest page asks her name; she joins and sees exactly this chat, nothing else. Her avatar appears in Gleb's bar.</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>Share › People: "Asya · Drive the agents · This chat · until Sun 13 Dec, 18:40". Before the link exists, the secrets check hides a token found in the chat from her.</div>
+      <div class="screen phone"><b class="who">Asya · phone</b>The guest page asks her name; she joins and sees exactly this chat, nothing else. Her avatar appears in Greg's bar.</div>
     </div>
   </div>
 
   <div class="step">
     <div class="head"><span class="num">Step 4–6</span><h3>Claude plans and claims; Asya writes to it while it works; it answers her by name</h3><span class="mods"><code>Plan</code><code>Lane</code><code>Claim</code><code>Wheel</code></span></div>
 <div class="codes">
-<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Gleb&#x27;s journal (the authority)</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"lane.opened"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"owner"</span>:<span class="s">"gleb"</span>,
- <span class="p">"branch"</span>:<span class="s">"fix-cte/gleb-claude"</span>,<span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"4b1d0aa"</span>,<span class="p">"version"</span>:<span class="n">12</span>}}}
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Greg&#x27;s journal (the authority)</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"lane.opened"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"owner"</span>:<span class="s">"greg"</span>,
+ <span class="p">"branch"</span>:<span class="s">"fix-cte/greg-claude"</span>,<span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"4b1d0aa"</span>,<span class="p">"version"</span>:<span class="n">12</span>}}}
 {<span class="p">"kind"</span>:<span class="s">"plan.written"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"task"</span>:<span class="s">"t1"</span>,<span class="p">"title"</span>:<span class="s">"parse_cte reads the column list"</span>,
  <span class="p">"mode"</span>:<span class="s">"split"</span>,<span class="p">"by"</span>:[<span class="s">"agent"</span>,<span class="s">"a5"</span>]}}
 {<span class="p">"kind"</span>:<span class="s">"plan.claimed"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t1"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>}}
@@ -1492,12 +1492,12 @@ Author: Gleb &lt;10594395+jongleb@users.noreply.github.com&gt;
  <span class="p">"place"</span>:[<span class="s">"named"</span>,{<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"parse_cte"</span>}],<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">7</span>}}}
 {<span class="p">"kind"</span>:<span class="s">"wheel.interjected"</span>,<span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"interjection"</span>:<span class="s">"i3"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,
  <span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Asya"</span>},<span class="p">"text"</span>:<span class="s">"Also handle UNION ALL?"</span>,<span class="p">"source"</span>:<span class="s">"typed"</span>}}
-{<span class="p">"kind"</span>:<span class="s">"wheel.let_in"</span>,<span class="p">"payload"</span>:{<span class="p">"interjection"</span>:<span class="s">"i3"</span>,<span class="p">"by"</span>:[<span class="s">"wheel"</span>,{<span class="p">"holder"</span>:{<span class="p">"person"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"Gleb"</span>}}]}}
+{<span class="p">"kind"</span>:<span class="s">"wheel.let_in"</span>,<span class="p">"payload"</span>:{<span class="p">"interjection"</span>:<span class="s">"i3"</span>,<span class="p">"by"</span>:[<span class="s">"wheel"</span>,{<span class="p">"holder"</span>:{<span class="p">"person"</span>:<span class="s">"greg"</span>,<span class="p">"name"</span>:<span class="s">"Greg"</span>}}]}}
 {<span class="p">"kind"</span>:<span class="s">"wheel.reached"</span>,<span class="p">"payload"</span>:{<span class="p">"interjection"</span>:<span class="s">"i3"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>}}</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>Plan shows "parse_cte reads the column list · Claude (Gleb's)". Asya's words wait in Claude's queue: Claude is Gleb's, so its wheel is his. He lets them in.</div>
-      <div class="screen phone"><b class="who">Asya · phone</b>"Queued for Claude · Gleb lets it in". Then Claude, by name: "Asya, yes: UNION ALL goes through the same path; editing now."</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>Plan shows "parse_cte reads the column list · Claude (Greg's)". Asya's words wait in Claude's queue: Claude is Greg's, so its wheel is his. He lets them in.</div>
+      <div class="screen phone"><b class="who">Asya · phone</b>"Queued for Claude · Greg lets it in". Then Claude, by name: "Asya, yes: UNION ALL goes through the same path; editing now."</div>
     </div>
   </div>
 
@@ -1513,8 +1513,8 @@ Author: Gleb &lt;10594395+jongleb@users.noreply.github.com&gt;
  <span class="p">"place"</span>:[<span class="s">"named"</span>,{<span class="p">"path"</span>:<span class="s">"lib/sql.ml"</span>,<span class="p">"name"</span>:<span class="s">"infer_schema"</span>}],<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">11</span>}}}</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen anna"><b class="who">Asya · laptop</b>Her core dialed Gleb's over Tailscale (paired like a phone). Her clone has <code>fix-cte/anna-codex</code> checked out in a worktree; Codex runs on her machine with her OpenAI key.</div>
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>Codex appears under its own mark and colour. Changes now has chips: All · Claude (Gleb's) · Codex (Asya's).</div>
+      <div class="screen anna"><b class="who">Asya · laptop</b>Her core dialed Greg's over Tailscale (paired like a phone). Her clone has <code>fix-cte/anna-codex</code> checked out in a worktree; Codex runs on her machine with her OpenAI key.</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>Codex appears under its own mark and colour. Changes now has chips: All · Claude (Greg's) · Codex (Asya's).</div>
     </div>
   </div>
 
@@ -1534,13 +1534,13 @@ Author: Gleb &lt;10594395+jongleb@users.noreply.github.com&gt;
 {<span class="p">"kind"</span>:<span class="s">"head.advanced"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"expected"</span>:{<span class="p">"commit"</span>:<span class="s">"e07b5d3"</span>,<span class="p">"version"</span>:<span class="n">13</span>},
  <span class="p">"head"</span>:{<span class="p">"commit"</span>:<span class="s">"a61f0c9"</span>,<span class="p">"version"</span>:<span class="n">14</span>},<span class="p">"checkpoint"</span>:<span class="s">"c42a817'"</span>,
  <span class="p">"tested"</span>:[<span class="s">"green"</span>,{<span class="p">"seconds"</span>:<span class="n">39.8</span>}],<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">17</span>}}}</pre></figure>
-<figure class="code git"><figcaption><span class="tag wire">git</span><code>on the wire and on disk, Gleb&#x27;s core</code></figcaption><pre>git merge-tree --write-tree 4b1d0aa e07b5d3 c42a817   # tree, clean: different definitions
+<figure class="code git"><figcaption><span class="tag wire">git</span><code>on the wire and on disk, Greg&#x27;s core</code></figcaption><pre>git merge-tree --write-tree 4b1d0aa e07b5d3 c42a817   # tree, clean: different definitions
 dune build @runtest   (scratch worktree at the merged tree)   # green, 39.8 s
 git update-ref refs/teaide/rooms/r_fixcte/head a61f0c9 e07b5d3   # CAS: fails if head moved
 Link Objects stream → Asya's core: pack of 3 objects (wanted after have=[c42a817])</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>The head line: "Head 14 · Claude's parse_cte and Codex's infer_schema · tests green". Each hunk in Changes is labelled "Claude · Gleb's · turn 4" or "Codex · Asya's · turn 2".</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>The head line: "Head 14 · Claude's parse_cte and Codex's infer_schema · tests green". Each hunk in Changes is labelled "Claude · Greg's · turn 4" or "Codex · Asya's · turn 2".</div>
       <div class="screen anna"><b class="who">Asya · laptop</b>Her lane rebased silently onto head 13 between Codex's steps; its next checkpoint (<code>c42a817'</code>) is the rebased one.</div>
     </div>
   </div>
@@ -1568,32 +1568,32 @@ Codex's next checkpoint presents parse_cte@7: Claim.covering → covered.
 If Claude's lane tried parse_cte@6 now: Error (`Claim (Stale { presented = 6; live = 7 })).</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>In the thread, two agent lines in their colours: Codex asks, Claude hands over and says what changed. A small chip under them: "parse_cte → Codex (Asya's)".</div>
-      <div class="screen anna"><b class="who">Asya · laptop</b>Codex's write to <code>parse_cte</code> had been refused by the lane's served root ("held by Claude (Gleb's)"); after the handover it edits it and fixes the call site, because the note is in its context.</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>In the thread, two agent lines in their colours: Codex asks, Claude hands over and says what changed. A small chip under them: "parse_cte → Codex (Asya's)".</div>
+      <div class="screen anna"><b class="who">Asya · laptop</b>Codex's write to <code>parse_cte</code> had been refused by the lane's served root ("held by Claude (Greg's)"); after the handover it edits it and fixes the call site, because the note is in its context.</div>
     </div>
   </div>
 
   <div class="step">
-    <div class="head"><span class="num">Step 10–11</span><h3>Asya comments on a line; she asks to push; the decision is addressed to Gleb</h3><span class="mods"><code>Decision</code><code>Agents.instruct</code><code>Room_store</code></span></div>
+    <div class="head"><span class="num">Step 10–11</span><h3>Asya comments on a line; she asks to push; the decision is addressed to Greg</h3><span class="mods"><code>Decision</code><code>Agents.instruct</code><code>Room_store</code></span></div>
 <div class="codes">
 <figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"comment.added"</span>,<span class="p">"payload"</span>:{<span class="p">"comment"</span>:<span class="s">"c90"</span>,<span class="p">"thread"</span>:null,<span class="p">"author"</span>:<span class="s">"p2"</span>,<span class="p">"text"</span>:<span class="s">"Name this union_columns"</span>,
  <span class="p">"target"</span>:[<span class="s">"file"</span>,{<span class="p">"path"</span>:<span class="s">"lib/sql.ml"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"anchor"</span>:<span class="s">"212"</span>,<span class="p">"head"</span>:<span class="s">"a61f0c9"</span>,<span class="p">"quote"</span>:<span class="s">"let cols ="</span>}]}}
 {<span class="p">"kind"</span>:<span class="s">"wheel.interjected"</span>,<span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g9"</span>,<span class="p">"interjection"</span>:<span class="s">"i7"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,
  <span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Asya"</span>},<span class="p">"text"</span>:<span class="s">"Name this union_columns"</span>,<span class="p">"source"</span>:[<span class="s">"comment"</span>,{<span class="p">"comment"</span>:<span class="s">"c90"</span>}]}}
 {<span class="p">"kind"</span>:<span class="s">"decision.asked"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q14"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"question"</span>:<span class="s">"Push fix-cte to GitHub?"</span>,
- <span class="p">"options"</span>:[<span class="s">"Allow"</span>,<span class="s">"Not now"</span>],<span class="p">"elsewhere"</span>:null,<span class="p">"addressee"</span>:<span class="s">"gleb"</span>}}
+ <span class="p">"options"</span>:[<span class="s">"Allow"</span>,<span class="s">"Not now"</span>],<span class="p">"elsewhere"</span>:null,<span class="p">"addressee"</span>:<span class="s">"greg"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"decision.answered"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q14"</span>,<span class="p">"choice"</span>:<span class="s">"Allow"</span>}}</pre></figure>
-<figure class="code git"><figcaption><span class="tag wire">git</span><code>what GitHub gets</code></figcaption><pre>git push origin 77c1e40:refs/heads/fix-cte 5d0e9b2:refs/heads/fix-cte/gleb-claude …
+<figure class="code git"><figcaption><span class="tag wire">git</span><code>what GitHub gets</code></figcaption><pre>git push origin 77c1e40:refs/heads/fix-cte 5d0e9b2:refs/heads/fix-cte/greg-claude …
 git push origin refs/notes/teaide-trace</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen phone"><b class="who">Asya · phone</b>Diff card per file; she long-presses line 212 and comments. Then "Waiting for Gleb" under the push question: the same object, no buttons for her.</div>
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>The decision card with Allow / Not now. After Allow, the push line names who allowed it. No receipt line.</div>
+      <div class="screen phone"><b class="who">Asya · phone</b>Diff card per file; she long-presses line 212 and comments. Then "Waiting for Greg" under the push question: the same object, no buttons for her.</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>The decision card with Allow / Not now. After Allow, the push line names who allowed it. No receipt line.</div>
     </div>
   </div>
 
   <div class="step">
-    <div class="head"><span class="num">Step 12–16</span><h3>Gleb's Claude runs out of credit; it continues on Asya's model</h3><span class="mods"><code>Payer</code><code>Decision</code><code>Link</code><code>Servers.Meter</code></span></div>
+    <div class="head"><span class="num">Step 12–16</span><h3>Greg's Claude runs out of credit; it continues on Asya's model</h3><span class="mods"><code>Payer</code><code>Decision</code><code>Link</code><code>Servers.Meter</code></span></div>
 <div class="codes">
 <figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"agent.faulted"</span>,<span class="p">"payload"</span>:{<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"fault"</span>:[<span class="s">"model_unreachable"</span>,
  {<span class="p">"fault"</span>:[<span class="s">"api_refused"</span>,{<span class="p">"code"</span>:<span class="s">"insufficient_quota"</span>,<span class="p">"message"</span>:<span class="s">"Your credit balance is too low"</span>}]}]}}
@@ -1601,49 +1601,49 @@ git push origin refs/notes/teaide-trace</pre></figure>
  <span class="p">"options"</span>:[<span class="s">"Continue on mine"</span>,<span class="s">"Not now"</span>],<span class="p">"addressee"</span>:<span class="s">"anna"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"decision.answered"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q15"</span>,<span class="p">"choice"</span>:<span class="s">"Continue on mine"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"decision.asked"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q16"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"question"</span>:<span class="s">"Let Asya's Claude continue this chat?"</span>,
- <span class="p">"options"</span>:[<span class="s">"Allow"</span>,<span class="s">"Cancel"</span>],<span class="p">"addressee"</span>:<span class="s">"gleb"</span>}}
+ <span class="p">"options"</span>:[<span class="s">"Allow"</span>,<span class="s">"Cancel"</span>],<span class="p">"addressee"</span>:<span class="s">"greg"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"decision.answered"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q16"</span>,<span class="p">"choice"</span>:<span class="s">"Allow"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"payer.switched"</span>,<span class="p">"payload"</span>:{<span class="p">"chat"</span>:[<span class="s">"goal"</span>,<span class="s">"g71"</span>],<span class="p">"payer"</span>:[<span class="s">"member"</span>,<span class="s">"anna"</span>]}}</pre></figure>
 <figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Asya&#x27;s journal: her core makes the call and keeps the spend</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"model.spent"</span>,<span class="p">"payload"</span>:{<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"payer"</span>:<span class="s">"anna"</span>,<span class="p">"tokens"</span>:<span class="n">18240</span>,<span class="p">"micro_usd"</span>:<span class="n">91200</span>,
  <span class="p">"model"</span>:<span class="s">"claude-opus-5-5"</span>}}</pre></figure>
-<figure class="code wire"><figcaption><span class="tag wire">wire</span><code>on the wire</code></figcaption><pre>Gleb's core, agents.ml asked → Payer meter → Link Model_calls stream:
+<figure class="code wire"><figcaption><span class="tag wire">wire</span><code>on the wire</code></figcaption><pre>Greg's core, agents.ml asked → Payer meter → Link Model_calls stream:
   {system, history, tools} of a5's turn 5 ──▶ Asya's core ──▶ api.anthropic.com (Asya's key)
-  ◀── reply streamed back; tools and edits still run in Gleb's worktree</pre></figure>
+  ◀── reply streamed back; tools and edits still run in Greg's worktree</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>"Gleb's Claude is out of credit. It stopped after its last step; nothing is lost." Two ways on. After both yeses the model row reads "Claude · Asya's account · tools run on Gleb's computer".</div>
-      <div class="screen phone"><b class="who">Asya · phone</b>"▲ Needs you · Gleb asks · Continue this chat on your Claude?" with what her account pays and what her Claude will see.</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>"Greg's Claude is out of credit. It stopped after its last step; nothing is lost." Two ways on. After both yeses the model row reads "Claude · Asya's account · tools run on Greg's computer".</div>
+      <div class="screen phone"><b class="who">Asya · phone</b>"▲ Needs you · Greg asks · Continue this chat on your Claude?" with what her account pays and what her Claude will see.</div>
     </div>
   </div>
 
   <div class="step">
-    <div class="head"><span class="num">Step 17</span><h3>Gleb closes his laptop mid-turn: the stale lane's work becomes a proposal</h3><span class="mods"><code>Authority</code><code>Claim</code><code>Proposal</code><code>Plan</code></span></div>
+    <div class="head"><span class="num">Step 17</span><h3>Greg closes his laptop mid-turn: the stale lane's work becomes a proposal</h3><span class="mods"><code>Authority</code><code>Claim</code><code>Proposal</code><code>Plan</code></span></div>
 <div class="codes">
 <figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events, now ordered by Asya&#x27;s core</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"authority.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"device"</span>:<span class="s">"d_anna_mac"</span>,<span class="p">"term"</span>:<span class="n">2</span>,<span class="p">"until"</span>:<span class="n">1797086190.0</span>}}
 {<span class="p">"kind"</span>:<span class="s">"claim.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_ac"</span>,<span class="p">"version"</span>:<span class="n">3</span>,<span class="p">"until"</span>:<span class="n">1797086400.0</span>,
  <span class="p">"place"</span>:[<span class="s">"named"</span>,{<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"union_all"</span>}],<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">2</span>,<span class="p">"rseq"</span>:<span class="n">1</span>}}}
 {<span class="p">"kind"</span>:<span class="s">"head.advanced"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"expected"</span>:{<span class="p">"commit"</span>:<span class="s">"77c1e40"</span>,<span class="p">"version"</span>:<span class="n">15</span>},
  <span class="p">"head"</span>:{<span class="p">"commit"</span>:<span class="s">"0b9e3f2"</span>,<span class="p">"version"</span>:<span class="n">16</span>},<span class="p">"checkpoint"</span>:<span class="s">"e5a1c08"</span>,<span class="p">"tested"</span>:[<span class="s">"green"</span>,{<span class="p">"seconds"</span>:<span class="n">40.9</span>}]}}</pre></figure>
-<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>an hour later: Gleb&#x27;s lid opens, his lane presents union_all@2</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"proposal.offered"</span>,<span class="p">"payload"</span>:{<span class="p">"proposal"</span>:<span class="s">"rp3"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"source"</span>:[<span class="s">"away"</span>,<span class="s">"l_gc"</span>],
- <span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"77c1e40"</span>,<span class="p">"version"</span>:<span class="n">15</span>},<span class="p">"tip"</span>:<span class="s">"d3f71aa"</span>,<span class="p">"by"</span>:<span class="s">"gleb"</span>}}
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>an hour later: Greg&#x27;s lid opens, his lane presents union_all@2</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"proposal.offered"</span>,<span class="p">"payload"</span>:{<span class="p">"proposal"</span>:<span class="s">"rp3"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"source"</span>:[<span class="s">"away"</span>,<span class="s">"l_gc"</span>],
+ <span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"77c1e40"</span>,<span class="p">"version"</span>:<span class="n">15</span>},<span class="p">"tip"</span>:<span class="s">"d3f71aa"</span>,<span class="p">"by"</span>:<span class="s">"greg"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"proposal.checked"</span>,<span class="p">"payload"</span>:{<span class="p">"proposal"</span>:<span class="s">"rp3"</span>,<span class="p">"checked"</span>:[<span class="s">"overlaps"</span>,
  [{<span class="p">"place"</span>:[<span class="s">"named"</span>,{<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"union_all"</span>}]}]]}}
-{<span class="p">"kind"</span>:<span class="s">"plan.written"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"task"</span>:<span class="s">"t5"</span>,<span class="p">"title"</span>:<span class="s">"Merge Gleb's union_all into head 16"</span>,
+{<span class="p">"kind"</span>:<span class="s">"plan.written"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"task"</span>:<span class="s">"t5"</span>,<span class="p">"title"</span>:<span class="s">"Merge Greg's union_all into head 16"</span>,
  <span class="p">"mode"</span>:<span class="s">"split"</span>,<span class="p">"by"</span>:[<span class="s">"person"</span>,<span class="s">"anna"</span>]}}</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen anna"><b class="who">Asya · laptop and phone</b>"Gleb closed his laptop. The room goes on from your copy at head 15." Nothing stops: her core took the authority at term 2 after the lease ran out.</div>
-      <div class="screen gleb"><b class="who">Gleb · 1440, on wake</b>His lane was Away; its unfinished checkpoint could not land (<code>Stale { presented = 2; live = 3 }</code>), so it was offered as a proposal: "Your union_all overlaps Codex's. Ask the agent to merge · Open both".</div>
+      <div class="screen anna"><b class="who">Asya · laptop and phone</b>"Greg closed his laptop. The room goes on from your copy at head 15." Nothing stops: her core took the authority at term 2 after the lease ran out.</div>
+      <div class="screen greg"><b class="who">Greg · 1440, on wake</b>His lane was Away; its unfinished checkpoint could not land (<code>Stale { presented = 2; live = 3 }</code>), so it was offered as a proposal: "Your union_all overlaps Codex's. Ask the agent to merge · Open both".</div>
     </div>
   </div>
 
   <div class="step">
     <div class="head"><span class="num">Step 18</span><h3>Next time, chip in: a pool, a turn by rule, and a relay by fatigue</h3><span class="mods"><code>Pool</code><code>Percent</code><code>Payer</code><code>Checkpoint</code><code>Agents</code></span></div>
 <div class="codes">
-<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"pool.lent"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lender"</span>:<span class="s">"gleb"</span>,<span class="p">"model"</span>:<span class="s">"claude-opus-5-5"</span>,<span class="p">"cap"</span>:<span class="n">400000</span>}}
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"pool.lent"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lender"</span>:<span class="s">"greg"</span>,<span class="p">"model"</span>:<span class="s">"claude-opus-5-5"</span>,<span class="p">"cap"</span>:<span class="n">400000</span>}}
 {<span class="p">"kind"</span>:<span class="s">"pool.lent"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lender"</span>:<span class="s">"anna"</span>,<span class="p">"model"</span>:<span class="s">"gpt-5.5-codex"</span>,<span class="p">"cap"</span>:<span class="n">300000</span>}}
 {<span class="p">"kind"</span>:<span class="s">"pool.turned"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"lender"</span>:<span class="s">"anna"</span>,<span class="p">"rule"</span>:<span class="s">"take_turns"</span>}}
-{<span class="p">"kind"</span>:<span class="s">"agent.tired"</span>,<span class="p">"payload"</span>:{<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"owner"</span>:<span class="s">"gleb"</span>,<span class="p">"fatigue"</span>:<span class="n">82</span>,<span class="p">"at"</span>:<span class="n">80</span>}}
+{<span class="p">"kind"</span>:<span class="s">"agent.tired"</span>,<span class="p">"payload"</span>:{<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"owner"</span>:<span class="s">"greg"</span>,<span class="p">"fatigue"</span>:<span class="n">82</span>,<span class="p">"at"</span>:<span class="n">80</span>}}
 {<span class="p">"kind"</span>:<span class="s">"checkpoint.cut"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"commit"</span>:<span class="s">"f81c2d4"</span>,<span class="p">"parent"</span>:<span class="s">"d3f71aa"</span>,
  <span class="p">"cut"</span>:[<span class="s">"relayed"</span>,{<span class="p">"to"</span>:<span class="s">"b2"</span>}],<span class="p">"claims"</span>:[…]}}
 {<span class="p">"kind"</span>:<span class="s">"relay.handed_over"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t3"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"from"</span>:<span class="s">"a5"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"checkpoint"</span>:<span class="s">"f81c2d4"</span>,
@@ -1652,7 +1652,7 @@ git push origin refs/notes/teaide-trace</pre></figure>
  <span class="p">"place"</span>:[<span class="s">"named"</span>,{<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"union_all"</span>}]}}</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>Share › Pool: "Take turns across sqlgg's chats · Gleb 400k/day · Asya 300k/day". At 82 % of his cap: "Claude is tired (82 % of your cap). Codex (Asya's) goes on from checkpoint f81c2d4. Keep going · Stop here".</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>Share › Pool: "Take turns across sqlgg's chats · Greg 400k/day · Asya 300k/day". At 82 % of his cap: "Claude is tired (82 % of your cap). Codex (Asya's) goes on from checkpoint f81c2d4. Keep going · Stop here".</div>
       <div class="screen anna"><b class="who">Asya · laptop</b>Codex picks up task t3 in the same lane, with the handover note at the top of its brief. The claims stay on the lane and move to Codex at version 4, so nothing Claude's ended session might still send can land.</div>
     </div>
   </div>
@@ -1665,18 +1665,18 @@ git push origin refs/notes/teaide-trace</pre></figure>
 {<span class="p">"kind"</span>:<span class="s">"proposal.offered"</span>,<span class="p">"payload"</span>:{<span class="p">"proposal"</span>:<span class="s">"rp4"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"source"</span>:[<span class="s">"forked"</span>,<span class="s">"01JF7Q…"</span>],
  <span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"0b9e3f2"</span>,<span class="p">"version"</span>:<span class="n">16</span>},<span class="p">"tip"</span>:<span class="s">"aa02e7c"</span>,<span class="p">"by"</span>:<span class="s">"anna"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"plan.written"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"title"</span>:<span class="s">"Speed up infer_schema on wide CTEs"</span>,
- <span class="p">"mode"</span>:[<span class="s">"attempts"</span>,[{<span class="p">"agent"</span>:<span class="s">"a7"</span>,<span class="p">"owner"</span>:<span class="s">"gleb"</span>,<span class="p">"model"</span>:<span class="s">"claude-opus-5-5"</span>},
-                                   {<span class="p">"agent"</span>:<span class="s">"b4"</span>,<span class="p">"owner"</span>:<span class="s">"anna"</span>,<span class="p">"model"</span>:<span class="s">"gpt-5.5-codex"</span>}]],<span class="p">"by"</span>:[<span class="s">"person"</span>,<span class="s">"gleb"</span>]}}
+ <span class="p">"mode"</span>:[<span class="s">"attempts"</span>,[{<span class="p">"agent"</span>:<span class="s">"a7"</span>,<span class="p">"owner"</span>:<span class="s">"greg"</span>,<span class="p">"model"</span>:<span class="s">"claude-opus-5-5"</span>},
+                                   {<span class="p">"agent"</span>:<span class="s">"b4"</span>,<span class="p">"owner"</span>:<span class="s">"anna"</span>,<span class="p">"model"</span>:<span class="s">"gpt-5.5-codex"</span>}]],<span class="p">"by"</span>:[<span class="s">"person"</span>,<span class="s">"greg"</span>]}}
 {<span class="p">"kind"</span>:<span class="s">"attempts.started"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"attempts"</span>:[…]}}
 {<span class="p">"kind"</span>:<span class="s">"attempt.finished"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"lane"</span>:<span class="s">"l_a7"</span>,<span class="p">"tests"</span>:{<span class="p">"passed"</span>:<span class="n">214</span>,<span class="p">"failed"</span>:<span class="n">0</span>},<span class="p">"added"</span>:<span class="n">88</span>,<span class="p">"removed"</span>:<span class="n">31</span>,
- <span class="p">"tokens"</span>:<span class="n">142000</span>,<span class="p">"micro_usd"</span>:<span class="n">710000</span>,<span class="p">"payer"</span>:<span class="s">"gleb"</span>,<span class="p">"seconds"</span>:<span class="n">512.0</span>,<span class="p">"summary"</span>:<span class="s">"Memoised column lookups"</span>}}
+ <span class="p">"tokens"</span>:<span class="n">142000</span>,<span class="p">"micro_usd"</span>:<span class="n">710000</span>,<span class="p">"payer"</span>:<span class="s">"greg"</span>,<span class="p">"seconds"</span>:<span class="n">512.0</span>,<span class="p">"summary"</span>:<span class="s">"Memoised column lookups"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"attempt.finished"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"lane"</span>:<span class="s">"l_b4"</span>,<span class="p">"tests"</span>:{<span class="p">"passed"</span>:<span class="n">213</span>,<span class="p">"failed"</span>:<span class="n">1</span>},<span class="p">"added"</span>:<span class="n">40</span>,<span class="p">"removed"</span>:<span class="n">22</span>,
  <span class="p">"tokens"</span>:<span class="n">96000</span>,<span class="p">"micro_usd"</span>:<span class="n">288000</span>,<span class="p">"payer"</span>:<span class="s">"anna"</span>,<span class="p">"seconds"</span>:<span class="n">388.0</span>,<span class="p">"summary"</span>:<span class="s">"One pass instead of two"</span>}}
-{<span class="p">"kind"</span>:<span class="s">"attempts.settled"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"outcome"</span>:[<span class="s">"combine"</span>,{<span class="p">"by"</span>:<span class="s">"a7"</span>}],<span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"Gleb"</span>}}}</pre></figure>
+{<span class="p">"kind"</span>:<span class="s">"attempts.settled"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"outcome"</span>:[<span class="s">"combine"</span>,{<span class="p">"by"</span>:<span class="s">"a7"</span>}],<span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"greg"</span>,<span class="p">"name"</span>:<span class="s">"Greg"</span>}}}</pre></figure>
 </div>
     <div class="screens">
       <div class="screen anna"><b class="who">Asya · laptop</b>Fork at message 14: a private chat on <code>fix-cte/anna-fork-1</code> whose Codex remembers exactly the first 9 replies. "Bring it back" → proposal rp4, clean.</div>
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>Compare: two columns, tests, +/−, tokens, cost and payer, time, summary. Until both were done, neither lane could read the other (no handle on the sibling's worktree; chips hidden). He picks Combine; Claude merges both; it returns as a proposal.</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>Compare: two columns, tests, +/−, tokens, cost and payer, time, summary. Until both were done, neither lane could read the other (no handle on the sibling's worktree; chips hidden). He picks Combine; Claude merges both; it returns as a proposal.</div>
     </div>
   </div>
 
@@ -1685,7 +1685,7 @@ git push origin refs/notes/teaide-trace</pre></figure>
 <div class="codes">
 <figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"widget.shared"</span>,<span class="p">"payload"</span>:{<span class="p">"widget"</span>:<span class="s">"w12"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"right"</span>:<span class="s">"use"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"tool.shared"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"server"</span>:<span class="s">"github"</span>,<span class="p">"owner"</span>:<span class="s">"anna"</span>,<span class="p">"right"</span>:<span class="s">"use"</span>}}
-{<span class="p">"kind"</span>:<span class="s">"screen.started"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"owner"</span>:<span class="s">"gleb"</span>,<span class="p">"window"</span>:<span class="s">"Firefox · sqlgg playground"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"screen.started"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"owner"</span>:<span class="s">"greg"</span>,<span class="p">"window"</span>:<span class="s">"Firefox · sqlgg playground"</span>}}
 {<span class="p">"kind"</span>:<span class="s">"screen.access_asked"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"ask"</span>:<span class="s">"q21"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"model"</span>:<span class="s">"gpt-5.5-codex"</span>,
  <span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Asya"</span>}}}
 {<span class="p">"kind"</span>:<span class="s">"screen.access_granted"</span>,<span class="p">"payload"</span>:{<span class="p">"ask"</span>:<span class="s">"q21"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"grant"</span>:<span class="s">"while_showing"</span>}}
@@ -1693,8 +1693,8 @@ git push origin refs/notes/teaide-trace</pre></figure>
  <span class="p">"masked"</span>:[<span class="s">"notification area"</span>]}}</pre></figure>
 </div>
     <div class="screens">
-      <div class="screen anna"><b class="who">Asya · laptop</b>Gleb's Tests widget: "Run again" runs on Gleb's computer. Her <code>github</code> server shows in Claude's tools as "github (Asya's)"; when Claude opens a PR through it, the card is addressed to her.</div>
-      <div class="screen gleb"><b class="who">Gleb · 1440</b>He shares one window. Asya asks Codex "what does the error on Gleb's screen say?"; Gleb gets: "Let Codex (Asya's, OpenAI gpt-5.5-codex) read your shared window? This time · While I'm showing · No".</div>
+      <div class="screen anna"><b class="who">Asya · laptop</b>Greg's Tests widget: "Run again" runs on Greg's computer. Her <code>github</code> server shows in Claude's tools as "github (Asya's)"; when Claude opens a PR through it, the card is addressed to her.</div>
+      <div class="screen greg"><b class="who">Greg · 1440</b>He shares one window. Asya asks Codex "what does the error on Greg's screen say?"; Greg gets: "Let Codex (Asya's, OpenAI gpt-5.5-codex) read your shared window? This time · While I'm showing · No".</div>
     </div>
   </div>
 </div></section>
@@ -1706,7 +1706,7 @@ git push origin refs/notes/teaide-trace</pre></figure>
   <div class="rules">
     <div class="rule"><h3>Everything is a journal event, folded into views</h3><div><p>Room, Plan, Claim book, Decisions, Pool, Payer, Audience views: each is <code>of_events</code>, a left fold like <code>Wheel.of_events</code>. A command reads the fold and answers with the event to append or a refusal. Replication is "send the events"; a new core, a phone or a replay test builds the same views from the same lines. Breakouts and merged rooms are folds over interleaved event lists.</p></div></div>
     <div class="rule"><h3>Every right is a teagent handle</h3><div><p>R-T163 (done). A lane's OS holds a write handle only on a served root that refuses unclaimed definitions; an attempt holds no handle on its siblings; a breakout's handles are derived from the parent's and can only narrow (<code>Handle.derived</code>, <code>narrowed</code>); a shared tool is a <code>Server</code> handle with <code>Call</code> or without; a screen is added mid-turn as a capability (R-T189) and removed when the share ends. Nothing checks a bool.</p></div></div>
-    <div class="rule"><h3>Every decision is one addressed object</h3><div><p>Push, payer consent, a changing call on a shared tool, screen access, a tired agent: all are <code>Decision.t</code> with an addressee. Every device renders the same object; the addressee gets buttons, others see "Waiting for Gleb". A push carries an id, never a copy, so a banner can never disagree with the card.</p></div></div>
+    <div class="rule"><h3>Every decision is one addressed object</h3><div><p>Push, payer consent, a changing call on a shared tool, screen access, a tired agent: all are <code>Decision.t</code> with an addressee. Every device renders the same object; the addressee gets buttons, others see "Waiting for Greg". A push carries an id, never a copy, so a banner can never disagree with the card.</p></div></div>
     <div class="rule"><h3>Every byte that leaves a device is consented</h3><div><p>Link streams need a <code>grant</code> from the peer's role. Invites pass the secrets check first. Snapshots skip ignored files and <code>.env*</code> and stop on a secret. Model calls go only to the payer the owner allowed, and screen frames only to the models named in the sharer's yes, masked at the sharer's core. GitHub gets only what a person publishes.</p></div></div>
     <div class="rule"><h3>No new transport for the browser</h3><div><p>Browsers and phones talk to their own core over the WebSocket they use today (<code>/collab/*</code> and the feed); screen tiles are frames on that socket. Cores talk to cores over the Link. A screen is just another MCP resource, a shared tool just another hosted integration, so agents have no special path for either.</p></div></div>
   </div>
@@ -1716,7 +1716,7 @@ git push origin refs/notes/teaide-trace</pre></figure>
     <thead><tr><th>Trap</th><th>How it bites</th><th>What prevents it</th></tr></thead>
     <tbody>
       <tr><td>The shared document and the disk drift apart</td><td>A formatter, a <code>git checkout</code> or an agent writes disk behind an open Y.Doc; edits are lost or doubled.</td><td>While a file is open, its Y.Doc is the truth: agent writes through the lane's served root become Yjs updates with the turn as origin (yrs, MIT, linked into the core), and the core writes disk from the doc. One reconciler turns outside disk changes into Yjs ops. Checkpoints read the doc, not the disk.</td></tr>
-      <tr><td>Split brain</td><td>Gleb's laptop wakes and lands work after Asya's core took over.</td><td>One Authority with a term; claims with versions; the head moves only by CAS (<code>update-ref new old</code>). A stale checkpoint cannot land; it becomes a <code>Proposal</code> with <code>source = Away</code>.</td></tr>
+      <tr><td>Split brain</td><td>Greg's laptop wakes and lands work after Asya's core took over.</td><td>One Authority with a term; claims with versions; the head moves only by CAS (<code>update-ref new old</code>). A stale checkpoint cannot land; it becomes a <code>Proposal</code> with <code>source = Away</code>.</td></tr>
       <tr><td>Agents contradicting each other</td><td>Two agents rewrite one function in different directions; most 2026 agent merge failures.</td><td>Claims per definition; rebases at every head move, so no lane works on a stale base; notes in the thread that every agent reads (R-T165 channels deliver them mid-turn).</td></tr>
       <tr><td>Secrets in snapshots</td><td>A <code>.env</code> or a pasted token rides into the room store and on to every member.</td><td><code>Room_store.snapshot</code> respects <code>.gitignore</code>, never takes <code>.env*</code>, runs the existing redaction scan and answers <code>Secret_found</code>; GitHub never sees snapshots.</td></tr>
       <tr><td>A phone cannot hold a model call open</td><td>iOS suspends the page; a call dies mid-stream.</td><td>The phone never makes a model call. It answers decisions; calls run on the payer's core, and the phone's push carries a decision id.</td></tr>
@@ -1745,7 +1745,7 @@ git push origin refs/notes/teaide-trace</pre></figure>
         <dt>Files</dt><dd>new <code>core/rooms/{room,audience,decision}.ml(i)</code>; <code>core/collab/relay.ml</code> (door asks <code>Room.seat</code>); <code>core/chat/recall.ml</code> (<code>~reader</code>); <code>core/agents/agents.ml</code> (decisions with addressee); <code>shell/src/</code> people bar, decision card, "Waiting for …".</dd>
         <dt>Protocol</dt><dd><code>room.opened</code>, <code>room.joined</code>, <code>room.widened</code>, <code>room.breakout_started</code>, <code>room.merged</code>, <code>message.addressed</code>; <code>decision.asked.addressee</code>; ids <code>room</code>.</dd>
         <dt>Properties</dt><dd><ul><li>only the addressee's answer folds into <code>Answered</code>; any other is refused;</li><li><code>Audience.view</code>: a reader outside the subset never sees the message, and <code>Recall.kept ~reader</code> never contains it;</li><li>breakout handles ⊆ parent handles for every member (via <code>Handle.derived</code>);</li><li>merging rooms: the fold of the interleaving equals the fold of each, joined.</li></ul></dd>
-        <dt>e2e</dt><dd><code>room-guest.mjs</code>: Asya joins at 390, her message queues on Claude's wheel, Gleb lets it in, a push decision addressed to Gleb shows "Waiting for Gleb" to Asya.</dd>
+        <dt>e2e</dt><dd><code>room-guest.mjs</code>: Asya joins at 390, her message queues on Claude's wheel, Greg lets it in, a push decision addressed to Greg shows "Waiting for Greg" to Asya.</dd>
       </dl></div>
 
     <div class="mcard"><div><h3><span class="n">M3</span>Lanes, claims, checkpoints and the integrator on one core</h3><p class="why">Two agents of one person in parallel: the whole code-sync core without a network. Plus Fork this chat.</p></div>
@@ -1761,7 +1761,7 @@ git push origin refs/notes/teaide-trace</pre></figure>
         <dt>Files</dt><dd>new <code>core/rooms/link.ml(i)</code>; <code>core/rooms/authority.ml</code> (expiry, term + 1); <code>core/rooms/room_store.ml</code> (<code>wanted</code>, packs over the Objects stream); <code>core/devices/pairing.ml</code> (core-to-core pairing); <code>core/collab/room.ml</code> (bridge a document to a peer core); yrs (MIT) through <code>yffi</code> for agent edits into open documents.</dd>
         <dt>Protocol</dt><dd><code>room_at</code> on room events; <code>link.opened</code>, <code>link.closed</code>; <code>proposal.source = away</code>.</dd>
         <dt>Properties</dt><dd><ul><li>two cores that receive the same room events in any order fold to the same Room, Plan and Claim views;</li><li>no two authority holders share a term; an entry with a stale term is refused;</li><li>objects received = objects sent, for random packs;</li><li>a Watch peer is never granted <code>Objects</code>.</li></ul></dd>
-        <dt>e2e</dt><dd><code>two-cores.mjs</code>: two cores on scratch clones over loopback, Asya's checkpoint lands on Gleb's head; kill Gleb's core, Asya's takes term 2; restart Gleb's, his lane becomes a proposal.</dd>
+        <dt>e2e</dt><dd><code>two-cores.mjs</code>: two cores on scratch clones over loopback, Asya's checkpoint lands on Greg's head; kill Greg's core, Asya's takes term 2; restart Greg's, his lane becomes a proposal.</dd>
       </dl></div>
 
     <div class="mcard"><div><h3><span class="n">M5</span>Payer, pool, relay by fatigue, attempts</h3><p class="why">Who pays, said on every turn; Compare needs cost, so attempts land here.</p></div>
@@ -1777,7 +1777,7 @@ git push origin refs/notes/teaide-trace</pre></figure>
         <dt>Files</dt><dd>new <code>core/rooms/{shared_widget,shared_tool,screen}.ml(i)</code>; <code>core/integration/hub.ml</code> (host a peer's server as "<code>&lt;server&gt; (&lt;owner&gt;'s)</code>"); <code>core/widgets/</code> host; <code>core/agents/agents.ml</code> (frames as <code>Llm.Image</code>, capability granted mid-turn); shell widget tray, live tile.</dd>
         <dt>Protocol</dt><dd><code>widget.shared</code>, <code>tool.shared</code>, <code>screen.started</code>, <code>screen.access_asked</code>, <code>screen.access_granted</code>, <code>screen.frame_read</code>.</dd>
         <dt>Properties</dt><dd><ul><li>See never yields a call; Use runs only on the owner's core;</li><li>a changing shared-tool call always produces a decision addressed to the sharer;</li><li>no frame reaches a model the grant did not name; <code>This_time</code> allows exactly one read.</li></ul></dd>
-        <dt>e2e</dt><dd><code>shared-room.mjs</code>: Asya runs Gleb's Tests widget; Claude calls <code>github (Asya's)</code>; Codex reads Gleb's window after "While I'm showing".</dd>
+        <dt>e2e</dt><dd><code>shared-room.mjs</code>: Asya runs Greg's Tests widget; Claude calls <code>github (Asya's)</code>; Codex reads Greg's window after "While I'm showing".</dd>
       </dl></div>
 
     <div class="mcard"><div><h3><span class="n">M7</span>iroh and the cloud node</h3><p class="why">Across the internet without Tailscale; the room continues with every lid closed.</p></div>

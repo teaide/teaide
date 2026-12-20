@@ -24,7 +24,7 @@
   --c-sentry: #08bdba;   /* teal 40 */
   --c-posts: #ff7eb6;    /* magenta 40 */
   --c-slack: #be95ff;    /* purple 40 */
-  --c-gleb: #ff832b;     /* orange 40 */
+  --c-greg: #ff832b;     /* orange 40 */
   --c-mira: #78a9ff;     /* blue 40 */
   --sp-01: 2px; --sp-02: 4px; --sp-03: 8px; --sp-04: 12px; --sp-05: 16px;
   --sp-06: 24px; --sp-07: 32px; --sp-08: 40px; --sp-09: 48px; --sp-10: 64px;
@@ -76,9 +76,9 @@ svg.i20 { width: 20px; height: 20px; }
 .av .badge { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--background); }
 .av .badge svg { width: 14px; height: 14px; }
 .plan { background: var(--c-plan); } .sentry { background: var(--c-sentry); } .posts { background: var(--c-posts); }
-.slack { background: var(--c-slack); } .gleb { background: var(--c-gleb); } .mira { background: var(--c-mira); }
+.slack { background: var(--c-slack); } .greg { background: var(--c-greg); } .mira { background: var(--c-mira); }
 .t-plan { color: var(--c-plan); } .t-sentry { color: var(--c-sentry); } .t-posts { color: var(--c-posts); }
-.t-slack { color: var(--c-slack); } .t-gleb { color: var(--c-gleb); } .t-mira { color: var(--c-mira); }
+.t-slack { color: var(--c-slack); } .t-greg { color: var(--c-greg); } .t-mira { color: var(--c-mira); }
 
 /* meter */
 .meter { height: 4px; background: var(--layer-02); position: relative; }

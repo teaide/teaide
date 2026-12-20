@@ -16,16 +16,16 @@ In git, authorship is whatever the local config and environment say, not whoever
    - We keep our `TeaIDE-Agent` and `TeaIDE-For` trailers (collaboration.md) and add `Assisted-by` in the common form, so other tools read it.
 3. **Signatures.**
    - Git signs commits with SSH keys (`gpg.format ssh`), and an `allowed_signers` file maps each person's email to their public key, so one repository verifies several people.
-   - **Asya's key never leaves her device.** The owner's TeaIDE builds the commit object and sends its bytes over the room's encrypted channel. Asya's TeaIDE signs them with her key and returns the signature, and the commit lands on Gleb's disk signed by Asya.
+   - **Asya's key never leaves her device.** The owner's TeaIDE builds the commit object and sends its bytes over the room's encrypted channel. Asya's TeaIDE signs them with her key and returns the signature, and the commit lands on Greg's disk signed by Asya.
    - This uses git's own format and verification, with a remote signer. We have not seen it done elsewhere.
-   - Gleb's own commits are signed by his TeaIDE locally.
+   - Greg's own commits are signed by his TeaIDE locally.
 
-**Decision (decided 2026-12-13): a commit by Asya's agent is Asya's, even though it is made on Gleb's computer.**
+**Decision (decided 2026-12-13): a commit by Asya's agent is Asya's, even though it is made on Greg's computer.**
 - **Author: Asya.** The work is for her and done by her agent.
 - **Committer: Asya,** because she signs. Check whether GitHub's "Verified" needs the signing key to belong to the committer.
-- **Signature: Asya's key, signed remotely.** It never leaves her device, so Gleb cannot forge her commits.
+- **Signature: Asya's key, signed remotely.** It never leaves her device, so Greg cannot forge her commits.
 - **Trailers record where and how:** `TeaIDE-Host: <owner's machine>`, `Assisted-by: codex/<model>`, `TeaIDE-Agent`, `TeaIDE-For`.
-- **Gleb's part:** his lane holds his commits, and the push to his remote stays his decision ("main as Gleb's decision", board L).
+- **Greg's part:** his lane holds his commits, and the push to his remote stays his decision ("main as Greg's decision", board L).
 
 Attribution is a room setting, because owners differ: trailers on or off, and signatures required or optional. TeaIDE's own repository, for example, takes commits with one author and no AI trailers.
 

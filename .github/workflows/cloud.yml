@@ -4,7 +4,10 @@
 # unit restarted, and /sign-in/providers answering. By hand, and after a published release. Without the secrets
 # CLOUD_HOST and CLOUD_SSH_KEY it skips cleanly. A push that changes the server's machinery only checks it: the server
 # and the site are built (with a throwaway key), nothing is deployed. The sign-in config.json never passes through
-# here: the operator places it on the host by hand (step 4), and `puppet apply` stops while it is missing.
+# here: the operator places it on the host by hand (step 4), and `puppet apply` stops while it is missing. The variable
+# CLOUD_TELEMETRY=otlp renders the site with --telemetry, so the server exports OTLP with the settings in
+# /etc/teaide-cloud/telemetry.env, placed by hand the same way (docs/observability.md, "On the host"); unset, it records
+# nothing. A variable, not an input, so a deploy after a release keeps it.
 name: Cloud deploy
 
 on:
@@ -185,6 +188,7 @@ jobs:
           CLOUD_SSH_KEY: ${{ secrets.CLOUD_SSH_KEY }}
           CLOUD_OPERATOR_KEYS: ${{ vars.CLOUD_OPERATOR_KEYS }}
           CERTIFICATES: ${{ inputs.certificates || 'acme' }}
+          TELEMETRY: ${{ vars.CLOUD_TELEMETRY || 'off' }}
         working-directory: infra/cloud
         run: |
           umask 077
@@ -203,11 +207,18 @@ jobs:
               ;;
           esac
           opam exec --switch="$PUPPETX_OPAM_SWITCH" -- dune build --root . ./site.exe
+          set -- out --operator-key "$RUNNER_TEMP/operators.pub"
           case "$CERTIFICATES" in
-            acme) ./_build/default/site.exe out --operator-key "$RUNNER_TEMP/operators.pub" ;;
-            internal) ./_build/default/site.exe out --operator-key "$RUNNER_TEMP/operators.pub" --internal-ca ;;
+            acme) ;;
+            internal) set -- "$@" --internal-ca ;;
             *) echo "::error::certificates is acme or internal, not $CERTIFICATES"; exit 1 ;;
           esac
+          case "$TELEMETRY" in
+            off) ;;
+            otlp) set -- "$@" --telemetry; echo "Telemetry: the server exports OTLP with /etc/teaide-cloud/telemetry.env." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "::error::the variable CLOUD_TELEMETRY is otlp or unset, not $TELEMETRY"; exit 1 ;;
+          esac
+          ./_build/default/site.exe "$@"
 
       - name: Keep the site on the self-hosted runner's disk
         if: runner.environment == 'self-hosted'

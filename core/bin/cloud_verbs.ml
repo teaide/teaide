@@ -150,10 +150,59 @@ let run ~config = function
                 (Cloud_wire.Name.to_string forwarding.peer.device.name) forwarding.port;
               fst (Lwt.wait ()))
 
-let serve account ~config ~origin =
+let phones pairing (started : Listener.started) =
+  Cloud.Phone.Host
+    {
+      asked =
+        (fun ~name ->
+          Result.map_error
+            (function `Name _ -> Cloud.Phone.Name | `Too_soon -> Busy | `Pairing (Devices.Pairing.Unwritable _) -> Unpaired)
+            (Result.map (fun _ -> ()) (Devices.Pairing.ask pairing ~base:Release.app_origin ~name)));
+      codes = (fun () -> List.map (fun (offer : Devices.Registry.Offer.t) -> String.concat "" (String.split_on_char '-' (Devices.Pairing_code.to_string offer.code))) (Devices.Pairing.waiting pairing));
+      missed =
+        (fun () ->
+          match Devices.Pairing.missed pairing with
+          | Error (`Registry Devices.Registry.Locked) -> Cloud.Phone.Locked
+          | Ok () | Error (`Registry _ | `Pairing _) -> Code);
+      pair =
+        (fun ~code ~name ~peer ->
+          let bond credential =
+            {
+              Devices.Registry.peer = Cloud_wire.Device.Id.to_string peer.id;
+              box = Cloud_wire.Decode.base64url (Cloud_wire.Public_key.Box.to_octets peer.box);
+              key = Cloud_wire.Decode.base64url (Cloud_seal.Channel.Proof.key (Devices.Credential.to_string credential));
+            }
+          in
+          match started.redeem ~bond ~code ~name with
+          | Ok (device, credential) ->
+              let (Protocol.Device_id id) = device.id in
+              Ok { Cloud.Phone.device = id; name = Collab.Person.Name.to_string device.name; credential = Devices.Credential.to_string credential }
+          | Error `Unpaired -> Error Cloud.Phone.Unpaired
+          | Error (`Refused (`Registry Devices.Registry.Code_used)) -> Error Used
+          | Error (`Refused (`Registry (Devices.Registry.Code_expired | Device_unknown _))) -> Error Expired
+          | Error (`Refused (`Registry Devices.Registry.Locked)) -> Error Locked
+          | Error (`Refused (`Registry Devices.Registry.Code_unknown)) -> Error Code
+          | Error (`Refused (`Name _)) -> Error Name
+          | Error (`Refused (`Pairing _)) -> Error Unpaired);
+      proven =
+        (fun id ->
+          Option.bind (Devices.Pairing.bonded pairing (Protocol.Device_id id)) (fun (device, (bond : Devices.Registry.bond)) ->
+              match
+                ( Cloud_wire.Device.Id.of_string bond.peer,
+                  Option.bind (Result.to_option (Cloud_wire.Decode.of_base64url bond.box)) Cloud_wire.Public_key.Box.of_octets,
+                  Option.bind (Result.to_option (Cloud_wire.Decode.of_base64url bond.key)) Cloud_seal.Channel.Proof.kept )
+              with
+              | Some phone, Some box, Some key -> Some (device, { Cloud.Phone.phone; box; key })
+              | _ -> None));
+      serve = started.relayed;
+      version = Node.Release.version;
+      origin = Option.value (Sys.getenv_opt "TEAIDE_APP_ORIGIN") ~default:Release.app_origin;
+    }
+
+let serve account ~config ~origin ~phones =
   Result.iter_error (fun (`Credentials failure) -> said ("cloud: " ^ Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure))) (Cloud.Credentials.read ~config);
   match Cloud_wire.Origin.of_string origin with
-  | Some (Plain _ as core) -> Cloud.Account.serve account ~core ~say:said
+  | Some (Plain _ as core) -> Cloud.Account.serve account ~core ~phones ~say:said
   | Some (Secure _) | None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http on this machine or its network; the cloud link stays off")
 
 let served account =

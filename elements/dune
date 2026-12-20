@@ -1,7 +1,7 @@
 (melange.emit
  (target out)
  (alias elements)
- (modules document_save host x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy x_paged x_preview x_terminal x_files x_naming x_split x_review collab_watchers collab_comments)
+ (modules document_save host phone_seal phone_release phone x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy x_paged x_preview x_terminal x_files x_naming x_split x_review collab_watchers collab_comments)
  (libraries geometry)
  (preprocess
   (pps melange.ppx))
@@ -9,3 +9,12 @@
   (es6 mjs)))
 
 (data_only_dirs js)
+
+; The release this shell is, which a Mac reached through the cloud compares with its own (docs/cloud.md).
+
+(rule
+ (target phone_release.ml)
+ (action
+  (with-stdout-to
+   %{target}
+   (echo "let version = \"%{read-lines:../VERSION}\"\n"))))

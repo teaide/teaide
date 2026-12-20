@@ -45,7 +45,7 @@ TeaIDE publishes:
 **`app.json`.** An app is a folder with an `app.json`; a folder without one is a plain widget, and its manifest is still derived from its imports as before. `core/apps/app.ml` parses it at the boundary into `Apps.App.t` (strict: an unknown field, a repeated name or a misshaped value is refused with the field named) and prints it back the same:
 
 ```json
-{ "name": "star-field", "title": "Star field", "version": "0.1.0", "author": "gleb",
+{ "name": "star-field", "title": "Star field", "version": "0.1.0", "author": "greg",
   "kinds": [ "canvas" ],
   "rights": { "modules": { "listen": "reads", "jira": "acts" }, "calls": [ "teaide.open_file" ],
               "files": "none", "commands": "none", "network": "none" },
@@ -197,7 +197,7 @@ A built-in app has no private API: whatever it does, a widget can do with the sa
   - `revoke : String -> Task Problem ()`.
   - Roles are a closed variant: `Watch | Comment | Drive | RunAndApprove`, which is guest, member, builder and approver on the roster.
   - Scope is `ThisProject | ThisChat String`.
-  - Problems are typed: `NotAllowed`, `AboveYourRole`, `UnknownChat`, `NameEmpty`, `NameTooLong`, `NameNotText`, `UnknownInvite`, `NobodyPressed`, `Declined`, `NotGranted`, `Failed String`.
+  - Problems are typed: `NotAllowed`, `AboveYourRole`, `UnknownChat`, `NameEmpty`, `NameTooLong`, `NameNotText`, `UnknownInvite`, `Unreachable` (no address another computer reaches, so no link: never a loopback one), `NobodyPressed`, `Declined`, `NotGranted`, `Failed String`.
 - **`Phone`** (`core/widgets/lib/Phone.elm`):
   - `paired : (List Device -> msg) -> Sub msg`.
   - `pair : Task Problem Pairing`: the code, a QR data URI, the link, its lifetime in seconds, and its reach, `SameWifi | Tailscale | NotReachable`.

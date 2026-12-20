@@ -1,6 +1,6 @@
 cask "teaide" do
-  version "0.1.0"
-  sha256 "7c7b9a8d5ddfb4cdc2f365d5e2f80158d65bce6cc49001490190b0e24f328fd9"
+  version "0.1.1"
+  sha256 "98769212fba20633ac1fe158acb58ad9f69a9ad0b2ac8c1c4f1643ff2ef15e2b"
 
   url "https://teaide.dev/download/#{version}/TeaIDE-#{version}.dmg"
   name "TeaIDE"

@@ -32,8 +32,10 @@ const build = resolve(process.argv[2] ?? "../../_build/default");
 const shots = process.argv[3];
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-brought-")));
 const core = join(build, "core/bin/main.exe");
+const tailnet = "https://teaide-e2e.invalid";
 const home = (who) => ({
   ...process.env,
+  TEAIDE_ORIGIN: tailnet,
   TEAIDE_HOME: join(scratch, who, "state"),
   TEAIDE_CONFIG: join(scratch, who, "config"),
   XDG_CONFIG_HOME: join(scratch, who, "xdg"),
@@ -225,7 +227,7 @@ try {
   check("the link keeps the secrets check under it", (await secretsLine.innerText().catch(() => "")).includes("Asya sees [redacted]."));
   await shoot(owner, "e2e-brought-secrets-link-1440");
   await narrow(owner, "e2e-brought-secrets-link", secretsLine);
-  const link = await owner.locator(".hs-link-text").inputValue();
+  const link = (await owner.locator(".hs-link-text").inputValue()).replace(tailnet, url.origin);
   await owner.locator(".hs-sheet-blocks .hs-sheet-close").first().click().catch(() => owner.keyboard.press("Escape"));
 
   const heard = [];

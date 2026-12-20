@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · TeaIDE</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="stylesheet" href="/fonts.css">
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#0b0b0b;color:#f4f4f4;font:16px/26px 'IBM Plex Sans',system-ui,-apple-system,sans-serif}
+main{max-width:680px;margin:0 auto;padding:64px 24px 96px}
+a{color:#78a9ff}
+h1{font-size:36px;line-height:44px;font-weight:600;margin:0 0 8px}
+h2{font-size:20px;line-height:28px;font-weight:600;margin:40px 0 8px}
+p,li{color:#c6c6c6}
+.date{color:#a8a8a8;font-size:14px;margin:0 0 32px}
+.home{display:inline-block;margin-bottom:40px;color:#c6c6c6;text-decoration:none}
+</style>
+</head>
+<body>
+<main>
+<a class="home" href="/">← TeaIDE</a>
+<h1>Privacy</h1>
+<p class="date">Last updated 20 December 2026</p>
+
+<h2>Your code stays on your machine</h2>
+<p>TeaIDE runs on your computer. Your repositories, files and chats never pass through our servers. When an agent works, your code goes only to the model provider you chose (for example Anthropic or OpenAI), under your own account with them.</p>
+
+<h2>Signing in</h2>
+<p>You can use TeaIDE without signing in. If you sign in (with GitHub, Google or your company's SSO), the provider shares your name, email and picture with us. Our cloud keeps only:</p>
+<ul>
+<li>your name, as the provider gives it;</li>
+<li>the provider's id for you, so it recognises you next time;</li>
+<li>your devices: the name you give each one, whether it is a phone or a computer, and its public keys.</li>
+</ul>
+<p>We do not store your email address or your picture. Sessions are stored only as one-way hashes.</p>
+
+<h2>Your phone and your Mac</h2>
+<p>When your phone reaches your Mac through our cloud, everything between them is encrypted end to end. Our relay passes the bytes on and cannot read them.</p>
+
+<h2>Technical logs</h2>
+<p>Our cloud records technical traces and counts (which routes were called, errors, how long they took, opaque account and device ids) to keep it running. They never contain names, emails, codes, keys or anything you send between your devices. We use Grafana Cloud to store them.</p>
+
+<h2>This website</h2>
+<p>teaide.dev uses no cookies, no analytics and no trackers.</p>
+
+<h2>Deleting your data</h2>
+<p>You can remove any device from TeaIDE at any time. To delete your account, write to <a href="mailto:team@teaide.dev">team@teaide.dev</a> and we will remove it and everything tied to it.</p>
+
+<h2>Contact</h2>
+<p><a href="mailto:team@teaide.dev">team@teaide.dev</a></p>
+</main>
+</body>
+</html>

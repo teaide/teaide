@@ -66,6 +66,7 @@ type workspace = {
   invites : unit -> invited list;  (** The invite links that still admit. *)
   secrets : Team.Invite.Scope.t -> Protocol.secret_found list;  (** What an invite with this scope would let its guest reach. *)
   paired : unit -> paired list;  (** The devices paired now. *)
+  asks : unit -> Protocol.phone_ask list;  (** The phones that asked through the cloud, with their live codes. *)
   account : unit -> account;  (** This computer's standing with the cloud. *)
   enrolled : unit -> enrolled list;  (** The account's devices as last read. *)
   owner : unit -> string;  (** The owner's name as people see it: the account's when signed in, else the system's, capitalised. *)

@@ -73,6 +73,8 @@ module Profile = struct
                    Path.to_string config_path;
                    "--base-url";
                    Release.cloud_origin;
+                   "--app-origin";
+                   Release.app_origin;
                 ]
                 @ otlp_flag)
               ~writable:[ data ] ~subscribe:subscribed;

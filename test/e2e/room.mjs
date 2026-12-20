@@ -22,8 +22,10 @@ const build = resolve(process.argv[2] ?? "../../_build/default");
 const shots = process.argv[3];
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-room-")));
 const core = join(build, "core/bin/main.exe");
+const tailnet = "https://teaide-e2e.invalid";
 const env = {
   ...process.env,
+  TEAIDE_ORIGIN: tailnet,
   TEAIDE_HOME: join(scratch, "state"),
   TEAIDE_CONFIG: join(scratch, "config"),
   XDG_CONFIG_HOME: join(scratch, "xdg"),
@@ -215,7 +217,7 @@ try {
   await owner.locator(".hs-sheet-blocks .hs-entry-input").fill("Asya");
   await sheet.locator('[data-press="Create link"]').click();
   check("the owner invites Asya to this chat", await allowIfAsked(async () => (await owner.locator(".hs-link-text").count()) > 0));
-  const link = await owner.locator(".hs-link-text").inputValue();
+  const link = (await owner.locator(".hs-link-text").inputValue()).replace(tailnet, url.origin);
   await owner.locator(".hs-sheet-blocks .hs-sheet-close").first().click().catch(() => owner.keyboard.press("Escape"));
   const asya = await page("asya");
   await asya.goto(`${link}&workspace=home`);

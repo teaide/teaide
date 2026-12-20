@@ -10,29 +10,34 @@ type standing = Paired of Device.t | Revoked of Protocol.device_id
 type paired = { device : Device.t; credential : Credential.t; pairing : string }
 
 type fate = Waiting | Redeemed | Withdrawn
+type bond = { peer : string; box : string; key : string }
 
 type state = {
   offers : (Offer.t * fate) list;
-  missed : int;
+  missed : float list;
   minted : int;
   issued : int;
   ledger : (standing * Credential.fingerprint) list;
+  bonds : (Protocol.device_id * bond) list;
 }
 
 type t = {
   random : int -> string;
   mutable offers : (Offer.t * fate) list;
-  mutable missed : int;
+  mutable missed : float list;
   mutable minted : int;
   mutable issued : int;
   mutable ledger : (standing * Credential.fingerprint) list;
+  mutable bonds : (Protocol.device_id * bond) list;
 }
 
 let lifetime = 300.
 let misses = 5
-let create ~random ~issued ~ledger = { random; offers = []; missed = 0; minted = 0; issued; ledger }
-let state (t : t) : state = { offers = t.offers; missed = t.missed; minted = t.minted; issued = t.issued; ledger = t.ledger }
-let restore ~random (state : state) : t = { random; offers = state.offers; missed = state.missed; minted = state.minted; issued = state.issued; ledger = state.ledger }
+let create ~random ~issued ~ledger = { random; offers = []; missed = []; minted = 0; issued; ledger; bonds = [] }
+let state (t : t) : state = { offers = t.offers; missed = t.missed; minted = t.minted; issued = t.issued; ledger = t.ledger; bonds = t.bonds }
+
+let restore ~random (state : state) : t =
+  { random; offers = state.offers; missed = state.missed; minted = state.minted; issued = state.issued; ledger = state.ledger; bonds = state.bonds }
 
 let offer t ~now ~replaces =
   t.minted <- t.minted + 1;
@@ -46,10 +51,31 @@ let offer t ~now ~replaces =
            | Waiting when Option.equal String.equal (Some known.pairing) replaces -> Some (known, Withdrawn)
            | fate -> Some (known, fate))
          t.offers;
-  t.missed <- 0;
   fresh
 
-let redeem t ~now ~master ~code ~name =
+let miss t ~now =
+  let live = List.exists (fun ((known : Offer.t), fate) -> fate = Waiting && known.expires >= now) t.offers in
+  let recent = List.filter (fun at -> at > now -. lifetime) t.missed in
+  t.missed <- (if live then now :: recent else recent);
+  if live && List.length t.missed >= misses then begin
+    t.offers <- List.map (fun (known, fate) -> (known, match fate with Waiting -> Withdrawn | other -> other)) t.offers;
+    t.missed <- [];
+    Error (`Registry Locked)
+  end
+  else Error (`Registry Code_unknown)
+
+let withdraw t pairing =
+  t.offers <- List.map (fun ((known : Offer.t), fate) -> (known, match fate with Waiting when String.equal known.pairing pairing -> Withdrawn | other -> other)) t.offers
+
+let waiting t ~now = List.filter_map (fun ((known : Offer.t), fate) -> match fate with Waiting when known.expires >= now -> Some known | Waiting | Redeemed | Withdrawn -> None) t.offers
+
+let bonded t id =
+  List.find_map
+    (fun (standing, _) ->
+      match standing with Paired device when device.Device.id = id -> Option.map (fun bond -> (device, bond)) (List.assoc_opt id t.bonds) | Paired _ | Revoked _ -> None)
+    t.ledger
+
+let redeem ?bond t ~now ~master ~code ~name =
   let found =
     Result.fold ~error:(fun (`Pairing_code Pairing_code.Malformed) -> None)
       ~ok:(fun presented ->
@@ -58,16 +84,7 @@ let redeem t ~now ~master ~code ~name =
           t.offers)
       (Pairing_code.parse code)
   in
-  let missed () =
-    t.missed <- t.missed + 1;
-    let live = List.exists (fun ((known : Offer.t), fate) -> fate = Waiting && known.expires >= now) t.offers in
-    if t.missed >= misses && live then begin
-      t.offers <- List.map (fun (known, fate) -> (known, match fate with Waiting -> Withdrawn | other -> other)) t.offers;
-      t.missed <- 0;
-      Error (`Registry Locked)
-    end
-    else Error (`Registry Code_unknown)
-  in
+  let missed () = miss t ~now in
   match found with
   | None -> missed ()
   | Some (_, Redeemed) -> Error (`Registry Code_used)
@@ -78,8 +95,9 @@ let redeem t ~now ~master ~code ~name =
       let device = Device.make ~id:(Protocol.Device_id (Printf.sprintf "d%d" t.issued)) ~name in
       let credential = Credential.mint ~random:t.random ~master in
       t.offers <- List.map (fun ((offer : Offer.t), fate) -> (offer, if offer.pairing = known.pairing then Redeemed else fate)) t.offers;
-      t.missed <- 0;
+      t.missed <- [];
       t.ledger <- (Paired device, Credential.fingerprint credential) :: t.ledger;
+      Option.iter (fun bond -> t.bonds <- (device.id, bond credential) :: t.bonds) bond;
       Ok { device; credential; pairing = known.pairing }
 
 let holder t presented =

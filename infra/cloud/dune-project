@@ -1,3 +1,7 @@
 (lang dune 3.20)
 
-(name teaide_infra_cloud)
+; Named for the package Release's library belongs to in the teaide build (release/dune), so it builds here alone too.
+(name teaide)
+
+(package
+ (name teaide))

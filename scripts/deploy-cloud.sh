@@ -8,16 +8,17 @@
 #
 #   SSH_CONFIG  an SSH config with a Host `cloud` that logs in without a prompt
 #   SERVER      the server binary for the host's processor (scripts/package-cloud.sh)
-#   SITE        the rendered puppetx site (infra/cloud: site.exe OUT)
+#   SITE        the rendered puppetx site (infra/cloud: site.exe OUT); rendered with --telemetry, the deploy stops
+#               before it changes anything while the host lacks /etc/teaide-cloud/telemetry.env
 #   LANDING     the landing page for the release's domain (scripts/package-landing.sh OUT), served from /var/www/teaide;
-#               its download/ folder is scripts/publish-download.sh's and stays
+#               its download/ folder is scripts/publish-download.sh's and stays; "" leaves it as it is
 #
 # The host name, origin, port and processor come from release/main.exe as NAME, ORIGIN, PORT and ARCH (amd64|arm64).
 # The single-quoted commands run on the host and expand there.
 # shellcheck disable=SC2016
 set -eu
 fail() { echo "deploy-cloud: $*" >&2; exit 1; }
-[ $# -eq 4 ] || [ $# -eq 5 ] || fail "usage: scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal [LANDING]"
+[ $# -ge 4 ] && [ $# -le 5 ] || fail "usage: scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal [LANDING]"
 config=$1
 server=$2
 site=$3
@@ -43,6 +44,11 @@ case "$(on uname -m)" in
   *) host_arch=other ;;
 esac
 [ "$host_arch" = "$ARCH" ] || fail "the host is $host_arch and this deploys the $ARCH server: set CLOUD_ARCH to the host's processor"
+
+if grep -rqF /etc/teaide-cloud/telemetry.env "$site"; then
+  echo "deploy-cloud: the telemetry settings are on the host"
+  on 'sudo test -s /etc/teaide-cloud/telemetry.env' || fail "the site is rendered with --telemetry and the host has no /etc/teaide-cloud/telemetry.env: place it first (docs/observability.md, \"On the host\"), or deploy without CLOUD_TELEMETRY"
+fi
 
 echo "deploy-cloud: 2. Puppet on the host"
 on 'command -v puppet >/dev/null || { sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q puppet; }'

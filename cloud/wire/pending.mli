@@ -13,6 +13,9 @@ end
 (** How the person asked to sign in. *)
 type way = With of Provider.t | At_work of Email.t
 
+(** Where the browser goes once a sign-in is done: the page that says to return to TeaIDE, or the phone app. *)
+type back = Core | App
+
 (** What the server answers a start. *)
 type started = { code : User_code.t; page : string; poll : Poll.t; left : int  (** Seconds until it expires. *) }
 
@@ -31,6 +34,10 @@ type offer = { providers : Provider.t list; at_work : at_work; local : local }
 val lifetime : float
 val way_to_json : way -> Yojson.Safe.t
 val way_of_json : Yojson.Safe.t -> (way, [> `Cloud_wire of Decode.error ]) result
+
+(** A start's body: the way, and where the browser goes after; [back] is [core] when absent. *)
+val started_way_of_json : Yojson.Safe.t -> (way * back, [> `Cloud_wire of Decode.error ]) result
+val started_way_to_json : way * back -> Yojson.Safe.t
 val started_to_json : started -> Yojson.Safe.t
 val started_of_json : Yojson.Safe.t -> (started, [> `Cloud_wire of Decode.error ]) result
 val poll_to_json : Poll.t -> Yojson.Safe.t

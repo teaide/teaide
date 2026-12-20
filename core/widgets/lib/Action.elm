@@ -57,7 +57,7 @@ type Tiler
     | Even
 
 
-{-| Something the shell can open as a document: a file, a line of a file, the review of a staged diff, the review of the newest change waiting, a widget in a tab of its own, or one of the shell's own places: the agents board, the gallery of every widget as a card, the projects and hosts, the IDE Store.
+{-| Something the shell can open as a document: a file, a line of a file, the review of a staged diff, the review of the newest change waiting, a widget in a tab of its own, or one of the shell's own places: the agents board, the gallery of every widget as a card, the projects and hosts, the IDE Store, and Home's account sheet (Sign in, or Your devices).
 -}
 type Ref
     = File String
@@ -69,4 +69,5 @@ type Ref
     | Gallery
     | Projects
     | Store
+    | Account
     | Thread String

@@ -1989,6 +1989,7 @@ type Problem
     | NameTooLong
     | NameNotText
     | UnknownInvite
+    | Unreachable
     | NobodyPressed
     | Declined
     | NotGranted
@@ -2016,7 +2017,7 @@ revoke : String -> Task Problem ()
 Phones and tablets paired with this computer: `Phone.paired GotDevices` in subscriptions, `Phone.reach GotReach` (how a phone reaches this computer now, and the origin it opens), `Phone.pair` (a code, a QR data URI, a link, its lifetime and its reach: SameWifi, Tailscale or NotReachable), `Phone.revoke id` and `Phone.test id` (a test notification) as tasks. Only the computer's owner pairs, and each one asks. It needs `"devices": "see"` or `"devices": "pair"` in app.json's rights.
 
 ```elm
-module Phone exposing (Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), pair, paired, reach, revoke, test, wifi)
+module Phone exposing (Asked, Asking, Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), asked, asking, decline, declined, pair, paired, reach, revoke, test, wifi)
 
 {-| How a phone reaches this computer.
 -}
@@ -2066,11 +2067,27 @@ type Problem
 
 paired : (List Device -> msg) -> Sub msg
 
+{-| A phone that asked through the cloud to pair, with the live code this computer shows for it: `Phone.asked` follows them; only for widgets let pair phones, and never through MCP. -}
+type alias Asked =
+    { pairing : String, name : String, code : String, expires : Float }
+
+asked : (List Asked -> msg) -> Sub msg
+
+{-| A phone asked through the cloud to pair, as the log tells it: never with its code. -}
+type alias Asking =
+    { pairing : String, name : String, expires : Float }
+
+asking : (List Asking -> msg) -> Sub msg
+
+declined : (List String -> msg) -> Sub msg
+
 reach : (Reachable -> msg) -> Sub msg
 
 pair : Task Problem Pairing
 
 revoke : String -> Task Problem ()
+
+decline : String -> Task Problem ()
 
 test : String -> Task Problem ()
 

@@ -90,20 +90,9 @@ window.addEventListener("hashchange", () => {
 
 // What a phone that still has to pair is told: the name it suggests, whether it came over HTTPS, and the name it had
 // when it was last paired (its Revoked screen names it).
-const unpaired = (extra) => tell(["device", { state: "unpaired", name: deviceName(), secure: location.protocol === "https:", was: localStorage.getItem("teaide-paired-name") ?? "", ...extra }]);
-const deviceName = () => {
-  const agent = navigator.userAgent;
-  if (/iPhone/.test(agent)) return "iPhone";
-  if (/iPad/.test(agent)) return "iPad";
-  if (/Android/.test(agent)) return /Mobile/.test(agent) ? "Android phone" : "Android tablet";
-  if (/Macintosh/.test(agent)) return "Mac";
-  return "Browser";
-};
+const unpaired = (extra) => tell(["device", { state: "unpaired", name: TeaidePhone.device_name(), secure: location.protocol === "https:", was: localStorage.getItem("teaide-paired-name") ?? "", ...extra }]);
+window.addEventListener("teaide-cloud", (event) => tell(["cloud", event.detail]));
 let pushSource = null;
-const bytes = (text) => {
-  const plain = atob(text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "="));
-  return Uint8Array.from(plain, (c) => c.charCodeAt(0));
-};
 const pushBlocker = () => {
   if (!window.isSecureContext || !("serviceWorker" in navigator)) return "insecure";
   if (!("PushManager" in window))
@@ -127,13 +116,13 @@ const pushState = async () => {
   return { push: "on", ...(key.note ? { note: key.note } : {}) };
 };
 const pushKey = async () => {
-  const answer = await fetch(pushSource, { credentials: "same-origin", cache: "no-store" }).catch(() => null);
+  const answer = await TeaidePhone.request(pushSource, { credentials: "same-origin", cache: "no-store" }).catch(() => null);
   if (answer === null) return { reason: "unreachable" };
   const body = await answer.json().catch(() => ({}));
   return answer.ok && typeof body.key === "string" ? body : { reason: body.reason ?? "no-key" };
 };
 const check = async () => {
-  const answer = await fetch("/device", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
+  const answer = await TeaidePhone.request("/device", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
   if (!answer) return tell(["device", { state: "offline" }]);
   const found = await answer.json().catch(() => ({}));
   if (answer.ok && found.device && found.name) {
@@ -311,8 +300,10 @@ app.ports.browser.subscribe(async (order) => {
   } else if (order.action === "command") {
     const editor = document.querySelector(order.selector);
     if (editor !== null) editor.command = { stamp: Date.now(), name: order.name };
+  } else if (order.action === "cloud") {
+    TeaidePhone.act(order);
   } else if (order.action === "pair") {
-    const answer = await fetch("/pair", {
+    const answer = await TeaidePhone.request("/pair", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -334,7 +325,7 @@ app.ports.browser.subscribe(async (order) => {
     const key = await pushKey();
     if (typeof key.key !== "string") return tell(["push", { state: "unsupported", reason: key.reason }]);
     const registration = await navigator.serviceWorker.ready;
-    const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key.key) }).catch(() => null);
+    const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: TeaidePhone.bytes(key.key) }).catch(() => null);
     if (made === null) tell(["push", { state: "unsupported", reason: "subscription" }]);
     else tell(["push", { state: "on", subscription: made.toJSON(), ...(key.note ? { note: key.note } : {}) }]);
   } else if (order.action === "feed") {
@@ -351,7 +342,7 @@ app.ports.browser.subscribe(async (order) => {
 });
 window.addEventListener("teaide-feed-reply", (event) => tell(["frame", { reply: event.detail }]));
 const open = () => {
-  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token ?? "")}`);
+  socket = TeaidePhone.socket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token ?? "")}`);
   socket.onopen = async () => {
     tell("open");
     channel.opened();
@@ -405,3 +396,4 @@ new MutationObserver((records) => {
     if (record.target.id === "start-prompt") document.getElementById(record.target.getAttribute("aria-activedescendant") ?? "")?.scrollIntoView({ block: "nearest" });
 }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-activedescendant"] });
 tell("ready");
+TeaidePhone.start();

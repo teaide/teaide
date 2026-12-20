@@ -98,7 +98,20 @@ type notifier = {
 
 (** [origin] is where the core listens, such as [http://127.0.0.1:52817]; [reach] how a phone reaches it now, and the
     origin it opens. *)
-type started = { url : string; origin : string; reach : unit -> Protocol.reach * string; stopped : unit Lwt.t }
+type started = {
+  url : string;
+  origin : string;
+  reach : unit -> Protocol.reach * string;
+  stopped : unit Lwt.t;
+  relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;  (** Serves one connection from a paired phone through the cloud, already proved. *)
+  redeem :
+    bond:(Devices.Credential.t -> Devices.Registry.bond) ->
+    code:string ->
+    name:string ->
+    ( Devices.Device.t * Devices.Credential.t,
+      [ `Unpaired | `Refused of [ `Registry of Devices.Registry.refusal | `Name of Collab.Person.Name.refusal | `Pairing of Devices.Pairing.error ] ] )
+    result;  (** Pairs a phone that proved a live code through the cloud; [`Unpaired] when this core has no pairing. *)
+}
 
 (** The person's Wi-Fi switch, and who to tell when this core's door opens or shuts. *)
 type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }

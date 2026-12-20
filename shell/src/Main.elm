@@ -12,6 +12,7 @@ import Browser
 import Browser.Dom
 import Browser.Events
 import Chrome
+import Cloud
 import FirstRun
 import Home
 import Rules
@@ -469,7 +470,9 @@ type alias Model =
     , screen : Springboard.Screen
     , showing : Showing
     , session : Phone.Session
+    , cloud : Cloud.Cloud
     , devices : List Devices.Device
+    , asks : List Devices.Ask
     , hosts : Hosts.Model
     , store : Store.Model
     , safety : Safety
@@ -602,6 +605,9 @@ type Msg
     | Tuned Tune
     | Heard Phone.Heard
     | FromPhone Phone.Msg
+    | Clouded Cloud.Heard
+    | FromCloud Cloud.Msg
+    | AsksAged Time.Posix
     | OpenPhones
     | Pair (Maybe String)
     | Revoke Protocol.DeviceId
@@ -1072,7 +1078,9 @@ main =
 
                         else
                             Phone.Linked
+                  , cloud = Cloud.direct
                   , devices = Devices.empty
+                  , asks = []
                   , hosts = Hosts.empty
                   , store = Store.empty
                   , safety =
@@ -1149,6 +1157,12 @@ update msg model =
                     _ ->
                         Cmd.none
                 , send (Arrange.attach { device = model.viewer, form = model.form })
+                , case model.admission of
+                    Seated ->
+                        send (DeviceAsks {})
+
+                    _ ->
+                        Cmd.none
                 , Cmd.batch (List.map (send << toBrowser model) (Tuple.second (Browsing.resumed model.browsing)))
                    ]
                 )
@@ -1967,6 +1981,15 @@ update msg model =
                         Protocol.MicrophoneCall _ ->
                             Cmd.none
 
+                Protocol.DeviceAsked _ ->
+                    send (DeviceAsks {})
+
+                Protocol.DeviceDeclined _ ->
+                    send (DeviceAsks {})
+
+                Protocol.DevicePaired _ ->
+                    send (DeviceAsks {})
+
                 Protocol.MountOnline _ ->
                     Cmd.batch (List.map send Hosts.refreshed)
 
@@ -2530,6 +2553,9 @@ update msg model =
                     Cmd.none
             )
 
+        FromSocket (Received (Replied (PairingAsks found))) ->
+            ( { model | asks = found.asks }, Cmd.none )
+
         FromSocket (Received (Replied (PairingMinted minted))) ->
             case model.overlay of
                 Phones _ ->
@@ -2995,6 +3021,19 @@ update msg model =
 
         Heard Phone.Offline ->
             ( model, browser (Phone.connect Phone.CheckAgain) )
+
+        Clouded told ->
+            ( { model | cloud = Cloud.hear told model.cloud }, Cmd.none )
+
+        FromCloud message ->
+            let
+                ( next, order ) =
+                    Cloud.update message model.cloud
+            in
+            ( { model | cloud = next }, Maybe.withDefault Cmd.none (Maybe.map browser order) )
+
+        AsksAged posix ->
+            ( { model | asks = Devices.live (toFloat (Time.posixToMillis posix) / 1000) model.asks }, Cmd.none )
 
         Heard (Phone.PairLink code) ->
             case model.session of
@@ -5167,6 +5206,12 @@ acted act model =
                 Widget.StoreRef ->
                     storeShown (Store.opened Store.Browse model.store) model
 
+                Widget.AccountRef ->
+                    List.foldl
+                        (\event ( before, commands ) -> Tuple.mapSecond (\command -> Cmd.batch [ commands, command ]) (startEvent event before))
+                        ( model, Cmd.none )
+                        [ Start.Shared Start.Unshared, Start.WentHome, Start.Accounted Start.Unfolded ]
+
                 Widget.ThreadRef thread ->
                     update (FromThreads (Threads.Opened thread)) model
 
@@ -6706,6 +6751,29 @@ packView model toasting =
                                                             (walkOf model)
                                                 in
                                                 { back = stepTo Earlier, forward = stepTo Later }
+                                            , pairing =
+                                                Maybe.map
+                                                    (\ask ->
+                                                        { key = ask.pairing
+                                                        , about = "▲ Waiting for you"
+                                                        , from = " · Your devices"
+                                                        , question = "“" ++ ask.name ++ "” asks to reach this Mac"
+                                                        , said = "It is signed in as you and came through TeaIDE’s cloud. If it’s your phone, type this code on it:"
+                                                        , code = ask.code
+                                                        , lasting = { before = "Works once, for ", clock = Ui.Os.Running (round (ask.expires * 1000)), after = ". The cloud can’t let a phone in without it." }
+                                                        , presses =
+                                                            [ { weight = Ui.Os.Plain, label = "Not mine", onPress = Commanded (DeviceDecline { pairing = ask.pairing }) }
+                                                            , { weight = Ui.Os.Light, label = "Make a new code", onPress = Commanded (DevicePair { replaces = Just ask.pairing }) }
+                                                            ]
+                                                        }
+                                                    )
+                                                    (case model.session of
+                                                        Phone.Linked ->
+                                                            List.head model.asks
+
+                                                        _ ->
+                                                            Nothing
+                                                    )
                                             , nudge =
                                                 let
                                                     asked said =
@@ -7924,6 +7992,9 @@ problemText owner problem =
         Protocol.InviteChatUnknown _ ->
             "That chat is gone. Open a chat and press Share again."
 
+        Protocol.InviteUnreachable ->
+            "No other computer reaches this one yet, so no link was made."
+
         Protocol.OutsideChat p ->
             case p.beyond of
                 Protocol.BeyondOtherChat ->
@@ -8353,7 +8424,7 @@ subscriptions model =
                     )
 
         socket value =
-            case Decode.decodeValue (Decode.oneOf [ heard, Decode.map Heard Phone.heard ]) value of
+            case Decode.decodeValue (Decode.oneOf [ heard, Decode.map Heard Phone.heard, Decode.map Clouded Cloud.heard ]) value of
                 Ok msg ->
                     msg
 
@@ -8391,6 +8462,13 @@ subscriptions model =
 
                     _ :: _ ->
                         Time.every 4000 Ticked
+               )
+            :: (case model.asks of
+                    [] ->
+                        Sub.none
+
+                    _ :: _ ->
+                        Time.every 1000 AsksAged
                )
             :: (case model.room of
                     InLauncher ->
@@ -8796,7 +8874,12 @@ view model =
                 )
 
         _ ->
-            workbench model
+            case Cloud.view FromCloud model.cloud of
+                Just page ->
+                    page
+
+                Nothing ->
+                    workbench model
 
 
 workbench : Model -> Html Msg

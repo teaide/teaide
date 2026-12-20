@@ -306,8 +306,8 @@ never before. Every package names its maintainer as `TeaIDE team <noreply@teaide
 - **The formula on Linux** installs the tree into `libexec` and adds Homebrew's `libev` and `curl` to the programs'
   rpath with patchelf, since Homebrew's libraries are not on the system's search path. The system's glibc must be
   2.38 or later.
-- **The licence field.** The `.rpm` and the AUR package say `LicenseRef-TeaIDE`, a licence of our own not named yet;
-  the Homebrew files say none. Change it in `scripts/package-linux.sh` and the PKGBUILD when the licence is chosen.
+- **The licence field.** TeaIDE is under the Functional Source License 1.1 with Apache 2.0 as the future licence
+  (`LICENSE.md`, SPDX `FSL-1.1-ALv2`); the `.rpm`, the AUR package, the formula and `dune-project` say so.
 - **Nix.** A flake (or an overlay, or nixpkgs itself) would fetch the tarball per system with `fetchurl` and the
   sha256 from `SHA256SUMS`, unpack it into `$out/opt/teaide` with a `$out/bin/teaide` link, and run `autoPatchelfHook`
   with `libev`, `curl` and `stdenv.cc.cc.lib` as `buildInputs`, so the loader and rpath point into the store (glibc
@@ -379,6 +379,34 @@ It logs in as `scripts/cloud-sign-in.sh` does (`ubuntu@84.12.19.186`, `~/.ssh/te
 stable names and the checksums follow what is there. `scripts/deploy-cloud.sh` replaces the landing with
 `rsync --delete` but leaves `download/` alone.
 
+### The phone app
+
+`https://app.teaide.dev` (`Release.app_origin`), the shell a phone opens to reach its Mac through the cloud
+(`docs/cloud.md`), is served by Cloudflare Pages, the project `teaide-app` of the account
+`<CLOUDFLARE_ACCOUNT_ID>`, apart from the cloud host. To publish it from a checkout, with the switch and
+`$DARTEA` set as for any build (`docs/dev.md`):
+
+```
+scripts/publish-app.sh [OUT]
+```
+
+It builds (`dune build @default`, `npm ci` and `npm run kit` in `shell/`, `dune build @default` again), packages
+`_build/default/shell/www` with `scripts/package-app.sh` (the cloud's origin and the content security policy stamped
+into `index.html`, the same policy and the other headers in `_headers`), deploys the folder to the project's production
+branch `main` with `npx --yes wrangler@4 pages deploy`, and makes the project and its custom domain through the Pages
+API when either is missing. The API token is read from the keychain (account `teaide`, service `cloudflare-pages`;
+Cloudflare Pages Edit, and Zone DNS Edit for `teaide.dev`) into the environment of wrangler and the standard input of
+curl, never printed or written. Store it once with `security add-generic-password -a teaide -s cloudflare-pages -w`.
+
+The DNS record is set once, in the zone `teaide.dev`: `app` is a proxied CNAME to `teaide-app.pages.dev`. Pages shows
+the domain active once it sees that record. Check a publish with `curl -sI https://app.teaide.dev/`: the answer
+carries `content-security-policy: … script-src 'self'; connect-src 'self' https://cloud.teaide.dev
+wss://cloud.teaide.dev; … frame-ancestors 'none'`. Each deploy also has its own address,
+`https://<id>.teaide-app.pages.dev`, which wrangler prints.
+
+The zone's Browser Cache TTL (4 hours by default) overrides the `max-age=0` of the scripts on the custom domain, so
+until it is set to respect existing headers a phone may keep an older script for up to 4 hours after a publish.
+
 ## CI and releases
 
 GitHub Actions run three workflows in `.github/workflows/`. Every job sets itself up through
@@ -429,6 +457,7 @@ Secrets and variables (Settings, Secrets and variables, Actions); none is needed
 | `CLOUD_OPERATOR_KEYS` | variable | the operator's own SSH public keys, one per line. The site makes `ubuntu`'s `authorized_keys` exactly these and CI's key, so the deploy refuses to run without it |
 | `CLOUD_ARCH` | variable | the host's processor, `amd64` or `arm64` (`arm64` when unset): the server is built on that runner, and the deploy stops when the host's `uname -m` disagrees |
 | `CLOUD_RUNNER` | variable | the label of a self-hosted runner that runs every job of the deploy instead of GitHub's machines (`infra/runner`); its processor must be `CLOUD_ARCH`'s, since the server is built there |
+| `CLOUD_TELEMETRY` | variable | `otlp`: the site is rendered with `--telemetry`, so the server exports OTLP with the settings in `/etc/teaide-cloud/telemetry.env`, placed by hand; the deploy stops before changing anything while the host lacks it (docs/observability.md, "On the host"). Unset, the server records nothing |
 | `CLOUD_KNOWN_HOSTS` | variable | the host's `known_hosts` lines (`ssh-keyscan`, checked by hand); without it the host key is taken on first sight, with a warning |
 | `APPLE_DEVELOPER_ID_P12_BASE64`, `APPLE_DEVELOPER_ID_P12_PASSWORD`, `APPLE_SIGN_IDENTITY` | secrets | a Developer ID Application certificate (base64 of the `.p12`), its password and its name (`Developer ID Application: … (TEAMID)`): the app is signed with it and the hardened runtime instead of ad hoc (`TEAIDE_SIGN_IDENTITY` in `scripts/package-mac.sh`) |
 | `APPLE_NOTARY_KEY_P8_BASE64`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID` | secrets | an App Store Connect API key for `notarytool`: the disk image is notarised and stapled, and the zip remade from the stapled app |

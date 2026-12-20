@@ -7,7 +7,7 @@ type oidc = { client : client; endpoints : endpoints; issuer : Openid.Id_token.i
 type apple = { id : string; team : string; key_id : string; key : Mirage_crypto_ec.P256.Dsa.priv; endpoints : endpoints; issuer : string }
 type company = { domain : string; issuer : string; client : client }
 type provider = Github of github | Google of oidc | Microsoft of oidc | Apple of apple
-type t = { base : string; providers : provider list; companies : company list; local : Cloud_wire.Pending.local }
+type t = { base : string; providers : provider list; companies : company list; local : Cloud_wire.Pending.local; app : Cloud_wire.Origin.t option }
 
 type client_wire = {
   client_id : string;
@@ -42,7 +42,8 @@ type wire = {
 }
 [@@deriving of_json]
 
-let bare ~base ~local = { base; providers = []; companies = []; local }
+let bare ~base ~local = { base; providers = []; companies = []; local; app = None }
+let serving t app = { t with app = Some app }
 
 let read ~path ~base ~local =
   let open Result.Syntax in
@@ -133,7 +134,7 @@ let read ~path ~base ~local =
         Ok ({ domain; issuer; client } :: rest))
       (Option.value ~default:[] wire.sso) (Ok [])
   in
-  Ok { base; providers = List.filter_map Fun.id [ github; google; apple; microsoft ]; companies; local }
+  Ok { base; providers = List.filter_map Fun.id [ github; google; apple; microsoft ]; companies; local; app = None }
 
 let named = function Github _ -> Cloud_wire.Provider.Github | Google _ -> Google | Microsoft _ -> Microsoft | Apple _ -> Apple
 let provider (t : t) wanted = List.find_opt (fun provider -> named provider = wanted) t.providers

@@ -22,6 +22,7 @@ command conversation.fork
 command conversation.reply
 command conversation.set
 command decision.answer
+command device.asks
 command dictation.audio
 command dictation.configure
 command dictation.prepare
@@ -216,6 +217,7 @@ reply member.admitted
 reply model.configured
 reply model.settings_read
 reply model.settings_refused
+reply pairing.asks
 reply person.admitted
 reply problem
 reply source.changed

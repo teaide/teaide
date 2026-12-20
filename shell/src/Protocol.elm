@@ -164,6 +164,18 @@ blobDecoder =
         (Decode.field "bytes" Decode.int)
         (Decode.field "digest" Decode.string)
 
+type alias PhoneAsk =
+    { pairing : String, name : String, code : String, expires : Float }
+
+phoneAskDecoder : Decode.Decoder PhoneAsk
+phoneAskDecoder =
+    Decode.map4
+        (\pairing name code expires ->  { pairing = pairing, name = name, code = code, expires = expires })
+        (Decode.field "pairing" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "code" Decode.string)
+        (Decode.field "expires" Decode.float)
+
 type alias InvitedChat =
     { title : String, branch : Maybe String }
 
@@ -5408,6 +5420,7 @@ type Problem
     | InviteRoleUnknown { role : String }
     | InviteRoleAbove { role : TeamRole, inviter : TeamRole }
     | InviteChatUnknown { chat : String }
+    | InviteUnreachable
     | OutsideChat { beyond : BeyondChat }
     | HiddenFromGuests { path : String }
     | AdmissionEnded
@@ -6492,6 +6505,9 @@ problemDecoder =
                                 (\chat -> InviteChatUnknown { chat = chat })
                                 (Decode.field "chat" Decode.string)
                             )
+
+                    "invite_unreachable" ->
+                        Decode.succeed InviteUnreachable
 
                     "outside_chat" ->
                         Decode.index 1
@@ -9547,6 +9563,8 @@ type Body
     | WidgetLive { widget : WidgetId, shape : WidgetShape, parts : List WidgetPart }
     | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
     | DevicePaired { device : DeviceId, name : String, pairing : String }
+    | DeviceAsked { pairing : String, name : String, expires : Float }
+    | DeviceDeclined { pairing : String }
     | DeviceRevoked { device : DeviceId, by : Revoker }
     | PushSubscribed { device : DeviceId }
     | PushUnsubscribed { device : DeviceId, ending : PushEnding }
@@ -9715,6 +9733,8 @@ type Command
     | WidgetRestore { widget : WidgetId }
     | DevicePair { replaces : Maybe String }
     | DeviceRevoke { device : DeviceId }
+    | DeviceAsks {}
+    | DeviceDecline { pairing : String }
     | WifiSet { switch : WifiSwitch }
     | PushSubscribe { subscription : Decode.Value }
     | PushUnsubscribe { endpoint : String }
@@ -9815,6 +9835,7 @@ type Reply
     | EditorOpen { path : String, line : Maybe Int, column : Maybe Int, changes : Maybe Baseline }
     | InviteMinted { person : PersonId, name : String, link : String, invite : String, role : TeamRole, expires : Int, scope : Maybe InviteScope }
     | MemberAdmitted { person : String, name : String, role : TeamRole, seat : Seat, rights : List String, github : Maybe String, invitation : Maybe Invitation }
+    | PairingAsks { asks : List PhoneAsk }
     | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
     | CloudSignedIn { name : String, device : String, beside : Maybe String }
     | CloudSigningIn { code : String, left : Int }
@@ -10066,6 +10087,16 @@ bodyDecoder kind =
                 (\device name pairing -> DevicePaired { device = device, name = name, pairing = pairing })
                 (Decode.field "device" (Decode.map DeviceId Decode.string))
                 (Decode.field "name" Decode.string)
+                (Decode.field "pairing" Decode.string)
+        "device.asked" ->
+            Decode.map3
+                (\pairing name expires -> DeviceAsked { pairing = pairing, name = name, expires = expires })
+                (Decode.field "pairing" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "expires" Decode.float)
+        "device.declined" ->
+            Decode.map
+                (\pairing -> DeviceDeclined { pairing = pairing })
                 (Decode.field "pairing" Decode.string)
         "device.revoked" ->
             Decode.map2
@@ -10941,6 +10972,10 @@ replyDecoder kind =
                 (Decode.field "rights" (Decode.list Decode.string))
                 (Decode.oneOf [ Decode.field "github" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "invitation" (Decode.nullable invitationDecoder), Decode.succeed Nothing ])
+        "pairing.asks" ->
+            Decode.map
+                (\asks -> PairingAsks { asks = asks })
+                (Decode.field "asks" (Decode.list phoneAskDecoder))
         "pairing.minted" ->
             Decode.map6
                 (\pairing code link qr lifetime reach -> PairingMinted { pairing = pairing, code = code, link = link, qr = qr, lifetime = lifetime, reach = reach })
@@ -11283,6 +11318,16 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "device.revoke" )
                 , ( "payload", Encode.object [ ( "device", Encode.string (deviceIdToString payload.device) ) ] )
+                ]
+        DeviceAsks payload ->
+            Encode.object
+                [ ( "kind", Encode.string "device.asks" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        DeviceDecline payload ->
+            Encode.object
+                [ ( "kind", Encode.string "device.decline" )
+                , ( "payload", Encode.object [ ( "pairing", Encode.string payload.pairing ) ] )
                 ]
         WifiSet payload ->
             Encode.object

@@ -100,3 +100,20 @@
  (name pbt_cloud_limits)
  (modules pbt_cloud_limits)
  (libraries pbt cloud_wire cloud_seal cloud_server duration status dream lwt yojson qcheck-core))
+
+; The vectors the browser's sealed channel (elements/phone_seal.ml) is checked against, byte for byte
+; (test/e2e/phone-seal.mjs reads phone_vectors.json).
+
+(executable
+ (name phone_vectors)
+ (modules phone_vectors)
+ (libraries cloud_wire cloud_seal digestif base64 jsonkit yojson)
+ (preprocess (pps jsonkit.ppx)))
+
+(rule
+ (with-stdout-to phone_vectors.json (run %{exe:phone_vectors.exe})))
+
+(test
+ (name pbt_cloud_phone)
+ (modules pbt_cloud_phone)
+ (libraries pbt cloud cloud_wire cloud_seal qcheck-core))

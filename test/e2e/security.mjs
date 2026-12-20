@@ -38,7 +38,7 @@ catalog.integrations = catalog.integrations.filter((entry) => ["workspace", "ter
 writeFileSync(join(project, ".teaide/integrations.json"), JSON.stringify(catalog));
 const core = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
   stdio: ["ignore", "pipe", "inherit"],
-  env: { ...process.env, TEAIDE_NAME: "Owner Person" },
+  env: { ...process.env, TEAIDE_NAME: "Owner Person", TEAIDE_ORIGIN: "https://teaide-e2e.invalid" },
 });
 const url = new URL(await new Promise((r) => createInterface({ input: core.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && r(line.slice(8)))));
 const port = Number(url.port);

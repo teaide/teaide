@@ -1,4 +1,4 @@
-module Phone exposing (Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), pair, paired, reach, revoke, test, wifi)
+module Phone exposing (Asked, Asking, Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), asked, asking, decline, declined, pair, paired, reach, revoke, test, wifi)
 
 {-| The owner's phones and tablets, for a widget whose app.json holds `"devices": "see"` (the paired devices),
 `"devices": "pair"` (also pairing and unpairing) or `"devices": "reach"` (also the Wi-Fi switch) in its `rights`. A widget acts for the person who pressed it and never
@@ -96,6 +96,48 @@ paired toMsg =
     Live.listen "phone.paired" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list device) value)))
 
 
+{-| A phone that asked through the cloud to pair, with the live code this computer shows for it: `Phone.asked` follows them; only for widgets let pair phones, and never through MCP. -}
+type alias Asked =
+    { pairing : String, name : String, code : String, expires : Float }
+
+
+asked : (List Asked -> msg) -> Sub msg
+asked toMsg =
+    let
+        one =
+            Decode.map4 (\pairing name code expires -> { pairing = pairing, name = name, code = code, expires = expires })
+                (Decode.field "pairing" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "code" Decode.string)
+                (Decode.field "expires" Decode.float)
+    in
+    Live.listen "phone.asked" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list one) value)))
+
+
+{-| A phone asked through the cloud to pair, as the log tells it: never with its code. -}
+type alias Asking =
+    { pairing : String, name : String, expires : Float }
+
+
+asking : (List Asking -> msg) -> Sub msg
+asking toMsg =
+    let
+        one =
+            Decode.field "payload"
+                (Decode.map3 (\pairing name expires -> { pairing = pairing, name = name, expires = expires })
+                    (Decode.field "pairing" Decode.string)
+                    (Decode.field "name" Decode.string)
+                    (Decode.field "expires" Decode.float)
+                )
+    in
+    Live.listen "device.asked" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list one) value)))
+
+
+declined : (List String -> msg) -> Sub msg
+declined toMsg =
+    Live.listen "device.declined" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list (Decode.at [ "payload", "pairing" ] Decode.string)) value)))
+
+
 reach : (Reachable -> msg) -> Sub msg
 reach toMsg =
     let
@@ -160,6 +202,13 @@ pair =
 revoke : String -> Task Problem ()
 revoke id =
     Elm.Kernel.Agent.call "phone.revoke" (Encode.object [ ( "kind", Encode.string "device.revoke" ), ( "payload", Encode.object [ ( "device", Encode.string id ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+decline : String -> Task Problem ()
+decline pairing =
+    Elm.Kernel.Agent.call "phone.decline" (Encode.object [ ( "kind", Encode.string "device.decline" ), ( "payload", Encode.object [ ( "pairing", Encode.string pairing ) ] ) ])
         |> Agent.mapErr problem
         |> Agent.map (\_ -> ())
 

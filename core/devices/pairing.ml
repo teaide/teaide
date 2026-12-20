@@ -1,4 +1,5 @@
 type minted = { pairing : string; code : string; link : string; qr : string; lifetime : int }
+type asked = { pairing : string; name : string; code : string; expires : float }
 type error = Unwritable of string
 
 type t = {
@@ -8,6 +9,7 @@ type t = {
   lock : string;
   random : int -> string;
   cuts : (string, unit Lwt.t * unit Lwt.u) Hashtbl.t;
+  mutable asked : float option;  (** When a phone through the cloud last asked, through this core. *)
 }
 
 let random count = In_channel.with_open_bin "/dev/urandom" (fun channel -> Option.get (In_channel.really_input_string channel count))
@@ -21,6 +23,9 @@ module Wire = struct
     name : string option; [@option] [@drop_default]
     standing : string option; [@option]
     fingerprint : string option; [@option]
+    peer : string option; [@option] [@drop_default]
+    box : string option; [@option] [@drop_default]
+    key : string option; [@option] [@drop_default]
   }
   [@@deriving json]
 
@@ -35,7 +40,7 @@ module Wire = struct
   type state = {
     issued : int option; [@option]
     minted : int option; [@option]
-    missed : int option; [@option]
+    misses : float list option; [@option]
     devices : device list option; [@option]
     offers : offer list option; [@option]
   }
@@ -54,11 +59,16 @@ let state_to_json (state : Registry.state) =
     List.map
       (fun (standing, fingerprint) : Wire.device ->
         let fingerprint = Some (Credential.fingerprint_to_string fingerprint) in
+        let bonded id =
+          Option.fold (List.assoc_opt (Protocol.Device_id id) state.bonds) ~none:(None, None, None) ~some:(fun (bond : Registry.bond) ->
+              (Some bond.peer, Some bond.box, Some bond.key))
+        in
         match standing with
         | Registry.Paired { Device.id = Protocol.Device_id id; name } ->
-            { device = Some id; name = Some (Collab.Person.Name.to_string name); standing = Some "paired"; fingerprint }
+            let peer, box, key = bonded id in
+            { device = Some id; name = Some (Collab.Person.Name.to_string name); standing = Some "paired"; fingerprint; peer; box; key }
         | Registry.Revoked (Protocol.Device_id id) ->
-            { device = Some id; name = None; standing = Some "revoked"; fingerprint })
+            { device = Some id; name = None; standing = Some "revoked"; fingerprint; peer = None; box = None; key = None })
       state.ledger
   in
   let offers =
@@ -68,10 +78,10 @@ let state_to_json (state : Registry.state) =
       state.offers
   in
   Wire.state_to_json
-    { issued = Some state.issued; minted = Some state.minted; missed = Some state.missed; devices = Some devices; offers = Some offers }
+    { issued = Some state.issued; minted = Some state.minted; misses = Some state.missed; devices = Some devices; offers = Some offers }
 
 let read t =
-  let empty : Registry.state = { offers = []; missed = 0; minted = 0; issued = 0; ledger = [] } in
+  let empty : Registry.state = { offers = []; missed = []; minted = 0; issued = 0; ledger = []; bonds = [] } in
   match Yojson.Safe.from_file t.file with
   | exception (Sys_error _ | Yojson.Json_error _) -> empty
   | json -> (
@@ -83,7 +93,7 @@ let read t =
           {
             issued = number state.issued;
             minted = number state.minted;
-            missed = number state.missed;
+            missed = Option.value ~default:[] state.misses;
             ledger =
               List.filter_map
                 (fun entry ->
@@ -94,6 +104,13 @@ let read t =
                           Option.map
                             (fun name -> (Registry.Paired (Device.make ~id ~name), fingerprint))
                             (Option.bind entry.name (fun name -> Result.to_option (Collab.Person.Name.of_string name)))))
+                (items state.devices);
+            bonds =
+              List.filter_map
+                (fun (entry : Wire.device) ->
+                  match (entry.device, entry.peer, entry.box, entry.key) with
+                  | Some id, Some peer, Some box, Some key -> Some (Protocol.Device_id id, { Registry.peer; box; key })
+                  | _ -> None)
                 (items state.devices);
             offers =
               List.filter_map
@@ -148,6 +165,7 @@ let create ~log ~session ~dir ~project =
       lock = Filename.concat dir "devices.lock";
       random;
       cuts = Hashtbl.create 4;
+      asked = None;
     }
   in
   let imported () =
@@ -176,28 +194,56 @@ let create ~log ~session ~dir ~project =
     in
     Result.iter_error
       (fun (`Pairing (Unwritable report)) -> prerr_endline ("teaide: the paired devices were not moved to " ^ t.file ^ ": " ^ report))
-      (save t.file { offers = []; missed = 0; minted = 0; issued = List.length named; ledger })
+      (save t.file { offers = []; missed = []; minted = 0; issued = List.length named; ledger; bonds = [] })
   in
   (match Sys.file_exists t.file with false -> imported () | true -> ());
   t
 
-let offer t ~base ~replaces =
-  let made offered =
-    let link = base ^ "/#pair=" ^ Pairing_code.to_string offered.Registry.Offer.code in
-    {
-      pairing = offered.pairing;
-      code = Pairing_code.to_string offered.code;
-      link;
-      qr =
-        Option.fold ~none:""
-          ~some:(fun matrix -> "data:image/svg+xml;base64," ^ Base64.encode_string (Qrc.Matrix.to_svg ~w_mm:40 matrix))
-          (Qrc.encode ~ec_level:`M link);
-      lifetime = int_of_float Registry.lifetime;
-    }
-  in
-  Result.map made (locked t (fun registry -> Ok (Registry.offer registry ~now:(Unix.gettimeofday ()) ~replaces)))
+let minted ~base (offered : Registry.Offer.t) =
+  let link = base ^ "/#pair=" ^ Pairing_code.to_string offered.code in
+  {
+    pairing = offered.pairing;
+    code = Pairing_code.to_string offered.code;
+    link;
+    qr =
+      Option.fold ~none:""
+        ~some:(fun matrix -> "data:image/svg+xml;base64," ^ Base64.encode_string (Qrc.Matrix.to_svg ~w_mm:40 matrix))
+        (Qrc.encode ~ec_level:`M link);
+    lifetime = int_of_float Registry.lifetime;
+  }
 
-let redeem t ~master ~code ~name =
+let asked_names t = List.filter_map (fun (event : Protocol.event) -> match event.body with Device_asked { pairing; name; _ } -> Some (pairing, name) | _ -> None) (Log.since t.log 0)
+
+let offer t ~base ~replaces =
+  let asked = Option.bind replaces (fun replaced -> List.assoc_opt replaced (List.rev (asked_names t))) in
+  Result.map
+    (fun (fresh : minted) ->
+      Option.iter (fun name -> ignore (Log.append t.log ~session:t.session (Device_asked { pairing = fresh.pairing; name; expires = Unix.gettimeofday () +. Registry.lifetime }))) asked;
+      fresh)
+    (Result.map (minted ~base) (locked t (fun registry -> Ok (Registry.offer registry ~now:(Unix.gettimeofday ()) ~replaces))))
+
+let ask t ~base ~name =
+  Result.bind (Collab.Person.Name.of_string name) (fun name ->
+      let now = Unix.gettimeofday () and asking_gap = 5. in
+      match t.asked with
+      | Some last when now -. last < asking_gap -> Error `Too_soon
+      | Some _ | None ->
+          t.asked <- Some now;
+          let previous = Option.map fst (List.nth_opt (List.rev (asked_names t)) 0) in
+          Result.map
+            (fun (fresh : minted) ->
+              ignore
+                (Log.append t.log ~session:t.session
+                   (Device_asked { pairing = fresh.pairing; name = Collab.Person.Name.to_string name; expires = now +. Registry.lifetime }));
+              fresh)
+            (Result.map (minted ~base) (locked t (fun registry -> Ok (Registry.offer registry ~now ~replaces:previous)))))
+
+let decline t pairing =
+  Result.map
+    (fun () -> ignore (Log.append t.log ~session:t.session (Device_declined { pairing })))
+    (locked t (fun registry -> Ok (Registry.withdraw registry pairing)))
+
+let redeem ?bond t ~master ~code ~name =
   Result.bind (Collab.Person.Name.of_string name) (fun name ->
       Result.map
         (fun (paired : Registry.paired) ->
@@ -205,7 +251,18 @@ let redeem t ~master ~code ~name =
             (Log.append t.log ~session:t.session
                (Device_paired { device = paired.device.id; name = Collab.Person.Name.to_string paired.device.name; pairing = paired.pairing }));
           (paired.device, paired.credential))
-        (locked t (fun registry -> Registry.redeem registry ~now:(Unix.gettimeofday ()) ~master ~code ~name)))
+        (Result.join (locked t (fun registry -> Ok (Registry.redeem ?bond registry ~now:(Unix.gettimeofday ()) ~master ~code ~name)))))
+
+let asks t =
+  let names = asked_names t in
+  List.filter_map
+    (fun (offer : Registry.Offer.t) ->
+      Option.map (fun name -> { pairing = offer.pairing; name; code = Pairing_code.to_string offer.code; expires = offer.expires }) (List.assoc_opt offer.pairing names))
+    (Registry.waiting (Registry.restore ~random:t.random (read t)) ~now:(Unix.gettimeofday ()))
+
+let waiting t = Registry.waiting (Registry.restore ~random:t.random (read t)) ~now:(Unix.gettimeofday ())
+let missed t = Result.join (locked t (fun registry -> Ok (Registry.miss registry ~now:(Unix.gettimeofday ()))))
+let bonded t id = Registry.bonded (Registry.restore ~random:t.random (read t)) id
 
 let holder t presented = Registry.holder (Registry.restore ~random:t.random (read t)) presented
 

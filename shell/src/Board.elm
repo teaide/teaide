@@ -1461,6 +1461,12 @@ settle ts body board =
         DevicePaired _ ->
             board
 
+        DeviceAsked _ ->
+            board
+
+        DeviceDeclined _ ->
+            board
+
         DeviceRevoked _ ->
             board
 

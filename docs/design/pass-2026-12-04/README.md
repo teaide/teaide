@@ -3,7 +3,7 @@
 The maintainer found the live session screens dull beside `docs/design/mockups/`. This pass changes only the look (the
 shell's CSS, the view code of `IdeAgents` and `IdeRoom`, two lines of `Main.elm` and `Widget.elm`). The mockups are
 unchanged. The demo world is the replayed taxonomy goal: a Stage with Sentry's question and Slack's consent waiting,
-and a Room with gleb and Mira present and the posts route change staged.
+and a Room with greg and Mira present and the posts route change staged.
 
 `before-*.png` were taken before the pass and `after-*.png` after it, at 1440×900 and 390×844 (the workbench
 arrangement at 390). `*-full.png` is the whole Stage page, which shows the stream.

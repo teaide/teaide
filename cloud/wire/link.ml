@@ -30,6 +30,15 @@ type 'kind packet = {
 
 let packet kind = { kind; origin = None; candidates = None; stream = None; peer = None; data = None; peers = None; problem = None }
 
+type subprotocol = Link_v0 [@name "teaide.link.v0"] [@@deriving json] [@@compact_variants]
+
+let offered words =
+  match words with
+  | [ protocol; session ] -> Option.map (fun Link_v0 -> session) (Derived.Word.read subprotocol_of_json protocol)
+  | _ -> None
+
+let chosen = Derived.Word.said subprotocol_to_json Link_v0
+
 type batch = { batch : Derived.Foreign.t list } [@@deriving to_json]
 
 let kind of_json json = Decode.parsed "kind" ~expected:"a known link message" (Derived.Word.read of_json) (Decode.string "kind" json)

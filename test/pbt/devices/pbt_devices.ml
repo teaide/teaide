@@ -24,9 +24,88 @@ let contains text needle =
   let rec from at = at + String.length needle <= String.length text && (String.sub text at (String.length needle) = needle || from (at + 1)) in
   from 0
 
+let pairing_in ?log home =
+  let log = Option.value log ~default:(Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-pairing-log" ""))) in
+  (log, Devices.Pairing.create ~log ~session:(Protocol.Session_id "pbt") ~dir:home ~project:home)
+
+let minted pairing = match Devices.Pairing.offer pairing ~base:"http://127.0.0.1" ~replaces:None with Ok minted -> minted | Error (`Pairing _) -> Test.fail_report "no offer"
+
+let wrong (minted : Devices.Pairing.minted) = String.map (function 'Z' -> 'Y' | '-' -> '-' | _ -> 'Z') minted.code
+
 let () =
   Pbt.run
     [
+      Test.make ~name:"a new code does not clear the wrong codes before it: only a pairing does" ~count:(Pbt.count 200)
+        Gen.(triple int (int_range 1 (Devices.Registry.misses - 1)) master)
+        (fun (seed, before, master) ->
+          let guessed registry offer count = List.init count (fun _ -> refusal (Devices.Registry.redeem registry ~now:1. ~master ~code:(String.map (function 'Z' -> 'Y' | _ -> 'Z') (code offer)) ~name:(named "Phone"))) in
+          let renewed = registry seed in
+          let first = Devices.Registry.offer renewed ~now:0. ~replaces:None in
+          let early = guessed renewed first before in
+          let second = Devices.Registry.offer renewed ~now:0. ~replaces:None in
+          let late = guessed renewed second (Devices.Registry.misses - before) in
+          let cleared = registry seed in
+          let one = Devices.Registry.offer cleared ~now:0. ~replaces:None in
+          let _ = guessed cleared one before in
+          let _ = paired (Devices.Registry.redeem cleared ~now:1. ~master ~code:(code one) ~name:(named "Phone")) in
+          let two = Devices.Registry.offer cleared ~now:1. ~replaces:None in
+          let after = guessed cleared two (Devices.Registry.misses - 1) in
+          List.for_all (fun answer -> answer = Some Devices.Registry.Code_unknown) early
+          && List.rev late |> List.hd = Some Devices.Registry.Locked
+          && List.for_all (fun answer -> answer = Some Devices.Registry.Code_unknown) after);
+      Test.make ~name:"wrong codes typed while no code was live, or longer ago than a code lives, never lock a fresh code" ~count:(Pbt.count 200)
+        Gen.(quad int (int_range 0 12) (int_range 1 (Devices.Registry.misses - 1)) (float_range 1. 10_000.))
+        (fun (seed, early, before, later) ->
+          let registry = registry seed in
+          let typo at = refusal (Devices.Registry.redeem registry ~now:at ~master:"m" ~code:"ZZZZ-ZZZZ" ~name:(named "Phone")) in
+          let unlive = List.init early (fun _ -> typo 0.) in
+          let _ = Devices.Registry.offer registry ~now:1. ~replaces:None in
+          let old = List.init before (fun _ -> typo 2.) in
+          let start = 2. +. Devices.Registry.lifetime +. later in
+          let fresh = Devices.Registry.offer registry ~now:start ~replaces:None in
+          let first = typo start in
+          let rest = List.init (Devices.Registry.misses - 2) (fun _ -> typo start) in
+          let last = typo start in
+          List.for_all (fun answer -> answer = Some Devices.Registry.Code_unknown) (unlive @ old @ (first :: rest))
+          && last = Some Devices.Registry.Locked
+          && refusal (Devices.Registry.redeem registry ~now:start ~master:"m" ~code:(code fresh) ~name:(named "Phone")) = Some Devices.Registry.Code_expired);
+      Test.make ~name:"every wrong code is kept: a core that starts on the same home locks after the rest" ~count:(Pbt.count 20)
+        Gen.(int_range 1 (Devices.Registry.misses - 1))
+        (fun before ->
+          let home = Filename.temp_dir "teaide-pbt-pairing" "" in
+          let _, first = pairing_in home in
+          let offer = minted first in
+          let answer pairing = match Devices.Pairing.redeem pairing ~master:"m" ~code:(wrong offer) ~name:"Phone" with Error (`Registry refusal) -> Some refusal | Ok _ | Error _ -> None in
+          let early = List.init before (fun _ -> answer first) in
+          let _, second = pairing_in home in
+          let late = List.init (Devices.Registry.misses - before) (fun _ -> answer second) in
+          List.for_all (fun refusal -> refusal = Some Devices.Registry.Code_unknown) early && List.rev late |> List.hd = Some Devices.Registry.Locked);
+      Test.make ~name:"only a phone paired through the cloud is bonded, to the bond its pairing wrote, across restarts" ~count:(Pbt.count 20)
+        Gen.(pair (string_size ~gen:printable (int_range 1 40)) (string_size ~gen:printable (int_range 1 40)))
+        (fun (peer, box) ->
+          let home = Filename.temp_dir "teaide-pbt-bond" "" in
+          let _, first = pairing_in home in
+          let bond credential = { Devices.Registry.peer; box; key = "k:" ^ Devices.Credential.to_string credential } in
+          let through = minted first and beside = minted first in
+          match
+            ( Devices.Pairing.redeem ~bond first ~master:"m" ~code:through.code ~name:"Cloud phone",
+              Devices.Pairing.redeem first ~master:"m" ~code:beside.code ~name:"Wi-Fi phone" )
+          with
+          | Ok (cloud, credential), Ok (wifi, _) ->
+              let _, second = pairing_in home in
+              Devices.Pairing.bonded second cloud.id = Some (cloud, bond credential) && Devices.Pairing.bonded second wifi.id = None
+          | _ -> false);
+      Test.make ~name:"one asked code is live at a time, an ask moments after another is turned down, and a name must be a name" ~count:(Pbt.count 20)
+        Gen.(pair (string_size ~gen:(char_range 'a' 'z') (int_range 1 20)) (string_size ~gen:(char_range 'a' 'z') (int_range 1 20)))
+        (fun (one, other) ->
+          let home = Filename.temp_dir "teaide-pbt-ask" "" in
+          let log, first = pairing_in home in
+          let _, second = pairing_in ~log home in
+          let asked pairing name = Result.map (fun (minted : Devices.Pairing.minted) -> minted.pairing) (Devices.Pairing.ask pairing ~base:"http://127.0.0.1" ~name) in
+          match (asked first one, asked first other, asked second other, asked second "") with
+          | Ok _, Error `Too_soon, Ok latest, Error (`Name _) ->
+              List.map (fun (ask : Devices.Pairing.asked) -> (ask.pairing, ask.name)) (Devices.Pairing.asks first) = [ (latest, other) ]
+          | _ -> false);
       Test.make ~name:"a code pairs exactly one device, and the credential then names it" ~count:(Pbt.count 300)
         Gen.(triple int (float_bound_inclusive Devices.Registry.lifetime) master)
         (fun (seed, delay, master) ->

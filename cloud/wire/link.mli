@@ -3,6 +3,12 @@
     two cores seal it end to end. *)
 
 (** From a device to the server. *)
+(** A browser's /link: its WebSocket subprotocols, ours then its device session; the session when they are. *)
+val offered : string list -> string option
+
+(** The subprotocol the server answers with. *)
+val chosen : string
+
 module Up : sig
   type t =
     | Serve of { origin : Origin.t; candidates : Candidate.t list }  (** This link carries the device's core: list it in the presence. *)

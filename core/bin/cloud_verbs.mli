@@ -7,7 +7,10 @@ val this_computer : unit -> Cloud_wire.Name.t
 val browse : string -> unit Lwt.t
 
 val run : config:string -> Node.Cli.cloud -> Verbs.ending Lwt.t
-val serve : Cloud.Account.t -> config:string -> origin:string -> unit
+(** This core's paired phones through the cloud: its pairing, and its listener as a phone. *)
+val phones : Devices.Pairing.t -> Listener.started -> Cloud.Phone.t
+
+val serve : Cloud.Account.t -> config:string -> origin:string -> phones:Cloud.Phone.t -> unit
 
 (** The account as the owner's socket drives it: its refusals as the protocol's problems. *)
 val served : Cloud.Account.t -> Listener.cloud

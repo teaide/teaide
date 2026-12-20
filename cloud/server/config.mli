@@ -22,9 +22,13 @@ type t = private {
   providers : provider list;
   companies : company list;
   local : Cloud_wire.Pending.local;
+  app : Cloud_wire.Origin.t option;  (** The phone app's origin: the only one CORS answers, and where a sign-in started there returns. *)
 }
 
 val bare : base:string -> local:Cloud_wire.Pending.local -> t
+
+(** The same server, also serving the phone app at this origin. *)
+val serving : t -> Cloud_wire.Origin.t -> t
 
 val read : path:string -> base:string -> local:Cloud_wire.Pending.local -> (t, [> `Config of string ]) result
 val provider : t -> Cloud_wire.Provider.t -> provider option

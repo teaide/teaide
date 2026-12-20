@@ -30,7 +30,7 @@ body { height: 100vh; overflow: hidden; }
 .p .role { font-weight: 400; font-size: 12px; color: var(--text-secondary); }
 .p.wheel { background: var(--layer-01); }
 .p .av.s40 { box-shadow: 0 0 0 2px var(--background), 0 0 0 3px var(--border-subtle-01); }
-.p.wheel .av.s40 { box-shadow: 0 0 0 2px var(--layer-01), 0 0 0 4px var(--c-gleb); }
+.p.wheel .av.s40 { box-shadow: 0 0 0 2px var(--layer-01), 0 0 0 4px var(--c-greg); }
 .p.more { color: var(--text-secondary); gap: 4px; border-right: 0; }
 
 .work { display: grid; grid-template-columns: 1fr 432px; min-height: 0; }
@@ -102,7 +102,7 @@ body { height: 100vh; overflow: hidden; }
   .faces { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border-subtle-00); overflow: hidden; }
   .faces .f { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 48px; font-size: 11px; line-height: 14px; color: var(--text-secondary); }
   .faces .f .av { width: 44px; height: 44px; font-size: 15px; box-shadow: 0 0 0 2px var(--background), 0 0 0 3px var(--border-subtle-01); }
-  .faces .f.hot .av { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--c-gleb); }
+  .faces .f.hot .av { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--c-greg); }
   .faces .f.me .av { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--c-mira); }
   .wheelbar { display: flex; align-items: center; gap: 12px; padding: 0 0 0 16px; background: var(--layer-01); }
   .wheelbar .t { flex: 1; padding: 8px 0; font-size: 14px; line-height: 18px; }
@@ -140,7 +140,7 @@ body { height: 100vh; overflow: hidden; }
     <span class="crumb desk-only" style="color:var(--text-primary)">Agents</span>
     <span class="crumb desk-only" style="color:var(--text-primary);font-weight:600;box-shadow:inset 0 -2px 0 var(--interactive)">Review room</span>
     <span class="sp" style="flex:1"></span>
-    <span class="stack desk-only"><span class="av gleb">G</span><span class="av mira">M</span><span class="av agent posts">P5</span><span class="av agent sentry">SI</span></span>
+    <span class="stack desk-only"><span class="av greg">G</span><span class="av mira">M</span><span class="av agent posts">P5</span><span class="av agent sentry">SI</span></span>
     <span class="voice desk-only"><svg class="i"><use href="#headset"/></svg>Voice<span class="bars"><i style="height:6px"></i><i style="height:12px"></i><i style="height:9px"></i><i style="height:14px"></i></span><span class="label">Mira talking</span></span>
     <span class="voice desk-only"><svg class="i"><use href="#share"/></svg>Invite</span>
     <span class="ib phone-only"><svg class="i"><use href="#headset"/></svg></span>
@@ -149,10 +149,10 @@ body { height: 100vh; overflow: hidden; }
   <!-- desktop: who is here and what they hold -->
   <div class="room desk-only">
     <div class="ttl"><h1>posts API crash</h1><div class="label"><span class="tag red"><svg class="i" style="width:14px;height:14px"><use href="#warnf"/></svg>Needs you</span><span class="mono">42.2k of 400k</span></div></div>
-    <div class="p wheel"><span class="av s40 gleb">G</span><div class="t"><b>Gleb <span class="role">owner · you</span></b><span class="label"><svg class="i" style="width:14px;height:14px"><use href="#wheel"/></svg>Has the wheel of Posts route 503</span></div></div>
+    <div class="p wheel"><span class="av s40 greg">G</span><div class="t"><b>Greg <span class="role">owner · you</span></b><span class="label"><svg class="i" style="width:14px;height:14px"><use href="#wheel"/></svg>Has the wheel of Posts route 503</span></div></div>
     <div class="p"><span class="av s40 mira">M</span><div class="t"><b>Mira <span class="role">approver</span></b><span class="label"><svg class="i" style="width:14px;height:14px"><use href="#pen"/></svg>Signing route.ts</span></div></div>
     <div class="p"><span class="av s40 agent posts">P5</span><div class="t"><b>Posts route 503</b><span class="label">Paused for review · <span class="mono"><span class="plus">+2</span> <span class="minus">−1</span></span></span></div></div>
-    <div class="p"><span class="av s40 agent sentry">SI<span class="badge"><svg class="i"><use href="#warnf"/></svg></span></span><div class="t"><b>Sentry issue</b><span class="label">Asks Gleb about [postId]</span></div></div>
+    <div class="p"><span class="av s40 agent sentry">SI<span class="badge"><svg class="i"><use href="#warnf"/></svg></span></span><div class="t"><b>Sentry issue</b><span class="label">Asks Greg about [postId]</span></div></div>
     <div class="p more"><span class="av s24 agent plan">PG</span><span class="av s24 agent slack">SS</span><span class="label" style="margin-left:6px">+2 agents</span></div>
   </div>
 
@@ -160,13 +160,13 @@ body { height: 100vh; overflow: hidden; }
   <div class="phone-only">
     <div class="faces">
       <div class="f me"><span class="av mira">M</span>You</div>
-      <div class="f hot"><span class="av gleb">G</span>Gleb</div>
+      <div class="f hot"><span class="av greg">G</span>Greg</div>
       <div class="f"><span class="av agent posts">P5</span>Posts</div>
       <div class="f"><span class="av agent sentry">SI</span>Sentry</div>
       <div class="f"><span class="av agent plan">PG</span>Plan</div>
       <div class="f"><span class="av agent slack">SS</span>Slack</div>
     </div>
-    <div class="wheelbar"><svg class="i t-gleb"><use href="#wheel"/></svg><div class="t"><b>Gleb has the wheel</b><div class="label">Posts route 503 · 2 waiting, yours is 1st</div></div><button class="btn ghost lg">Take it</button></div>
+    <div class="wheelbar"><svg class="i t-greg"><use href="#wheel"/></svg><div class="t"><b>Greg has the wheel</b><div class="label">Posts route 503 · 2 waiting, yours is 1st</div></div><button class="btn ghost lg">Take it</button></div>
   </div>
 
   <div class="work">
@@ -186,26 +186,26 @@ body { height: 100vh; overflow: hidden; }
         <div class="ln add mark"><span class="n">9</span><span>+</span><span>  <span class="k">if</span> (!posts) <span class="k">return</span> NextResponse.<span class="f">json</span>({ error: <span class="s">"posts unavailable"</span> }, { status: <span class="s">503</span> });<span class="cur desk-only" style="left:776px;background:var(--c-mira)"><span style="background:var(--c-mira)">Mira</span></span></span></div>
         <div class="thread">
           <div class="msg"><span class="av s24 mira">M</span><div><div class="who"><b>Mira</b><span class="time">14:09</span></div>Log the error before the 503, or Sentry never sees the next one.</div></div>
-          <div class="msg desk-only"><span class="av s24 gleb">G</span><div><div class="who"><b>Gleb</b><span class="time">14:10</span></div>Agreed. Keep the body as is, the client retries on status.</div></div>
+          <div class="msg desk-only"><span class="av s24 greg">G</span><div><div class="who"><b>Greg</b><span class="time">14:10</span></div>Agreed. Keep the body as is, the client retries on status.</div></div>
           <div class="became"><svg class="i t-posts"><use href="#wheel"/></svg>Became an instruction to Posts route 503 · 1st in the queue</div>
         </div>
         <div class="ln"><span class="n">10</span><span> </span><span>  <span class="k">return</span> NextResponse.<span class="f">json</span>(posts);<span class="cur desk-only" style="left:268px;background:var(--c-posts)"><span style="top:22px;background:var(--c-posts)">Posts route 503</span></span></span></div>
         <div class="ln ctx"><span class="n">11</span><span> </span><span>}</span></div>
-        <div class="hunk-ok desk-only" style="margin-top:8px"><svg class="i"><use href="#checkf"/></svg>Hunk 1 of 1 approved by <b style="color:var(--text-primary);font-weight:600;margin-left:-4px">Mira</b> · 14:11 · Gleb agreed</div>
+        <div class="hunk-ok desk-only" style="margin-top:8px"><svg class="i"><use href="#checkf"/></svg>Hunk 1 of 1 approved by <b style="color:var(--text-primary);font-weight:600;margin-left:-4px">Mira</b> · 14:11 · Greg agreed</div>
       </div>
     </section>
 
     <aside class="side">
       <div class="sec wheel">
         <div class="sh"><svg class="i"><use href="#wheel"/></svg><h2>The wheel</h2><span class="label">Posts route 503 · paused</span><span class="sp"></span><span class="label"><svg class="i" style="width:14px;height:14px;vertical-align:-3px"><use href="#eye"/></svg> 2 watching</span></div>
-        <div class="holder"><span class="av s24 gleb">G</span><div class="t"><b>You</b> steer<div class="label">Mira can take it; she has the steer right</div></div><button class="btn ghost" style="margin-right:4px">Hand over</button></div>
+        <div class="holder"><span class="av s24 greg">G</span><div class="t"><b>You</b> steer<div class="label">Mira can take it; she has the steer right</div></div><button class="btn ghost" style="margin-right:4px">Hand over</button></div>
         <div class="q"><span class="n">1</span><span class="av s24 mira">M</span><div><div class="who"><b>Mira</b> · from a line comment · 14:10</div><p>Log the error before the 503, or Sentry never sees the next one.</p></div></div>
-        <div class="q"><span class="n">2</span><span class="av s24 gleb">G</span><div><div class="who"><b>Gleb</b> · 14:11</div><p>Then fix <span class="mono" style="font-size:13px">[postId]/route.ts</span> the same way.</p></div></div>
+        <div class="q"><span class="n">2</span><span class="av s24 greg">G</span><div><div class="who"><b>Greg</b> · 14:11</div><p>Then fix <span class="mono" style="font-size:13px">[postId]/route.ts</span> the same way.</p></div></div>
       </div>
       <div class="sec">
         <div class="ev">
           <div class="eh"><svg class="i t-mira"><use href="#shield"/></svg><b>Evidence</b><span class="label desk-only">forming as Mira signs</span><span class="sp"></span><span class="tag blue">Draft</span></div>
-          <div class="row"><span class="k">Asked by</span><span class="v"><span class="av gleb">G</span>Gleb · 14:02</span></div>
+          <div class="row"><span class="k">Asked by</span><span class="v"><span class="av greg">G</span>Greg · 14:02</span></div>
           <div class="row"><span class="k">Written by</span><span class="v"><span class="av agent posts">P5</span>Posts route 503 · Claude Sonnet 4.5</span></div>
           <div class="row forming"><span class="k">Approved by</span><span class="v"><span class="av mira">M</span><span class="desk-only">Mira, not the author</span><span class="phone-only">You, not the author: sign below</span><span class="dots"><i></i><i style="opacity:.6"></i><i style="opacity:.3"></i></span></span></div>
           <div class="row"><span class="k">Checks</span><span class="v checks"><span><svg class="i"><use href="#checkf"/></svg>typecheck</span><span><svg class="i"><use href="#checkf"/></svg>vitest 12/12</span><span><svg class="i"><use href="#checkf"/></svg>e2e posts</span></span></div>
@@ -217,7 +217,7 @@ body { height: 100vh; overflow: hidden; }
   </div>
 
   <div class="say desk-only">
-    <div class="composer"><div class="field">Talk to the room, or @Posts route 503 to steer — it joins the queue after Gleb…</div><button class="btn ghost icon lg" aria-label="Talk"><svg class="i"><use href="#mic"/></svg></button><button class="btn secondary lg" aria-disabled="true">Send <svg class="i"><use href="#send"/></svg></button></div>
+    <div class="composer"><div class="field">Talk to the room, or @Posts route 503 to steer — it joins the queue after Greg…</div><button class="btn ghost icon lg" aria-label="Talk"><svg class="i"><use href="#mic"/></svg></button><button class="btn secondary lg" aria-disabled="true">Send <svg class="i"><use href="#send"/></svg></button></div>
     <div class="keys"><span><span class="kbd">⌘Z</span> Undo</span><span><span class="kbd">⌘⇧W</span> Hand over the wheel</span><span><span class="kbd">R</span> Rewind</span></div>
   </div>
   <div class="sign phone-only"><button class="btn secondary">Comment</button><button class="btn primary">Approve and sign <svg class="i"><use href="#pen"/></svg></button></div>

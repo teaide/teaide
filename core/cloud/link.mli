@@ -6,7 +6,8 @@ type t
 (** What the link does for this device. *)
 type role =
   | Dialing  (** Opens streams to other cores ([teaide cloud connect]). *)
-  | Serving of { core : Cloud_wire.Origin.t }  (** Carries this core: announces it, answers streams, takes direct connections. *)
+  | Serving of { core : Cloud_wire.Origin.t; phones : Phone.t }
+      (** Carries this core: announces it, answers streams, takes direct connections, and bridges its paired phones' streams. *)
 
 type error = Offline  (** The link is not up. *)
 

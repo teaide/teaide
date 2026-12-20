@@ -21,7 +21,7 @@ A core's server is `Release.cloud_origin` (`release/release.ml`, the one place t
 
 - **An account per person.** A server serves any number of accounts, one per identity: the first sign-in with an identity creates its account, named as the provider names the person. Signing in again under the same name opens a new session for that account and reuses this machine's device: a core keeps its keys in `cloud.json` and signs in with them again, and the server answers an enrolment whose signing key a live device of the account already has with that device, so any number of sign-ins from one key leave one device (`test/pbt/cloud`). A core signs in once at a time. Only when another live device with *different* keys already has this machine's name (a fresh config folder on the same computer, say) does it enrol beside it as `<name> 2` and say which device holds the name; the old one stays listed with Revoke and is never revoked silently. A v0 database's one account moves into `accounts` the first time a new server opens it, with its identity `(dev, name)`, so it still signs in by name on a server with `--local-sign-in`.
 - **Identities.** `Identity.t` (`cloud/wire/identity.ml`) is one constructor per provider: `Github {user}` (the numeric user id, never the login, which can change), `Google sub`, `Microsoft {tenant; user}` (`tid` and `oid`: Microsoft's `sub` differs per app), `Apple sub`, `Work {issuer; user}` for a company's OpenID provider, and `Dev name`, the sign-in by name, which a server takes only when started with `--local-sign-in` (never by default; `local_off`, 403, otherwise).
-- **What a device is.** Each device records its kind, `phone` or `computer`, when it enrols (`Cloud_wire.Kind`, the `kind` column of `devices`): a core enrolling itself (`teaide cloud login`, the Sign in sheet) is a computer; a phone signing in through the PWA enrols as a phone. No phone enrols in the cloud yet (that is "The phone's browser through the cloud", below): a phone pairs with one computer and is listed there as a phone paired here. The column is added to a database made before it existed (`ALTER TABLE` through sqlgg on every open, harmless once it is there), and a device enrolled before kinds were reads as unknown, never guessed from its name. A device keeps the kind its first enrolment recorded through any re-enrolment with its key; one with none records the kind of its next enrolment, so a core signing in again fills its own (`test/pbt/cloud`, "a device keeps the kind…"). Your devices draws it (`Cloud.devices`'s `form`, docs/apps.md).
+- **What a device is.** Each device records its kind, `phone` or `computer`, when it enrols (`Cloud_wire.Kind`, the `kind` column of `devices`): a core enrolling itself (`teaide cloud login`, the Sign in sheet) is a computer; a phone signing in through the PWA enrols as a phone. A phone enrols itself from its browser ("The phone's browser through the cloud", below) and pairs with one computer, which lists it as a phone paired here. The column is added to a database made before it existed (`ALTER TABLE` through sqlgg on every open, harmless once it is there), and a device enrolled before kinds were reads as unknown, never guessed from its name. A device keeps the kind its first enrolment recorded through any re-enrolment with its key; one with none records the kind of its next enrolment, so a core signing in again fills its own (`test/pbt/cloud`, "a device keeps the kind…"). Your devices draws it (`Cloud.devices`'s `form`, docs/apps.md).
 - **Devices.** `teaide cloud login` makes an Ed25519 key (to sign challenges) and an X25519 key (for end-to-end keys) on the machine. Only the public halves go to the server. The secrets stay in `<config>/cloud.json`, mode 0600.
 - **Device sessions.** These use challenge and response:
   - `POST /challenge {device}` returns 32 random octets.
@@ -144,11 +144,103 @@ A link never outlives its peer:
 - **Telemetry.** With an OTLP endpoint set (off by default), the server sends its spans, metrics and logs to the operator's backend: routes, outcomes, providers, counts and the opaque ids of accounts and devices, never a session, a poll secret, a code, OAuth state, a client secret, an email, a provider's id for a person, a name, a key, stream data or an address (`docs/observability.md`, "Cloud server"; `test/pbt/cloud/pbt_cloud_telemetry.ml` checks every exported byte against the secrets its flows used). A core's request carries `traceparent` only when the core records the span it is made under.
 - **Floods.** Each account has a token bucket: 4 MiB/s with a 16 MiB burst. Every message costs 256 octets plus its data. A frame over budget closes its stream at both ends and gets `rate_limited` with `retry_after`. The endpoints anyone may call are limited per client, and the sign-ins under way are capped (Signing in, Limits).
 
+## The phone's browser through the cloud
+
+A phone opens its Mac from any network with nothing installed: its browser loads the shell from `https://app.teaide.dev` (`Release.app_origin`), signs in to the cloud, enrols itself as a device of kind `phone`, and reaches the Mac's core through the relay, sealed end to end. The cloud server process never sees plaintext, the pairing code or the phone's credential. The page that does the sealing is code too, though: whoever controls the host that serves `app.teaide.dev` could change it. So that host is not the cloud's: the app is served by Cloudflare Pages (the project `teaide-app`, `scripts/publish-app.sh`), apart from the cloud host and its Caddy, and someone with root on the cloud host can read and drop sealed traffic but cannot change the phone's page. Against whoever controls the Cloudflare account, or the Pages deploy, the page is only as safe as the files it is served. Being listed in the account is never enough: the phone pairs once with a code the Mac shows, exactly as on Wi-Fi.
+
+```
+phone browser (app.teaide.dev)                cloud.teaide.dev                  Mac core
+  shell www, static ─────────────────────── Caddy files
+  keys: Ed25519 + X25519, non-extractable
+  POST /sign-in/start {provider, back: app} ─► page ─► provider ─► 303 app.teaide.dev/#signed
+  POST /sign-in/poll, POST /devices {kind: phone}, /challenge, /session   (CORS: app origin only)
+  /link (Sec-WebSocket-Protocol: teaide.link.v0, dev.<session>) ═══ relay ═══ /link ◄── the core's link
+  stream: {device, hello, claim, paired?} clear, then sealed frames ═══════════► bridge ─► the listener, side Relayed
+```
+
+### The browser's keys
+
+- `elements/phone.ml` (Melange, bundled as `www/phone.js`, the global `TeaidePhone`) makes an Ed25519 key and an X25519 key with WebCrypto, **non-extractable**, and keeps the `CryptoKey`s in IndexedDB (`teaide-phone`, store `kv`). Only the public halves leave the page. Safari 17, Chrome 133 and Firefox 130 have both curves.
+- An installed iOS app has its own storage, so it signs in and pairs once more; revoking either is independent.
+- What IndexedDB holds: the keys, the device (`d_…`, its name, the account's name and how it signed in), the chosen Mac, and per Mac the phone's credential from pairing (`paired:<mac>`). Sessions stay in memory.
+
+### Signing in and enrolling
+
+1. The page offers exactly what `GET /sign-in/providers` answers, in the Mac's words: Continue with each provider, and Continue with SSO under At work when `sso` is offered, which asks for the work email. Then `POST /sign-in/start {provider, back: "app"}` (or `{email, back}`). `back` is `core` when absent. The poll secret and the way the sign-in began go to `sessionStorage` (`teaide-sign-in`), and the page goes straight to `<page>/continue`, the provider or the company's: the phone is the browser, so there is no code to compare. `no_sso` and an email that does not read keep the email page, with the Mac's words under the field.
+2. After the provider, the callback of a sign-in started with `back: app` answers `303` to `<app origin>/#signed` instead of "Return to TeaIDE" (and so does the sign-in page itself, once signed). The app origin is the server's `--app-origin` (`Release.app_origin` on the hosted server); without one the server shows its own page. No secret travels in the URL: the page polls with the secret it kept.
+3. `POST /sign-in/poll` gives the account session once; `POST /devices {name, sign, box, kind: "phone"}` enrols the phone (the server already takes `phone`); `/challenge` and `/session` give the device session, the challenge signed with the non-extractable Ed25519 key.
+4. **CORS.** The server answers `OPTIONS` and adds `Access-Control-Allow-Origin` only for its `--app-origin`, with `Authorization` and `Content-Type` allowed, no credentials (nothing is a cookie). Any other origin gets no CORS headers, so a browser on another site cannot read an answer.
+5. **The link.** A browser cannot set `Authorization` on a WebSocket, so `/link` also takes the device session as the second subprotocol, `Sec-WebSocket-Protocol: teaide.link.v0, dev.<session>`; the server answers `teaide.link.v0`. A `/link` request that sends an `Origin` must send the app origin (cores send none).
+
+### The /link client and the sealed channel
+
+The page speaks the same `/link` as a core (`cloud/wire/link.ml`): batches, one at a time, each waiting for `taken`; an empty batch every 20 s; base64url data. A phone only dials: it never sends `serve`, so it is never in presence and nobody opens a stream to it.
+
+Each relayed stream is sealed as in "The crypto" above, with one addition that binds the stream to what only the phone and the Mac know (`Cloud_seal.Channel.vouched`):
+
+- The phone's clear first frame is `{device, hello, claim, paired?}`: `claim` is `asking`, `pairing` or `paired`, and `paired` names the Mac's device record for this phone (`dev-3`). The Mac answers in the clear with its own hello, as for a Mac.
+- The input keying material is `X25519(eph, eph') ‖ X25519(static, static') ‖ proof`, the salt `"teaide phone v0 channel"`, the info `"teaide phone v0 keys"` and the same transcript. The `proof` is 32 octets:
+  - **asking:** `SHA-256("teaide phone v0 asking")`, a constant: anyone signed in as the account can ask, and asking only makes the Mac show a code;
+  - **pairing:** `PBKDF2-HMAC-SHA256(code, salt = "teaide phone v0 pairing\n" ‖ transcript, 1,000,000 rounds, 32 octets)` (`Cloud_seal.Channel.Proof.rounds`), the code as its 8 symbols (`Devices.Pairing_code`, Crockford, upper case, no dash), the transcript both hellos and both box keys as in the info;
+  - **paired:** `HKDF-SHA256(salt "", ikm credential, info "teaide phone v0 paired")`, the phone's key. The Mac keeps that key, not the cookie's fingerprint, in `devices.json` beside the phone's cloud device and box key (its bond, `Devices.Registry.bond`), written when the phone paired through the cloud.
+- The Mac tries the derivation of the claim the hello makes: the bonded device's key, only when the stream's peer is the bonded cloud device with the bonded box key, or each live code in turn. A frame that opens under none of them is answered in the clear with `{refused: "code" | "locked" | "unpaired" | "busy"}` and the stream closes: a wrong code counts toward the lock (five in a row stop every code, `Devices.Pairing.missed`; only a pairing clears the count, a new code does not), and the misses are kept in `devices.json` for Wi-Fi pairing too. A Mac stretches at most two codes at once, off the main loop; a third pairing stream is refused `busy`.
+- **Why the code is stretched.** A code has 40 bits. Online guessing is cut by the lock, but a malicious cloud could do better: it lists its own box key as the Mac, answers the phone's pairing stream with its own hello, and then knows every input of the derivation except the code, and the phone's first sealed frame is predictable. With a plain hash it could try all 2^40 codes offline on GPUs within the code's 300 s and pair with the real Mac as the phone. Stretched by a million rounds over that stream's own hellos, each guess costs a million HMACs and serves that one stream only, so 2^40 guesses (2^60 HMACs) do not fit in 300 s. The phone pays the million rounds once per typed code (WebCrypto's PBKDF2, under a second on a phone).
+- **Unauthenticated refusals.** The clear refusals are not sealed, so a cloud can forge them. The phone never forgets its credential on one: an `unpaired` answer shows the pair form with "That didn't pair. Ask for a new code.", and the credential stays until a new pairing replaces it.
+- So a malicious server that lists keys of its own as the phone or the Mac still cannot open a stream: it lacks the code, or the phone's key and its box key. The key and the code never travel in the clear.
+- ChaCha20-Poly1305 comes from `@noble/ciphers` (MIT; no browser has it in WebCrypto); X25519, HKDF-SHA256, SHA-256 and Ed25519 are WebCrypto's (`elements/phone_seal.ml`). `test/pbt/cloud/phone_vectors.ml` writes vectors from `cloud/seal` (keys, hellos, the pairing and paired proofs, a signed challenge, sealed frames both ways), and `test/e2e/phone-seal.mjs` checks the page's own code (the built `phone_seal.mjs`) against them in node, byte for byte, with fast-check properties beside them; `test/pbt/cloud/pbt_cloud_phone.ml` holds the OCaml side's.
+- The Mac-to-Mac channel (`Cloud_seal.Channel.agree`) is the same derivation with an empty proof and its own salt and info, so its bytes are as before.
+
+### What goes over a stream
+
+One stream carries one request or one socket (`core/cloud/phone.ml`, `Cloud.Phone`). After the handshake every frame is sealed; the first two are JSON:
+
+| Frame | From | What |
+| --- | --- | --- |
+| opening | phone | `{v: 1, shell, open: "socket", path}`, `{v, shell, open: "fetch", method, path, body}` (paired claim), `{v, shell, open: "ask", name}` (asking) or `{v, shell, open: "pair", name}` (pairing) |
+| answer | Mac | `{answer: "opened"}`, `{answer: "fetched", status, type, body}`, `{answer: "asked"}`, `{answer: "paired", device, name, credential}`, or `{answer: "refused", refusal, core?}` |
+| then | both | a socket's messages, one sealed frame each, as they are; an empty frame ends that direction |
+
+- **The refusals** are typed (`Cloud.Phone.refusal`): `version` (with the core's version), `unpaired`, `opening` (an opening that does not read, or a `path` that is not a request target: it must start with `/` and hold only printable ASCII without a space, `Cloud.Phone.Target`), `code`, `used`, `expired`, `locked`, `name`, `socket` and `busy`.
+- **Wrong codes** count towards the lock only while a code is live, and only for a code's lifetime (300 s): misses typed with no live code, or longer ago, never lock a fresh code on its first typo (`Devices.Registry.miss`).
+- **Asking** makes the Mac mint a code (`Devices.Pairing.ask`), which it logs as `device.asked {pairing, name, expires}`, without the code: the log is what widgets may listen to. One asked code is live at a time (a new ask replaces the last), an ask within 5 s of the last is refused `busy`, and the name must be a person's name (`Collab.Person.Name`). The Mac's shell reads the live codes with `device.asks` (owner and paired phones; a member gets none), and a widget only through the feed `phone.asked`, for apps whose rights say `devices: pair` or `reach`. `device.asks` is not an MCP tool, so a live code never enters a model's context; the API parity baseline (`shell/apiparity/baseline`) keeps it and its reply `pairing.asks` as the shell's own. The Mac's Home shows the card "“iPhone” asks to reach this Mac" under Waiting for you, with the code, Not mine (`device.decline`, the code stops: `device.declined`) and Make a new code (`device.pair {replaces}`, a new `device.asked` with the same name). The card leaves on `device.paired`.
+- **Version skew.** `v` is the stream protocol's version, and `shell` is the release the page came from (`Node.Release.version`, stamped into `phone.js` when it is built). The Mac refuses a different `v` or `shell` with `refused: version, core: "<its release>"`, before anything else runs. The page then shows the version screen (below) and does not retry.
+- **The bridge** (Mac side) never pumps raw bytes for a phone: a peer of kind `phone` always gets the bridge, never `Tunnel.pump`. For `socket` and `fetch` it opens an in-process connection to the listener (a socket pair, `Listener.started.relayed`) on a side of its own, `Relayed device`, writes the request with `Origin: <app origin>`, and translates the answer: a `101` and WebSocket frames, or the status and the body. `pair` redeems the code with `Devices.Pairing.redeem` and hands the phone its credential inside the sealed stream; there is no cookie.
+
+### How the core admits a relayed phone
+
+- `Relayed device` is a side of the listener beside `Loopback` and `Network`. Its principal is `Phone device`, the device the bridge proved with its bond; there is no token and no cookie on it, and it never admits the launch token, invitations or SSO. A revoked device has no bond to prove, so its streams close; a revocation also cuts its open sockets (`Devices.Pairing.revoked`), as on Wi-Fi.
+- **The `Origin` check** on that side accepts exactly the app origin (`Release.app_origin`, or `TEAIDE_APP_ORIGIN` for tests), which the bridge itself writes: a phone's page never reaches the listener directly. In the browser the same check is the cloud's: CORS and the `/link` origin.
+- Routes on `Relayed`: `/device`, `/push-key`, `/unpair`, `/ws`, `/collab/*` and terminals, as for a paired phone; the page's files never (they come from the app origin).
+
+### What the page shows (board L, the w-* states)
+
+`TeaidePhone` keeps one state and sends it as the event `teaide-cloud` (`detail`), which `connect.js` hands the shell as `["cloud", detail]`. Board L ("Your phone from anywhere", People.dc.html) draws each:
+
+| State | When | Board |
+| --- | --- | --- |
+| `signed-out {providers, sso}` | no device of the cloud on this page; without `providers` while the cloud does not answer (asked again every 4 s) | w-start |
+| `at-work {email, refused, domain?, providers, sso}` | the cloud did not start a company's sign-in: `refused` is `no-sso` (with the `domain`) or `not-an-email` | w-sso-none (w-sso is the page's own) |
+| `signing {provider}` or `{email}` | back from the provider or the company's sign-in, polling | w-signing, w-signing-sso |
+| `sign-in-failed {provider}` or `{email}` | the sign-in did not start or the poll ended without one; neither when the page did not begin it | w-signin-failed |
+| `choosing {account, via, phone, macs: [{device, name}]}` | signed in, no Mac chosen (no Mac: w-none) | w-macs |
+| `asking {device, name}` | the Mac is making a code | w-ask |
+| `pairing {device, name, refused}` | the code is to type; `refused` is `wrong`, `expired`, `locked` or `unknown` after a try | w-code, w-wrong, w-expired, w-locked |
+| `connecting {device, name}` | a paired stream is opening | w-connecting |
+| `offline {device, name}` | the link or the Mac's stream does not answer | w-offline |
+| `older` / `newer {device, name, core, shell}` | the Mac refused the shell's version | w-old, w-new |
+| `ready {device, name}` | paired: the shell's own device check runs through the streams and lands on Home | w-home |
+
+The screens answer with the browser order `{action: "cloud", do}`, `do` being `sign-in` (with `provider` or `email`), `back` (to the ways to sign in), `choose` (`device`), `ask`, `pair` (`code`, `name`), `retry`, `macs`, `reload` or `sign-out`. The page's own calls go through `TeaidePhone.request` and `TeaidePhone.socket(url)`, which are `fetch` and `new WebSocket` themselves when the page is served by its core (no `teaide-cloud` meta); on the app origin they wait for `ready` and are streams. `test/e2e/phone-cloud.mjs` drives the whole path on loopback.
+
+### Hosting
+
+`infra/cloud/site.ml` starts the server with `--app-origin Release.app_origin` and serves nothing at `Release.app_host` (`app.teaide.dev`): Cloudflare Pages does. `scripts/package-app.sh WWW OUT` copies the built shell (`_build/default/shell/www`, after `npm run kit`) with `<meta name="teaide-cloud" content="<cloud origin>">` and a content security policy stamped into `index.html` (`script-src 'self'`, no inline script; `connect-src` the page itself and the cloud's `https:` and `wss:` origin; `object-src 'none'`, `base-uri 'none'`; `test/e2e/phone-cloud.mjs` checks that nothing the app runs is refused), and writes the same policy as a header in `_headers`, with `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy: no-referrer`, HSTS and `Cache-Control: …, no-transform` (every file revalidated; no injected scripts). `scripts/publish-app.sh` builds, packages and deploys it (docs/release.md, "The phone app"); `app.` is a proxied CNAME to `teaide-app.pages.dev`.
+
 ## What is next
 
 1. **Sign-in, the rest.** Avatars (the providers give a picture; none is kept yet), linking a second identity to an account, SAML, and pending sign-ins that survive a restart.
 2. **Keys approved by a device.** Board L's Your devices now signs in, lists and removes devices, and shows a phone's one-time pairing code (`packs/home/devices`, `docs/apps.md`). Next, a device already signed in approves the new device's keys, for example by QR code or short code. This removes the server from key trust. Cores pin the keys they have seen.
-3. **The phone's browser through the cloud.** The page itself does the end-to-end handshake with WebCrypto (X25519, HKDF and ChaCha20-Poly1305, or AES-GCM where Safari lacks ChaCha). The phone then needs no `teaide` install, and the cloud sees only sealed frames. For this, the codecs move to Elm or to `cloud/wire` built with Melange.
+3. **The phone's browser through the cloud, the rest.** Images the core serves (`/shots/`, `/attachments/`) through streams; the shell's sockets in `elements/js/presence.js` and the collaborative editor; Web Push from the app origin; the boards of the states above.
 4. **iroh** for hole punching and QUIC, with our relay as its fallback.
 5. **Ops:**
    - SQLite foreign keys (sqlgg cannot read `PRAGMA`, so the pragma has to be set outside the generated code);

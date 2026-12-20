@@ -26,10 +26,11 @@ type alias Activity =
     { name : String, step : String, state : Ui.Os.State, spent : Int, tokens : String, asking : Maybe Decision }
 
 
-{-| What page 1 of Home shows: an agent's decision rising, a nudge, the first screen of widgets under the prompt, or the prompt alone when there are no widgets.
+{-| What page 1 of Home shows: a phone's code to type rising, an agent's decision rising, a nudge, the first screen of widgets under the prompt, or the prompt alone when there are no widgets.
 -}
 type PageOne msg
-    = Rises Decision
+    = Pairs { key : String, about : String, from : String, question : String, said : String, code : String, lasting : { before : String, clock : Ui.Os.Clock, after : String }, presses : List (Ui.Os.Press msg) }
+    | Rises Decision
     | Nudges { about : String, glyph : String, question : String, said : String, primary : Ui.Os.Action msg, secondary : Ui.Os.Action msg }
     | Leads Springboard.Page (List Springboard.Page)
     | Quiet
@@ -62,6 +63,7 @@ view :
         , more : msg
         , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
         , nudge : Maybe { about : String, glyph : String, question : String, said : String, primary : Ui.Os.Action msg, secondary : Ui.Os.Action msg }
+        , pairing : Maybe { key : String, about : String, from : String, question : String, said : String, code : String, lasting : { before : String, clock : Ui.Os.Clock, after : String }, presses : List (Ui.Os.Press msg) }
         , account : { marker : Html msg, sheet : Maybe { badge : Ui.Os.Badge, heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , people : { marker : Html msg, sheet : Maybe { heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , chat : Maybe String
@@ -95,23 +97,29 @@ view config drawn =
                 drawn.pages
 
         pageOne =
-            case ( drawn.decisions, drawn.nudge, screens ) of
-                ( decision :: _, _, _ ) ->
+            case ( drawn.pairing, drawn.decisions, ( drawn.nudge, screens ) ) of
+                ( Just card, _, _ ) ->
+                    Pairs card
+
+                ( Nothing, decision :: _, _ ) ->
                     Rises decision
 
-                ( [], Just card, _ ) ->
+                ( Nothing, [], ( Just card, _ ) ) ->
                     Nudges card
 
-                ( [], Nothing, lead :: rest ) ->
+                ( Nothing, [], ( Nothing, lead :: rest ) ) ->
                     Leads lead rest
 
-                ( [], Nothing, [] ) ->
+                ( Nothing, [], ( Nothing, [] ) ) ->
                     Quiet
 
         opening =
             case pageOne of
                 Leads _ _ ->
                     Springboard.FirstScreen
+
+                Pairs _ ->
+                    Springboard.OwnPage
 
                 Rises _ ->
                     Springboard.OwnPage
@@ -298,6 +306,9 @@ view config drawn =
                     Ui.Os.first [ prompt Ui.Os.OnTop, shown ] :: List.indexedMap (\index -> later (index + 1)) screens
             in
             case pageOne of
+                Pairs card ->
+                    apart (Ui.Os.codeCard card)
+
                 Rises decision ->
                     apart (decisionCard Ui.Os.Rising decision)
 

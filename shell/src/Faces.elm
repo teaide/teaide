@@ -202,6 +202,9 @@ face context key size =
                 Widget.NewestReviewRef ->
                     Nothing
 
+                Widget.AccountRef ->
+                    Nothing
+
                 Widget.ThreadRef _ ->
                     Nothing
 

@@ -330,6 +330,9 @@ let () =
                            Hashtbl.replace memo key found;
                            found);
                   paired;
+                  asks =
+                    (fun () ->
+                      List.map (fun (ask : Devices.Pairing.asked) -> { Protocol.pairing = ask.pairing; name = ask.name; code = ask.code; expires = ask.expires }) (Devices.Pairing.asks pairing));
                   account = signed;
                   enrolled;
                   owner = shown_owner;
@@ -1150,7 +1153,7 @@ let () =
                  Printf.printf "TeaIDE: %s\nlog: %d events\n%!" address (Log.last log);
                  shown address;
                  Integration.Hub.serving hub ~origin:started.origin;
-                 Cloud_verbs.serve account ~config:(Layers.Stack.config ()) ~origin:started.origin;
+                 Cloud_verbs.serve account ~config:(Layers.Stack.config ()) ~origin:started.origin ~phones:(Cloud_verbs.phones pairing started);
                  reached := started.reach;
                  Lwt.async (fun () -> Devices.Pairing.watch pairing);
                  Lwt.async (fun () -> Cloud.Account.watch account ~every:20.);

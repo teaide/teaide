@@ -93,7 +93,20 @@ type notifier = {
   test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
 }
 
-type started = { url : string; origin : string; reach : unit -> Protocol.reach * string; stopped : unit Lwt.t }
+type started = {
+  url : string;
+  origin : string;
+  reach : unit -> Protocol.reach * string;
+  stopped : unit Lwt.t;
+  relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;
+  redeem :
+    bond:(Devices.Credential.t -> Devices.Registry.bond) ->
+    code:string ->
+    name:string ->
+    ( Devices.Device.t * Devices.Credential.t,
+      [ `Unpaired | `Refused of [ `Registry of Devices.Registry.refusal | `Name of Collab.Person.Name.refusal | `Pairing of Devices.Pairing.error ] ] )
+    result;
+}
 
 (** The launch secret; a socket that does not present it is refused. *)
 module Token : sig
@@ -313,7 +326,7 @@ end = struct
 end
 
 (** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
-type side = Loopback | Network
+type side = Loopback | Network | Relayed of Devices.Device.t  (** A paired phone through the cloud, proved by its stream (core/cloud/phone.ml). *)
 
 type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
 
@@ -364,11 +377,14 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                     else None))
               (String.split_on_char ';' header))
       in
-      let standing request =
+      let standing side request =
+        match side with
+        | Relayed device -> Some (Devices.Registry.Paired device)
+        | Loopback | Network ->
         Option.bind pairing (fun pairing -> Option.bind (cookie request) (Devices.Pairing.holder pairing))
       in
-      let phone request =
-        Option.bind (standing request) (function Devices.Registry.Paired device -> Some device | Devices.Registry.Revoked _ -> None)
+      let phone side request =
+        Option.bind (standing side request) (function Devices.Registry.Paired device -> Some device | Devices.Registry.Revoked _ -> None)
       in
       let entered candidate =
         Option.fold (Token.matches token candidate)
@@ -391,9 +407,18 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                    })
                (Team.Door.enter commands.team.door candidate))
       in
+      let app_origin = Option.value (Sys.getenv_opt "TEAIDE_APP_ORIGIN") ~default:Release.app_origin in
       let principal side (request : Request.t) =
-        let tokened = match side with Network -> None | Loopback -> Option.bind (Request.parameter "token" request) entered in
-        Option.fold tokened ~some:Option.some ~none:(Option.map (fun device -> Phone device) (phone request))
+        let tokened =
+          match side with
+          | Relayed _ -> None
+          | Loopback -> Option.bind (Request.parameter "token" request) entered
+          | Network ->
+              Option.bind (Option.bind (Request.parameter "token" request) entered) (function
+                | Member { entry = Team.Door.By_invite _; _ } as guest -> Some guest
+                | Member { entry = Team.Door.Launch | Team.Door.By_sso _; _ } | Launch | Phone _ -> None)
+        in
+        Option.fold tokened ~some:Option.some ~none:(Option.map (fun device -> Phone device) (phone side request))
       in
       let gate = ref Shut in
       let settle = ref (fun () -> Lwt.return_unit) in
@@ -401,6 +426,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
       let origins side sent =
         match side with
         | Network -> Option.bind (lan_origin ()) (fun lan_origin -> if sent = lan_origin then Some sent else None)
+        | Relayed _ -> if sent = app_origin then Some sent else None
         | Loopback ->
             Option.fold collab
               ~none:(if sent = origin then Some sent else None)
@@ -483,7 +509,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
               | Member { entry = Launch | By_sso _; _ } | Launch | Phone _ -> None);
           }
       in
-      let door principal local : Collab.Relay.door =
+      let door principal : Collab.Relay.door =
         let member = who principal in
         {
           admitted = admission principal;
@@ -522,6 +548,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
               Result.bind
                 (permit member Team.Right.Invite)
                 (fun permit ->
+                  Result.bind (match reach () with (Protocol.Remote | Protocol.Lan), shared -> Ok shared | Protocol.Local, _ -> Error Protocol.Invite_unreachable)
+                  @@ fun shared ->
                   Result.bind
                     (Result.map_error
                        (fun (`Room (Team.Room.Unknown_chat chat)) -> Protocol.Invite_chat_unknown { chat })
@@ -540,7 +568,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                            {
                              person;
                              name = invite.name;
-                             link = Printf.sprintf "%s/?token=%s" (Option.fold ~none:local ~some:Collab.Origin.to_string (Option.bind collab Collab.Relay.remote)) (Team.Invite.Code.to_string code);
+                             link = Printf.sprintf "%s/?token=%s" shared (Team.Invite.Code.to_string code);
                              invite = invite.id;
                              role = Team.Role.to_protocol invite.role;
                              expires = int_of_float invite.expires;
@@ -586,7 +614,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
             let sent = Option.bind (Request.header "origin" request) (origins side) in
             match (request.verb, request.path, sent) with
             | Request.Get, "/device", _ -> (
-                match standing request with
+                match standing side request with
                 | Some (Devices.Registry.Paired device) ->
                     let reached, _ = reach () in
                     let (Protocol.Device_id id) = device.id in
@@ -598,7 +626,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 | Some (Devices.Registry.Revoked device) -> answer output Status.Unauthorized (Wire.refusal (Credential_revoked { device }))
                 | None -> answer output Status.Unauthorized (Wire.refusal Device_unpaired))
             | Request.Get, "/push-key", _ -> (
-                match (standing request, notifier) with
+                match (standing side request, notifier) with
                 | Some (Devices.Registry.Paired _), Some notifier ->
                     Lwt.bind (notifier.key ()) (function
                       | Ok { key; note } ->
@@ -632,7 +660,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 | Error (`Name Collab.Person.Name.Not_text) -> answer output Status.Bad_request (Wire.refusal (Name_not_text { name }))
                 | Error (`Pairing (Devices.Pairing.Unwritable report)) -> answer output Status.Internal_error (Wire.refusal (Pairing_unsaved { report })))
             | Request.Post _, "/unpair", Some _ -> (
-                match phone request with
+                match phone side request with
                 | Some device ->
                     ignore (Devices.Pairing.revoke pairing ~by:Protocol.By_device device.id);
                     answer output Status.Success
@@ -643,7 +671,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
             | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
           pairing ()
       in
-      let acting ~local principal inbound =
+      let acting principal inbound =
         let chat = held principal in
         let called = Hashtbl.create 8 in
         let say reply =
@@ -781,12 +809,22 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                             | `Name Collab.Person.Name.Too_long -> Protocol.Name_too_long { name }
                             | `Name Collab.Person.Name.Not_text -> Protocol.Name_not_text { name })
                           (Collab.Person.Name.of_string name))
-                       (fun name -> Result.map (fun minted -> [ minted ]) ((door principal local).invite ~name ~role ~hours ~scope)))
-              | Protocol.Invite_revoke { invite }, (Launch | Member _), _ -> Lwt.return (Result.map (fun () -> []) ((door principal local).revoke invite))
+                       (fun name -> Result.map (fun minted -> [ minted ]) ((door principal).invite ~name ~role ~hours ~scope)))
+              | Protocol.Invite_revoke { invite }, (Launch | Member _), _ -> Lwt.return (Result.map (fun () -> []) ((door principal).revoke invite))
               | (Protocol.Person_invite _ | Invite_revoke _), Phone _, _ -> Lwt.return_error Protocol.Owner_only
               | Protocol.Device_pair { replaces }, _, Some pairing -> Lwt.return (Result.map (fun minted -> [ minted ]) (paired pairing replaces))
               | Protocol.Device_revoke { device }, _, Some pairing -> Lwt.return (Result.map (fun () -> []) (unpaired pairing device))
-              | (Protocol.Device_pair _ | Device_revoke _), _, None ->
+              | Protocol.Device_decline { pairing = offer }, Launch, Some pairing ->
+                  Lwt.return (Result.map_error (fun (`Pairing (Devices.Pairing.Unwritable report)) -> Protocol.Pairing_unsaved { report }) (Result.map (fun () -> []) (Devices.Pairing.decline pairing offer)))
+              | Protocol.Device_asks, (Launch | Phone _), Some pairing ->
+                  Lwt.return_ok
+                    [
+                      Protocol.Pairing_asks
+                        { asks = List.map (fun (ask : Devices.Pairing.asked) -> { Protocol.pairing = ask.pairing; name = ask.name; code = ask.code; expires = ask.expires }) (Devices.Pairing.asks pairing) };
+                    ]
+              | Protocol.Device_asks, Member _, _ | Protocol.Device_asks, _, None -> Lwt.return_ok [ Protocol.Pairing_asks { asks = [] } ]
+              | Protocol.Device_decline _, (Member _ | Phone _), Some _ -> Lwt.return_error Protocol.Owner_only
+              | (Protocol.Device_pair _ | Device_revoke _ | Device_decline _), _, None ->
                   Lwt.return_error (Protocol.Wrong_channel { kind = Protocol.command_kind command })
               | _ ->
                   let heard = ref [] in
@@ -815,6 +853,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 | Member _, _ -> problem Owner_only)
           | Protocol.Device_pair { replaces }, Some pairing, _ -> Some (Result.fold ~ok:say ~error:problem (paired pairing replaces))
           | Protocol.Device_revoke { device }, Some pairing, _ -> Some (Result.fold ~ok:Lwt.return ~error:problem (unpaired pairing device))
+          | (Protocol.Device_asks | Device_decline _), _, _ -> Some (Lwt.bind (runs command) (Result.fold ~ok:(Lwt_list.iter_s say) ~error:problem))
           | Protocol.Push_subscribe { subscription }, _, Some notifier ->
               Some
                 (match principal with
@@ -961,7 +1000,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         in
         { say; problem; chat; called; member; speaker; runs; dispatched; relay; relaying; following }
       in
-      let stream ~local principal input output (upgrade : Upgrade.t) =
+      let stream principal input output (upgrade : Upgrade.t) =
         let send text =
           Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "out") ];
           Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "out") ];
@@ -986,7 +1025,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                    (Protocol.inbound_to_json
                       (Replied (Problem { problem = Frame_unsendable { kind = Option.value ~default:"" kind; seq; bytes = String.length text } }))))
         in
-        let { say; problem; chat; called; member; speaker = _; runs = _; dispatched; relay; relaying; following } = acting ~local principal inbound in
+        let { say; problem; chat; called; member; speaker = _; runs = _; dispatched; relay; relaying; following } = acting principal inbound in
         let rec feed reader seq =
           Lwt.bind (Log.after log seq) (fun events ->
               let reader, shown =
@@ -1121,12 +1160,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
             List.find_opt (fun known -> String.lowercase_ascii name = known) (hosts ()))
       in
       let mcp_sessions = Hashtbl.create 4 in
-      let mcp_person ~local principal : Mcp_server.person =
+      let mcp_person principal : Mcp_server.person =
         let open Lwt.Syntax in
         let veiled = Team.Veil.drawn commands.team.veil (sees principal) in
         let held_tools surface = Option.fold (held principal) ~none:surface ~some:(fun _ -> Integration.Surface.keeping ~modules:[ "agents"; "room" ] surface) in
         {
-          runs = (fun command -> (acting ~local principal (fun _ -> Lwt.return_unit)).runs command);
+          runs = (fun command -> (acting principal (fun _ -> Lwt.return_unit)).runs command);
           tools = held_tools (commands.mcp.tools ());
           calls =
             (fun ~client entry arguments ->
@@ -1138,7 +1177,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                   let answered, wake = Lwt.wait () in
                   let settle outcome = match Lwt.state answered with Sleep -> Lwt.wakeup_later wake outcome | Return _ | Fail _ -> () in
                   let acts =
-                    acting ~local principal (function
+                    acting principal (function
                       | Protocol.Replied (Tool_answered { call = id; result }) when id = call -> Lwt.return (settle (Ok result))
                       | Protocol.Replied (Tool_refused { call = id; problem }) when id = call -> Lwt.return (settle (Error (Wire.refusal problem)))
                       | Protocol.Replied (Problem { problem }) -> Lwt.return (settle (Error (Wire.refusal problem)))
@@ -1193,7 +1232,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           drawn = veiled;
         }
       in
-      let mcp_served ~local (request : Request.t) output =
+      let mcp_served (request : Request.t) output =
         let open Lwt.Syntax in
         let header name = List.assoc_opt name request.headers in
         let answer_json status ?(headers = []) json =
@@ -1215,7 +1254,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
             | _, Some _, Some (_, (owner, _)) when owner <> handle principal -> bare Status.Forbidden
             | _, Some _, None -> bare Status.Not_found
             | Post body, _, _ -> (
-                let person = mcp_person ~local principal in
+                let person = mcp_person principal in
                 let id, session = Option.value known ~default:(String.sub (Token.to_string (Token.fresh ())) 0 32, (handle principal, Mcp_server.session ())) in
                 let answered message = Mcp_server.answer commands.mcp.resources person (snd session) message in
                 let written message = (Json_rpc.to_json Versioned message :> Yojson.Safe.t) in
@@ -1234,7 +1273,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                     | `Batch, answers -> answer_json Status.Success ~headers (`List (List.map written answers))
                     | `One, answer :: _ -> answer_json Status.Success ~headers (written answer))
             | Get, Some _, Some (_, (_, session)) ->
-                let person = mcp_person ~local principal in
+                let person = mcp_person principal in
                 let* () = Lwt_io.write output ("HTTP/1.1 " ^ Status.line Success ^ "\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n") in
                 let* () = Lwt_io.flush output in
                 let sent text = Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output text) (fun () -> Lwt_io.flush output)) output in
@@ -1248,7 +1287,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
       in
       let connection side fd =
         let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
-        let local = match side with Loopback -> origin | Network -> Option.value (lan_origin ()) ~default:origin in
+        let local = match side with Loopback | Relayed _ -> origin | Network -> Option.value (lan_origin ()) ~default:origin in
         Lwt.finalize
           (fun () ->
             Lwt.catch
@@ -1312,7 +1351,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       Lwt.bind (commands.team.web ~origin { meth; path = request.path; query = request.query; headers = request.headers; body }) (function
                         | Some page -> Lwt.bind (respond output page.status (("Cache-Control", "no-store") :: page.headers) page.body) (fun () -> Lwt_io.flush output)
                         | None -> Lwt.bind (respond output Status.Not_found [] "") (fun () -> Lwt_io.flush output))
-                  | Some request when side = Loopback && request.path = "/mcp" -> mcp_served ~local request output
+                  | Some request when side = Loopback && request.path = "/mcp" -> mcp_served request output
                   | Some request when request.path = "/room/link" && Option.is_some linked && Option.is_some (Request.header "sec-websocket-key" request) ->
                       Option.fold ~none:Lwt.return_unit
                         ~some:(fun (key, served) -> Lwt.bind (Collab.Socket.accept ~key input output) served)
@@ -1322,8 +1361,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                         Upgrade.admit ~origin:(origins side) ~principal:(principal side)
                           ~lapsed:(fun request ->
                             match side with
-                            | Network -> None
-                            | Loopback -> Option.bind (Request.parameter "token" request) (Team.Door.lapsed commands.team.door))
+                            | Relayed _ -> None
+                            | Loopback | Network -> Option.bind (Request.parameter "token" request) (Team.Door.lapsed commands.team.door))
                           request
                       in
                       match
@@ -1334,26 +1373,26 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       with
                       | Some relay, _, _ -> (
                           match (side, principal side request) with
-                          | Network, (None | Some (Launch | Member _)) -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output)
+                          | Relayed _, (None | Some (Launch | Member _)) | Network, (None | Some Launch) -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output)
                           | _, Some (Phone device) ->
                               guarded (Phone device)
                                 (Collab.Relay.serve relay ~local ~vouched:(Collab.Relay.owner relay)
                                    { path = request.path; query = request.query; headers = request.headers }
                                    input output)
-                          | Loopback, Some (Member { person; _ } as principal) ->
+                          | (Loopback | Network), Some (Member { person; _ } as principal) ->
                               guarded principal
-                                (Collab.Relay.serve relay ~local ~vouched:person ~door:(door principal local)
+                                (Collab.Relay.serve relay ~local ~vouched:person ~door:(door principal)
                                    { path = request.path; query = request.query; headers = request.headers }
                                    input output)
                           | Loopback, Some Launch ->
-                              Collab.Relay.serve relay ~local ~door:(door Launch local) { path = request.path; query = request.query; headers = request.headers } input output
+                              Collab.Relay.serve relay ~local ~door:(door Launch) { path = request.path; query = request.query; headers = request.headers } input output
                           | Loopback, None -> Collab.Relay.serve relay ~local { path = request.path; query = request.query; headers = request.headers } input output)
                       | None, Some terminal, Ok upgrade -> (
                           match (side, permit (who upgrade.principal) Team.Right.Steer, held upgrade.principal) with
                           | Loopback, Ok _, None -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
-                          | Network, (Ok _ | Error _), _ | Loopback, Error _, _ | Loopback, Ok _, Some _ -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output))
-                      | None, None, Ok ({ principal = Member _; _ } as upgrade) when request.path = "/ws" -> stream ~local upgrade.principal input output upgrade
-                      | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream ~local upgrade.principal input output upgrade)
+                          | (Network | Relayed _), (Ok _ | Error _), _ | Loopback, Error _, _ | Loopback, Ok _, Some _ -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output))
+                      | None, None, Ok ({ principal = Member _; _ } as upgrade) when request.path = "/ws" -> stream upgrade.principal input output upgrade
+                      | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream upgrade.principal input output upgrade)
                       | None, None, Ok _ -> Lwt.bind (respond output Status.Not_found [] "") (fun () -> Lwt_io.flush output)
                       | None, _, Error (`Upgrade Upgrade.Not_websocket) -> (
                           match (request.path, callback, side) with
@@ -1437,4 +1476,9 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           origin;
           reach;
           stopped = accept Loopback socket (fst (Lwt.wait ()));
+          relayed = (fun device fd -> connection (Relayed device) fd);
+          redeem =
+            (fun ~bond ~code ~name ->
+              Option.fold pairing ~none:(Error `Unpaired) ~some:(fun pairing ->
+                  Result.map_error (fun failure -> `Refused failure) (Devices.Pairing.redeem ~bond pairing ~master:(Token.to_string token) ~code ~name)));
         })

@@ -157,7 +157,7 @@ Name: teaide
 Version: $version
 Release: 1
 Summary: An IDE where people review and agents write
-License: LicenseRef-TeaIDE
+License: FSL-1.1-ALv2
 URL: https://teaide.dev
 Packager: TeaIDE team <noreply@teaide.dev>
 AutoReqProv: no
