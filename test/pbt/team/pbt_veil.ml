@@ -194,6 +194,26 @@ let () =
           List.exists (fun (found : Protocol.secret_found) -> found.place = Secret_in_chat { step = "Ran gh auth status" }) found
           && List.mem { Protocol.kind = Secret_secrets_file; place = Secret_in_file { path = ".env" } } found
           && List.length found = List.length (List.sort_uniq compare found));
+      Test.make ~name:"a check after warming the log in pieces, as it grows, says what a fresh look at the whole log says" ~count:(Pbt.count 100)
+        Gen.(triple known (list_size (int_range 0 12) (pair (oneof_list [ `Ran; `Answered ]) planted)) (int_range 0 12))
+        (fun (value, steps, cut) ->
+          let session = Protocol.Session_id "s" in
+          let events =
+            List.mapi
+              (fun seq (step, (secret : planted)) ->
+                let body : Protocol.body =
+                  match step with
+                  | `Ran -> Question_acted { question = Question_id "q1"; action = Action_ran { command = "echo " ^ secret.said; outcome = Ran_done { seconds = 0.1 }; output = secret.said } }
+                  | `Answered -> Question_answered { question = Question_id "q1"; answer = "here: " ^ secret.said; sources = []; tokens = 1; cost_usd = None }
+                in
+                { Protocol.seq; ts = float_of_int seq; session; body })
+              steps
+          in
+          let warm = veil value in
+          Lwt_main.run (Team.Veil.warmed warm (List.take cut events));
+          ignore (Team.Veil.check warm (List.take cut events) Project);
+          Lwt_main.run (Team.Veil.warmed warm events);
+          Team.Veil.check warm events Project = Team.Veil.check (veil value) events Project);
       Test.make ~name:"scanning stays linear: thousands of certificate blocks and one key are read in well under a second" ~count:(Pbt.count 5)
         Gen.(int_range 4000 6000)
         (fun blocks ->

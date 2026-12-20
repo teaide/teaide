@@ -166,7 +166,8 @@ let () =
                 }
           in
           let veil = Team.Veil.create ~folder:root_dir in
-          Lwt.async (fun () -> Lwt.map (Team.Veil.own veil) (Integration.Hub.secrets hub));
+          Lwt.async (fun () ->
+              Lwt.bind (Lwt.map (Team.Veil.own veil) (Integration.Hub.secrets hub)) (fun () -> Team.Veil.warmed veil (Log.since log 0)));
           let starters = [ "home" ] in
           let members () =
             let owner = Team.Door.owner door in
@@ -332,7 +333,9 @@ let () =
                            looking :=
                              (let open Lwt.Syntax in
                               let* () = !looking in
-                              let+ found = Lwt_preemptive.detach (fun () -> Team.Veil.check veil events scope) () in
+                              let* () = Team.Veil.warmed veil events in
+                              let+ () = Lwt.pause () in
+                              let found = Team.Veil.check veil events scope in
                               Hashtbl.replace memo scope (`Settled (stamp, found));
                               !poke ());
                            found);
