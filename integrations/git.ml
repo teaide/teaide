@@ -155,9 +155,9 @@ let call ?(input = "") root arguments =
     [ "LC_ALL=C"; "GIT_TERMINAL_PROMPT=0"; "GIT_EDITOR=true"; "GIT_MERGE_AUTOEDIT=no" ]
     @ Option.fold ~none:[ "GIT_SSH_COMMAND=ssh -o BatchMode=yes" ] ~some:(fun _ -> []) (Sys.getenv_opt "GIT_SSH_COMMAND")
   in
-  match Unix.open_process_args_full "git" (Array.of_list ("git" :: "-C" :: root :: arguments)) (Array.append (Array.of_list quiet) (Unix.environment ())) with
-  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error (`Git Not_installed)
-  | output, entry, errors ->
+  match Result.map (fun program -> Unix.open_process_args_full program (Array.of_list (program :: "-C" :: root :: arguments)) (Array.append (Array.of_list quiet) (Unix.environment ()))) (Git_program.located (Sys.getenv_opt "PATH")) with
+  | Error (`Git_program Git_program.Not_installed) | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error (`Git Not_installed)
+  | Ok (output, entry, errors) ->
       output_string entry input;
       close_out entry;
       let text = In_channel.input_all output in

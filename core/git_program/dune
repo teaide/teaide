@@ -1,0 +1,4 @@
+(library
+ (name git_program)
+ (public_name teaide.git_program)
+ (libraries child_output lwt lwt.unix unix))

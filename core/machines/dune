@@ -1,7 +1,7 @@
 (library
  (name machines)
  (public_name teaide.machines)
- (libraries child_output
+ (libraries child_output git_program
   protocol
   log
   node

@@ -10,6 +10,7 @@ let () =
           prerr_endline ("teaide-mcp chat: TeaIDE's turn is not listening at " ^ socket ^ ": " ^ Unix.error_message error);
           exit 2
       | () ->
+          Lifeline.held ();
           let into = Unix.out_channel_of_descr connection and back = Unix.in_channel_of_descr connection in
           let carried source sink =
             let rec next () =

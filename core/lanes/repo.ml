@@ -1,6 +1,4 @@
-open Lwt.Syntax
-
-type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string }
+type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string } | Git_missing of Git_program.error
 type room = { top : string; branch : string }
 type lane = { folder : string; branch : string }
 type signature = { author : string; email : string; agent : string; summary : string; trailers : (string * string) list; signing : signing }
@@ -14,23 +12,22 @@ type merged = Merged of { head : string; definitions : definition list; rebased 
 let report = function
   | Not_a_repository path -> "not a git repository: " ^ path
   | Git_failed { arguments; code; output } -> Printf.sprintf "git %s exited %d: %s" (String.concat " " arguments) code output
+  | Git_missing missing -> Git_program.explained missing
 
-let git ?(env = []) ?(input = "") ~cwd arguments =
-  let environment = Array.append (Array.of_list (List.map (fun (key, value) -> key ^ "=" ^ value) env)) (Unix.environment ()) in
-  Lwt_process.with_process_full ~env:environment ~cwd ("git", Array.of_list ("git" :: arguments)) (fun process ->
-      let* () = Lwt.finalize (fun () -> Lwt_io.write process#stdin input) (fun () -> Lwt_io.close process#stdin) in
-      let* out, err = Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) in
-      Lwt.map
-        (fun status ->
+let git ?env ?input ~cwd arguments =
+  Lwt.map
+    (function
+      | Error (`Git_program missing) -> Error (`Lanes (Git_missing missing))
+      | Ok { Git_program.status; out; err } -> (
           match Exit_status.of_unix status with
-          | Exited code -> (code, out, String.trim (out ^ err))
-          | Signalled _ as ended -> (Exit_status.code ended, "", err))
-        process#status)
+          | Exited code -> Ok (code, out, String.trim (out ^ err))
+          | Signalled _ as ended -> Ok (Exit_status.code ended, "", err)))
+    (Git_program.run ?env ?input ~cwd arguments)
 
 let ok ?env ?input ~cwd arguments =
-  Lwt.map
-    (function 0, out, _ -> Ok (String.trim out) | code, _, output -> Error (`Lanes (Git_failed { arguments; code; output })))
-    (git ?env ?input ~cwd arguments)
+  Lwt_result.bind (git ?env ?input ~cwd arguments) (function
+    | 0, out, _ -> Lwt.return_ok (String.trim out)
+    | code, _, output -> Lwt.return_error (`Lanes (Git_failed { arguments; code; output })))
 
 let signed (signature : signature) =
   match signature.signing with
@@ -50,10 +47,12 @@ let message (signature : signature) =
 let room ~project ~branch =
   let open Lwt_result.Syntax in
   let* top =
-    Lwt.map (function 0, out, _ -> Ok (String.trim out) | _ -> Error (`Lanes (Not_a_repository project))) (git ~cwd:project [ "rev-parse"; "--show-toplevel" ])
+    Lwt_result.bind (git ~cwd:project [ "rev-parse"; "--show-toplevel" ]) (function
+      | 0, out, _ -> Lwt.return_ok (String.trim out)
+      | _ -> Lwt.return_error (`Lanes (Not_a_repository project)))
   in
   let* () =
-    Lwt.bind (git ~cwd:top [ "rev-parse"; "--verify"; "--quiet"; "refs/heads/" ^ branch ]) (function
+    Lwt_result.bind (git ~cwd:top [ "rev-parse"; "--verify"; "--quiet"; "refs/heads/" ^ branch ]) (function
       | 0, _, _ -> Lwt.return_ok ()
       | _ -> Lwt_result.map ignore (ok ~cwd:top [ "branch"; branch; "HEAD" ]))
   in
@@ -71,7 +70,7 @@ let lane (room : room) ~name =
   | false ->
       let* _ = ok ~cwd:room.top [ "worktree"; "prune" ] in
       let* () =
-        Lwt.bind (git ~cwd:room.top [ "rev-parse"; "--verify"; "--quiet"; "refs/heads/" ^ branch ]) (function
+        Lwt_result.bind (git ~cwd:room.top [ "rev-parse"; "--verify"; "--quiet"; "refs/heads/" ^ branch ]) (function
           | 0, _, _ -> Lwt_result.map ignore (ok ~cwd:room.top [ "worktree"; "add"; "-q"; folder; branch ])
           | _ -> Lwt_result.map ignore (ok ~cwd:room.top [ "worktree"; "add"; "-q"; "-b"; branch; folder; "refs/heads/" ^ room.branch ]))
       in
@@ -83,7 +82,7 @@ let lane_branch (lane : lane) = lane.branch
 let committed (lane : lane) signature =
   let open Lwt_result.Syntax in
   let* _ = ok ~cwd:lane.folder [ "add"; "-A" ] in
-  Lwt.bind (git ~cwd:lane.folder [ "diff"; "--cached"; "--quiet" ]) (function
+  Lwt_result.bind (git ~cwd:lane.folder [ "diff"; "--cached"; "--quiet" ]) (function
     | 0, _, _ -> Lwt.return_ok Unchanged
     | _ ->
         let* _ = ok ~env:(signed signature) ~cwd:lane.folder [ "commit"; "-q"; "-m"; message signature ] in
@@ -105,7 +104,7 @@ let touched (lane : lane) commit =
   let open Lwt_result.Syntax in
   let* listed = ok ~cwd:lane.folder [ "diff"; "--name-only"; commit ^ "^"; commit ] in
   let files = List.filter (( <> ) "") (String.split_on_char '\n' listed) in
-  let shown rev path = Lwt.map (function 0, out, _ -> out | _ -> "") (git ~cwd:lane.folder [ "show"; rev ^ ":" ^ path ]) in
+  let shown rev path = Lwt.map (function Ok (0, out, _) -> out | Ok _ | Error _ -> "") (git ~cwd:lane.folder [ "show"; rev ^ ":" ^ path ]) in
   let* definitions =
     Lwt.map Result.ok
       (Lwt_list.map_s
@@ -123,11 +122,11 @@ let touched (lane : lane) commit =
 let caught_up (room : room) (lane : lane) =
   let open Lwt_result.Syntax in
   let* head = head room in
-  Lwt.bind (git ~cwd:room.top [ "merge-base"; "--is-ancestor"; head; lane.branch ]) (function
+  Lwt_result.bind (git ~cwd:room.top [ "merge-base"; "--is-ancestor"; head; lane.branch ]) (function
     | 0, _, _ -> Lwt.return_ok `Stayed
     | _ ->
-        Lwt.bind (git ~cwd:lane.folder [ "status"; "--porcelain" ]) (function
-          | 0, "", _ -> Lwt.map (function 0, _, _ -> Ok (`Moved head) | _ -> Ok `Stayed) (git ~cwd:lane.folder [ "merge"; "--ff-only"; "-q"; head ])
+        Lwt_result.bind (git ~cwd:lane.folder [ "status"; "--porcelain" ]) (function
+          | 0, "", _ -> Lwt_result.map (function 0, _, _ -> `Moved head | _ -> `Stayed) (git ~cwd:lane.folder [ "merge"; "--ff-only"; "-q"; head ])
           | _ -> Lwt.return_ok `Stayed))
 
 let merged (room : room) (lane : lane) ~others (signature : signature) =
@@ -135,22 +134,20 @@ let merged (room : room) (lane : lane) ~others (signature : signature) =
   let cwd = room.top in
   let* old = head room in
   let* theirs = ok ~cwd [ "rev-parse"; "refs/heads/" ^ lane.branch ] in
-  Lwt.bind (git ~cwd [ "merge-base"; "--is-ancestor"; theirs; old ]) (function
+  Lwt_result.bind (git ~cwd [ "merge-base"; "--is-ancestor"; theirs; old ]) (function
     | 0, _, _ -> Lwt.return_ok Current
     | _ -> (
         let* written =
-          Lwt.map
-            (function
-              | (0 | 1), out, _ -> Ok (List.filter (( <> ) "") (String.split_on_char '\n' out))
-              | code, _, output -> Error (`Lanes (Git_failed { arguments = [ "merge-tree" ]; code; output })))
-            (git ~cwd [ "merge-tree"; "--write-tree"; "--name-only"; "--no-messages"; old; theirs ])
+          Lwt_result.bind (git ~cwd [ "merge-tree"; "--write-tree"; "--name-only"; "--no-messages"; old; theirs ]) (function
+            | (0 | 1), out, _ -> Lwt.return_ok (List.filter (( <> ) "") (String.split_on_char '\n' out))
+            | code, _, output -> Lwt.return_error (`Lanes (Git_failed { arguments = [ "merge-tree" ]; code; output })))
         in
         match written with
         | [] -> Lwt.return_error (`Lanes (Git_failed { arguments = [ "merge-tree" ]; code = 0; output = "no tree" }))
         | tree :: conflicted -> (
             let conflicted = List.sort_uniq String.compare conflicted in
             let* base = ok ~cwd [ "merge-base"; old; theirs ] in
-            let shown rev path = Lwt.map (function 0, out, _ -> Some out | _ -> None) (git ~cwd [ "show"; rev ^ ":" ^ path ]) in
+            let shown rev path = Lwt.map (function Ok (0, out, _) -> Some out | Ok _ | Error _ -> None) (git ~cwd [ "show"; rev ^ ":" ^ path ]) in
             let* changed_here = ok ~cwd [ "diff"; "--name-only"; base; old ] in
             let* changed_there = ok ~cwd [ "diff"; "--name-only"; base; theirs ] in
             let both =
@@ -171,7 +168,7 @@ let merged (room : room) (lane : lane) ~others (signature : signature) =
                           let* blob = ok ~cwd ~input:text [ "hash-object"; "-w"; "--stdin" ] in
                           let* listed = ok ~cwd [ "ls-tree"; theirs; "--"; path ] in
                           let mode = Option.value ~default:"100644" (List.nth_opt (String.split_on_char ' ' listed) 0) in
-                          Lwt.bind (git ~cwd [ "log"; "-1"; "--no-merges"; "--format=%(trailers:key=TeaIDE-Agent,valueonly)"; old; "--"; path ]) @@ fun (code, out, _) ->
+                          Lwt_result.bind (git ~cwd [ "log"; "-1"; "--no-merges"; "--format=%(trailers:key=TeaIDE-Agent,valueonly)"; old; "--"; path ]) @@ fun (code, out, _) ->
                           let by = match (code, String.trim out) with 0, author when author <> "" -> author | _ -> "the room" in
                           settle
                             (resolved @ [ (path, mode, blob) ])
@@ -237,11 +234,11 @@ let merged (room : room) (lane : lane) ~others (signature : signature) =
                       let* status = git ~cwd:other.folder [ "status"; "--porcelain" ] in
                       let* before = git ~cwd:other.folder [ "rev-parse"; "HEAD" ] in
                       match status with
-                      | 0, "", _ ->
+                      | Ok (0, "", _) ->
                           let* moved = git ~cwd:other.folder [ "merge"; "--ff-only"; "-q"; commit ] in
                           let* after = git ~cwd:other.folder [ "rev-parse"; "HEAD" ] in
-                          Lwt.return (match moved with 0, _, _ when after <> before -> Some other | _ -> None)
-                      | _ -> Lwt.return_none)
+                          Lwt.return (match moved with Ok (0, _, _) when after <> before -> Some other | Ok _ | Error _ -> None)
+                      | Ok _ | Error _ -> Lwt.return_none)
                     others
                 in
                 Lwt.return_ok (Merged { head = commit; definitions; rebased })))))

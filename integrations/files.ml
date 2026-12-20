@@ -385,15 +385,9 @@ let tools root =
   in
   let candidates () =
     let listed =
-      match Unix.open_process_args_full "git" [| "git"; "-C"; root; "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" |] (Unix.environment ()) with
-      | exception Unix.Unix_error _ -> None
-      | (output, entry, errors) as process -> (
-          close_out entry;
-          let text = In_channel.input_all output in
-          ignore (In_channel.input_all errors);
-          match Unix.close_process_full process with
-          | Unix.WEXITED 0 -> Some (List.filter (fun path -> path <> "") (String.split_on_char '\000' text))
-          | _ -> None)
+      match Git_program.read ~input:Empty ~errors:Quiet [ "-C"; root; "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" ] In_channel.input_all with
+      | Ok (Unix.WEXITED 0, text) -> Some (List.filter (fun path -> path <> "") (String.split_on_char '\000' text))
+      | Ok _ | Error (`Git_program Git_program.Not_installed) | exception Unix.Unix_error _ -> None
     in
     Option.fold ~none:(files ())
       ~some:(fun listed ->

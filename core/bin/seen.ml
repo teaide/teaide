@@ -87,9 +87,10 @@ let read t ~host ~hub ~machines ~store ~sheets =
     | true -> snd !(t.changed)
     | false ->
         let read =
-          match Child_output.read ~input:Inherit ~errors:Visible "git" [ "-C"; t.project; "status"; "--porcelain"; "--untracked-files=normal" ] In_channel.input_lines with
+          match Git_program.read ~input:Inherit ~errors:Visible [ "-C"; t.project; "status"; "--porcelain"; "--untracked-files=normal" ] In_channel.input_lines with
           | exception Unix.Unix_error _ -> []
-          | _, lines ->
+          | Error (`Git_program Git_program.Not_installed) -> []
+          | Ok (_, lines) ->
               List.filter_map
                 (fun line ->
                   match String.length line > 3 with

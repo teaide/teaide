@@ -8,6 +8,7 @@ type t
 type error =
   | Not_a_repository of string  (** The project is not inside a git repository. *)
   | Git_failed of { arguments : string list; code : int; output : string }
+  | Git_missing of Git_program.error  (** git is not on this machine. *)
 
 (** How merging an agent's branch into the goal's went. *)
 type merged =

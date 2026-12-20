@@ -77,10 +77,11 @@ let readied t folder =
   match real folder = real general with
   | false -> None
   | true ->
-      let quiet arguments = Sys.command (Filename.quote_command ~stdout:"/dev/null" ~stderr:"/dev/null" "git" ("-C" :: general :: arguments)) in
+      let quiet arguments = Git_program.read ~input:Empty ~errors:Quiet ("-C" :: general :: arguments) In_channel.input_all in
       (match quiet [ "rev-parse"; "--verify"; "--quiet"; "HEAD" ] with
-      | 0 -> ()
-      | _ ->
+      | Ok (Unix.WEXITED 0, _) -> ()
+      | Error (`Git_program Git_program.Not_installed) | exception Unix.Unix_error _ -> ()
+      | Ok _ ->
           ignore (quiet [ "init"; "--quiet"; "-b"; "main" ]);
           ignore (quiet [ "-c"; "user.name=TeaIDE"; "-c"; "user.email=teaide@localhost"; "commit"; "--quiet"; "--allow-empty"; "-m"; "General" ]));
       Some general

@@ -3,6 +3,6 @@
 (test
  (name pbt_demos)
  (modules :standard)
- (libraries pbt qcheck-core derived duration jsonkit yojson unix re)
+ (libraries pbt qcheck-core derived duration git_program jsonkit yojson unix re)
  (preprocess
   (pps jsonkit.ppx)))

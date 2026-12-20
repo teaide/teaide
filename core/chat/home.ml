@@ -10,9 +10,9 @@ type error = Unreadable of { path : string; report : string } | Unwritable of { 
 let absolute dir = match Unix.realpath dir with path -> path | exception Unix.Unix_error _ -> dir
 
 let git dir arguments =
-  match Child_output.read ~input:Inherit ~errors:Quiet "git" ("-C" :: dir :: arguments) In_channel.input_all with
-  | Unix.WEXITED 0, output -> Some (String.trim output)
-  | (WEXITED _ | WSIGNALED _ | WSTOPPED _), _ | exception Unix.Unix_error _ -> None
+  match Git_program.read ~input:Inherit ~errors:Quiet ("-C" :: dir :: arguments) In_channel.input_all with
+  | Ok (Unix.WEXITED 0, output) -> Some (String.trim output)
+  | Ok ((WEXITED _ | WSIGNALED _ | WSTOPPED _), _) | Error (`Git_program Git_program.Not_installed) | exception Unix.Unix_error _ -> None
 
 let resolve dir =
   let folder = absolute dir in

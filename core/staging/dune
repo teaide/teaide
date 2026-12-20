@@ -1,4 +1,4 @@
 (library
  (name staging)
  (public_name teaide.staging)
- (libraries protocol teagent.tools lwt lwt.unix digestif.c))
+ (libraries protocol git_program teagent.tools lwt lwt.unix digestif.c))

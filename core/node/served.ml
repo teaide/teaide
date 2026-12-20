@@ -208,16 +208,20 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
         | _ -> Lwt.return answered)
     | _ -> daemon ?host (Open { folder })
   in
-  let git cwd arguments = Lwt.catch (fun () -> Lwt_process.pread ~cwd ~stderr:`Dev_null ("git", Array.of_list ("git" :: arguments))) (fun _ -> Lwt.return "") in
+  let git cwd arguments =
+    Lwt.catch
+      (fun () -> Lwt.map (function Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> out | Ok _ | Error (`Git_program _) -> "") (Git_program.run ~cwd arguments))
+      (fun _ -> Lwt.return "")
+  in
   let run_git cwd arguments =
     Lwt.catch
       (fun () ->
-        let command = ("git", Array.of_list ("git" :: arguments)) in
-        let env = Array.append [| "GIT_TERMINAL_PROMPT=0" |] (Unix.environment ()) in
-        Lwt_process.with_process_full ~cwd ~env command (fun process ->
-            let* report = Lwt_io.read process#stderr and* _ = Lwt_io.read process#stdout in
-            let* status = process#status in
-            Lwt.return (match status with Unix.WEXITED 0 -> Ok () | Unix.WEXITED _ | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> Error (String.trim report))))
+        Lwt.map
+          (function
+            | Ok { Git_program.status = Unix.WEXITED 0; _ } -> Ok ()
+            | Ok { err; _ } -> Error (String.trim err)
+            | Error (`Git_program missing) -> Error (Git_program.explained missing))
+          (Git_program.run ~cwd ~env:[ ("GIT_TERMINAL_PROMPT", "0") ] arguments))
       (fun failure -> Lwt.return_error (Printexc.to_string failure))
   in
   let expand path =

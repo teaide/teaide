@@ -530,7 +530,7 @@ let opened t conversation (chat : chat) =
   | Some _ -> Lwt.return_ok ()
   | None ->
       let open Lwt_result.Syntax in
-      Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Correction_refused { report = Lanes.Repo.report error }))
+      Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Room_bring_refused { report = Lanes.Repo.report error }))
         (let branch =
            match slug chat.title with "" -> "room-" ^ String.sub (keyed conversation) 0 6 | named -> String.concat "-" (List.filteri (fun at _ -> at < 2) (String.split_on_char '-' named))
          in
@@ -551,7 +551,7 @@ let brought t ~chat conversation ~(owner : Protocol.steerer) ~name ~brand ~model
   match Option.bind (found t conversation) (fun room -> Lanes.Room.agent room key) with
   | Some _ -> Lwt.return_ok key
   | None ->
-      Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Correction_refused { report = Lanes.Repo.report error }))
+      Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Room_bring_refused { report = Lanes.Repo.report error }))
       @@ let* repo = Lanes.Repo.room ~project:chat.checkout ~branch:(Option.fold ~none:"" ~some:(fun (room : Lanes.Room.t) -> room.branch) (found t conversation)) in
          let* lane = Lanes.Repo.lane repo ~name:key in
          append t
@@ -572,7 +572,7 @@ let heard t ~by ~chat ~said ~addressed conversation text =
     | Some _ -> Lwt.return_ok key
     | None ->
         let open Lwt_result.Syntax in
-        Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Correction_refused { report = Lanes.Repo.report error }))
+        Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Room_bring_refused { report = Lanes.Repo.report error }))
         @@ let* repo = Lanes.Repo.room ~project:chat.checkout ~branch:(Option.fold ~none:"" ~some:(fun (room : Lanes.Room.t) -> room.branch) (found t conversation)) in
            let* lane = Lanes.Repo.lane repo ~name:key in
            append t

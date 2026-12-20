@@ -1,5 +1,5 @@
 (library
  (name chat)
  (public_name teaide.chat)
- (libraries duration child_output derived older protocol assist native_session jsonkit yojson lwt lwt.unix unix digestif.c)
+ (libraries duration child_output git_program derived older protocol assist native_session jsonkit yojson lwt lwt.unix unix digestif.c)
  (preprocess (pps jsonkit.ppx)))

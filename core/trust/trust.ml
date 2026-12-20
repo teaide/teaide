@@ -58,9 +58,10 @@ let read file = match In_channel.with_open_bin file In_channel.input_all with te
 let real project = match Unix.realpath project with real -> real | exception Unix.Unix_error _ -> project
 
 let root project =
-  match Child_output.read ~input:Empty ~errors:Quiet "git" [ "-C"; project; "rev-list"; "--max-parents=0"; "HEAD" ] In_channel.input_lines with
+  match Git_program.read ~input:Empty ~errors:Quiet [ "-C"; project; "rev-list"; "--max-parents=0"; "HEAD" ] In_channel.input_lines with
   | exception Unix.Unix_error _ -> ""
-  | _, lines -> Option.value ~default:"" (List.nth_opt (List.sort compare (List.filter (fun line -> line <> "") lines)) 0)
+  | Error (`Git_program Git_program.Not_installed) -> ""
+  | Ok (_, lines) -> Option.value ~default:"" (List.nth_opt (List.sort compare (List.filter (fun line -> line <> "") lines)) 0)
 
 let entries () =
   match Yojson.Safe.from_file (record ()) with

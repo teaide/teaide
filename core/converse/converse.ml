@@ -613,7 +613,10 @@ let cited t ~commit =
   let+ message =
     if safe then
       Lwt.catch
-        (fun () -> Lwt_process.pread ~stderr:`Dev_null ("git", [| "git"; "-C"; t.home; "log"; "-1"; "--format=%B"; wanted; "--" |]))
+        (fun () ->
+          Lwt.map
+            (function Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> out | Ok _ | Error (`Git_program _) -> "")
+            (Git_program.run [ "-C"; t.home; "log"; "-1"; "--format=%B"; wanted; "--" ]))
         (fun _ -> Lwt.return "")
     else Lwt.return ""
   in

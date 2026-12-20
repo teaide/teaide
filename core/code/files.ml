@@ -21,8 +21,9 @@ let listed root =
   in
   let found =
     Option.fold ~none:(walked ())
-      ~some:(fun ({ out; _ } : Program.t) -> List.filter (fun path -> path <> "" && regular path) (String.split_on_char '\000' out))
-      (Option.bind (Program.run "git" [ "-C"; root; "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" ]) (fun (ran : Program.t) ->
-           match ran.code with 0 -> Some ran | _ -> None))
+      ~some:(fun out -> List.filter (fun path -> path <> "" && regular path) (String.split_on_char '\000' out))
+      (match Git_program.read ~input:Inherit ~errors:Quiet [ "-C"; root; "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" ] In_channel.input_all with
+      | Ok (Unix.WEXITED 0, out) -> Some out
+      | Ok _ | Error (`Git_program Git_program.Not_installed) | exception Unix.Unix_error _ -> None)
   in
   List.sort_uniq String.compare (List.filter ours found)

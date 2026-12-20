@@ -84,9 +84,11 @@ let trackable ~root changes =
           List.filter (fun (change : Tools.change) -> not (List.mem (change.path :> string) ignored)) changes)
         (Lwt.catch
            (fun () ->
-             Lwt_process.pmap ~stderr:`Dev_null
-               ("git", [| "git"; "-C"; root; "check-ignore"; "-z"; "--stdin" |])
-               (String.concat "" (List.map (fun (change : Tools.change) -> (change.path :> string) ^ "\000") project)))
+             Lwt.map
+               (function Ok { Git_program.out; _ } -> out | Error (`Git_program _) -> "")
+               (Git_program.run
+                  ~input:(String.concat "" (List.map (fun (change : Tools.change) -> (change.path :> string) ^ "\000") project))
+                  [ "-C"; root; "check-ignore"; "-z"; "--stdin" ]))
            (fun _ -> Lwt.return ""))
 
 module Verdicts = struct
@@ -158,12 +160,9 @@ module Landed = struct
         (fun () ->
           Lwt.catch
             (fun () ->
-              Lwt_process.with_process_in ~stderr:`Dev_null
-                ("git", Array.of_list ("git" :: "merge-file" :: "-p" :: files))
-                (fun process ->
-                  let* merged = Lwt_io.read process#stdout in
-                  let+ status = process#status in
-                  match status with Unix.WEXITED 0 -> Some merged | WEXITED _ | WSIGNALED _ | WSTOPPED _ -> None))
+              Lwt.map
+                (function Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> Some out | Ok _ | Error (`Git_program _) -> None)
+                (Git_program.run ("merge-file" :: "-p" :: files)))
             (fun _ -> Lwt.return_none))
         (fun () ->
           List.iter (fun file -> try Sys.remove file with Sys_error _ -> ()) files;
