@@ -9,6 +9,7 @@ type step =
   | Key of string  (** A key bound with [Widget.keys], named as the browser names it; a swipe is an arrow key. *)
   | Submit of { field : string; text : string }  (** The field with this placeholder, given this text. *)
   | Pointer of { press : Canvas.press; x : float; y : float }  (** On the first canvas with a pointer handler. *)
+  | Ticks of int  (** At most this many ticks of the view's clock ([Widget.onFrame], [Widget.every]), fewer when it stops. *)
   | Feed of { source : string; data : Yojson.Safe.t }  (** A source the program listens to answers this. *)
   | Answer of { call : string; answer : (Yojson.Safe.t, string) result }
       (** From now on the call of this name, such as [people.invite], answers this data, or fails with these words. *)

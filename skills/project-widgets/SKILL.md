@@ -69,8 +69,9 @@ files feed =
                     Widget.keyedTable [ "File", "Folder" ] (List.map (\entry -> ( entry.path, [ Widget.text entry.name, Widget.muted entry.path ] )) found)
 ```
 
-Never write `Decode.field` for an integration's answer: the record type is the contract, and a wrong guess about
-its shape is what the core's trial catches and sends back. An empty state says what is missing in one line and,
+Never write `Decode.field` for a typed answer: the record type is the contract, and a wrong guess about its shape is
+what the core's trial catches and sends back. A tool with no answer type (most vendors' MCP servers, Grafana's among
+them) hands you a `Decode.Value`: see "A figure from an untyped answer" in `reference/patterns.md`. An empty state says what is missing in one line and,
 when it helps, one action; it is not an error.
 
 ## Running a project command

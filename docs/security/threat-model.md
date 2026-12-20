@@ -91,4 +91,4 @@ These are accepted risks with their reasons. The red-team log has the full list.
 - An agent's `terminal.run_command` through the integration hub still runs `/bin/sh -c` in its worktree with the person's rights. It is gated by a consent card, never by Always, and by the session's allow-list. An agent's own `shell` runs Contained.
 - A widget's diff is held in memory: when the core restarts before the person answers, the change is lost. It is never applied unasked.
 - A `reads` command keeps nothing it wrote, so a build a widget starts (`dune build`) only builds in the clone.
-- teagent and Dartea items are filed in `docs/requests.md`: R-T175, R-D120 and R-D121 (R-T140 to R-T142 are done).
+- teagent and Dartea items are filed in the private request log: R-T175, R-D120 and R-D121 (R-T140 to R-T142 are done).

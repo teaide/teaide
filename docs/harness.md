@@ -192,7 +192,7 @@ Where an adapter does use `fs/*` or `terminal/*`, TeaIDE as the ACP client answe
 
 ## 6. teagent requests
 
-- **R-T192** (new): teagent's MCP server, served by the host. See `docs/requests.md`.
+- **R-T192** (new): teagent's MCP server, served by the host. See the private request log.
 - **R-T189** (prepared before): grants to a running session. The harness needs it for a room that widens what an agent may use mid-turn.
 - R-T13 and R-T14 stay, for hosted models only.
 

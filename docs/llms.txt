@@ -65,6 +65,7 @@ The comments are for you to read here only: app.json is strict JSON, and a field
 - `{ "submit": { "field": "placeholder", "text": "..." } }`: the field with this placeholder, given this text.
 - `{ "pointer": { "press": "down", "x": 80, "y": 50 } }`: on the first canvas with `Canvas.onPointer` (down, up or move).
 - `{ "feed": { "source": "agents", "data": [ ... ] } }`: a source the program listens to answers this.
+- `{ "ticks": 40 }`: at most this many ticks of the view's clock (`Widget.onFrame`, `Widget.every`), fewer once it stops ticking; a game's loop runs this way.
 
 ## The scheme protocol for servers
 

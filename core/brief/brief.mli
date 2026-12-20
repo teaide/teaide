@@ -38,7 +38,8 @@ module Choice : sig
   type t = private Tool.t list
 
   (** The tools the ask's words name: by the words of a tool's name, of its doc's first paragraph and of its answer's
-      fields, and by a few kin words ("cli" for a command, a path for the files); at most eight, the best first. *)
+      fields, and by a few kin words ("cli" for a command, a path for the files); at most eight, the best first. When
+      the ask names a module ("from Grafana"), they come from the modules it names only. *)
   val asked : Catalogue.t -> string -> t
 
   (** With what the model asked to see: ["Module"] for every tool of a module, ["Module.tool"] for one. Names the

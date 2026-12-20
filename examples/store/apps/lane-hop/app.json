@@ -1,0 +1,15 @@
+{
+  "name": "lane-hop",
+  "title": "Lane Hop",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [ "game" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "LaneHop" ]
+}

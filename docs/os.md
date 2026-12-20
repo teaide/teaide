@@ -2,9 +2,9 @@
 
 Nov 21, 2026 · architecture design, accepted 2026-11-21. Built so far: part of OS-1 (the Classic IDE pack, `decisions.md`), OS-2, the display channel, OS-3, the workspace program, OS-8, onboarding and native work objects, and of OS-4 and OS-9 what the team's shared review queue needs: per-person desktops, the organization, seats and roles checked by the kernel (section 19 has their status). The author's decisions are in section 22.
 
-The direction: the IDE-style workspace from [`research/visual.md`](research/visual.md) is a starter pack, not the product. Everything on screen is movable and editable; the workspace itself is an Elm program that people and agents edit live; the core is a kernel with processes, capabilities, a namespace and a journal; the model drives the decisions and people approve them. Teams build their whole working environment on it, and a new hire's first day happens inside it.
+The direction: the IDE-style workspace from the visual research (private) is a starter pack, not the product. Everything on screen is movable and editable; the workspace itself is an Elm program that people and agents edit live; the core is a kernel with processes, capabilities, a namespace and a journal; the model drives the decisions and people approve them. Teams build their whole working environment on it, and a new hire's first day happens inside it.
 
-This page is the design. Section 20 is the amendment to [`spec.md`](spec.md), applied 2026-11-21; the matching entry is in [`decisions.md`](decisions.md); the requests to Dartea and teagent are in [`requests.md`](requests.md) (R-D7–R-D11, R-T20–R-T24).
+This page is the design. Section 20 is the amendment to [`spec.md`](spec.md), applied 2026-11-21; the matching entry is in [`decisions.md`](decisions.md); the requests to Dartea and teagent are in the private request log (R-D7–R-D11, R-T20–R-T24).
 
 ## 0. Summary
 
@@ -261,7 +261,7 @@ type Action
 
 ### 2.7 The starter pack, the canvas, role packs
 
-The starter pack is the IDE of [`research/visual.md`](research/visual.md) written as a layer: the header (project and branch menus, command centre, review queue, notifications, people), the rail (Explorer, Search, Source control, Agents, Run and debug, Tests, Widgets; Integrations and Settings at the bottom), the left dock (17 rem), the agent pane on the right (25 rem), the bottom panel (Problems, Terminal, Tests, Output), the editor grid in the centre, the status bar items of visual.md 2.7, today's key bindings (Space and ⌘P, ⌘⇧P, ⌘T, ⌘\, ⌘1–3, J/K/A/R in the queue, E, Esc), the routes (a file to the editor, a diff to a review tab, `localhost` URLs to the preview) and Auto as the lens of last resort.
+The starter pack is the IDE of the visual research (private) written as a layer: the header (project and branch menus, command centre, review queue, notifications, people), the rail (Explorer, Search, Source control, Agents, Run and debug, Tests, Widgets; Integrations and Settings at the bottom), the left dock (17 rem), the agent pane on the right (25 rem), the bottom panel (Problems, Terminal, Tests, Output), the editor grid in the centre, the status bar items of visual.md 2.7, today's key bindings (Space and ⌘P, ⌘⇧P, ⌘T, ⌘\, ⌘1–3, J/K/A/R in the queue, E, Esc), the routes (a file to the editor, a diff to a review tab, `localhost` URLs to the preview) and Auto as the lens of last resort.
 
 Its layouts: **Code** (mockup a), **Review** (mockup b), **Screens** (mockup c: Overview, HTTP, Quality, Codebase), and **Canvas**: the agents board and widgets on X6 with zoom levels, which is spec §1's canvas as `Center.Canvas`. A person who prefers the canvas makes it their default layout; nothing else changes.
 
@@ -741,7 +741,7 @@ From the market research (in `reports/` of the author's checkout, not committed)
 
 - **No nested TEA for composition.** Elm's guide warns against building "components" ([structure](https://guide.elm-lang.org/webapps/structure.html)): nesting update functions with `Html.map` and `Cmd.map` is boilerplate and couples failures. Here every widget is its own program (a process), composed by reference (layout slots, `Widget.embed`); the desktop is data with closed `Action`s, so it needs no message type at all.
 - **Where code runs.** The compositor and system views: compiled by Dartea into the shell (trusted, TeaIDE's own). The workspace program, widgets, decision programs and agents: interpreted by teagent in the core. Layout operations: one Elm module in both (3.3).
-- **What Dartea does today:** templates with holes, keyed LIS diff with `moveBefore`, rAF batching, delegated events, `Html.Lazy` (block-dom.md); one ES module per Elm module or a script with `globalThis.Dartea` (R-D3 open); one app per page (module-global ports and subscriptions, `tasks/dartea.md` 1.2); no `Process`; part of `Time`. In the interpreter (teagent's Dartea front end): no `Time.every` kernel, no `Json.Decode.keyValuePairs`, `port` reserved (decisions.md, 2026-11-20).
+- **What Dartea does today:** templates with holes, keyed LIS diff with `moveBefore`, rAF batching, delegated events, `Html.Lazy` (block-dom.md); one ES module per Elm module or a script with `globalThis.Dartea` (R-D3 open); one app per page (module-global ports and subscriptions, the private Dartea task list, 1.2); no `Process`; part of `Time`. In the interpreter (teagent's Dartea front end): no `Time.every` kernel, no `Json.Decode.keyValuePairs`, `port` reserved (decisions.md, 2026-11-20).
 - **What the design needs and asks for:** incremental type checking for hot reload of stacks (R-D7, R-T22); `Html.Lazy` guarantees for recursive data views (R-D8); keyed `Wire.diff` (R-T21); call tables narrowed to named calls (R-T20); `Time.every` in the interpreter for clocks in status items (R-T23); typed answers from a session for decision programs (R-T24); `keyValuePairs` for lenses over unknown objects (R-D11). Later or gated: hot swap of the compiled shell in development (R-D9), the pure profile for the worker tier (R-D10).
 - **Latency by place:** compositor ≤ 4 ms per frame during gestures; desktop evaluation ≤ 5 ms and off every interaction's path; widget event to paint < 50 ms; native primitives < 16 ms keystroke to paint (section 4.6).
 
@@ -833,7 +833,7 @@ Each phase ships something usable, keeps every invariant of 1.3, and has a done 
 Applied to `spec.md` on 2026-11-21, with the phase order of section 22, answer 10. Section numbers are spec.md's.
 
 **§1, principles.** Replace "One infinite canvas" and "The look is not chosen yet" with:
-- **A programmable workspace.** The arrangement of the screen is a program the person and agents edit, layered from TeaIDE's starter pack, team packs, the project and the person. The default is the IDE of `docs/research/visual.md`; the infinite canvas is one layout. Moving and resizing things is direct manipulation and never needs code.
+- **A programmable workspace.** The arrangement of the screen is a program the person and agents edit, layered from TeaIDE's starter pack, team packs, the project and the person. The default is the IDE of the visual research (private); the infinite canvas is one layout. Moving and resizing things is direct manipulation and never needs code.
 - **The look is Carbon** (as decided in `docs/design.md`); programs compose closed catalogs and cannot escape it.
 And add: **The model decides, people approve.** Decisions are typed agent programs; consequential changes go through review or consent; without a model everything works deterministically.
 
@@ -857,7 +857,7 @@ And add: **The model decides, people approve.** Decisions are typed agent progra
 
 ## 21. Requests to Dartea and teagent
 
-Written in full in [`requests.md`](requests.md):
+Written in full in the private request log:
 
 | Id | What | For | Blocks |
 | --- | --- | --- | --- |
@@ -1098,4 +1098,4 @@ Products and systems: [xmonad](https://xmonad.org/), [xmonad tutorial](https://x
 
 Protocols and papers: Wayland [architecture](https://wayland.freedesktop.org/architecture.html), [xdg-shell](https://wayland.app/protocols/xdg-shell), [frame callbacks](https://wayland-book.com/surfaces-in-depth/frame-callbacks.html); [RFC 6143 (RFB)](https://www.rfc-editor.org/rfc/rfc6143); [RFC 3986 (URI)](https://www.rfc-editor.org/rfc/rfc3986); [RFC 5147 (text fragments)](https://www.rfc-editor.org/rfc/rfc5147); [Erlang supervisors](https://www.erlang.org/doc/design_principles/sup_princ.html); [CRDTs, Shapiro et al.](https://inria.hal.science/inria-00555588); [The Line of Death](https://textslashplain.com/2017/01/14/the-line-of-death/); [magic SysRq](https://docs.kernel.org/admin-guide/sysrq.html); [`moveBefore`](https://developer.chrome.com/blog/movebefore-api); Elm guide [structure](https://guide.elm-lang.org/webapps/structure.html).
 
-Inside the repositories: `docs/research/visual.md` and its mockups; `docs/decisions.md` (the Explorer keying bug, editor groups, perf at 138 widgets, Step 2); `~/Home/dartea/README.md`, `docs/block-dom.md`, `docs/runtime-top.md`; `vendor/teagent/docs/micro-os.md`, `live.md`; `core/widgets/host.ml`, `shell/www/connect.js`, `shell/src/Main.elm`, `shell/src/Code.elm`; the market research in `reports/` (outside the repository).
+Inside the repositories: the visual research (private) and its mockups; `docs/decisions.md` (the Explorer keying bug, editor groups, perf at 138 widgets, Step 2); `~/Home/dartea/README.md`, `docs/block-dom.md`, `docs/runtime-top.md`; `vendor/teagent/docs/micro-os.md`, `live.md`; `core/widgets/host.ml`, `shell/www/connect.js`, `shell/src/Main.elm`, `shell/src/Code.elm`; the market research in `reports/` (outside the repository).
