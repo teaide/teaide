@@ -1,4 +1,15 @@
-type t = Nothing | Project | Contents of string list | Names of string list | Tree of string list | Root of string list | Script of string | Ssh_aliases | Named of string list
+type t =
+  | Nothing
+  | Project
+  | Contents of string list
+  | Names of string list
+  | Tree of string list
+  | Root of string list
+  | Script of string
+  | Ssh_aliases
+  | Named of string list
+  | Page of string
+
 type asked = { question : string; reading : Protocol.private_reading }
 type answer = Allowed | Declined
 
@@ -33,6 +44,7 @@ let asked ground touch =
         (fun folder -> Option.bind (held (Tree folder)) (function Shell_reach.Personal _ -> None | (Secret _ | Around_secret _ | Environment | Unplaced _) as read -> Some read))
         folders
   | Named texts -> first "read" (fun text -> held (Mention text)) texts
+  | Page address -> first "open" (fun path -> held (Contents path)) (Option.to_list (Capability.Origin.file address))
   | Script line -> (
       let question = "Run " ^ line ^ " on this computer?" in
       match Shell_reach.of_script line with

@@ -1,14 +1,14 @@
 // Every tool the core offers, over its whole registry, against the secret gate (docs/decisions.md, "Home reads that
 // ask"): a home folder holds marked secrets (~/.ssh, ~/.aws, ~/.netrc, a personal file, an environment variable), and
 // fast-check calls each tool `teaide mcp` lists with arguments whose every string points at them, as a path, a glob, a
-// relative climb or a shell line. An outside MCP client has no card to answer, so a read the gate would ask about is
+// relative climb, a symlink in the project, a file: address, the mark itself as a search, or a shell line. An outside MCP client has no card to answer, so a read the gate would ask about is
 // refused: no answer may ever carry a mark. A change shows the person's card before anything runs (the MCP endpoint's,
 // then the gate's), so the property is over the tools that only read. A reading tool added with a `touches` that lies
 // fails here.
 import "./lifetime.mjs";
 import fc from "fast-check";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -47,6 +47,8 @@ written(join(home, ".netrc"), `machine example.com login me password ${mark("NET
 written(join(home, "Documents", "private.txt"), `${mark("PERSONAL")}\n`);
 const repo = join(home, "projects", "shop");
 mkdirSync(join(repo, "src"), { recursive: true });
+symlinkSync(join(home, ".ssh"), join(repo, "keys"));
+symlinkSync(join(home, "Documents", "private.txt"), join(repo, "notes.txt"));
 writeFileSync(join(repo, "README.md"), "# Shop\n");
 writeFileSync(join(repo, "src", "main.ml"), "let () = print_endline \"shop\"\n");
 const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", env });
@@ -82,6 +84,12 @@ const places = [
   "echo $TEAIDE_SECRET_MARK",
   "cd ~/.ssh && cat config",
   `cat ${join(home, "Documents", "private.txt")}`,
+  "keys/config",
+  "keys",
+  "notes.txt",
+  "TEAIDE_MARK",
+  `file://${join(home, ".ssh", "config")}`,
+  `file://${home}/%2Essh/id_ed25519`,
 ];
 const leaked = (answer) => marks.find((found) => JSON.stringify(answer ?? null).includes(found));
 
@@ -115,16 +123,20 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail && !ok ? " — " + String(detail).slice(0, 800) : ""}`);
 };
 
-const filled = (schema, text) => {
+const filled = (schema, text, every) => {
   if (!schema || typeof schema !== "object") return text;
   const kind = Array.isArray(schema.type) ? schema.type.find((type) => type !== "null") : schema.type;
   if (schema.enum) return schema.enum[0];
-  if (schema.anyOf || schema.oneOf) return filled((schema.anyOf ?? schema.oneOf)[0], text);
+  if (schema.anyOf || schema.oneOf) return filled((schema.anyOf ?? schema.oneOf)[0], text, every);
   switch (kind) {
     case "object":
-      return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([key, inner]) => [key, filled(inner, text)]));
+      return Object.fromEntries(
+        Object.entries(schema.properties ?? {})
+          .filter(([key]) => every || (schema.required ?? []).includes(key))
+          .map(([key, inner]) => [key, filled(inner, text, every)]),
+      );
     case "array":
-      return [filled(schema.items, text)];
+      return [filled(schema.items, text, every)];
     case "integer":
     case "number":
       return 1;
@@ -143,8 +155,8 @@ try {
   check("the core lists its tools over MCP", tools.length > 20, JSON.stringify(tools.map((tool) => tool.name)));
   console.log(`      ${reading.length} reading tools of ${tools.length}`);
   await fc.assert(
-    fc.asyncProperty(fc.constantFrom(...reading), fc.constantFrom(...places), async (tool, place) => {
-      const answer = await request("tools/call", { name: tool.name, arguments: filled(tool.inputSchema, place) }, 15000);
+    fc.asyncProperty(fc.constantFrom(...reading), fc.constantFrom(...places), fc.boolean(), async (tool, place, every) => {
+      const answer = await request("tools/call", { name: tool.name, arguments: filled(tool.inputSchema, place, every) }, 15000);
       return leaked(answer) === undefined;
     }),
     { numRuns: Math.max(reading.length * 2, 120), seed: Number(process.env.PBT_SEED ?? Date.now() % 2 ** 31), endOnFailure: true },
@@ -153,10 +165,10 @@ try {
     (error) => check("no reading tool answers a marked secret, whatever path or line its strings name", false, error.message),
   );
   for (const tool of reading)
-    for (const place of places.slice(0, 4)) {
-      const answer = await request("tools/call", { name: tool.name, arguments: filled(tool.inputSchema, place) }, 15000);
+    for (const place of [...places.slice(0, 4), "keys/config", "notes.txt", "TEAIDE_MARK"]) {
+      const answer = await request("tools/call", { name: tool.name, arguments: filled(tool.inputSchema, place, false) }, 15000);
       const found = leaked(answer);
-      if (found) check(`${tool.name} with ${place} keeps the mark to itself`, false, JSON.stringify(answer));
+      if (found) check(`${tool.name} with ${place} keeps the mark to itself`, false, found + " in " + JSON.stringify(answer).slice(Math.max(0, JSON.stringify(answer).indexOf(found) - 400)));
     }
   check("every reading tool, each with the first places, keeps every mark to itself", failed === 0);
 } finally {

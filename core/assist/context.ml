@@ -213,7 +213,14 @@ let capped raw =
           (total_cap, []) raw))
 
 let resolve ~project ~hub ~recall log items =
-  let file path = match In_channel.with_open_bin (Filename.concat project path) In_channel.input_all with exception Sys_error _ -> None | text -> Some text in
+  let file path =
+    let real path = match Unix.realpath path with found -> Some found | exception Unix.Unix_error _ -> None in
+    Option.bind (real (Filename.concat project path)) (fun found ->
+        Option.bind (real project) (fun root ->
+            match String.starts_with ~prefix:(Filename.concat root "") found with
+            | false -> None
+            | true -> ( match In_channel.with_open_bin found In_channel.input_all with exception Sys_error _ -> None | text -> Some text)))
+  in
   let slice index path first last =
     Option.fold
       ~none:(Error (`Context (Unreadable { index; path })))

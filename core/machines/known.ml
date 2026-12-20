@@ -79,14 +79,12 @@ type said = { alias : string; from : source list } [@@deriving to_json]
 
 type listed = { known : said list } [@@deriving to_json]
 
-let said places =
-  listed_to_json
-    {
-      known =
-        List.filter_map
-          (fun (place : t) ->
-            match List.filter (function Known_hosts -> false | Connected_before | Ssh_config | Git_remote -> true) place.sources with
-            | [] -> None
-            | from -> Some { alias = place.alias; from })
-          places;
-    }
+let told places =
+  List.filter_map
+    (fun (place : t) ->
+      match List.filter (function Known_hosts -> false | Connected_before | Ssh_config | Git_remote -> true) place.sources with
+      | [] -> None
+      | from -> Some { alias = place.alias; from })
+    places
+
+let said places = listed_to_json { known = told places }

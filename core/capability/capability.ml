@@ -1,7 +1,15 @@
 module Origin = struct
   type t = string
 
+  (** The schemes of an address that open a file of this computer. *)
+  type scheme = File [@name "file"] [@@deriving of_json] [@@compact_variants]
+
+  let file text =
+    let uri = Uri.of_string (String.trim text) in
+    Option.map (fun File -> Uri.pct_decode (Uri.path uri)) (Option.bind (Uri.scheme uri) (Derived.Word.read scheme_of_json))
+
   let of_string text =
+    let served () =
     let text = String.lowercase_ascii (String.trim text) in
     let rest =
       Option.value ~default:text
@@ -13,6 +21,8 @@ module Origin = struct
     match (host, String.exists (fun c -> not (match c with 'a' .. 'z' | '0' .. '9' | '.' | '-' | ':' | '[' | ']' -> true | _ -> false)) host) with
     | "", _ | _, true -> None
     | _, false -> Some host
+    in
+    Option.fold ~none:(served ()) ~some:Option.some (file text)
 
   let to_string t = t
 end

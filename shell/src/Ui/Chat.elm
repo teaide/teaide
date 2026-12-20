@@ -1242,7 +1242,10 @@ thread shown =
                                     , Html.li []
                                         [ Html.text
                                             (browser.origin
-                                                ++ (if String.startsWith "127.0.0.1" browser.origin || String.startsWith "localhost" browser.origin then
+                                                ++ (if String.startsWith "/" browser.origin then
+                                                        " is a file on this computer. "
+
+                                                    else if String.startsWith "127.0.0.1" browser.origin || String.startsWith "localhost" browser.origin then
                                                         " is your dev server on this machine. "
 
                                                     else

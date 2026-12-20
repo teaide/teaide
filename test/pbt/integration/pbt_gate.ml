@@ -69,6 +69,22 @@ let () =
           let text = match String.starts_with ~prefix:Filename.parent_dir_name text with true -> Filename.concat home (String.sub text 3 (String.length text - 3)) | false -> text in
           let arguments = match arguments with `Assoc [ path; _ ] -> `Assoc [ path; ("nested", `List [ `Assoc [ ("line", `String text) ] ]) ] | other -> other in
           Option.is_some (Integration.Touch.asked ground (Integration.Touch.named arguments)) || Test.fail_reportf "%s ran unasked" text);
+      Test.make ~name:"the browser opening a file: address of a secret place, however it is spelled, waits on the card" ~count:(Pbt.count 200)
+        (Gen.pair (Gen.oneof_list secrets) (Gen.oneof_list [ `Plain; `Encoded; `Host; `Upper ]))
+        (fun (secret, spelling) ->
+          let inside = Filename.concat (Shell_reach.Secret.path secret) "key" in
+          let encoded = String.concat "/" (List.map (fun part -> Uri.pct_encode ~component:`Generic part) (String.split_on_char '/' inside)) in
+          let address =
+            match spelling with
+            | `Plain -> "file://" ^ Filename.concat home inside
+            | `Encoded -> "file://" ^ home ^ "/" ^ String.concat "%2E" (String.split_on_char '.' encoded)
+            | `Host -> "file://localhost" ^ Filename.concat home inside
+            | `Upper -> "FILE://" ^ Filename.concat home inside
+          in
+          Option.is_some (Integration.Touch.asked ground (Integration.Touch.Page address)) || Test.fail_reportf "%s opened unasked" address);
+      Test.make ~name:"the browser opening a page of the project or of the web never asks" ~count:(Pbt.count 50)
+        (Gen.oneof_list [ "file://" ^ Filename.concat project "src/a.ml"; "http://127.0.0.1:3000/"; "https://example.com/.ssh/key" ])
+        (fun address -> Option.is_none (Integration.Touch.asked ground (Integration.Touch.Page address)) || Test.fail_reportf "%s asked" address);
       Test.make ~name:"reading the project's own files, or declaring nothing, never asks" ~count:(Pbt.count 100)
         (Gen.oneof_list [ "src/a.ml"; Filename.concat project "src/a.ml"; "README.md" ])
         (fun path ->

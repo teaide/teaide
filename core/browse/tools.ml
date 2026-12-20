@@ -44,7 +44,7 @@ let host hub page =
   Integration.Hub.host hub ~name:"browser" ~title:"The shared browser" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
     [
-      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"open"
+      Integration.Hub.typed ~touches:(fun ({ url } : opened) -> Integration.Touch.Page url) ~name:"open"
         ~about:
           "Opens an address in the project's shared browser, where the people of this chat watch and can take over. Needs the browser \
            capability of the address's origin: call Capabilities.request with the capability browser and why = \"127.0.0.1:3000\" first; \

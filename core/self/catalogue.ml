@@ -22,7 +22,7 @@ type arranged = { layout : string option; placed : (string * string) list }
 type integration = { name : string; title : string }
 type presence = { person : string; name : string; file : string option; item : string option }
 type custom = { aliases : (Ref.t * string list) list; hidden : Ref.t list; pointing : string list; agents : seeing }
-type reach = Here | Reached of string | Known of string option
+type reach = Here | Reached of string | Known
 type machine = { alias : string; reach : reach }
 
 (** An entry before its names are settled: the names it owns and those derived, which yield to another's own. *)
@@ -445,10 +445,9 @@ let of_live events (seen : seen) =
         | Reached about ->
             drafted Machine machine.alias ~title:machine.alias ~own:[] ~derived:[ machine.alias; machine.alias ^ " machine" ]
               ~about:(joined [ "the machine " ^ machine.alias; about ]) ~state:(Open about) Document
-        | Known host ->
-            drafted Machine machine.alias ~title:machine.alias ~own:[]
-              ~derived:([ machine.alias; machine.alias ^ " machine" ] @ Option.to_list host)
-              ~about:(joined [ "the machine " ^ machine.alias; "not connected"; Option.value ~default:"" host ]) ~state:Closed Document)
+        | Known ->
+            drafted Machine machine.alias ~title:machine.alias ~own:[] ~derived:[ machine.alias; machine.alias ^ " machine" ]
+              ~about:(joined [ "the machine " ^ machine.alias; "not connected" ]) ~state:Closed Document)
       seen.machines
   in
   let terminals =

@@ -18,4 +18,4 @@
 (test
  (name pbt_gate)
  (modules pbt_gate)
- (libraries pbt integration shell_reach protocol lwt lwt.unix unix yojson qcheck-core))
+ (libraries pbt integration shell_reach protocol uri lwt lwt.unix unix yojson qcheck-core))

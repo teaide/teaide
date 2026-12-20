@@ -1,5 +1,5 @@
 (library
  (name capability)
  (public_name teaide.capability)
- (libraries derived jsonkit protocol trust yojson unix)
+ (libraries derived jsonkit protocol trust uri yojson unix)
  (preprocess (pps jsonkit.ppx)))

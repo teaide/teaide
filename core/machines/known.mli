@@ -16,3 +16,9 @@ val label : t -> string
     reaches; a name only [known_hosts] holds is left out, as [~/.ssh] is the person's own (docs/decisions.md, "Home reads
     that ask"). *)
 val said : t list -> Yojson.Basic.t
+
+(** A place as anything a model reads is told it: its alias, and where it was found. *)
+type said = private { alias : string; from : source list }
+
+(** The places a model may be told of, as {!said} answers them. *)
+val told : t list -> said list

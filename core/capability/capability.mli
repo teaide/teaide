@@ -2,9 +2,12 @@
     what its place (a project, or General) remembers and what the person allowed in it; every other tool of the
     catalogue answers that it needs asking for. *)
 
-(** Where a page is served from: a host and its port, such as [127.0.0.1:3000]. *)
+(** Where a page is served from: a host and its port, such as [127.0.0.1:3000], or the file a [file:] address names. *)
 module Origin : sig
   type t
+
+  (** The file a [file:] address names, decoded as the browser reads it. *)
+  val file : string -> string option
 
   val of_string : string -> t option
   val to_string : t -> string

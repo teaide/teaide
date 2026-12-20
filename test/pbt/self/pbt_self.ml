@@ -374,7 +374,7 @@ let () =
             mapped
               {
                 bodies = [];
-                seen = { Self.Catalogue.unseen with machines = [ { alias = "laptop"; reach = Here }; { alias; reach = Known (Some (alias ^ ".lan")) } ] };
+                seen = { Self.Catalogue.unseen with machines = [ { alias = "laptop"; reach = Here }; { alias; reach = Known } ] };
               }
           in
           let words, wanted =

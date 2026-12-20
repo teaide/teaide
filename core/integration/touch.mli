@@ -14,6 +14,7 @@ type t =
   | Named of string list
       (** The strings of a call an integration's own server answers, which TeaIDE cannot declare for it: each is
           placed both as a path and as a shell line. *)
+  | Page of string  (** An address the browser opens: a [file:] one shows the file it names. *)
 
 (** The card a call waits on: its question, and whether it runs a line or opens files. *)
 type asked = { question : string; reading : Protocol.private_reading }
