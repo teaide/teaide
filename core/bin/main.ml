@@ -1176,7 +1176,12 @@ let () =
                      let person = Team.Door.owner door in
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
                      Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~work:(fun working ->
-                         Lwt.map (Result.map_error (fun problem -> Yojson.Basic.to_string (Protocol.problem_to_json problem))) (Converse.worked converse ~by working));
+                         Lwt.map
+                           (Result.map_error (function
+                             | Protocol.Model_not_configured { setup = Helpers_need_key } -> Model.helpers_need_key
+                             | Model_not_configured _ -> "There is no model to do this work with here yet. Choose one with the model chip, then ask again."
+                             | problem -> Yojson.Basic.to_string (Protocol.problem_to_json problem)))
+                           (Converse.worked converse ~by working));
                      Converse.watch converse ~owner ~arrived:(released ~by ~reply:(fun _ -> Lwt.return_unit)));
                  Lwt.async (fun () -> Seen.watch seen hub);
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
