@@ -75,6 +75,17 @@ const home = async (on) => {
   return settled(on, () => !!document.querySelector("x-pages > .hs-widgets:first-child .hs-wait-none .hs-wait-say"), null, 90000);
 };
 
+const calm = (on) =>
+  settled(
+    on,
+    () => {
+      const words = (node) => node?.innerText.replace(/\s+/g, " ").trim() ?? "";
+      const tile = (key) => words(document.querySelector(`.hs-cell [data-widget="${key}"]`)?.closest(".hs-widget"));
+      return /shop · main/.test(words(document.querySelector(".hs-place"))) && !!document.querySelector("[data-account]") && /No test run yet/.test(tile("view:tests")) && /main/.test(tile("view:git")) && /Working tree clean/.test(tile("view:git"));
+    },
+    null,
+    60000,
+  );
 const page = await opened(1440, 900, false);
 check("the empty tile is on Home's first page", await home(page));
 const tile = await page.evaluate(() => {
@@ -102,6 +113,14 @@ check(
 );
 check("every mark loads", await settled(page, () => [...document.querySelectorAll(".hs-wait-none img")].every((img) => img.complete && img.naturalWidth > 0), null, 10000));
 check("the magenta top edge stays", tile.edge === "rgb(255, 126, 182)", tile.edge);
+check("Home settles: the place with its branch, Sign in, the tests and the branch tiles", await calm(page), await page.evaluate(() => [...document.querySelectorAll(".hs-widget")].map((tile) => tile.innerText.replace(/\s+/g, " ")).join(" | ") + " | " + (document.querySelector(".hs-place")?.innerText ?? "")));
+const fit = await page.evaluate(() => {
+  const face = document.querySelector(".hs-wait-none");
+  const tile = face.closest(".hs-widget").getBoundingClientRect();
+  const offer = face.querySelector(".hs-wait-offer").getBoundingClientRect();
+  return { height: Math.round(tile.height), under: Math.round(tile.bottom - offer.bottom) };
+});
+check("the tile is the board's 280 px, the row of marks 18 px from its foot", fit.height === 280 && fit.under <= 20, JSON.stringify(fit));
 await shoot(page, "built-empty-1440");
 
 await page.locator("[data-edit-home]").click();
@@ -166,6 +185,7 @@ const small = await phone.evaluate(() => {
   };
 });
 check("390: it fits, without the row of marks, its button 44 px tall, no text cut", small.inside && small.marks === "none" && small.button >= 44 && !small.cut && small.wide, JSON.stringify(small));
+check("390: Home settles", await calm(phone));
 await shoot(phone, "built-empty-390");
 await phone.locator(".hs-wait-none .hs-wait-say").tap();
 check("390: the page opens", await settled(phone, () => !!document.querySelector(".hs-wait-feed .hs-wait-brings"), null, 20000));
