@@ -10,7 +10,9 @@
 // command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
 // the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code: Changed 2 files opens the diff, and
 // no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "make a
-// widget: …" on the same Claude Code makes the widget.
+// widget: …" on the same Claude Code makes the widget. (9) The same edit in a chat on the person's own Codex
+// (fake-codex-work.mjs, a fake `codex app-server` first on PATH) whose planner thinks for seconds a turn: the live line
+// counts them, two planner turns and a part end in Changed 2 files, and it opens the diff.
 // Usage: node person-path.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -36,6 +38,7 @@ const env = {
   TEAIDE_PROJECTS: join(scratch, "Work"),
   TEAIDE_TRUST: "yes",
   TEAIDE_KEYCHAIN: "memory",
+  PATH: `${join(scratch, "codex-bin")}:${process.env.PATH}`,
 };
 const pending = new Set(["2", "3"]);
 const strict = process.env.PERSON_PATH_STRICT === "1";
@@ -162,10 +165,21 @@ const ownWork = [
 const ownClaude = join(scratch, "own", "claude");
 mkdirSync(dirname(ownClaude), { recursive: true });
 writeFileSync(ownClaude, `#!/bin/sh
-FAKE_CLAUDE_WORK='${JSON.stringify(ownWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
+FAKE_WORK='${JSON.stringify(ownWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
 `);
 chmodSync(ownClaude, 0o755);
 writeFileSync(join(owned, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: ownClaude }));
+
+const coded = clone("coded", { "lib/lexer.ml": "let token = ()\n", "lib/parser.ml": "let parse tokens = tokens\n" });
+const codedComments = { "lib/lexer.ml": "(* One token of the input. *)\nlet token = ()\n", "lib/parser.ml": "(* Builds the tree from the tokens. *)\nlet parse tokens = tokens\n" };
+const codedWork = [{ words: "add comments to 2 files", work: "new", brief: "Comment the lexer and the parser", files: codedComments, done: "Both files have their comments." }];
+const ownCodex = join(scratch, "codex-bin", "codex");
+mkdirSync(dirname(ownCodex), { recursive: true });
+writeFileSync(ownCodex, `#!/bin/sh
+FAKE_THINKING_MS=4000 FAKE_WORK='${JSON.stringify(codedWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-codex-work.mjs"))} "$@"
+`);
+chmodSync(ownCodex, 0o755);
+writeFileSync(join(coded, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-fake", effort: "xhigh" }));
 
 const served = async (args, cwd) => {
   const core = start(program, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -322,6 +336,42 @@ try {
     check("8", "a widget asked for in a chat on the same Claude Code is made", /Dictaphone is ready/.test(await widget.innerText()));
     const widgetSaid = await own.locator(".ch-main").innerText();
     check("8", "and no code word or talk of a key there either", !/model_not_configured|helpers_need_key|helper_on_plan|API key/.test(widgetSaid), widgetSaid.slice(-300));
+    await own.close();
+  });
+
+  await attempt("9", "an edit on the person's own Codex, with no API key", async () => {
+    const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await own.goto(opened(coded));
+    await own.locator('.hs-dock [data-dock="view:threads"]').click();
+    await own.getByRole("button", { name: "New chat in coded", exact: true }).click();
+    await own.locator("#ch-say").fill(codedWork[0].words);
+    await own.locator("#ch-say").press("Enter");
+    const thread = own.locator(".ch-thread");
+    const waiting = thread.getByText(/^Waiting for the model to plan the request · \d+ s$/).first();
+    await waiting.waitFor({ timeout: 60000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    const first = await waiting.innerText();
+    await own.waitForTimeout(2500);
+    const later = await thread.getByText(/^Waiting for the model to plan the request · \d+ s$/).first().innerText().catch(() => first);
+    const seconds = (line) => Number(line.match(/(\d+) s$/)[1]);
+    check("9", "while Codex plans, the live line says so and counts the seconds", seconds(later) > seconds(first), `${first} → ${later}`);
+    const changed = thread.locator(".ch-changed");
+    await changed.waitFor({ timeout: 120000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("9", "the planner's turns end in Changed 2 files", /^Changed 2 files/.test(await changed.innerText()), await changed.innerText());
+    check("9", "both files are changed in the clone", Object.entries(codedComments).every(([path, text]) => readFileSync(join(coded, path), "utf8") === text));
+    const events = readFileSync(join(coded, ".teaide", "log", "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    const planner = events.find((event) => event.kind === "agent.spawned" && event.payload.parent === null)?.payload.agent;
+    const planned = events.filter((event) => event.kind === "agent.thought" && event.payload.agent === planner).length;
+    check("9", "the planner took 2 turns or more on Codex", planned >= 2, `${planned} turns`);
+    const said = await own.locator(".ch-main").innerText();
+    check("9", "no code word and no talk of a key", !/model_not_configured|helpers_need_key|helper_on_plan|API key/.test(said), said.slice(-300));
+    await changed.click();
+    await own.locator('.ed-body[aria-label^="Diff of "]').waitFor({ timeout: 30000 });
+    check("9", "Changed opens the diff", true);
+    await shot(own, "person-own-codex-edit-1440.png");
     await own.close();
   });
 
