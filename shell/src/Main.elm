@@ -494,11 +494,10 @@ type alias Model =
     }
 
 
-{-| When this page first counted a widget's wait, by the browser's clock: waits are counted from it at the earliest.
+{-| When this page opened and the time now, in seconds: the browser's clock at load, a second a tick, caught up by events.
 -}
-type Clock
-    = Unstarted
-    | OpenedAt Float
+type alias Clock =
+    { opened : Float, now : Float }
 
 
 {-| How long this page has waited for the core to send Home, in seconds counted by a two-second tick.
@@ -615,7 +614,7 @@ type Msg
     | FromPhone Phone.Msg
     | Clouded Cloud.Heard
     | FromCloud Cloud.Msg
-    | AsksAged Time.Posix
+    | Aged
     | OpenPhones
     | Pair (Maybe String)
     | Revoke Protocol.DeviceId
@@ -637,7 +636,6 @@ type Msg
     | FocusComposer
     | KeepSecret { integration : String, variable : String } String
     | Commanded Protocol.Command
-    | Ticked Time.Posix
     | HomeAged
 
 
@@ -1128,7 +1126,12 @@ main =
                   , askedLayout = flag "layout" ""
                   , fileVisits = Visits.none
                   , chatVisits = Visits.none
-                  , clock = Unstarted
+                  , clock =
+                        let
+                            loaded =
+                                Maybe.withDefault 0 (String.toFloat (flag "now" "0")) / 1000
+                        in
+                        { opened = loaded, now = loaded }
                   , homeWait = HomeShown
                   , admission = Seated
                   , offset = Maybe.withDefault 0 (String.toInt (flag "offset" "0"))
@@ -1818,6 +1821,9 @@ update msg model =
                 board =
                     Board.apply event model.board
 
+                caught =
+                    { opened = model.clock.opened, now = max model.clock.now event.ts }
+
                 consentFor =
                     case ( event.body, model.ruledPull ) of
                         ( Protocol.ConsentAsked asked, Just mine ) ->
@@ -1966,6 +1972,7 @@ update msg model =
                     else
                         model.questions
                 , store = Store.journaled event.body model.store
+                , clock = caught
               }
             , case event.body of
                 Protocol.ConsentAsked asked ->
@@ -2818,20 +2825,12 @@ update msg model =
         Commanded command ->
             ( model, send command )
 
-        Ticked posix ->
+        Aged ->
             let
-                now =
-                    toFloat (Time.posixToMillis posix) / 1000
-
-                opened =
-                    case model.clock of
-                        Unstarted ->
-                            now
-
-                        OpenedAt at ->
-                            at
+                clock =
+                    { opened = model.clock.opened, now = model.clock.now + 1 }
             in
-            ( { model | clock = OpenedAt opened, board = Board.overdue { now = now, opened = opened, bound = 20 } model.board }, Cmd.none )
+            ( { model | clock = clock, asks = Devices.live clock.now model.asks, board = Board.overdue { now = clock.now, opened = clock.opened, bound = 20 } model.board }, Cmd.none )
 
         Drafted text ->
             let
@@ -3041,9 +3040,6 @@ update msg model =
                     Cloud.update message model.cloud
             in
             ( { model | cloud = next }, Maybe.withDefault Cmd.none (Maybe.map browser order) )
-
-        AsksAged posix ->
-            ( { model | asks = Devices.live (toFloat (Time.posixToMillis posix) / 1000) model.asks }, Cmd.none )
 
         Heard (Phone.PairLink code) ->
             case model.session of
@@ -8521,12 +8517,12 @@ subscriptions model =
     Sub.batch
         (inbound socket
             :: Typing.ticking (\_ -> TypingTicked) model.typing
-            :: (case Board.awaited model.board of
-                    [] ->
+            :: (case ( Board.awaited model.board, model.asks ) of
+                    ( [], [] ) ->
                         Sub.none
 
-                    _ :: _ ->
-                        Time.every 4000 Ticked
+                    _ ->
+                        Time.every 1000 (\_ -> Aged)
                )
             :: (case ( deskTree model, model.homeWait ) of
                     ( Just _, HomeShown ) ->
@@ -8534,13 +8530,6 @@ subscriptions model =
 
                     _ ->
                         Time.every 2000 (\_ -> HomeAged)
-               )
-            :: (case model.asks of
-                    [] ->
-                        Sub.none
-
-                    _ :: _ ->
-                        Time.every 1000 AsksAged
                )
             :: (case model.room of
                     InLauncher ->
