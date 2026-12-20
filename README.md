@@ -30,31 +30,21 @@ asks before it reads anything. When the Store already has one, the agent picks t
 
 ## Your phone
 
-<img src="docs/readme/phone.png" alt="From any network. Your Mac shows, under Waiting for you, that “iPhone” asks to reach this Mac, with the code E95P-7Y6Y; the phone, pairing with MacBook-Pro, has the same code typed in" width="100%">
+<img src="docs/readme/phone.png" alt="From any network. On the Mac, the IDE Store page for Eye Break under the banner “TeaIDE wants to install Eye Break”; on the phone, paired through the cloud, the same request with Install, Deny and Review" width="100%">
 
-Pair your phone once with the code your Mac shows, then answer your agents from anywhere. The cloud only relays
-bytes sealed end to end (X25519, ChaCha20-Poly1305).
+Pair your phone once with the code your Mac shows; then what needs you on the Mac reaches your phone, and you answer
+it there. The cloud only relays bytes sealed end to end (X25519, ChaCha20-Poly1305).
 
 ## Why
 
-<table>
-<tr>
-<td width="50%" valign="top">
-<img src="docs/readme/why-consent.png" alt="It asks first, by name: the card Install World clock? names the app, version 1.1.0 and its author, lists what it asks for, among them that it runs mcp-server-time from PyPI and TeaIDE does not sandbox it yet, says it is signed by teaide and verified, and offers Deny and Install" width="100%">
+<img src="docs/readme/consent.png" alt="Nothing installs without your yes. The card Install World clock? with the app, version 1.1.0 and author teaide, the first things it asks for, Signed by teaide, verified, and the Deny and Install buttons" width="100%">
 
-**It asks first, by name.** An app says what it reads, which hosts it calls and which commands it runs, and
-nothing installs before your yes. When it brings a server of its own, the card says that TeaIDE doesn't sandbox it yet.
+Each app says what it reads, which hosts it calls and which commands it runs, and nothing installs before your yes; a
+server an app brings isn't sandboxed yet, and the card says so.
 
-</td>
-<td width="50%" valign="top">
-<img src="docs/readme/why-review.png" alt="Still a real IDE: the Changes list of an agent’s edits, the row for lib/syntax.ml with Discard and Accept, beside that file’s diff, where infer_schema now handles both sides of a UNION" width="100%">
+<img src="docs/readme/review.png" alt="Every change, reviewed. The diff of lib/syntax.ml, where infer_schema now handles both sides of a UNION, and the file's row in Changes with Discard and Accept" width="100%">
 
-**Still a real IDE.** The editor, the terminal, and a review of each file an agent changed, with Accept and
-Discard.
-
-</td>
-</tr>
-</table>
+The editor, the terminal, and a review of each file an agent changed, with Accept and Discard.
 
 Claude Code and Codex run as themselves on your own sign-in; or an API key (Anthropic, or any OpenAI-compatible
 endpoint).
