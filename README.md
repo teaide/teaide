@@ -1,8 +1,8 @@
-<a href="https://teaide.dev"><img src="docs/readme/hero.png" alt="TeaIDE. An IDE you make by asking. A prompt reads “Make a widget with new Sentry errors and failing CI”; the Errors and CI widget it made sits over the editor’s diff, with today’s Sentry errors and the CI runs on main" width="100%"></a>
+<a href="https://teaide.dev"><img src="docs/readme/hero.png" alt="TeaIDE. An IDE you make by asking. A prompt reads “My eyes hurt”; TeaIDE asks to install Eye Break from the Store, and Eye Break’s timer opens from the top bar, 19:58 until your eyes rest" width="100%"></a>
 
 <div align="center">
 
-**Say what's missing. An agent writes it as a widget, asks before it touches anything, and puts it where you work.**
+**Say what's missing. An agent writes it as a widget or finds one in the Store, and TeaIDE asks before installing it.**
 
 ![macOS · Linux](https://img.shields.io/badge/macOS%20%C2%B7%20Linux-111111?style=for-the-badge&labelColor=000000&logo=apple&logoColor=white)
 ![OCaml 5.4](https://img.shields.io/badge/OCaml-5.4-111111?style=for-the-badge&labelColor=000000&logo=ocaml&logoColor=white)
@@ -15,7 +15,7 @@
 
 <br>
 
-<img src="docs/readme/facts.svg" alt="At a glance: 1 line to install on Mac and Linux; 3 layers in one language, Dartea, teagent and TeaIDE; 0 bytes the relay can read between your phone and your Mac; any agent, yours: Claude Code, Codex or any key" width="100%">
+<img src="docs/readme/facts.png" alt="At a glance: 1 line to install on Mac and Linux; 3 layers in one language, Dartea, teagent and TeaIDE; phone and Mac sealed end to end, the cloud relays ciphertext; your plan: Claude Code, Codex or an API key" width="100%">
 
 ## Install
 
@@ -30,12 +30,12 @@ System Settings → Privacy & Security → Open Anyway.
 
 ## See it
 
-"Make me a widget that…" is the whole interface. A dashboard over Sentry and CI, a shader for your Home, a game for
-the build wait: the agent writes it in Elm, checks that it compiles, and asks before it reads anything.
+"Make me a widget that…" asks an agent to write one in Elm. The widget is checked before you see it, and TeaIDE
+asks before it reads anything. The Store already has a few that are not dashboards:
 
-<img src="docs/readme/made.png" alt="Made by asking. Not only dashboards. Two prompts and the widgets they made: “A calm shader for the background of my Home” and an Aurora GLSL shader; “A tiny game I can play until the build is green” and a Pong game" width="100%">
+<img src="docs/readme/made.png" alt="In the Store of 0.1.1. Not only dashboards. Three apps as they run in TeaIDE: Snake, a game, at length 4; Plasma, a GLSL shader of blue and pink rings; and Eye Break’s panel from the top bar, 19:58 until your eyes rest" width="100%">
 
-When the Store already has what you need, it picks that instead. Here I typed "my eyes hurt", it asked before
+When the Store already has what you need, the agent picks that instead. Here I typed "my eyes hurt", it asked before
 installing Eye Break, and a break timer landed in my top bar. That one is a recording of 0.1.1.
 
 <img src="docs/readme/demo.gif" alt="Typing “my eyes hurt”: the agent says it is looking in the Store for something for tired eyes, TeaIDE asks to install Eye Break, and a countdown lands in the top bar with its panel open" width="100%">
@@ -45,17 +45,17 @@ installing Eye Break, and a break timer landed in my top bar. That one is a reco
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/readme/why-consent.png" alt="It asks first, by name: Allow Errors and CI to read Sentry and GitHub? It names Sentry, new issues in the dartea playground, and GitHub, Actions runs on main and open pull requests, with Always for this widget, Deny and Allow once" width="100%">
+<img src="docs/readme/why-consent.png" alt="It asks first, by name: the card Install World clock? names the app, version 1.1.0 and its author, lists what it asks for, among them that it runs mcp-server-time from PyPI and TeaIDE does not sandbox it yet, says it is signed by teaide and verified, and offers Deny and Install" width="100%">
 
-**It asks first, by name.** Every widget declares what it reads, which hosts it calls and which commands it
-runs. Nothing happens before your yes, and it can't reach past what you allowed.
+**It asks first, by name.** An app says what it reads, which hosts it calls and which commands it runs, and
+nothing installs before your yes. When it brings a server of its own, the card says that TeaIDE doesn't sandbox it yet.
 
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/why-review.png" alt="Still a real IDE: the diff of lib/syntax.ml, where infer_schema now handles both branches of a UNION, and the file's row with Discard and Accept" width="100%">
+<img src="docs/readme/why-review.png" alt="Still a real IDE: the Changes list of an agent’s edits, the row for lib/syntax.ml with Discard and Accept, beside that file’s diff, where infer_schema now handles both sides of a UNION" width="100%">
 
-**Still a real IDE.** The editor, the terminal, and a review of every change an agent made, hunk by hunk, with
-Accept and Discard.
+**Still a real IDE.** The editor, the terminal, and a review of each file an agent changed, with Accept and
+Discard.
 
 </td>
 </tr>
@@ -68,10 +68,10 @@ The cloud only relays bytes sealed end to end (X25519, ChaCha20-Poly1305).
 
 </td>
 <td valign="top">
-<img src="docs/readme/why-agents.png" alt="Your agents, your plan: Claude Code on your Claude plan, Codex on your ChatGPT plan, the Anthropic or OpenAI API with your key, any OpenAI-compatible endpoint, or a model on your machine" width="100%">
+<img src="docs/readme/why-agents.png" alt="Your agents, your plan: the model settings list Codex CLI on your ChatGPT sign-in, Claude Code on your Claude sign-in, the Anthropic API with your key, any OpenAI-compatible endpoint such as Qwen, and Replay of recorded replies" width="100%">
 
-**Your agents, your plan.** Claude Code and Codex run as themselves, on the plans you already pay for. Or a key
-for Anthropic, OpenAI, any OpenAI-compatible endpoint, or a model on your machine.
+**Your agents, your plan.** Claude Code and Codex run as themselves, on the sign-ins you already have. Or the
+Anthropic API with your key, or any OpenAI-compatible endpoint, such as Qwen through Ollama.
 
 </td>
 </tr>
@@ -79,7 +79,7 @@ for Anthropic, OpenAI, any OpenAI-compatible endpoint, or a model on your machin
 
 ## How it's built
 
-<img src="docs/readme/stack.svg" alt="Elm all the way down, in three layers. TeaIDE, 2026: each widget is an Elm program that declares what it reads and asks first, shown with a Change type and a Sentry subscription from a real widget. teagent, 2026: the model writes one typed program, a wrong call is a type error and every effect is a Task the host rules, shown with a grep, edit and dune test step. Dartea, 2023: an Elm compiler written by hand, with System F type inference and Maranget's pattern matching, shown reporting a case that misses Reopen" width="100%">
+<img src="docs/readme/stack.png" alt="How it’s built: widgets and agents speak Elm, and Dartea, under both, is written in OCaml. TeaIDE, 2026: each widget is an Elm program that declares what it reads and asks first, shown with an excerpt of a Sentry widget. teagent, 2026: the model writes one typed program, a wrong call is a type error and every effect is a Task the host rules, shown with a step that renames Foo.bar and runs dune build. Dartea, 2023: an Elm compiler by hand, shown with its MISSING PATTERNS report for a case that misses Reopen" width="100%">
 
 - **[Dartea](https://github.com/jongleb/dartea)** is an Elm compiler I started by hand in 2023 to learn System F and
   Maranget's pattern matching. It compiles TeaIDE's shell, without a virtual DOM.
