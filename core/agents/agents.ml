@@ -3593,6 +3593,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         | Some _ -> Model.chat_transport model
         | None -> Model.Hosted
       in
+      let latest = ref text in
       let control =
         match (transport, thread, action) with
         | Model.Native, Some thread, None ->
@@ -3609,7 +3610,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   | Error _ as error -> Lwt.return error
                   | Ok steer ->
                       let+ outcome = steer text in
-                      Result.map (fun () -> progressed "Correction received") outcome );
+                      Result.map
+                        (fun () ->
+                          latest := text;
+                          progressed "Correction received")
+                        outcome );
             Some
               (function
                 | Some steer -> published (Ok steer)
@@ -3689,7 +3694,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                        (fun () -> Value.V_string "The work started; it goes on in this chat in a turn of its own. Stop here: end this turn with one short sentence.")
                                        started),
                                   state ))
-                            (work { thread = thread.conversation; kind; asked = { text; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) } }))
+                            (work
+                               {
+                                 thread = thread.conversation;
+                                 kind;
+                                 asked = { text = !latest; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) };
+                               }))
                   | Some { integration = "node"; tool = "move_chat"; arguments; _ } -> (
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.discovery ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with

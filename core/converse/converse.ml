@@ -1027,7 +1027,23 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
                  in
                  ignore (Log.append t.log ~session:t.session (Chat_moved { session; into = Projects.Project.folder destination; by = (match arrival with Born -> Moved_by_person | Brought { by; _ } -> by) }));
                  Lwt.async (waited opening))
-               (Result.bind delivered (fun () -> noted t (Projects.Places.moved here ~into:(Projects.Project.key destination) arrived held))))))
+               (Result.bind delivered (fun () ->
+                    let behind =
+                      List.filter
+                        (fun (item : Chats.Delivery.message) -> item.chat = session && item.phase = Pending)
+                        (Chats.Delivery.of_events (Log.since t.log 0))
+                    in
+                    Result.map
+                      (fun () ->
+                        List.iter
+                          (fun (item : Chats.Delivery.message) ->
+                            ignore (Log.append t.log ~session:t.session (Chat_queue_finished { number = item.number; failure = None; withdrawn = None })))
+                          behind)
+                      (noted t
+                         (Projects.Places.moved places here ~into:(Projects.Project.key destination) arrived held
+                            (List.map
+                               (fun (item : Chats.Delivery.message) : Projects.Places.queued -> { by = item.by; message = { text = item.text; attachments = item.attachments } })
+                               behind))))))))
 
 let begun t ~author ~attachments (place : Protocol.new_chat_place) text =
   let where = Projects.Placement.of_new ~general:t.machine.general ~this:t.this place in
@@ -1288,6 +1304,22 @@ let watch t ~owner ~arrived =
   let rec imported () =
     ignore (Chat.Store.import t.store);
     let* () = release t arrived in
+    List.iter
+      (fun ((chat : Projects.Places.chat), (queued : Projects.Places.queued)) ->
+        Result.iter
+          (fun () ->
+            ignore
+              (Log.append t.log ~session:t.session
+                 (Chat_queued
+                    {
+                      chat = chat.session;
+                      by = queued.by;
+                      text = queued.message.text;
+                      attachments = (match queued.message.attachments with [] -> None | attachments -> Some attachments);
+                      before = None;
+                    })))
+          (noted t [ Unqueued { chat } ]))
+      (Projects.Places.queued (Projects.Places.read ~home:t.machine.data) ~project:(Projects.Project.key t.this));
     let* () = Duration.sleep (Duration.of_seconds 2.) in
     imported ()
   in

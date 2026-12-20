@@ -258,6 +258,10 @@ let entry =
         (pair Pbt.utf8 (option (oneof_list [ "01MA9R9TVHJ2VXHKHSBV2BFSJP"; "01JD0000000000000000000002" ])))
         attachments;
       map (fun chat -> Projects.Places.Released { chat }) chat;
+      map3
+        (fun chat text attachments -> Projects.Places.Queued { chat; by = { person = "p"; name = "P" }; text; attachments })
+        chat Pbt.utf8 attachments;
+      map (fun chat -> Projects.Places.Unqueued { chat }) chat;
       map (fun path -> Projects.Places.Retired { path }) (oneof_list [ "/w/a"; "/w/b c" ]);
     ]
 
@@ -271,7 +275,7 @@ let places =
         List.sort_uniq compare
           (List.filter_map
              (function
-               | Projects.Places.Checked_out { chat; _ } | Filed { chat; _ } | Held { chat; _ } | Released { chat } -> Some chat
+               | Projects.Places.Checked_out { chat; _ } | Filed { chat; _ } | Held { chat; _ } | Released { chat } | Queued { chat; _ } | Unqueued { chat; _ } -> Some chat
                | Made _ | Retired _ -> None)
              entries)
       in
@@ -320,10 +324,19 @@ let placement =
 
 let moves =
   let keys = [ "/home/t/launcher"; "/a/.git"; "/b/.git" ] in
-  Test.make ~name:"a chat the model moves from project to project ends in exactly one, the last, and its next turns go there"
+  Test.make
+    ~name:"a chat the model moves from project to project ends in exactly one, the last, and its next turns go there; the words queued behind its turn reach only the last, in order, after its held words"
     ~count:(Pbt.count 500)
-    ~print:(fun hops -> String.concat " → " (List.map (fun (key, held) -> key ^ Option.fold ~none:"" ~some:(fun _ -> " (with words)") held) hops))
-    Gen.(list_size (int_range 1 6) (pair (oneof_list keys) (option (map (fun text -> ({ message = { text; attachments = [] }; said = None } : Projects.Places.held)) Pbt.utf8))))
+    ~print:(fun hops ->
+      String.concat " → "
+        (List.map (fun (key, held, waited) -> key ^ Option.fold ~none:"" ~some:(fun _ -> " (with words)") held ^ Printf.sprintf " (%d queued)" (List.length waited)) hops))
+    Gen.(
+      list_size (int_range 1 6)
+        (triple (oneof_list keys)
+           (option (map (fun text -> ({ message = { text; attachments = [] }; said = None } : Projects.Places.held)) Pbt.utf8))
+           (map
+              (List.map (fun text -> ({ by = { person = "p"; name = "P" }; message = { text; attachments = [] } } : Projects.Places.queued)))
+              (list_size (int_range 0 3) Pbt.utf8))))
     (fun hops ->
       let session = Protocol.Thread_session { conversation = Conversation_id "01JD0000000000000000000001" } in
       let described key : Protocol.chat_project =
@@ -334,19 +347,20 @@ let moves =
         { session; title = key; state = Chat_idle; last_model = None; place = Some { project = key; name = key; kind = project.kind; checkout = List.hd project.checkouts }; filing = None }
       in
       let start = List.hd keys in
-      let last, visited, journal, handed =
+      let last, visited, journal, handed, carried =
         List.fold_left
-          (fun (current, visited, journal, handed) (into, held) ->
+          (fun (current, visited, journal, handed, carried) (into, held, waited) ->
             match into = current with
-            | true -> (current, visited, journal, handed)
+            | true -> (current, visited, journal, handed, carried)
             | false ->
                 ( into,
                   into :: visited,
                   journal
                   @ Option.fold ~none:[] ~some:(fun _ -> [ Projects.Places.Released { chat = { project = current; session } } ]) handed
-                  @ Projects.Places.moved { project = current; session } ~into (Filing_arrived { from = current; from_kind = General_project; by = Moved_by_model }) held,
-                  held ))
-          (start, [ start ], [ Projects.Places.Filed { chat = { project = start; session }; filing = Filing_kept } ], None)
+                  @ Projects.Places.moved (List.fold_left Projects.Places.add Projects.Places.empty journal) { project = current; session } ~into (Filing_arrived { from = current; from_kind = General_project; by = Moved_by_model }) held waited,
+                  held,
+                  carried @ waited ))
+          (start, [ start ], [ Projects.Places.Filed { chat = { project = start; session }; filing = Filing_kept } ], None, [])
           hops
       in
       let places = List.fold_left Projects.Places.add Projects.Places.empty journal in
@@ -359,7 +373,16 @@ let moves =
       List.length shown = 1
       && List.for_all (fun (row : Protocol.chat_row) -> Option.map (fun (place : Protocol.chat_location) -> place.project) row.place = Some last) shown
       && List.for_all (fun key -> (key = last) = (match Projects.Places.filing places { project = key; session } with Some (Filing_left _) -> false | Some _ | None -> key = last)) visited
-      && List.mem_assoc { Projects.Places.project = last; session } (Projects.Places.waiting places ~project:last) = Option.is_some handed)
+      && List.mem_assoc { Projects.Places.project = last; session } (Projects.Places.waiting places ~project:last) = Option.is_some handed
+      && List.for_all (fun key -> key = last || Projects.Places.queued places ~project:key = []) visited
+      && List.map snd (Projects.Places.queued places ~project:last) = Option.fold ~none:carried ~some:(fun _ -> []) handed
+      &&
+      let released = List.fold_left Projects.Places.add places [ Projects.Places.Released { chat = { project = last; session } } ] in
+      List.map snd (Projects.Places.queued released ~project:last) = carried
+      && Projects.Places.queued
+           (List.fold_left Projects.Places.add released (List.map (fun _ -> Projects.Places.Unqueued { chat = { project = last; session } }) carried))
+           ~project:last
+         = [])
 
 let wire =
   let open Gen in

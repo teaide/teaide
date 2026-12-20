@@ -478,6 +478,9 @@ let rows t =
              (Float.max at g.touched, ({ session = Goal_session { goal = g.id }; title = g.text; state; last_model; place = None; filing = None } : Protocol.chat_row)))
            (own t)))
 
+(** Where an entry of a thread goes: the turn it opens, the turn it answers, or the turn under way at a time. *)
+type placed = Opens of Chat.Ulid.t | Answers of Chat.Ulid.t | During of float
+
 let shown t session =
   let queued, failures =
     List.fold_right
@@ -495,9 +498,12 @@ let shown t session =
     List.filter_map
       (fun (item : item) ->
         Option.map
-          (fun entry -> (item.at, entry))
+          (fun entry -> (item, entry))
           (match item.said with
           | Words { text; attachments; by } -> Some (Protocol.Chat_said { text; attachments = attached attachments; by })
+          | Step { agent; _ }
+            when List.exists (fun (later : item) -> later.at > item.at && match later.said with Message said -> said.agent = agent | _ -> false) g.items ->
+              None
           | Step { text; _ } -> Some (Chat_activity { steps = [ text ] })
           | Acted action -> Some (Chat_acted { action })
           | Message { text; _ } | Summary text | Asked text -> Some (Chat_answered { text })
@@ -518,22 +524,24 @@ let shown t session =
               | Chat.Author.Person { key; name; _ } -> Some { Protocol.person = key; name }
               | Assistant _ -> None
             in
-            (at, Protocol.Chat_said { text; attachments = attached (Assist.Context.attachments context); by })
-            :: Option.fold ~none:[]
-                 ~some:(fun (q : question) ->
-                   List.rev_map (fun (at, action) -> (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action })) q.acted
-                   @ List.rev
-                       (List.filter_map
-                          (fun (at, path) ->
-                            match List.exists (function _, Protocol.Action_read { path = acted; _ } -> acted = path | _ -> false) q.acted with
-                            | true -> None
-                            | false -> Some (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action = Action_read { path; lines = None } }))
-                          q.read)
-                   @
-                   match q.answering with
-                   | Pending | Failed -> Option.to_list (Option.map (fun (at, text) -> (at, Protocol.Chat_answered { text })) q.message)
-                   | Answered -> [])
-                 (List.find_opt (fun (q : question) -> q.turn = Some (Chat.Ulid.to_string turn.id)) t.questions)
+            (at, Opens turn.id, Protocol.Chat_said { text; attachments = attached (Assist.Context.attachments context); by })
+            :: List.map
+                 (fun (at, entry) -> (at, Answers turn.id, entry))
+                 (Option.fold ~none:[]
+                    ~some:(fun (q : question) ->
+                      List.rev_map (fun (at, action) -> (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action })) q.acted
+                      @ List.rev
+                          (List.filter_map
+                             (fun (at, path) ->
+                               match List.exists (function _, Protocol.Action_read { path = acted; _ } -> acted = path | _ -> false) q.acted with
+                               | true -> None
+                               | false -> Some (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action = Action_read { path; lines = None } }))
+                             q.read)
+                      @
+                      match q.answering with
+                      | Pending | Failed -> Option.to_list (Option.map (fun (at, text) -> (at, Protocol.Chat_answered { text })) q.message)
+                      | Answered -> [])
+                    (List.find_opt (fun (q : question) -> q.turn = Some (Chat.Ulid.to_string turn.id)) t.questions))
         | Answered { text; reply_to; _ } ->
             let doubtful (said : Chat.Conversation.turn) =
               match said.turn with
@@ -543,27 +551,27 @@ let shown t session =
                   | (Question _ | Setting _ | Addressed _ | Follow _), _ -> None)
               | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> None
             in
-            (at, Protocol.Chat_answered { text })
+            (at, Answers reply_to, Protocol.Chat_answered { text })
             ::
             (match List.rev c.turns with
             | last :: _ when last.id = turn.id && not (List.exists (fun (g : goal) -> List.exists (fun (item : item) -> item.at >= at) g.items) (owned t c)) ->
-                Option.to_list (Option.map (fun asked -> (at, Protocol.Chat_offered { text = asked })) (List.find_map doubtful c.turns))
+                Option.to_list (Option.map (fun asked -> (at, Answers reply_to, Protocol.Chat_offered { text = asked })) (List.find_map doubtful c.turns))
             | _ -> [])
-        | Unanswered { fault; _ } -> [ (at, Chat_unanswered { fault }) ]
-        | Moved { into; kind; by } -> [ (at, Chat_moved_line { into; kind; by }) ]
-        | Acted action -> [ (at, Chat_acted { action }) ])
+        | Unanswered { fault; reply_to } -> [ (at, Answers reply_to, Chat_unanswered { fault }) ]
+        | Moved { into; kind; by } -> [ (at, During at, Chat_moved_line { into; kind; by }) ]
+        | Acted action -> [ (at, During at, Chat_acted { action }) ])
       c.turns
   in
-  let gathered entries =
+  let merged entries =
     List.rev
       (List.fold_left
          (fun merged entry ->
            match (entry, merged) with
            | Protocol.Chat_activity { steps = later }, Protocol.Chat_activity { steps } :: earlier -> Protocol.Chat_activity { steps = steps @ later } :: earlier
            | entry, merged -> entry :: merged)
-         []
-         (List.map snd (List.stable_sort (fun (one, _) (other, _) -> Float.compare one other) (entries @ failures))))
+         [] entries)
   in
+  let timed entries = List.map snd (List.stable_sort (fun (one, _) (other, _) -> Float.compare one other) entries) in
   let unrepeated (state : Protocol.chat_state) entries =
     match state with
     | Chat_working { step = Some live; _ } ->
@@ -586,24 +594,56 @@ let shown t session =
       Option.map
         (fun c ->
           let { state; _ } = thread_standing t c in
-          let rec handed = function
-            | (Protocol.Chat_moved_line { by = Moved_by_model; _ } as moved) :: (Chat_said _ as said) :: rest -> said :: moved :: handed rest
-            | entry :: rest -> entry :: handed rest
-            | [] -> []
+          let turns =
+            List.filter_map
+              (fun (turn : Chat.Conversation.turn) ->
+                match turn.turn with
+                | Said _ ->
+                    Some
+                      ( turn.id,
+                        seconds turn.stamp,
+                        List.find_map
+                          (fun (later : Chat.Conversation.turn) ->
+                            match later.turn with
+                            | (Answered { reply_to; _ } | Unanswered { reply_to; _ }) when reply_to = turn.id -> Some (seconds later.stamp)
+                            | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> None)
+                          c.turns )
+                | Answered _ | Unanswered _ | Moved _ | Acted _ -> None)
+              c.turns
+          in
+          let under_way moment =
+            let before = List.rev (List.filter (fun (_, stamp, _) -> stamp <= moment) turns) in
+            Option.map
+              (fun (id, _, _) -> id)
+              (List.find_map Fun.id
+                 [ List.find_opt (fun (_, _, replied) -> Option.fold ~none:true ~some:(fun replied -> moment <= replied) replied) before; List.nth_opt before 0; List.nth_opt turns 0 ])
+          in
+          let owner = function Opens id | Answers id -> Some id | During moment -> under_way moment in
+          let goal_placed (g : goal) =
+            let began turn = List.fold_left (fun began (item : item) -> Float.min began item.at) g.touched (List.filter (fun (item : item) -> item.turn = turn) g.items) in
+            List.map (fun ((item : item), entry) -> (item.at, During (began item.turn), entry)) (goal_entries g)
+          in
+          let placed =
+            thread_entries c
+            @ List.map (fun (at, entry) -> (at, During at, entry)) (Option.fold ~none:[] ~some:(fun (room : Lanes.Room.t) -> room.lines) (Lanes.Room.find t.rooms id) @ failures)
+            @ List.filter
+                (function _, _, Protocol.Chat_said { text; _ } -> not (List.mem text (said c)) | _, _, _ -> true)
+                (List.concat_map goal_placed (owned t c))
+          in
+          let ordered =
+            List.concat_map
+              (fun (id, _, _) ->
+                let mine = List.filter (fun (_, place, _) -> owner place = Some id) placed in
+                List.filter_map (function _, Opens _, entry -> Some entry | _, (Answers _ | During _), _ -> None) mine
+                @ timed (List.filter_map (function _, Opens _, _ -> None | at, (Answers _ | During _), entry -> Some (at, entry)) mine))
+              turns
+            @ timed (List.filter_map (fun (at, place, entry) -> match owner place with Some _ -> None | None -> Some (at, entry)) placed)
           in
           ({
              session;
              title = c.title;
              state;
-             entries =
-               unrepeated state
-               @@ handed
-                 (gathered
-                    (thread_entries c
-                    @ Option.fold ~none:[] ~some:(fun (room : Lanes.Room.t) -> room.lines) (Lanes.Room.find t.rooms id)
-                    @ List.filter
-                        (function _, Protocol.Chat_said { text; _ } -> not (List.mem text (said c)) | _, _ -> true)
-                        (List.concat_map goal_entries (owned t c))));
+             entries = unrepeated state (merged ordered);
              queued;
              place = None;
              filing = None;
@@ -620,7 +660,7 @@ let shown t session =
              session;
              title = g.text;
              state;
-             entries = unrepeated state (gathered (goal_entries g));
+             entries = unrepeated state (merged (timed (List.map (fun ((item : item), entry) -> (item.at, entry)) (goal_entries g) @ failures)));
              queued;
              place = None;
              filing = None;
