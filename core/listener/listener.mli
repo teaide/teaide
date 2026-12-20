@@ -131,10 +131,12 @@ type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
     holds a second listener on that address, which admits only paired devices and pairing, or waits for it while another
     core holds it (it takes the door over within two seconds when that core stops); [wifi.set] from the owner turns
     the switch on or off for every core, and turning it off closes the listener and every connection through it. With [shots], [/shots/<id>.png] answers a screenshot's PNG to whoever a token or a paired cookie admits;
-    with [attachments], [/attachments/<file>] answers a file attached to a chat (its media type and bytes) the same way. *)
+    with [attachments], [/attachments/<file>] answers a file attached to a chat (its media type and bytes) the same way.
+    The shell's files come from [root]; what is gzipped of them is kept in [kept] between runs. *)
 val start :
   ?callback:((string * string) list -> string Lwt.t) ->
   root:string ->
+  kept:string ->
   log:Log.t ->
   ?collab:Collab.Relay.t ->
   ?pty:(path:string -> query:(string * string) list -> (Collab.Socket.t -> unit Lwt.t) option) ->

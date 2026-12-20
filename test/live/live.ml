@@ -36,13 +36,13 @@ let () =
             Widgets.Host.create log ~hub
               ~core:(Servers.Core.started ~widest:(fun mounts -> Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[]))
               ~project ~session ~packs:[ folder ] ~display
-              ~workspace:{ starters = [ "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); secrets = (fun _ -> []); paired = (fun () -> []); asks = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") })
+              ~workspace:{ starters = [ "home" ]; config = Filename.concat project ".teaide"; compiled = List.fold_left Filename.concat project [ ".teaide"; "compiled" ]; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); secrets = (fun _ -> []); paired = (fun () -> []); asks = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
       Lwt_main.run
         (let open Lwt.Syntax in
          let* started =
-           Listener.start ~root ~log
+           Listener.start ~root ~kept:(List.fold_left Filename.concat project [ ".teaide"; "gzipped" ]) ~log
               {
                 relay = Relay.opened ~reach:(fun _ -> Lwt.return_ok Projects.Core.Here) ~ready:(fun _ -> Lwt.return_unit) ~connect:Relay.wire;
                 handle = (fun ~by:_ ~runs:_ ~reply:_ _ -> Lwt.return_unit);

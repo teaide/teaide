@@ -342,7 +342,7 @@ type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
 (** This core's Wi-Fi door: shut, held at an origin with the promise that cuts its connections, or wanted at an origin another process holds. *)
 type door = Shut | Held of { origin : string; socket : Lwt_unix.file_descr; cut : unit Lwt.t * unit Lwt.u } | Waiting of string
 
-let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?clips ?models commands =
+let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?clips ?models commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
@@ -362,7 +362,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
   in
   Lwt.bind (listen Unix.inet_addr_loopback 0) (fun (socket, port) ->
       let origin = Printf.sprintf "http://127.0.0.1:%d" port in
-      let assets = Assets.create ~root in
+      let assets = Assets.create ~root ~kept in
       let respond output status headers body =
         Lwt_io.write output
           (Printf.sprintf "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" (Status.line status)

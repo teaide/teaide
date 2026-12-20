@@ -58,6 +58,7 @@ type enrolled = { device : string; name : string; here : here; form : form }
 type workspace = {
   starters : string list;
   config : string;
+  compiled : string;  (** The folder compiled widgets are kept in, by a digest of their sources and of the compiler. *)
   mode : Protocol.stack_mode;
   viewers : unit -> Layers.Stack.viewer list;
       (** The people besides the owner who may come in: each one a compositor shows gets a program of their own, with

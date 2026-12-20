@@ -11,7 +11,7 @@ end
 (** The files of one folder, with the compressed bodies kept by path, modification time and size. *)
 type t
 
-val create : root:string -> t
+val create : root:string -> kept:string -> t
 
 (** The answer to a [GET] of a path. *)
 type answer =

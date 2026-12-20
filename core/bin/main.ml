@@ -315,6 +315,7 @@ let () =
                 {
                   starters;
                   config;
+                  compiled = Filename.concat (Node.Home.resolve ()).root "compiled";
                   mode;
                   viewers = Organization.viewers ~door;
                   members;
@@ -1065,7 +1066,7 @@ let () =
                 }
              in
              Lwt.bind
-               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub)
+               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~kept:(Filename.concat (Node.Home.resolve ()).root "gzipped") ~log ~collab ~pty:(Pty.route hub)
                   ~linked:(fun socket ->
                     Bringing.Host.linked bringing
                       {
