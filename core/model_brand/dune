@@ -1,0 +1,4 @@
+(library
+ (name model_brand)
+ (public_name teaide.model_brand)
+ (libraries protocol))

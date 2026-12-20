@@ -1,5 +1,5 @@
 (library
  (name model)
  (public_name teaide.model)
- (libraries build derived jsonkit model_file protocol older trust dictation sessions telemetry design native_session runtimes base64 yojson lwt lwt.unix unix curl teagent.llm streaming claude backing)
+ (libraries build derived jsonkit model_file model_brand protocol older trust dictation sessions telemetry design native_session runtimes base64 yojson lwt lwt.unix unix curl teagent.llm streaming claude backing)
  (preprocess (pps jsonkit.ppx)))

@@ -30,6 +30,9 @@ val agents : project:string -> agent list
 (** The agent of the model a chat answers with: its own choice, else the project's. *)
 val chat_agent : project:string -> Protocol.session_ref -> agent option
 
+(** Whether a provider at its own address has a key, kept or in its variable. *)
+val brand_key_state : project:string -> Protocol.model_brand -> Protocol.model_key
+
 (** Whether an OpenAI-compatible endpoint has a key, kept or in the environment; a local one needs none. *)
 val endpoint_key_state : project:string -> Protocol.model_key
 val turn_selection : project:string -> Protocol.session_ref -> [ `Chat of t | `Project of t ] option

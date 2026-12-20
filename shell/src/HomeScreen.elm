@@ -642,14 +642,49 @@ view config drawn =
                             ruled =
                                 roster.onBring << Chats.Ruled
 
+                            ownProgram runs =
+                                case runs of
+                                    Protocol.RunsAsYou { program } ->
+                                        Just program
+
+                                    Protocol.RunsWithKey ->
+                                        Nothing
+
+                            answersGuests programs =
+                                case List.reverse programs of
+                                    [] ->
+                                        []
+
+                                    last :: before ->
+                                        [ Ui.Os.informed
+                                            { lead =
+                                                (if List.isEmpty before then last else String.join ", " (List.reverse before) ++ " and " ++ last)
+                                                    ++ " will answer the room’s guests too."
+                                            , said = "Connect only access whose terms allow that."
+                                            }
+                                        ]
+
+                            ownHere =
+                                List.filterMap (\here -> Maybe.withDefault (ownProgram here.runs) (Maybe.map (\_ -> Nothing) here.brought)) roster.here
+
                             only =
-                                { label = "The room’s agent only", detail = "Your agent answers everyone; you pay.", onPick = ruled Protocol.RoomAgentOnly }
+                                { label = "The room’s agent only"
+                                , detail =
+                                    case ownHere of
+                                        program :: _ ->
+                                            Maybe.withDefault ("Your " ++ program ++ " answers everyone. It runs as you, on this Mac.")
+                                                (Maybe.map (\owner -> owner ++ "’s " ++ program ++ " answers everyone. It runs as " ++ owner ++ ", on this Mac.") you)
+
+                                        [] ->
+                                            "Your agent answers everyone; you pay."
+                                , onPick = ruled Protocol.RoomAgentOnly
+                                }
 
                             opened =
                                 { running = Protocol.RunningAsksMe, projectSkills = Protocol.ProjectSkillsOn, ownSkills = Protocol.OwnSkillsAllowed, cap = Nothing }
 
                             bringOwn brought =
-                                { label = "People may bring their own", detail = "Each brought agent thinks on its owner’s device, with their login, skills and memory; its owner pays.", onPick = ruled (Protocol.BringOwn { rules = brought }) }
+                                { label = "People may bring their own", detail = "Each brought agent thinks on its owner’s device, with their skills and memory; its owner pays.", onPick = ruled (Protocol.BringOwn { rules = brought }) }
                         in
                         Ui.Os.lede ("Who answers in this room, where each agent thinks, and who pays. An agent always works in " ++ roster.project ++ " here, in its own lane.")
                             :: List.map
@@ -670,7 +705,7 @@ view config drawn =
                                                 (Ui.Os.Lined
                                                     { leader = Ui.Os.Pictured here.face
                                                     , title =
-                                                        here.name
+                                                        Maybe.withDefault here.name (ownProgram here.runs)
                                                             ++ Maybe.withDefault ""
                                                                 (Maybe.map
                                                                     (\owner ->
@@ -685,7 +720,10 @@ view config drawn =
                                                                     )
                                                                     here.lane
                                                                 )
-                                                    , detail = "Thinks on this Mac · you pay" ++ Maybe.withDefault "" (Maybe.map (\owner -> " · " ++ owner ++ "’s lane") here.lane)
+                                                    , detail =
+                                                        "Thinks on this Mac · "
+                                                            ++ Maybe.withDefault "you pay" (Maybe.map (\_ -> "your own agent") (ownProgram here.runs))
+                                                            ++ Maybe.withDefault "" (Maybe.map (\owner -> " · " ++ owner ++ "’s lane") here.lane)
                                                     , presses = []
                                                     }
                                                 )
@@ -693,7 +731,8 @@ view config drawn =
                                         )
                                         roster.here
                                     )
-                                    :: (case adding of
+                                    :: answersGuests ownHere
+                                    ++ (case adding of
                                             Start.Listing ->
                                                 [ Ui.Os.presses [ { weight = Ui.Os.Light, label = "Add an agent…", onPress = shareOn (Start.AgentsTab Start.Adding) } ] ]
 
@@ -709,15 +748,16 @@ view config drawn =
                                                                     (\callable ->
                                                                         Ui.Os.Lined
                                                                             { leader = Ui.Os.Pictured callable.face
-                                                                            , title = callable.name
-                                                                            , detail = "On this Mac · works in its own lane · you pay"
+                                                                            , title = callable.name ++ Maybe.withDefault "" (Maybe.map (\_ -> " · your own agent") (ownProgram callable.runs))
+                                                                            , detail = Maybe.withDefault "On this Mac · works in its own lane · you pay" (Maybe.map (\_ -> "On this Mac · its own lane") (ownProgram callable.runs))
                                                                             , presses = [ { weight = Ui.Os.Lead, label = "Add to this chat", onPress = callable.onAdd } ]
                                                                             }
                                                                     )
                                                                     roster.callable
                                                                 )
-                                                            , Ui.Os.helper ("Or type @ in the chat: @" ++ first.name ++ " calls it in, and it joins in its own lane.")
                                                             ]
+                                                                ++ answersGuests (List.filterMap (ownProgram << .runs) roster.callable)
+                                                                ++ [ Ui.Os.helper ("Or type @ in the chat: @" ++ first.name ++ " calls it in, and it joins in its own lane.") ]
                                                     )
                                                 ]
                                        )
@@ -757,7 +797,7 @@ view config drawn =
                                                     , onInput = \typed -> set (\r -> { r | cap = tokensOf typed })
                                                     }
                                                 ]
-                                            , Ui.Os.helper "A login can’t be lent: a brought agent always runs on its owner’s device, and its owner pays."
+                                            , Ui.Os.helper "A brought agent always runs on its owner’s device, and its owner pays."
                                             ]
                                         ]
 

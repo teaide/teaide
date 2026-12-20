@@ -6,6 +6,9 @@ val anthropic_key : project:string -> string option
 
 (** The key of an OpenAI-compatible endpoint: kept in TeaIDE's config, else [OPENAI_API_KEY]; a local one needs none. *)
 val openai_key : project:string -> string option
+
+(** The key of a provider with its own address: kept in TeaIDE's config, else in the provider's own variable. *)
+val brand_key : project:string -> Protocol.model_brand -> string option
 val settings : project:string -> Protocol.project_models
 val managed : project:string -> Protocol.configured_model list option
 val configure : project:string -> Protocol.configured_model -> string option -> (Protocol.project_models, string) result

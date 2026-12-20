@@ -108,4 +108,50 @@ let () =
               Model.chosen (Model.named model "claude-sonnet-5-5") = chosen
               && Model.chosen (Model.named model "gpt-6-custom") = "gpt-6-custom"
           | _ -> false);
+      (let word = Gen.(string_size ~gen:(char_range 'a' 'z') (int_range 1 10)) in
+       let source =
+         Gen.(
+           oneof
+             [
+               map3 (fun brand model key -> (Brand_model { brand; model }, Some ("sk-" ^ key))) (oneof_list all_of_model_brand) word word;
+               map2 (fun model key -> (Anthropic_model { model }, Some ("sk-ant-" ^ key))) word word;
+               map (fun model -> (Openai_model { base_url = "http://localhost:11434/v1"; model }, None)) word;
+               map2 (fun program args -> (Command_model { command = program; args }, None)) word (list_size (int_range 0 3) word);
+               map (fun model -> (Claude_model { model }, None)) word;
+             ])
+       in
+       Test.make ~name:"each source of the settings reads back as saved, one profile of each, and a brand's key is kept for that brand alone"
+         ~count:(Pbt.count 40)
+         Gen.(list_size (int_range 1 6) source)
+         (fun saved ->
+           List.iter (fun brand -> Unix.putenv (Model_brand.variable brand) "") all_of_model_brand;
+           let project = Filename.temp_dir "teaide-pbt-sources-" "" in
+           let () = Result.get_ok (Trust.grant ~project) in
+           let answers = List.filter_map (fun (choice, key) -> match Model.settings_command ~project (Model_configure { choice; key }) with Some (Model_configured { settings; _ }) -> Some settings | _ -> None) saved in
+           let expected = List.fold_left (fun kept (choice, _) -> choice :: List.filter (fun old -> not (Model_file.equal_source (Model_file.source old) (Model_file.source choice))) kept) [] saved in
+           let keyed = List.filter (fun brand -> List.exists (function Brand_model { brand = saved; _ }, _ -> equal_model_brand saved brand | _ -> false) saved) all_of_model_brand in
+           match (List.rev answers, List.rev saved) with
+           | settings :: _, (last, _) :: _ ->
+               List.length answers = List.length saved
+               && settings.default_choice = Some last && settings.profiles = expected
+               && List.equal equal_model_brand settings.keyed keyed
+               && (match last with
+                  | Brand_model { brand; model } -> Result.fold ~ok:Model.name ~error:(fun _ -> "") (Model.read ~project) = model ^ " at " ^ Model_brand.base_url brand
+                  | Anthropic_model _ | Openai_model _ | Command_model _ | Claude_model _ | Codex_model _ | Replay_model _ -> true)
+           | _ -> false));
+      Test.make ~name:"a release build never offers Replay, and a development build offers every source" ~count:(Pbt.count 50)
+        Gen.(
+          oneof
+            [
+              map (fun script -> Replay_model { script }) (string_size ~gen:(char_range 'a' 'z') (int_range 1 8));
+              map (fun brand -> Brand_model { brand; model = "m" }) (oneof_list all_of_model_brand);
+              return (Command_model { command = "ollama"; args = [ "run"; "qwen3-coder" ] });
+              return (Codex_model { model = "gpt-6.2-astra"; effort = "high" });
+            ])
+        (fun choice ->
+          match (choice, Model_file.offered Build.Release choice, Model_file.offered Build.current choice) with
+          | Replay_model _, Error _, Ok developed -> developed = choice
+          | Replay_model _, Ok _, _ -> false
+          | (Brand_model _ | Command_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ | Openai_model _), Ok released, Ok developed -> released = choice && developed = choice
+          | _, _, Error _ | _, Error _, _ -> false);
     ]

@@ -164,8 +164,8 @@ type AddressAct
 -}
 type alias Roster msg =
     { project : String
-    , here : List { face : Ui.Os.Face, name : String, lane : Maybe String, brought : Maybe { device : String, skills : List String, state : Protocol.BroughtState, onPause : msg, onResume : msg, onRemove : msg } }
-    , callable : List { face : Ui.Os.Face, name : String, onAdd : msg }
+    , here : List { face : Ui.Os.Face, name : String, lane : Maybe String, runs : Protocol.AgentRuns, brought : Maybe { device : String, skills : List String, state : Protocol.BroughtState, onPause : msg, onResume : msg, onRemove : msg } }
+    , callable : List { face : Ui.Os.Face, name : String, runs : Protocol.AgentRuns, onAdd : msg }
     , bringing : Maybe { device : Maybe String, offers : List Protocol.AgentOffer, rules : Protocol.RoomAgents, terms : Protocol.BroughtTerms, runtime : Maybe Protocol.BroughtRuntime }
     , onBring : BringAct -> msg
     }
@@ -1283,9 +1283,12 @@ roster event chosen model =
     case model.pane of
         Showing shown ->
             let
+                runsOf name =
+                    Maybe.withDefault Protocol.RunsWithKey (List.head (List.filterMap (\set -> if String.toLower set.name == String.toLower name then Just set.runs else Nothing) model.callable))
+
                 here =
                     Maybe.withDefault
-                        (List.map (\face -> { face = face, name = (Ui.Os.whose face).name, lane = Nothing, brought = Nothing }) (Maybe.withDefault [] (Maybe.map List.singleton (agent chosen model))))
+                        (List.map (\face -> { face = face, name = (Ui.Os.whose face).name, lane = Nothing, runs = runsOf (Ui.Os.whose face).name, brought = Nothing }) (Maybe.withDefault [] (Maybe.map List.singleton (agent chosen model))))
                         (Maybe.map
                             (\room ->
                                 List.map
@@ -1293,6 +1296,7 @@ roster event chosen model =
                                         { face = markedOf found
                                         , name = found.name
                                         , lane = Just found.owner.name
+                                        , runs = runsOf found.name
                                         , brought =
                                             Maybe.map
                                                 (\host ->
@@ -1327,7 +1331,7 @@ roster event chosen model =
                                 Nothing
 
                             else
-                                Just { face = markedOf found, name = found.name, onAdd = event (Called found.name) }
+                                Just { face = markedOf found, name = found.name, runs = found.runs, onAdd = event (Called found.name) }
                         )
                         model.callable
                 , bringing =
@@ -2078,8 +2082,14 @@ markOf chosen row =
         Just (Protocol.AnthropicModel chosen) ->
             Ui.Chat.Brand { brand = "claude", model = chosen.model }
 
+        Just (Protocol.BrandModel chosen) ->
+            named chosen.model
+
         Just (Protocol.OpenaiModel chosen) ->
             named chosen.model
+
+        Just (Protocol.CommandModel chosen) ->
+            named chosen.command
 
         Just (Protocol.ReplayModel _) ->
             Ui.Chat.Plain
