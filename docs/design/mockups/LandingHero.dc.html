@@ -736,14 +736,14 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
   <ul class="os-map facts">
     <li><small>Today</small><b>An invite to one chat</b><span>Share makes a link for one chat. Your guest sees that chat alone, and secrets in it read [redacted].</span></li>
     <li><small>Today</small><b>Bring your own agent</b><span>Asya brings Codex from her laptop. It thinks on her machine, and on her plan it answers only her.</span></li>
-    <li><small>Today</small><b>Over Tailscale, phone on Wi‑Fi</b><span>Guests come in over Tailscale or an SSH tunnel. Your phone pairs on the same Wi‑Fi. Our servers never see your code.</span></li>
+    <li><small>Today</small><b>Guests over Tailscale, your phone from anywhere</b><span>Guests come in over Tailscale or an SSH tunnel. Your phone reaches your Mac from any network, sealed end to end. Our servers never see your code.</span></li>
   </ul>
 </section>
 <section class="more sect" id="next" aria-label="What comes next">
   <h2>And it only gets better from here.</h2>
-  <p class="lead">TeaIDE is an OS, so every new piece lands as one more app. Here is what’s on the way.</p>
+  <p class="lead">TeaIDE is an OS, so every new piece lands as one more app. Here is what just landed and what’s on the way.</p>
   <div class="bento nexts">
-    <article class="card c6"><div><span class="soon now">Arriving now</span><h3>Your phone, from any network.</h3><p>Open app.teaide.dev, sign in, pick your Mac and type the code it shows, once. Accept a fix from the train, sealed end to end.</p></div>
+    <article class="card c6"><div><span class="soon now">New in 0.1.1</span><h3>Your phone, from any network.</h3><p>Open app.teaide.dev, sign in, pick your Mac and type the code it shows, once. Accept a fix from the train, sealed end to end.</p></div>
       <div class="viz nx-code"><small>app.teaide.dev · type the code your Mac shows</small><div><b>K</b><b>7</b><b>Q</b><b>2</b><em>–</em><b>9</b><b>X</b><b>M</b><b>D</b></div></div></article>
     <article class="card c6"><div><span class="soon">Soon</span><h3>Rooms across any network.</h3><p>Invite links that work from anywhere, with no Tailscale and no tunnel. Your code still stays on your machine.</p></div>
       <div class="viz nx-room"><div><span class="av" style="background:#0f62fe">M</span>Max<small>at his desk</small></div><div><span class="av" style="background:#8a3ffc">A</span>Asya<small>on a train</small></div><div><span class="av ag" style="background:#10a37f">Cx</span>Codex<small>on Asya’s laptop</small></div></div></article>
@@ -775,14 +775,15 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
         <div class="jl"><div><b>14:01</b>Claude on your key</div><div><b>14:02</b><span class="asked">asked</span> read Sentry</div><div><b>14:02</b><span class="ok">allowed once</span> by Max</div><div><b>14:04</b>Claude wrote lib/codegen/task.ml +3 −1</div><div><b>14:05</b>dune test · 214 passed</div><div><b>14:06</b><span class="ok">accepted</span> on the phone</div></div>
       </div></article>
   </div>
-  <div class="close"><h2>Make it once, and never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone on the same Wi‑Fi, Windows next.</p><a class="btn" href="/download/TeaIDE.dmg">Download for Mac · free</a><div class="alt"><a href="/download/teaide_amd64.deb">Linux</a>·<span>Your phone from any network <i class="soon now">arriving now</i></span>·<span>Docs <i class="soon">soon</i></span></div></div>
+  <div class="close"><h2>Make it once, and never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone from anywhere, Windows next.</p><a class="btn" href="/download/TeaIDE.dmg">Download for Mac · free</a><div class="alt"><a href="/download/teaide_amd64.deb">Linux</a>·<span>Your phone from any network <i class="soon now">arriving now</i></span>·<span>Docs <i class="soon">soon</i></span></div></div>
   <div class="faq" id="faq"><h2>Questions</h2>
     <details open><summary>Do I need to buy tokens from you?</summary><p>No. Chat on your Claude Code or Codex plan; making apps takes an API key or endpoint. You pay your provider directly. We never sell tokens.</p></details>
     <details><summary>Does my code leave my machine?</summary><p>Only to the model provider you chose. Your repo and agents stay on your machine, and our cloud never sees your code.</p></details>
     <details><summary>Can my team work in it with me?</summary><p>Yes. Share a chat from Chats, and the link lets your guest into that chat alone. Today they come in over Tailscale or an SSH tunnel; links that work from any network are coming. Each person can bring their own agent, which runs on their machine and answers only them on their plan.</p></details>
     <details><summary>Can a teammate pay for my agent?</summary><p>Soon. They put a key in the room’s Pool with a cap. Your agent runs on it until the cap, then goes back to your key. A login is never shared.</p></details>
     <details><summary>What can I ask it to make?</summary><p>Any widget or app: dashboards over GitHub, Sentry or Stripe, shaders, small games. Each one asks before it reads or changes anything.</p></details>
-    <details><summary>Where does it run?</summary><p>Mac and Linux, and your phone’s browser on the same Wi‑Fi or over Tailscale. Your phone from any network is arriving now; Windows and a browser version are next.</p></details>
+    <details><summary>My Mac says it can’t verify TeaIDE.</summary><p>TeaIDE isn’t notarized by Apple yet. The first time, open System Settings → Privacy &amp; Security, scroll down and click Open Anyway next to TeaIDE. You only do this once.</p></details>
+    <details><summary>Where does it run?</summary><p>Mac and Linux, and your phone’s browser from any network: open app.teaide.dev. Windows and a browser version are next.</p></details>
   </div>
 </section>
 <footer class="foot"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a></footer>
