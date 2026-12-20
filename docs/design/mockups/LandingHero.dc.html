@@ -53,6 +53,10 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .hero .ask-r a{color:#78a9ff}.hero .ask-r .wk{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid #525252;border-top-color:#78a9ff;border-radius:50%;vertical-align:-1px;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .hero .ask-r b{color:var(--text);font-weight:600}.hero .ask-r i{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:#42be65;box-shadow:0 0 10px #42be65;vertical-align:0}
 .ctas{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:30px}
+.inst{display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;max-width:640px;margin:30px auto 0;padding:6px 6px 6px 16px;background:var(--bg);border:1px solid var(--line);text-align:left}
+.inst code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;font:14px/40px var(--mono);color:var(--text);scrollbar-width:none}.inst code::-webkit-scrollbar{display:none}.inst code span{color:var(--help)}
+.inst .cp{all:unset;box-sizing:border-box;flex:none;cursor:pointer;height:40px;padding:0 16px;font:500 14px var(--sans);color:var(--text);background:var(--l1);border:1px solid var(--line1)}.inst .cp:hover{background:var(--l2)}.inst .cp:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.inst-n,.hero .inst-n{margin:12px auto 0;font-size:14px;line-height:20px;color:var(--help)}.close .inst{margin-top:24px}
 .btn.ghost{background:transparent;color:var(--text);box-shadow:inset 0 0 0 1px #6f6f6f}.btn.ghost:hover{background:rgba(255,255,255,.06)}
 .cue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;color:var(--help);font-size:14px;text-decoration:none;white-space:nowrap;transition:color .2s}.cue:hover{color:var(--text)}.cue .chat-icon{transform:rotate(90deg);animation:nudge 2.4s ease-in-out infinite}@keyframes nudge{50%{translate:0 4px}}
 .hero .trust{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 0;margin-top:22px;color:var(--help);font-size:14px}
@@ -504,7 +508,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 </head>
 <body data-preview-icons>
 <div class="pg">
-<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a><a class="btn sm" href="/download/TeaIDE.dmg">Download</a></nav>
+<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a><a class="btn sm" href="#install">Install</a></nav>
 <header class="hero" id="hero">
   <canvas class="hwall" id="hwall" aria-hidden="true"></canvas>
   <div class="fws" aria-hidden="true">
@@ -519,7 +523,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
   <p>Stop hunting for plugins. Ask for what&rsquo;s missing &mdash; it runs as a live widget next to your code.</p>
   <form class="ask" id="ask"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><input class="ask-t" id="askt" autocomplete="off" aria-label="Ask for anything" placeholder="Ask for anything…"><span class="ask-to">To: Claude ▾</span><button class="ask-go" id="askgo" aria-label="Send"><span class="chat-icon chat-icon--send"></span></button></form>
   <p class="ask-r" id="askr" aria-live="polite"></p>
-  <div class="ctas"><a class="btn" href="/download/TeaIDE.dmg">Download for Mac · free</a><a class="btn ghost" href="/download/teaide_amd64.deb">Download for Linux</a></div>
+  <div class="inst" id="install"><code><span aria-hidden="true">$ </span>curl -fsSL https://teaide.dev/download/latest/install.sh | sh</code><button class="cp" type="button" data-copy="curl -fsSL https://teaide.dev/download/latest/install.sh | sh">Copy</button></div><p class="inst-n">macOS on Apple silicon, or Linux. One line, nothing else to install.</p>
   <a class="cue" href="#os">See the whole OS<span class="chat-icon chat-icon--next"></span></a>
   <small class="trust"><span>Any model you already pay for</span><span>We sell no tokens</span><span>We never see your code</span></small>
 </header>
@@ -775,14 +779,13 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
         <div class="jl"><div><b>14:01</b>Claude on your key</div><div><b>14:02</b><span class="asked">asked</span> read Sentry</div><div><b>14:02</b><span class="ok">allowed once</span> by Max</div><div><b>14:04</b>Claude wrote lib/codegen/task.ml +3 −1</div><div><b>14:05</b>dune test · 214 passed</div><div><b>14:06</b><span class="ok">accepted</span> on the phone</div></div>
       </div></article>
   </div>
-  <div class="close"><h2>Make it once, and never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone from anywhere, Windows next.</p><a class="btn" href="/download/TeaIDE.dmg">Download for Mac · free</a><div class="alt"><a href="/download/teaide_amd64.deb">Linux</a>·<span>Your phone from any network <i class="soon now">arriving now</i></span>·<span>Docs <i class="soon">soon</i></span></div></div>
+  <div class="close"><h2>Make it once, and never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone from anywhere, Windows next.</p><div class="inst" id="install2"><code><span aria-hidden="true">$ </span>curl -fsSL https://teaide.dev/download/latest/install.sh | sh</code><button class="cp" type="button" data-copy="curl -fsSL https://teaide.dev/download/latest/install.sh | sh">Copy</button></div><div class="alt"><span>Your phone from any network <i class="soon now">arriving now</i></span>·<span>Docs <i class="soon">soon</i></span></div></div>
   <div class="faq" id="faq"><h2>Questions</h2>
     <details open><summary>Do I need to buy tokens from you?</summary><p>No. Chat on your Claude Code or Codex plan; making apps takes an API key or endpoint. You pay your provider directly. We never sell tokens.</p></details>
     <details><summary>Does my code leave my machine?</summary><p>Only to the model provider you chose. Your repo and agents stay on your machine, and our cloud never sees your code.</p></details>
     <details><summary>Can my team work in it with me?</summary><p>Yes. Share a chat from Chats, and the link lets your guest into that chat alone. Today they come in over Tailscale or an SSH tunnel; links that work from any network are coming. Each person can bring their own agent, which runs on their machine and answers only them on their plan.</p></details>
     <details><summary>Can a teammate pay for my agent?</summary><p>Soon. They put a key in the room’s Pool with a cap. Your agent runs on it until the cap, then goes back to your key. A login is never shared.</p></details>
     <details><summary>What can I ask it to make?</summary><p>Any widget or app: dashboards over GitHub, Sentry or Stripe, shaders, small games. Each one asks before it reads or changes anything.</p></details>
-    <details><summary>My Mac says it can’t verify TeaIDE.</summary><p>TeaIDE isn’t notarized by Apple yet. The first time, open System Settings → Privacy &amp; Security, scroll down and click Open Anyway next to TeaIDE. You only do this once.</p></details>
     <details><summary>Where does it run?</summary><p>Mac and Linux, and your phone’s browser from any network: open app.teaide.dev. Windows and a browser version are next.</p></details>
   </div>
 </section>
@@ -1267,7 +1270,7 @@ $('ask').addEventListener('submit', (e) => {
   const q = $('askt').value.trim(), res = $('askr');
   if (!q) return;
   $('ask').classList.add('sent'); res.innerHTML = '<span class="wk"></span>Claude is on it…'; res.classList.add('on');
-  setTimeout(() => { res.innerHTML = '<i></i>In TeaIDE, Claude makes <b></b> for you. <a href="/download/TeaIDE.dmg">Download for Mac</a>'; res.querySelector('b').textContent = '“' + q + '”'; $('fmt').textContent = q; $('fmine').classList.remove('on'); void $('fmine').offsetWidth; $('fmine').classList.add('on'); }, 900);
+  setTimeout(() => { res.innerHTML = '<i></i>In TeaIDE, Claude makes <b></b> for you. <a href="#install">Install it</a>'; res.querySelector('b').textContent = '“' + q + '”'; $('fmt').textContent = q; $('fmine').classList.remove('on'); void $('fmine').offsetWidth; $('fmine').classList.add('on'); }, 900);
 });
 ask(0);
 const desk = $('desk'), track = $('ostrack'), flat = matchMedia('(max-width:760px)');
@@ -1280,6 +1283,7 @@ let zq = 0;
 addEventListener('scroll', () => { if (!zq) zq = requestAnimationFrame(() => { zq = 0; zoom(); }); }, { passive: true });
 addEventListener('resize', zoom); zoom();
 place((phone.matches ? PHONE : DESK)[0]); setView('v-room', 'Chats', people(0)); appInstant(); ['r0a', 'r0b'].forEach((c) => $(c).classList.add('on')); $('cap').innerHTML = BEATS[0].cap; tabs.querySelector('.tab').classList.add('on');
+document.querySelectorAll('.inst .cp').forEach((b) => b.addEventListener('click', () => { navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1600); }); }));
 let started = false;
 new IntersectionObserver(([e]) => {
   if (e.isIntersecting) { if (!paused) show(started ? cur : (reduce ? 2 : 0)); started = true; }
