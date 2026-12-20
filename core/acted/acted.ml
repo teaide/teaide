@@ -13,15 +13,40 @@ type item = {
 
 let kept = 8_000
 
+let tail output =
+  match String.length output - kept with
+  | over when over > 0 ->
+      let cut = String.sub output over kept in
+      Option.fold ~none:cut ~some:(fun newline -> String.sub cut (newline + 1) (String.length cut - newline - 1)) (String.index_opt cut '\n')
+  | _ -> output
+
 let ran ~command ~code ~seconds ~output : Protocol.chat_action =
-  let tail =
-    match String.length output - kept with
-    | over when over > 0 ->
-        let cut = String.sub output over kept in
-        Option.fold ~none:cut ~some:(fun newline -> String.sub cut (newline + 1) (String.length cut - newline - 1)) (String.index_opt cut '\n')
-    | _ -> output
+  Action_ran { command; outcome = (match code with 0 -> Ran_done { seconds } | code -> Ran_failed { code }); output = tail output }
+
+type failure = { label : string; said : string }
+
+let failure value =
+  let line = String.trim (List.hd (String.split_on_char '\n' (String.trim value))) in
+  let carried =
+    Option.bind (String.index_opt line '"') (fun first ->
+        Option.bind (String.rindex_opt line '"') (fun last ->
+            Option.map
+              (fun said ->
+                let words =
+                  List.filter_map Derived.Words.of_string
+                    (String.split_on_char ' ' (String.concat " " (String.split_on_char '(' (String.sub line 0 first))))
+                in
+                let said = tail said in
+                {
+                  label =
+                    (match words with
+                    | [] -> String.trim (List.hd (String.split_on_char '\n' (String.trim said)))
+                    | _ :: _ -> String.concat " " (List.map Derived.Words.said words));
+                  said;
+                })
+              (Result.to_option (Derived.parsed Jsonkit.Primitives.string_of_json (String.sub line first (last - first + 1))))))
   in
-  Action_ran { command; outcome = (match code with 0 -> Ran_done { seconds } | code -> Ran_failed { code }); output = tail }
+  Option.value ~default:{ label = line; said = "" } carried
 
 let called name result : Protocol.chat_action =
   let shown value = match value with Value.V_string text -> text | value -> Value.to_elm value in

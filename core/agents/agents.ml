@@ -278,6 +278,7 @@ let unbranched t unbranching =
   | Unwired -> Lwt.return_error "this core cannot remove worktrees"
   | Wired { unbranch; _ } -> unbranch unbranching
 
+let calls_spent = "This turn's calls are spent: call nothing more. Say in one or two sentences what you did and what stopped you."
 let search_limit = "No more searching. Use the tools you found, or tell the person in one sentence what you cannot do here and ask how to go on."
 
 let guarded t budget (inner : Handler.Overlay.t Handler.t) =
@@ -348,7 +349,7 @@ let guarded t budget (inner : Handler.Overlay.t Handler.t) =
             | Repeated _ -> refused "You already called this; its result was above. Use it, or tell the person what is missing."
             | Searches_spent ->
                 refused search_limit
-            | Spent -> refused "This turn's calls are spent: call nothing more. Say in one or two sentences what you did and what stopped you."));
+            | Spent -> refused calls_spent));
   }
 
 let closing budget ~asked ~otherwise ask ~system history =
@@ -900,6 +901,8 @@ let standing_rules =
    TeaIDE's Node tools. When no tool does what is needed, stop looking and say so to the person in one sentence. \
    Modules a turn seldom needs and integrations the person has not connected are left out of the list; \
    `Catalog.search \"words\"` finds their calls and says how to connect an integration. \
+   Judge a build or a test by its `code`, never by whether its `out` is empty: tools print warnings when they \
+   succeed, and a failed `main` writes none of its edits. \
    Never narrate which calls you are about to use."
 
 let doubles hub =
@@ -994,11 +997,11 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     | Logged (Performed { staged; _ }), _ ->
         unwritten := List.fold_left (fun held (change : Tools.change) -> match List.mem (change.path :> string) held with true -> held | false -> held @ [ (change.path :> string) ]) !unwritten staged
     | Logged (Ran result), Live when String.starts_with ~prefix:"main failed with:" result ->
-        let why =
-          String.trim (List.hd (String.split_on_char '\n' (String.trim (String.sub result 17 (String.length result - 17)))))
-        in
-        if why <> Yojson.Safe.to_string (`String search_limit) || !unwritten <> [] then
-          append t (Agent_acted { agent; action = Action_failed { why; unwritten = !unwritten } });
+        let failure = Acted.failure (String.sub result 17 (String.length result - 17)) in
+        (match (failure.said, !unwritten) with
+        | said, [] when said = search_limit -> ()
+        | said, unwritten when said = calls_spent -> append t (Agent_acted { agent; action = Action_calls_spent { unwritten } })
+        | said, unwritten -> append t (Agent_acted { agent; action = Action_failed { why = failure.label; unwritten; output = Some said } }));
         unwritten := []
     | Logged _, _ | (Began _ | Merged _ | Proposed _ | Asking _), _ -> ());
     let progress =

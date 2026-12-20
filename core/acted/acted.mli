@@ -8,6 +8,13 @@ val kept : int
 (** A command that ran: its exit code, how long it took and the end of its output. *)
 val ran : command:string -> code:int -> seconds:float -> output:string -> Protocol.chat_action
 
+(** A failed program's value, read back from its Elm text. *)
+type failure = {
+  label : string;  (** The constructors around the text it carries, else the text's first line. *)
+  said : string;  (** That text with its real line breaks, its end as [ran] keeps. *)
+}
+
+val failure : string -> failure
 val called : string -> (Value.t, Value.t) result -> Protocol.chat_action
 val of_tool : Value.tool -> (Value.t, Value.t) result -> seconds:float -> Protocol.chat_action option
 val of_codex : Derived.Foreign.t -> Protocol.chat_action option

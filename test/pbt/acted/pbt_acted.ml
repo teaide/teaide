@@ -30,6 +30,13 @@ let () =
               && ends
               && (String.length out > Acted.kept || output = out)
           | Some _ | None -> false);
+      Test.make ~name:"acted: a failed program's text comes back with its real lines, under the constructors around it" ~count
+        Gen.(pair (oneof_list [ ("Check ", "", "Check"); ("Io (Refused ", ")", "Io Refused"); ("", "", "") ])
+               (string_size ~gen:(oneof_list [ 'x'; ' '; '\n'; '\t'; '"'; '\\'; '\r'; '\027'; 'y' ]) (int_range 1 400)))
+        (fun ((opening, closing, label), text) ->
+          let failure = Acted.failure (opening ^ Value.to_elm (V_string text) ^ closing ^ "\n\nmain did not succeed, so nothing it changed was written.") in
+          failure.said = text
+          && (failure.label = label || (label = "" && failure.label = String.trim (List.hd (String.split_on_char '\n' (String.trim text))))));
       Test.make ~name:"acted: labels on a result change nothing" ~count
         Gen.(pair words (int_range 0 2))
         (fun (command, code) ->
