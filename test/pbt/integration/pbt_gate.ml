@@ -85,6 +85,22 @@ let () =
       Test.make ~name:"the browser opening a page of the project or of the web never asks" ~count:(Pbt.count 50)
         (Gen.oneof_list [ "file://" ^ Filename.concat project "src/a.ml"; "http://127.0.0.1:3000/"; "https://example.com/.ssh/key" ])
         (fun address -> Option.is_none (Integration.Touch.asked ground (Integration.Touch.Page address)) || Test.fail_reportf "%s asked" address);
+      Test.make ~name:"a sealed shell's line that reads a secret place asks; one that reads its own copy or its own environment does not"
+        ~count:(Pbt.count 200)
+        (Gen.pair (Gen.oneof_list secrets) (Gen.oneof_list [ `Tilde; `Absolute; `Own; `Environment ]))
+        (fun (secret, line) ->
+          let inside = Filename.concat (Shell_reach.Secret.path secret) "key" in
+          let text, wanted =
+            match line with
+            | `Tilde -> ("cat " ^ Filename.quote (Filename.concat "~" inside), `Asks)
+            | `Absolute -> ("head -n 3 " ^ Filename.quote (Filename.concat home inside), `Asks)
+            | `Own -> ("cat src/a.ml && grep -rn let src", `Runs)
+            | `Environment -> ("env | sort", `Runs)
+          in
+          match (Integration.Touch.asked ground (Integration.Touch.Sealed { folder = project; line = text }), wanted) with
+          | Some _, `Asks | None, `Runs -> true
+          | Some _, `Runs -> Test.fail_reportf "%s asked" text
+          | None, `Asks -> Test.fail_reportf "%s ran unasked" text);
       Test.make ~name:"reading the project's own files, or declaring nothing, never asks" ~count:(Pbt.count 100)
         (Gen.oneof_list [ "src/a.ml"; Filename.concat project "src/a.ml"; "README.md" ])
         (fun path ->

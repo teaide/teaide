@@ -97,9 +97,16 @@ type ground = {
 }
 
 (** What a reading opens: a script {!of_script} reads as [Reads], a file's contents, the names in a folder, all that
-    lies under a folder, or a string a call carries, read as a file when it starts at [~] or [/] and else as a script
-    whose unplaced paths are let be. A path starts at [~] or [/], or else in the home folder. *)
-type reading = Script of string | Contents of string | Names of string | Tree of string | Mention of string
+    lies under a folder, a string a call carries (read as a file when it starts at [~] or [/] and else as a script whose
+    unplaced paths are let be), or a script a sealed shell runs in its own copy of a folder, whose files are its own. A
+    path starts at [~] or [/], or else in the home folder. *)
+type reading =
+  | Script of string
+  | Contents of string
+  | Names of string
+  | Tree of string
+  | Mention of string
+  | Contained of { folder : string; script : string }
 
 (** What a reading would show (docs/decisions.md, "Home reads that ask"): files of the person's projects, git checkouts
     and the system, names and sizes outside them, and what the system says of itself are [Shareable]; a secret place,

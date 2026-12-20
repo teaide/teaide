@@ -9,6 +9,7 @@ type t =
   | Ssh_aliases
   | Named of string list
   | Page of string
+  | Sealed of { folder : string; line : string }
 
 type asked = { question : string; reading : Protocol.private_reading }
 type answer = Allowed | Declined
@@ -45,6 +46,12 @@ let asked ground touch =
         folders
   | Named texts -> first "read" (fun text -> held (Mention text)) texts
   | Page address -> first "open" (fun path -> held (Contents path)) (Option.to_list (Capability.Origin.file address))
+  | Sealed { folder; line } ->
+      Option.map
+        (fun read -> { question = "Run " ^ line ^ " on this computer? " ^ reason read; reading = Protocol.Reading_runs })
+        (Option.bind (held (Contained { folder; script = line })) (function
+           | Shell_reach.Environment -> None
+           | (Secret _ | Around_secret _ | Personal _ | Unplaced _) as read -> Some read))
   | Script line -> (
       let question = "Run " ^ line ^ " on this computer?" in
       match Shell_reach.of_script line with

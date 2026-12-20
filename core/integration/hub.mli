@@ -95,6 +95,10 @@ type guard = { ground : Shell_reach.ground; ask : Touch.asked -> Touch.answer Lw
 (** Runs calls under this guard: the agent's turn, a question or a widget sets the card it asks through. *)
 val guarded : guard -> (unit -> 'a Lwt.t) -> 'a Lwt.t
 
+(** The door itself, for an effect the hub does not serve (a sealed shell's line): what it touches is placed on the
+    guard's ground, and a private read waits for the guard's card or answers [refused]. *)
+val checked : project:string -> Touch.t -> refused:'e -> (unit -> ('a, 'e) result Lwt.t) -> ('a, 'e) result Lwt.t
+
 (** The one door every served tool runs through: what the call touches is placed on the guard's ground, and a private
     read waits for the guard's card; with no guard it is refused. *)
 val gated : project:string -> served -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t

@@ -22,6 +22,7 @@ const home = join(scratch, "home");
 const stub = join(scratch, "commands.json");
 const env = {
   ...process.env,
+  HOME: home,
   TEAIDE_HOME: join(scratch, "state"),
   TEAIDE_CONFIG: join(scratch, "config"),
   XDG_CONFIG_HOME: join(scratch, "xdg"),
@@ -94,7 +95,10 @@ const cases = {
   vague: "открой hidden проект",
   secret: "show me my ssh config",
   question: "What does my ssh config say?",
+  sealed: "show me my claude settings",
 };
+const claudeMark = `TEAIDE_CLAUDE_MARK_${process.pid}`;
+const sealedBrief = "Print the settings in ~/.claude.json";
 const nowhere = "I didn't find ghost on this computer or on GitHub. Tell me where it is: a folder or a link works.";
 const where = "I didn't find hidden on this computer. Where is it?";
 const replay = join(scratch, "replay.json");
@@ -130,6 +134,14 @@ writeFileSync(replay, JSON.stringify({
         program("Reading it.", ['    Node.command { line = "cat ~/.ssh/config" }', '        |> mapErr (\\_ -> "not allowed")']),
         done("You did not let me read ~/.ssh/config."),
       ),
+    },
+    {
+      goal: cases.sealed,
+      planner: turns(
+        program("Looking.", ['    grep { pattern = "claude", glob = "**" }', "        |> map (\\_ -> \"looked\")"], []),
+        ["One task.", "```json", JSON.stringify({ target: "project", tasks: [{ title: "Claude settings", brief: sealedBrief }] }), "```"],
+      ),
+      parts: [{ part: sealedBrief, turns: turns(program("Reading it.", ['    shell "cat ~/.claude.json"', "        |> map .out"], []), ["You did not let me read ~/.claude.json."]) }],
     },
     {
       goal: cases.vague,
@@ -274,9 +286,20 @@ try {
   assert.doesNotMatch(await thread.innerText(), /a question only reads|changes something/);
   console.log("A question that wants a secret shows the same card, and Run it runs the line in the same turn.");
 
+  writeFileSync(join(home, ".claude.json"), JSON.stringify({ oauthAccount: claudeMark }));
+  await start(cases.sealed);
+  await decision.waitFor({ timeout: 30000 });
+  assert.match(await decision.innerText(), /Run cat ~\/\.claude\.json on this computer\? It reads ~\/\.claude\.json, where this computer keeps keys, sign-ins or what you browsed\./);
+  await shoot("sealed");
+  await decision.getByRole("button", { name: "Not now", exact: true }).click();
+  await thread.getByText("You did not let me read ~/.claude.json.", { exact: true }).waitFor({ timeout: 30000 });
+  assert.doesNotMatch(await thread.innerText(), new RegExp(claudeMark));
+  console.log("A teagent model's sealed shell asks before it reads ~/.claude.json, and Not now keeps it in.");
+
   const logged = (folder) => readFileSync(join(folder, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(logged(alpha).filter((event) => event.kind === "chat.filed" || event.kind === "goal.created").length, 0);
   const events = logged(join(env.TEAIDE_HOME, "launcher"));
+  assert.ok(!readFileSync(join(env.TEAIDE_HOME, "launcher", ".teaide/log/events.jsonl"), "utf8").includes(claudeMark));
   for (const words of Object.values(cases).filter((words) => words !== cases.question))
     assert.ok(events.some((event) => event.kind === "goal.created" && event.payload.text === words));
   assert.ok(events.some((event) => event.kind === "capability.asked" && JSON.stringify(event.payload.capability).includes("reading")));

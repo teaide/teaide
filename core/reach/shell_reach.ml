@@ -537,7 +537,13 @@ let said = function
   | Runs program -> "it runs " ^ program ^ ", which TeaIDE does not know only reads"
   | Unfollowed why -> "it holds " ^ why ^ ", which TeaIDE does not read"
 
-type reading = Script of string | Contents of string | Names of string | Tree of string | Mention of string
+type reading =
+  | Script of string
+  | Contents of string
+  | Names of string
+  | Tree of string
+  | Mention of string
+  | Contained of { folder : string; script : string }
 
 let exposure ground reading =
   let real path = match Unix.realpath path with found -> Some found | exception Unix.Unix_error _ -> None in
@@ -568,10 +574,12 @@ let exposure ground reading =
            | _ -> List.exists (fun home -> under (Filename.concat home (Secret.path secret)) lexical) homes)
          Secret.all)
   in
+  let own = match reading with Contained { folder; _ } -> List.sort_uniq String.compare (folder :: Option.to_list (real folder)) | Script _ | Contents _ | Names _ | Tree _ | Mention _ -> [] in
   let held depth path =
-    match secret_of path with
-    | Some secret -> Some secret
-    | None ->
+    match (Option.bind (real path) (fun found -> List.find_opt (fun folder -> under folder found) own), secret_of path) with
+    | Some _, _ -> None
+    | None, Some secret -> Some secret
+    | None, None ->
         Option.bind (real path) (fun found ->
             let rec checkout folder =
               match (List.exists (String.equal folder) homes, String.equal (Filename.dirname folder) folder) with
@@ -782,6 +790,7 @@ let exposure ground reading =
   match
     match reading with
     | Script script -> reads ~cwd:(Some ground.home) ~set:[] ~scratch:[] script
+    | Contained { folder; script } -> reads ~cwd:(Some folder) ~set:[] ~scratch:[] script
     | Contents file -> at `Shallow file
     | Names folder -> List.filter (function Personal _ -> false | Secret _ | Around_secret _ | Environment | Unplaced _ -> true) (at `Shallow folder)
     | Tree folder -> at `Deep folder

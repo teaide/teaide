@@ -1490,7 +1490,13 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               match permitted with
               | Error why -> Lwt.return (Handler.Performed (Error (Device.refused ~name:"shell" why), state))
               | Ok () ->
-              Lwt.bind (inner.perform tool sources state) (function
+              Lwt.map (function Ok step | Error step -> step)
+              @@ Integration.Hub.checked ~project:t.project
+                   (Sealed { folder = Worktree.directory tree; line = command })
+                   ~refused:(Handler.Performed (Error (Device.refused ~name:"shell" "the person did not let this line read what it names"), state))
+              @@ fun () ->
+              Lwt.map Result.ok
+              @@ Lwt.bind (inner.perform tool sources state) (function
                 | Handler.Performed (ran, after) ->
                     (match ran with
                     | Ok (Value.V_record fields) ->
@@ -4190,7 +4196,24 @@ let lane t (lane : lane) =
                       | { access = Changes; integration; tool; _ } ->
                           Lwt.return (performed (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something outside this lane" integration tool))) state)))
               | None -> inner.perform tool sources state)
-          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local inner tool sources state);
+          | Shell command ->
+              let ask ({ question; _ } : Integration.Touch.asked) =
+                match lane.thinks with
+                | Afar _ -> Lwt.return Integration.Touch.Declined
+                | Here _ ->
+                    Lwt.map
+                      (function Device.Agrees -> Integration.Touch.Allowed | Declines -> Declined)
+                      (Consent.ask_worded t.log ~session:t.session For_teaide ~said:question
+                         (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = Called.safe (Called.running_to_json { command; lane = Filename.basename lane.folder }) })))
+              in
+              Lwt.map (function Ok step | Error step -> step)
+              @@ Integration.Hub.guarded { ground = ground t ~root:lane.folder; ask }
+              @@ fun () ->
+              Integration.Hub.checked ~project:t.project
+                (Sealed { folder = lane.folder; line = command })
+                ~refused:(performed (Error (Device.refused ~name:"shell" "the person did not let this line read what it names")) state)
+                (fun () -> Lwt.map Result.ok (local inner tool sources state))
+          | Read _ | Write _ | Edit _ | Grep _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local inner tool sources state);
     }
   in
   let budget = ref Budget.start in

@@ -180,7 +180,7 @@ type guard = { ground : Shell_reach.ground; ask : Touch.asked -> Touch.answer Lw
 let guarding = Lwt.new_key ()
 let guarded guard run = Lwt.with_value guarding (Some guard) run
 
-let admitted ~project touch ~refused run =
+let checked ~project touch ~refused run =
   let guard =
     Option.value (Lwt.get guarding)
       ~default:{ ground = { home = Option.value ~default:Filename.dir_sep (Sys.getenv_opt "HOME"); projects = [ project ] }; ask = (fun _ -> Lwt.return Touch.Declined) }
@@ -190,7 +190,7 @@ let admitted ~project touch ~refused run =
     (Touch.asked guard.ground touch)
 
 let gated ~project (served : served) arguments =
-  admitted ~project (served.touches arguments)
+  checked ~project (served.touches arguments)
     ~refused:(unknown_tool_to_json { code = Not_allowed; tool = served.tool.name } :> Yojson.Safe.t)
     (fun () -> served.serve arguments)
 
@@ -271,7 +271,7 @@ let relinked t entry link =
 let called ~project client ~integration ~tool ~cause arguments =
   let attributes = [ ("teaide.integration", `String integration); ("teaide.tool", `String tool) ] in
   let refused = (unknown_tool_to_json { code = Not_allowed; tool } :> Yojson.Safe.t) in
-  admitted ~project (Touch.named arguments)
+  checked ~project (Touch.named arguments)
     ~refused:(`Client (Client.Tool_failed { text = "the person did not allow " ^ integration ^ "." ^ tool ^ " to read this"; error = refused }))
     (fun () ->
       Telemetry.Span.lwt ~measure:{ histogram = Integration_call; attributes } Nested
