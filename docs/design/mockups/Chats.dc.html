@@ -134,6 +134,32 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .chat-choice[aria-current="page"]{box-shadow:inset 3px 0 var(--cds-interactive,#4589ff)}
 .chat-choice-text{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
 .chat-choice-text strong{font-weight:500}
+.chats-group li{position:relative}
+.chat-deletable .chat-choice{grid-template-columns:16px minmax(0,1fr) 44px 16px}
+.chat-deletable .chat-choice>.chat-icon--next{grid-column:4}
+.chats-panel .chat-deletable .chat-choice{grid-template-columns:16px minmax(0,1fr) auto}
+.chats-panel .chat-deletable .chat-choice>.chat-icon--next{grid-column:auto}
+.chats-draft .chat-delete{box-sizing:border-box;width:44px;height:44px;padding:0;justify-content:center;border-radius:0;color:var(--chat-secondary)}
+.chats-draft .chat-delete:hover{color:var(--cds-text-primary,#f4f4f4);background:var(--cds-layer-hover-01,#333)}
+.chats-draft.light .chat-delete:hover{background:#d1d1d1}
+.chats-group .chat-delete{position:absolute;inset-block-start:calc(50% - 22px);inset-inline-end:40px}
+.chats-panel .chat-delete{display:none}
+.chat-confirm{box-sizing:border-box;display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-height:64px;padding:12px 16px;background:var(--cds-layer-02,#393939)}
+.chats-draft.light .chat-confirm{background:#e0e0e0}
+.chat-confirm-text{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.chat-confirm-text strong{font-size:15px;line-height:20px;font-weight:500}
+.chat-confirm-text small{font-size:13px;line-height:18px;color:var(--chat-secondary)}
+.chat-confirm-acts{display:flex;gap:8px;margin-inline-start:auto}
+.chats-draft .chat-confirm-acts button{all:unset;box-sizing:border-box;min-height:40px;padding:0 16px;display:inline-flex;align-items:center;font-size:14px;cursor:pointer;white-space:nowrap}
+.chats-draft .chat-confirm-acts .keep:hover{background:var(--cds-layer-hover-02,#474747)}
+.chats-draft.light .chat-confirm-acts .keep:hover{background:#d1d1d1}
+.chats-draft .chat-confirm-acts .danger{background:#da1e28;color:#fff}
+.chats-draft .chat-confirm-acts .danger:hover{background:#b81921}
+.chats-draft .chat-confirm-acts button:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px;box-shadow:inset 0 0 0 3px #161616}
+.chats-draft.phone .chat-confirm-acts{width:100%}
+.chats-draft.phone .chat-confirm-acts button{flex:1;min-height:44px;justify-content:center}
+.chats-thread-acts{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.chats-thread-pane:has(>.chat-confirm){grid-template-rows:auto auto minmax(0,1fr)}
 .chats-directory.chats-panel{grid-column:1;box-sizing:border-box;border-right:1px solid var(--chat-line);padding:0 12px 24px}
 .chats-panel .chats-directory-head{box-sizing:border-box;height:var(--chat-toolbar-height);margin:0 -12px;padding:0 12px;border-bottom:1px solid var(--chat-line)}
 .chats-panel .chats-directory-head .btn{min-height:36px;box-sizing:border-box;font-size:15px;line-height:20px;padding-inline:12px}
@@ -550,12 +576,18 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <sc-if value="{{ group.hasChats }}">
 <ul>
 <sc-for list="{{ group.chats }}" as="chat">
-<li><button class="chat-choice" aria-current="{{ chat.current }}" onClick="{{ chat.open }}">
+<li class="{{ chat.rowClass }}">
+<sc-if value="{{ chat.asking }}"><div class="chat-confirm" role="group" aria-label="{{ chat.confirm.question }}" onKeyDown="{{ chat.confirm.keys }}">
+<span class="chat-confirm-text"><strong>{{ chat.confirm.question }}</strong><small>{{ chat.confirm.detail }}</small></span>
+<span class="chat-confirm-acts"><button id="chat-delete-cancel" class="keep" onClick="{{ chat.confirm.cancel }}">Cancel</button><button class="danger" onClick="{{ chat.confirm.accept }}">{{ chat.confirm.verb }}</button></span>
+</div></sc-if>
+<sc-if value="{{ chat.listed }}"><button class="chat-choice" id="{{ chat.rowId }}" aria-current="{{ chat.current }}" onClick="{{ chat.open }}">
 <sc-if value="{{ chat.modelName }}"><svg class="chat-model-icon" width="16" height="16" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><title>{{ chat.modelName }}</title><use href="#chat-model-{{ chat.modelIcon }}"></use></svg></sc-if>
 <sc-if value="{{ chat.genericIcon }}"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span></sc-if>
 <span class="chat-choice-text"><strong>{{ chat.title }}</strong><span class="chat-meta">{{ chat.preview }}</span><sc-if value="{{ chat.modelName }}"><span class="sr">Model: {{ chat.modelName }}</span></sc-if></span>
 <span class="chat-icon chat-icon--next" aria-hidden="true"></span>
-</button></li>
+</button>
+<sc-if value="{{ chat.deletable }}"><button class="btn chat-delete" id="{{ chat.deleteId }}" aria-label="{{ chat.deleteLabel }}" title="{{ chat.deleteVerb }}" onClick="{{ chat.askDelete }}"><span class="chat-icon chat-icon--trash" aria-hidden="true"></span></button></sc-if></sc-if></li>
 </sc-for>
 </ul>
 </sc-if>
@@ -570,8 +602,15 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <div><sc-if value="{{ showDirectoryListBack }}"><button class="btn chats-thread-list-back" onClick="{{ directoryBack }}"><span class="chat-icon chat-icon--back" aria-hidden="true"></span>All chats</button></sc-if>
 <sc-if value="{{ showFullDiff }}"><button class="btn" onClick="{{ closeFullDiff }}"><span class="chat-icon chat-icon--back" aria-hidden="true"></span>Back to chat</button></sc-if></div>
 <div class="chats-thread-title {{ directoryTone }}"><h1>{{ directoryTitle }}</h1><p><span class="chat-icon chat-icon--{{ directoryIcon }}" aria-hidden="true"></span>{{ directoryContext }}</p></div>
+<div class="chats-thread-acts">
+<sc-if value="{{ threadDeletable }}"><button class="btn chat-delete" id="thread-delete" aria-label="{{ threadDeleteLabel }}" title="{{ threadDeleteVerb }}" onClick="{{ threadAskDelete }}"><span class="chat-icon chat-icon--trash" aria-hidden="true"></span></button></sc-if>
 <sc-if value="{{ showDirectoryListBack }}"><button class="btn chats-panel-toggle" onClick="{{ directoryToggle }}" aria-expanded="{{ directoryPanel }}"><span class="chat-icon chat-icon--{{ directoryToggleIcon }}" aria-hidden="true"></span>{{ directoryToggleLabel }}</button></sc-if>
+</div>
 </header>
+<sc-if value="{{ threadAsking }}"><div class="chat-confirm" role="group" aria-label="{{ threadConfirm.question }}" onKeyDown="{{ threadConfirm.keys }}">
+<span class="chat-confirm-text"><strong>{{ threadConfirm.question }}</strong><small>{{ threadConfirm.detail }}</small></span>
+<span class="chat-confirm-acts"><button id="chat-delete-cancel" class="keep" onClick="{{ threadConfirm.cancel }}">Cancel</button><button class="danger" onClick="{{ threadConfirm.accept }}">{{ threadConfirm.verb }}</button></span>
+</div></sc-if>
 <sc-if value="{{ deliveryDraft }}">
 <div class="delivery-thread">
 <div class="delivery-messages">
@@ -964,11 +1003,13 @@ class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [],
       stream: preview.get('activity'),
       directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')),
-      directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : null,
+      directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : preview.get('delete') === 'open' ? 'tests' : null,
       fullDiff: false,
       nativeWidgetUndone: false,
       directoryPanel: new URLSearchParams(location.search).get('panel') !== 'hidden',
       directoryDrafts: {},
+      deletedChats: [],
+      deleting: { ask: 'tests', working: 'calculator', shared: 'readme', theirs: 'navigation' }[preview.get('delete')] ?? null,
       deliveryQueue: ['Add keyboard input', 'Show the result above the keypad'],
       workspace: new URLSearchParams(location.search).get('workspace') === 'draft',
       scope: preview.get('scope') === 'draft' && preview.get('start') !== 'list' ? 'compose' : null,
@@ -1116,6 +1157,32 @@ class Component extends DCLogic {
     if (preview.get('answers')) groups[groups.length - 1].chats.unshift(...richStates.map(r => ({ ...r, id: 'rich-' + r.state })));
     if (scopeFlow) groups.unshift({ name: 'Taxonomy', checkout: 'main', tone: projectTones.Taxonomy, icon: 'folder', chats: [] });
     groups.splice(groups.length - 1, 0, ...s.createdScopes);
+    for (const group of groups) group.chats = group.chats.filter(chat => !s.deletedChats.includes(chat.id));
+    const deletes = Boolean(preview.get('delete'));
+    const deletion = (chat) => {
+      const cases = {
+        readme: { question: 'Delete “' + chat.title + '” for everyone?', detail: 'You shared this chat, so it also goes for the people you shared it with. You can’t undo this. Files and widgets it made stay.', verb: 'Delete' },
+        navigation: { question: 'Hide “' + chat.title + '”?', detail: 'Asya started this chat. It leaves your list and stays in theirs.', verb: 'Hide' },
+        calculator: { question: 'Stop and delete “' + chat.title + '”?', detail: 'Its agent is still working. You can’t undo this. Files and widgets it made stay.', verb: 'Stop and delete' },
+      };
+      return cases[chat.id] ?? { question: 'Delete “' + chat.title + '”?', detail: 'You can’t undo this. Files and widgets it made stay.', verb: 'Delete' };
+    };
+    const focusLater = (id) => requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(id)?.focus()));
+    const confirmed = (chat, trigger) => {
+      const cancel = () => { set({ deleting: null }); focusLater(trigger); };
+      return {
+        ...deletion(chat), cancel,
+        keys: (e) => { if (e.key === 'Escape') cancel(); },
+        accept: () => {
+          const shown = groups.flatMap(group => group.chats);
+          const at = shown.findIndex(other => other.id === chat.id);
+          const next = shown[at + 1] ?? shown[at - 1];
+          set({ deleting: null, deletedChats: s.deletedChats.concat(chat.id), directoryThread: s.directoryThread === chat.id ? null : s.directoryThread });
+          focusLater(next ? 'chat-row-' + next.id : 'directory-new-chat');
+        },
+      };
+    };
+    const askDelete = (chat) => { set({ deleting: chat.id }); focusLater('chat-delete-cancel'); };
     const activeGroup = groups.find(group => group.chats.some(chat => chat.id === s.directoryThread));
     const activeChat = activeGroup?.chats.find(chat => chat.id === s.directoryThread);
     const openingThread = s.directoryThread !== null;
@@ -1255,8 +1322,18 @@ class Component extends DCLogic {
         chats: group.chats.map(chat => ({
         ...chat, current: chat.id === s.directoryThread ? 'page' : 'false',
         modelIcon: chat.model?.icon, modelName: chat.model?.name, genericIcon: !chat.model,
-        open: () => navigateDirectory({ directoryThread: chat.id }),
+        open: () => navigateDirectory({ directoryThread: chat.id, deleting: null }),
+        rowClass: deletes ? 'chat-deletable' : '', rowId: 'chat-row-' + chat.id, deleteId: 'chat-delete-' + chat.id,
+        deletable: deletes, asking: deletes && !openingThread && s.deleting === chat.id, listed: openingThread || !deletes || s.deleting !== chat.id,
+        deleteVerb: deletion(chat).verb === 'Hide' ? 'Hide' : 'Delete',
+        deleteLabel: (deletion(chat).verb === 'Hide' ? 'Hide ' : 'Delete ') + chat.title,
+        askDelete: () => askDelete(chat), confirm: confirmed(chat, 'chat-delete-' + chat.id),
       })) })),
+      threadDeletable: deletes && Boolean(activeChat) && !s.fullDiff,
+      threadAsking: deletes && Boolean(activeChat) && !s.fullDiff && s.deleting === activeChat?.id,
+      threadDeleteVerb: activeChat && deletion(activeChat).verb === 'Hide' ? 'Hide' : 'Delete',
+      threadDeleteLabel: activeChat ? (deletion(activeChat).verb === 'Hide' ? 'Hide ' : 'Delete ') + activeChat.title : '',
+      threadAskDelete: () => askDelete(activeChat), threadConfirm: activeChat ? confirmed(activeChat, 'thread-delete') : null,
       directoryTitle: s.fullDiff ? 'telemetry.ml' : ['preview', 'kept'].includes(s.stream) ? 'Recorder widget' : activeChat?.title ?? 'New chat',
       showInlineDiff: s.directoryThread === 'telemetry' && !['live', 'done', 'preview', 'kept'].includes(s.stream), showFullDiff: s.fullDiff,
       showDirectoryListBack: !s.fullDiff,
