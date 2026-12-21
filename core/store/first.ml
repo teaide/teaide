@@ -79,7 +79,7 @@ end
 
 (** Stripe's server (mcp.stripe.com): the account, then its payments that failed. *)
 module Stripe = struct
-  type account = { stripe_context : string; livemode : bool option [@option] } [@@deriving of_json]
+  type account = { stripe_context : string; livemode : bool [@default false] } [@@deriving of_json]
   type accounts = { accounts : account list } [@@deriving of_json]
   type limited = { limit : int } [@@deriving to_json]
 
@@ -158,12 +158,6 @@ module Kubernetes = struct
 
   type pods = pod list [@@deriving of_json]
   type listing = { items : pods } [@@deriving of_json]
-
-  let listing_of_json json =
-    match json with
-    | `String _ -> []
-    | `List _ -> pods_of_json json
-    | _ -> (listing_of_json json).items
 end
 
 (** Google's MCP Toolbox for Postgres: the tables, with their sizes when it tells them. *)
@@ -270,7 +264,7 @@ let screen ~integration ~call =
          | Some { stripe_context; livemode } ->
              let* { data } =
                asked call "stripe_api_read"
-                 (Stripe.read_to_json { stripe_api_operation_id = "GetPaymentIntents"; parameters = { limit = 100 }; stripe_context; livemode = Option.value ~default:false livemode })
+                 (Stripe.read_to_json { stripe_api_operation_id = "GetPaymentIntents"; parameters = { limit = 100 }; stripe_context; livemode })
                  Stripe.intents_of_json
              in
              let failed = List.filter_map (fun (intent : Stripe.intent) -> Option.map (fun failure -> (intent, failure)) intent.last_payment_error) data in
@@ -349,7 +343,18 @@ let screen ~integration ~call =
                })
   | "kubernetes" ->
       Some
-        (let* pods = asked call "resources_list" (Kubernetes.listed_to_json { api_version = "v1"; kind = "Pod" }) Kubernetes.listing_of_json in
+        (let* listed = asked call "resources_list" (Kubernetes.listed_to_json { api_version = "v1"; kind = "Pod" }) Derived.Foreign.of_json in
+         let* pods =
+           Lwt.return
+             (Option.to_result ~none:(`First (Unreadable "resources_list"))
+                (List.find_map
+                   (fun reader -> Result.to_option (Derived.Foreign.read reader listed))
+                   [
+                     (fun json -> (Kubernetes.listing_of_json json).items);
+                     Kubernetes.pods_of_json;
+                     (fun json -> match string_of_json json with _said -> []);
+                   ]))
+         in
          let running (pod : Kubernetes.pod) = pod.status = "Running" && not (String.starts_with ~prefix:"0/" pod.ready) in
          let failing, fine = List.partition (fun pod -> not (running pod)) pods in
          Lwt.return_ok
