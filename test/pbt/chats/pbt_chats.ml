@@ -544,6 +544,14 @@ let () =
           let folder = Filename.concat (Filename.concat home ".teaide") "chat" in
           List.iter (fun dir -> if not (Sys.file_exists dir) then Sys.mkdir dir 0o700) [ home; Filename.concat home ".teaide"; folder ];
           Out_channel.with_open_bin (Filename.concat folder "journal.jsonl") (fun channel -> output_string channel (In_channel.with_open_bin "moved-0.1.1.jsonl" In_channel.input_all));
+          let rec removed path =
+            if Sys.is_directory path then begin
+              Array.iter (fun name -> removed (Filename.concat path name)) (Sys.readdir path);
+              Sys.rmdir path
+            end
+            else Sys.remove path
+          in
+          Fun.protect ~finally:(fun () -> removed home) @@ fun () ->
           match Chat.Store.open_ ~home with
           | Error _ -> Test.fail_reportf "the journal does not open"
           | Ok store -> (

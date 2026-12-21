@@ -46,7 +46,7 @@ let wire (core : Projects.Core.t) ~heard =
   Lwt.map
     (function
       | Ok wire -> Ok { post = Node.Wire.post wire; closed = Node.Wire.closed wire; close = (fun () -> Node.Wire.close wire) }
-      | Error (`Wire error) -> Error (Yojson.Safe.to_string (Node.Wire.json_of_error error)))
+      | Error (`Wire error) -> Error error)
     (Node.Wire.connect ~heard ~port:core.port ~token:core.token)
 
 (** A page's socket to another project's core: still greeted, or answering. *)
@@ -57,18 +57,22 @@ type link = { socket : socket; mutable phase : phase }
 type t = {
   reach : string -> (Projects.Core.route, Protocol.problem) result Lwt.t;
   ready : string -> unit Lwt.t;
-  connect : Projects.Core.t -> heard:(Protocol.reply -> unit) -> (socket, string) result Lwt.t;
+  connect : Projects.Core.t -> heard:(Protocol.reply -> unit) -> (socket, Node.Wire.error) result Lwt.t;
   here : Protocol.command -> unit Lwt.t;
   reply : Protocol.reply -> unit Lwt.t;
   links : (string, (link, Protocol.problem) result Lwt.t) Hashtbl.t;
+  retrying : (string, unit) Hashtbl.t;  (** The projects whose watch waits for their core to answer again. *)
   mutable watched : Source.t list;
 }
 
-let opened ~reach ~ready ~connect ~here ~reply = { reach; ready; connect; here; reply; links = Hashtbl.create 4; watched = [] }
+let opened ~reach ~ready ~connect ~here ~reply = { reach; ready; connect; here; reply; links = Hashtbl.create 4; retrying = Hashtbl.create 4; watched = [] }
 
 let watching t project =
   Protocol.command_to_json
     (Source_watch { sources = List.filter_map (fun (source : Source.t) -> if source.project = project then Some source.source else None) t.watched })
+
+let patience = Duration.of_seconds 30.
+let pause = Duration.of_seconds 1.
 
 let rec linked t project =
   let ready = "relay-ready" and refused report = Protocol.Relay_refused { project; report } in
@@ -106,7 +110,9 @@ let rec linked t project =
         in
         let* socket = t.connect core ~heard in
         match socket with
-        | Error report -> Lwt.return_error (refused report)
+        | Error (Unreachable report) -> Lwt.return_error (refused ("The project's TeaIDE stopped answering (" ^ report ^ "); TeaIDE keeps trying to reconnect."))
+        | Error Closed -> Lwt.return_error (refused "The project's TeaIDE closed the link; TeaIDE keeps trying to reconnect.")
+        | Error (Refused status) -> Lwt.return_error (refused ("The project's TeaIDE refused the link (" ^ status ^ ")."))
         | Ok socket -> (
             let made = { socket; phase = Greeted } in
             link := Some made;
@@ -133,16 +139,28 @@ let rec linked t project =
       link
 
 and rewatched t project =
-  let patience = Duration.of_seconds 30. and pause = Duration.of_seconds 1. in
-  let rec tried waited =
+  let rec tried waited told =
     let* link = linked t project in
     match (link, List.find_opt (fun (source : Source.t) -> source.project = project) t.watched) with
-    | Ok link, _ -> link.socket.post (watching t project)
-    | Error problem, None -> t.reply (Problem { problem })
-    | Error problem, Some _ when Duration.compare waited patience >= 0 -> t.reply (Problem { problem })
-    | Error _, Some _ -> Lwt.bind (Duration.sleep pause) (fun () -> tried (Duration.add waited pause))
+    | Ok link, _ ->
+        Hashtbl.remove t.retrying project;
+        link.socket.post (watching t project)
+    | Error _, None ->
+        Hashtbl.remove t.retrying project;
+        Lwt.return_unit
+    | Error problem, Some _ when Duration.compare waited patience >= 0 ->
+        let* () = match told with `Untold -> t.reply (Problem { problem }) | `Told -> Lwt.return_unit in
+        let* () = Duration.sleep (Duration.of_seconds 5.) in
+        tried waited `Told
+    | Error _, Some _ ->
+        let* () = Duration.sleep pause in
+        tried (Duration.add waited pause) told
   in
-  tried Duration.zero
+  match Hashtbl.find_opt t.retrying project with
+  | Some () -> Lwt.return_unit
+  | None ->
+      Hashtbl.replace t.retrying project ();
+      tried Duration.zero `Untold
 
 let watch t sources =
   let before = List.map (fun (source : Source.t) -> source.project) t.watched in
@@ -157,19 +175,23 @@ let watch t sources =
 
 let send t ~project command =
   let* () = match command with Command.Chat _ -> t.ready project | Browser _ -> Lwt.return_unit in
-  let posted link =
-    Lwt.bind link (function
-      | Ok link -> link.socket.post (Protocol.command_to_json (Command.to_protocol command))
-      | Error problem -> t.reply (Problem { problem }))
+  let rec posted waited =
+    let* link = linked t project in
+    match link with
+    | Ok link -> link.socket.post (Protocol.command_to_json (Command.to_protocol command))
+    | Error problem when Duration.compare waited patience >= 0 -> t.reply (Problem { problem })
+    | Error _ ->
+        let* () = Duration.sleep pause in
+        posted (Duration.add waited pause)
   in
   match Hashtbl.find_opt t.links project with
-  | Some link -> posted link
+  | Some _ -> posted Duration.zero
   | None -> (
       let* route = t.reach project in
       match route with
       | Error problem -> t.reply (Problem { problem })
       | Ok Here -> t.here (Command.to_protocol command)
-      | Ok (There _) -> posted (linked t project))
+      | Ok (There _) -> posted Duration.zero)
 
 let close t =
   t.watched <- [];
