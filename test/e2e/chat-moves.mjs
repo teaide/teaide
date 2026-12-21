@@ -165,6 +165,8 @@ try {
   await folder("sqlgg").locator("[data-chat]").filter({ hasText: fix }).waitFor({ timeout: 20000 });
   check("the chat is listed once, under sqlgg", (await page.locator(".ch-list [data-chat]").filter({ hasText: fix }).count()) === 1);
 
+  const unfolded = () => thread.locator(".ch-steps").evaluateAll((folds) => folds.forEach((fold) => (fold.open = true)));
+  await unfolded();
   const order = await thread.innerText();
   check("the words come first, then the move, then sqlgg's answer", order.indexOf(fix) >= 0 && order.indexOf(fix) < order.indexOf("Moved to sqlgg") && order.indexOf("Moved to sqlgg") < order.indexOf(fixed), order);
   const places = readFileSync(join(home, "chats/places.jsonl"), "utf8");
@@ -184,6 +186,7 @@ try {
   await say.press("Enter");
   await thread.getByText(worktreeSaid, { exact: true }).waitFor({ timeout: 60000 });
   await header.filter({ hasText: /^sqlgg · sqlgg-fresh/ }).waitFor({ timeout: 30000 });
+  await unfolded();
   const made = thread.locator(".ch-act").filter({ hasText: /^Made worktree sqlgg-fresh/ });
   check("asked for a new worktree from fresh main, the thread shows one Made worktree line from origin/main",
     (await made.count()) === 1 && /from origin\/main/.test(await made.innerText()), await thread.innerText());

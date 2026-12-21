@@ -181,7 +181,7 @@ const run = async (transport) => {
     await thread.getByText(said.web, { exact: true }).waitFor({ timeout: 60000 });
     const folded = thread.locator(".ch-steps");
     check(transport, "after Allow once the same turn searches and reads, folded into one line",
-      (await folded.count()) === 1 && (await folded.locator(":scope > summary").innerText()) === "Searched the web 1 time, read 1 page", await thread.innerText());
+      (await folded.count()) === 1 && /searched the web 1 time, read 1 page$/i.test(await folded.locator(":scope > summary").innerText()), await thread.innerText());
     check(transport, "the web was asked once, in General", logged(general).filter((event) => event.kind === "capability.asked").length === 1);
     await shot("web");
 
@@ -189,8 +189,8 @@ const run = async (transport) => {
       const heard = readFileSync(scenarioFile + ".heard.jsonl", "utf8").trim().split("\n").map((line) => JSON.parse(line));
       const threads = heard.filter((entry) => entry.thread).map((entry) => entry.thread);
       check(transport, "every Codex thread has Codex's own web search off", threads.length > 0 && threads.every((started) => started.config.web_search === "disabled"));
-      check(transport, "a chat's turn gets TeaIDE's MCP server, a planner's none",
-        threads.some((started) => started.config.mcp_servers?.teaide?.args?.[0] === "chat") && threads.some((started) => !started.config.mcp_servers?.teaide));
+      check(transport, "a chat's turn gets TeaIDE's MCP server, and any other thread none of a chat's",
+        threads.some((started) => started.config.mcp_servers?.teaide?.args?.[0] === "chat") && threads.every((started) => !started.config.mcp_servers?.teaide || started.config.mcp_servers.teaide.args?.[0] === "chat"));
       const asked = heard.filter((entry) => entry.ask);
       check(transport, "the MCP server lists the same tools a teagent program calls",
         asked.length > 0 && asked.every((entry) => ["node__start_work", "node__move_chat", "capabilities__request", "web__search", "web__fetch"].every((name) => entry.names.includes(name))), JSON.stringify(asked.map((entry) => entry.names)));

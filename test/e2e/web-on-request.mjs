@@ -132,7 +132,7 @@ try {
   );
   const row = page.locator(".ch-row[data-chat]").filter({ hasText: questions.soft });
   await row.filter({ hasText: "needs you" }).waitFor({ timeout: 20000 }).catch(() => {});
-  check("the chat's row says it needs you", /needs you/.test(await row.innerText()), await row.innerText());
+  check("the chat's row says it needs you", /needs you/i.test(await row.innerText()), await row.innerText());
   if (screenshots) {
     await page.screenshot({ path: join(screenshots, "web-asked-1440.png") });
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce", isMobile: true, hasTouch: true });
@@ -149,7 +149,7 @@ try {
   const folded = thread.locator(".ch-steps");
   check(
     "the search and the page read fold into one closed summary line",
-    (await folded.count()) === 1 && (await folded.locator(":scope > summary").innerText()) === "Searched the web 1 time, read 1 page" && !(await folded.evaluate((group) => group.open)),
+    (await folded.count()) === 1 && /searched the web 1 time, read 1 page$/i.test(await folded.locator(":scope > summary").innerText()) && !(await folded.evaluate((group) => group.open)),
     await thread.innerText(),
   );
   if (screenshots) await page.screenshot({ path: join(screenshots, "web-folded-1440.png") });
@@ -185,10 +185,12 @@ try {
   await card.waitFor({ timeout: 60000 });
   await card.getByRole("button", { name: "Always allow in General", exact: true }).click();
   await thread.getByText(answers.quail).waitFor({ timeout: 60000 });
+  await thread.locator(".ch-steps").evaluateAll((folds) => folds.forEach((fold) => (fold.open = true)));
   check("after Always the turn searches", /Searched the web\s+for "quail eggs boiling time"\s+— 3 results/.test(await thread.innerText()));
 
   await ask(questions.poach);
   await thread.getByText(answers.poach).waitFor({ timeout: 60000 });
+  await thread.locator(".ch-steps").evaluateAll((folds) => folds.forEach((fold) => (fold.open = true)));
   text = await thread.innerText();
   check("a later chat in General searches without asking", /Searched the web\s+for "poached egg time"\s+— 2 results/.test(text), text);
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 · 2026-12-20
+## 0.1.2 · 2026-12-22
 
 - An agent on your own Claude Code or Codex reads the widget guide through TeaIDE, shows a first running version early, and the chat says what runs while you wait. Claude Code's updates show in the chat as they come.
 - A command whose output is cut short, such as a build piped into `head`, ends as it does in a terminal instead of hanging the chat.

@@ -49,8 +49,9 @@ server an app brings isn't sandboxed yet, and the card says so.
 
 **Your own agent does the work.** Claude Code and Codex edit code and build widgets in the chat, on your own sign-in.
 Edits come back as a diff, and a widget shows its first running version while the agent is still working on it. If a
-widget needs a command of your project, the agent proposes it and TeaIDE saves it when you press **Add command**. Or
-use an API key: Anthropic, OpenAI, OpenRouter or any OpenAI-compatible endpoint.
+widget needs a command of your project, the agent proposes it and TeaIDE saves it when you press **Add command**. A build that needs the network or writes outside
+the project asks you once and then runs, in any language; ask for the work in a separate worktree and it happens there.
+Or use an API key: Anthropic, OpenAI, OpenRouter or any OpenAI-compatible endpoint.
 
 **Invite a teammate with a link.** Sign in to the cloud, and the link opens in their browser from any network; they
 need no account and install nothing.

@@ -505,7 +505,7 @@ try {
   const fixed = await outside.call("apps__check", { app: "ask-asyas-agent" });
   check("after the fix apps__check says it runs", fixed?.structuredContent?.state === "running", JSON.stringify(fixed?.structuredContent));
   const asks = owner.locator(".ch-asks", { hasText: "Ask Asya’s agent" });
-  await asks.getByRole("button", { name: "Allow", exact: true }).click({ timeout: 30000 }).catch(() => {});
+  await asks.getByRole("button", { name: "Allow access", exact: true }).click({ timeout: 30000 }).catch(() => {});
   const card = (on) => on.locator(".ch-appeared[data-appeared=AskAsyasAgent]");
   check("Gleb allows it into his chats and its card appears in the thread", await card(owner).waitFor({ timeout: 60000 }).then(() => true, () => false));
   await card(owner).getByRole("button", { name: "Ask Asya’s agent" }).click();

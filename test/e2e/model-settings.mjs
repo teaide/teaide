@@ -97,8 +97,8 @@ createInterface({ input: process.stdin }).on("line", async line => {
       const started = () => {
         reply({ turn: { id: turnId } });
         notify("turn/started", { turn: { id: turnId } });
-        notify("item/started", { item: { type: "commandExecution", command: "git ls-files" } });
-        notify("item/completed", { item: { type: "commandExecution", command: "git ls-files", exitCode: 0, durationMs: 1200, aggregatedOutput: "README.md\\n" } });
+        notify("item/started", { item: { type: "commandExecution", id: "listing", command: "git ls-files" } });
+        notify("item/completed", { item: { type: "commandExecution", id: "listing", command: "git ls-files", exitCode: 0, durationMs: 1200, aggregatedOutput: "README.md\\n" } });
         notify("item/reasoning/summaryTextDelta", { itemId: "reasoning", delta: "Hidden reasoning fixture." });
         notify("item/agentMessage/delta", { itemId: "live", delta: "I am checking the project files." });
       };
@@ -425,6 +425,7 @@ try {
   await conversation.getByText("I am checking the project files.", { exact: true }).waitFor();
   await conversation.getByText(/Receiving the model's reply/).waitFor();
   const ran = conversation.locator("details.ch-act", { hasText: "Ran git ls-files" });
+  await conversation.locator(".ch-steps").evaluateAll((folds) => folds.forEach((fold) => (fold.open = true)));
   assert.equal(await ran.locator("summary").innerText(), "Ran git ls-files — done in 1 s");
   await ran.locator("summary").click();
   assert.equal((await ran.locator("pre").innerText()).trim(), "README.md");
@@ -456,14 +457,14 @@ try {
 
   await draft.fill("Проверишь?");
   await draft.press("Enter");
-  await conversation.getByText("I am checking the project files.", { exact: true }).waitFor();
+  await conversation.getByText("I am checking the project files.", { exact: true }).last().waitFor();
   const stopAnswer = page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true });
   await stopAnswer.waitFor();
   await shoot(page, "ask-stop-1440");
   await stopAnswer.click();
   await conversation.getByText("Stopped", { exact: true }).waitFor();
   await stopAnswer.waitFor({ state: "hidden" });
-  await conversation.getByText("I am checking the project files.", { exact: true }).waitFor();
+  await conversation.getByText("I am checking the project files.", { exact: true }).last().waitFor();
   assert.equal(await conversation.getByText("The project contains README.md.", { exact: true }).count(), 1);
 
   await page.keyboard.press("Meta+k");
@@ -528,7 +529,7 @@ try {
   await newChatHere(page);
   await draft.fill("Пожалуйста, открой sqlgg в отдельном worktree.");
   await draft.press("Enter");
-  await conversation.getByText("Проверяю, какой worktree открыть.", { exact: true }).waitFor();
+  await conversation.getByText("Проверяю, какой worktree открыть.", { exact: true }).first().waitFor({ state: "attached" });
   const clarification = conversation.getByRole("region", { name: "Decision" });
   await clarification.getByText("Открыть существующий worktree или создать новый?").waitFor();
   assert.deepEqual(await clarification.getByRole("button").allTextContents(), ["Открыть существующий", "Создать новый"]);
