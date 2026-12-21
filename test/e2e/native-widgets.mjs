@@ -104,6 +104,9 @@ const cases = [
     steps: [
       { uri: "teaide://widgets/llms.txt", expect: ["## The modules an app imports"] },
       { uri: "teaide://widgets/lib/Widget.elm", expect: ["module Widget exposing"] },
+      { uri: "teaide://widgets/lib/Canvas.elm", expect: ["module Canvas exposing"] },
+      { uri: "teaide://widgets/lib/Audio.elm", expect: ["module Audio exposing"] },
+      { uri: "teaide://widgets/lib/Fetch.elm", expect: ["module Fetch exposing"] },
       built("RuntimeCounter", fixture("RuntimeCounter").replace("import Live", "import Debug\nimport Live"), ['"compile_failed"', "DEBUG"], false),
       built("RuntimeCounter", fixture("RuntimeCounter").replace("String.fromInt count", "String.fromInt (modBy 0 count)"), ['"stopped"'], false),
       built("RuntimeCounter", fixture("RuntimeCounter")),
@@ -276,6 +279,14 @@ try {
       const outcome = await until(() => events().find((event) => event.kind === "question.answered" || event.kind === "question.failed"),
         "The native widget turn did not finish.");
       assert.equal(outcome.payload.answer, test.rejected ?? test.done, JSON.stringify(outcome));
+      const statuses = events()
+        .filter((event) => event.kind === "question.step" && event.payload.question === outcome.payload.question)
+        .map((event) => event.payload.description);
+      const building = statuses.indexOf("Building the widget");
+      assert.ok(building >= 0, statuses.join("\n"));
+      assert.ok(statuses.indexOf("Widget preview is running · Waiting for the model") > building, statuses.join("\n"));
+      if (test.provider === "codex")
+        assert.ok(statuses.indexOf("Codex is calling widget__build") >= 0, statuses.join("\n"));
       const ready = events().filter((event) => event.kind === "question.widget");
       if (test.rejected) {
         assert.equal(ready.length, 0);

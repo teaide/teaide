@@ -48,8 +48,12 @@ const turned = async (params) => {
     const told = { threadId: params.threadId, turnId: turn };
     say({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turn } } });
     if (!chat) await new Promise((done) => setTimeout(done, thinking));
-    const heard = (tool) =>
-      say({ method: "item/completed", params: { ...told, item: { type: "mcpToolCall", id: randomUUID(), server: "teaide", tool, status: "completed" } } });
+    const heard = (tool, response) => {
+      const item = { type: "mcpToolCall", id: randomUUID(), server: "teaide", tool };
+      say({ method: "item/started", params: { ...told, item: { ...item, status: "inProgress" } } });
+      return response.finally(() =>
+        say({ method: "item/completed", params: { ...told, item: { ...item, status: "completed" } } }));
+    };
     const remembered = () => {
       const kept = join(tmpdir(), `fake-codex-${params.threadId}`);
       appendFileSync(kept, asked + "\n");

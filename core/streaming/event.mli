@@ -1,11 +1,14 @@
 (** One thing a model's streamed reply carried, parsed at the boundary: from [claude -p --output-format stream-json] or
     from the Messages API's server-sent events. *)
 
+type native_activity = Running_command | Calling_integration of string option | Searching_web
+
 type t =
   | Thinking of string  (** A piece of the model's thinking, as it arrives. *)
   | Text of string  (** A piece of the reply, as it arrives. *)
   | Message of string  (** The text received so far for a visible assistant message. *)
   | Tool of { name : string; input : Derived.Foreign.t }  (** A tool the model called, its input whole. *)
+  | Native_activity of native_activity option
   | Usage of Llm.usage  (** The tokens one model call took so far, as the provider counts them. *)
   | Stopped of string  (** Why the model stopped: [end_turn], [max_tokens] and so on. *)
   | Refused of string  (** The model declined, in this category. *)

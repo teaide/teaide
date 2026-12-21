@@ -2811,6 +2811,85 @@ get : String -> Task FetchErr Response
 post : String -> String -> Task FetchErr Response
 ```
 
+### Auto
+
+Build a Carbon widget from data without writing a view.
+
+```elm
+module Auto exposing
+    ( Argument
+    , Json(..)
+    , Model
+    , Msg
+    , across
+    , action
+    , bus
+    , choice
+    , feed
+    , json
+    , number
+    , parse
+    , query
+    , render
+    , required
+    , text
+    , toggle
+    , tool
+    , values
+    , view
+    )
+
+{-| A JSON value read to the end, with object keys in their order.
+-}
+type Json
+    = Object (List ( String, Json ))
+    | Array (List Json)
+    | Text String
+    | Number Float
+    | Truth Bool
+    | Null
+
+{-| One argument of a tool, editable in the widget's form.
+-}
+type Argument
+
+type Model
+
+type Msg
+
+text : String -> String -> Argument
+
+query : String -> String -> Argument
+
+number : String -> Maybe Float -> Argument
+
+toggle : String -> Widget.Switch -> Argument
+
+choice : String -> List String -> String -> Argument
+
+json : String -> String -> Argument
+
+values : String -> List String -> Argument
+
+required : Argument -> Argument
+
+feed : String -> ((Decode.Value -> Msg) -> Sub Msg) -> Live.Program Model Msg (Widget Msg)
+
+bus : String -> String -> Live.Program Model Msg (Widget Msg)
+
+tool : String -> List Argument -> (Encode.Value -> (Decode.Value -> Msg) -> Sub Msg) -> Live.Program Model Msg (Widget Msg)
+
+across : String -> String -> List String -> List Argument -> (Encode.Value -> (Decode.Value -> Msg) -> Sub Msg) -> Live.Program Model Msg (Widget Msg)
+
+action : String -> List Argument -> (Encode.Value -> Task String Decode.Value) -> Live.Program Model Msg (Widget Msg)
+
+view : Decode.Value -> Widget msg
+
+render : Json -> Widget msg
+
+parse : Decode.Value -> Json
+```
+
 ## Complete examples
 
 ### A panel (examples/apps/panel)

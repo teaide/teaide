@@ -32,7 +32,7 @@ let heard reply (event : Event.t) =
   | Refused category -> { reply with ending = Refused category }
   | Result { text; usage } -> { reply with result = Some text; tally = Total usage; ending = Answered }
   | Failed failure -> { reply with ending = Failed failure }
-  | Tool _ | Other _ | Unreadable _ -> reply
+  | Tool _ | Native_activity _ | Other _ | Unreadable _ -> reply
 
 let thinking reply = String.concat "" (List.rev reply.thinking)
 let text reply = Option.value ~default:(String.concat "" (List.rev reply.text)) reply.result

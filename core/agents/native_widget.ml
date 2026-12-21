@@ -17,6 +17,8 @@ type t = {
   question : Protocol.question_id;
 }
 
+type preview = No_preview | Running_preview
+
 type ending = Keep | Roll_back
 type outcome = Kept of kept | Not_kept of Protocol.widget_id
 
@@ -86,57 +88,66 @@ let called t ~name request =
       (Hashtbl.find_opt t.attempts widget)
   in
   Lwt_mutex.with_lock t.lock (fun () ->
-      match request with
-      | Build { name; source } -> with_name name (fun widget -> built widget source)
-      | Look { name; width = Number width } ->
-          with_name name (fun widget ->
-              match (Design.Target.widget name, Design.Shot.Viewport.make ~width ~height:900) with
-              | Some target, Some viewport ->
-                  let key = (widget, viewport) in
-                  let captured = Option.value ~default:0 (Hashtbl.find_opt t.captures key) in
-                  if captured > t.revisions then refused "The visual review at this width is complete. Use the earlier screenshots and findings."
-                  else
-                    running widget (fun _ _ ->
-                        Hashtbl.replace t.captures key (captured + 1);
-                        let* shot = Studio.shoot t.studio Person target ~label:name Measured [ viewport ] in
-                        match shot with
-                        | Ok (_, [ shot ]) ->
-                            let findings =
-                              Design.Critique.widget_findings (Option.value ~default:[] shot.findings)
-                              |> List.filter_map (fun (finding : Design.Critique.finding) ->
-                                     match finding.severity with Must_fix | Should_fix -> Some (Design.Critique.plain finding) | Consider | Verify -> None)
-                            in
-                            answered (look_result_to_json { shot = Design.Shot.Id.to_string shot.id; findings })
-                        | Ok _ -> refused "The widget did not produce a screenshot."
-                        | Error (`Browser (Refused report | Exited report | Timed_out report)) -> refused report
-                        | Error (`Browser No_browser) -> refused "Chrome is unavailable for widget screenshots.")
-              | _ -> refused "Choose a viewport width from 200 to 4096.")
-      | Act { name; event = { path; text } } ->
-          with_name name (fun widget -> running widget (fun attempt before ->
-              let tested result = answered (act_result_to_json result) in
-              let unverified () = Hashtbl.replace t.attempts widget { attempt with check = Unchanged } in
-              let* acted =
-                Widgets.Host.acted t.host ~widget:(Widgets.Layer.Name.widget widget) ~version:before.version ~path:(Derived.Foreign.given path) ~text ~question:t.question
-              in
-              match acted with
-              | Error problem ->
-                  unverified ();
-                  tested (Failed { report = Protocol.problem_name problem })
-              | Ok probe ->
-                  let* after = framed t widget attempt.source in
-                  (match (probe, after) with
-                  | Needs_person, Ok after ->
-                      Hashtbl.replace t.attempts widget { attempt with check = Awaits_person };
-                      tested (Needs_person (frame after))
-                  | Delivered, Ok after when after.tree <> before.tree ->
-                      Hashtbl.replace t.attempts widget { attempt with check = Responded };
-                      tested (Changed (frame after))
-                  | Delivered, Ok after ->
-                      (match attempt.check with New_frame | Unchanged -> unverified () | Responded | Awaits_person -> ());
-                      tested (Unchanged (frame after))
-                  | _, Error failure ->
-                      unverified ();
-                      tested (Failed { report = Widgets.Host.failure_code failure })))))
+      let+ outcome =
+        match request with
+        | Build { name; source } -> with_name name (fun widget -> built widget source)
+        | Look { name; width = Number width } ->
+            with_name name (fun widget ->
+                match (Design.Target.widget name, Design.Shot.Viewport.make ~width ~height:900) with
+                | Some target, Some viewport ->
+                    let key = (widget, viewport) in
+                    let captured = Option.value ~default:0 (Hashtbl.find_opt t.captures key) in
+                    if captured > t.revisions then refused "The visual review at this width is complete. Use the earlier screenshots and findings."
+                    else
+                      running widget (fun _ _ ->
+                          Hashtbl.replace t.captures key (captured + 1);
+                          let* shot = Studio.shoot t.studio Person target ~label:name Measured [ viewport ] in
+                          match shot with
+                          | Ok (_, [ shot ]) ->
+                              let findings =
+                                Design.Critique.widget_findings (Option.value ~default:[] shot.findings)
+                                |> List.filter_map (fun (finding : Design.Critique.finding) ->
+                                       match finding.severity with Must_fix | Should_fix -> Some (Design.Critique.plain finding) | Consider | Verify -> None)
+                              in
+                              answered (look_result_to_json { shot = Design.Shot.Id.to_string shot.id; findings })
+                          | Ok _ -> refused "The widget did not produce a screenshot."
+                          | Error (`Browser (Refused report | Exited report | Timed_out report)) -> refused report
+                          | Error (`Browser No_browser) -> refused "Chrome is unavailable for widget screenshots.")
+                | _ -> refused "Choose a viewport width from 200 to 4096.")
+        | Act { name; event = { path; text } } ->
+            with_name name (fun widget -> running widget (fun attempt before ->
+                let tested result = answered (act_result_to_json result) in
+                let unverified () = Hashtbl.replace t.attempts widget { attempt with check = Unchanged } in
+                let* acted =
+                  Widgets.Host.acted t.host ~widget:(Widgets.Layer.Name.widget widget) ~version:before.version ~path:(Derived.Foreign.given path) ~text ~question:t.question
+                in
+                match acted with
+                | Error problem ->
+                    unverified ();
+                    tested (Failed { report = Protocol.problem_name problem })
+                | Ok probe ->
+                    let* after = framed t widget attempt.source in
+                    (match (probe, after) with
+                    | Needs_person, Ok after ->
+                        Hashtbl.replace t.attempts widget { attempt with check = Awaits_person };
+                        tested (Needs_person (frame after))
+                    | Delivered, Ok after when after.tree <> before.tree ->
+                        Hashtbl.replace t.attempts widget { attempt with check = Responded };
+                        tested (Changed (frame after))
+                    | Delivered, Ok after ->
+                        (match attempt.check with New_frame | Unchanged -> unverified () | Responded | Awaits_person -> ());
+                        tested (Unchanged (frame after))
+                    | _, Error failure ->
+                        unverified ();
+                        tested (Failed { report = Widgets.Host.failure_code failure }))))
+      in
+      let preview =
+        Hashtbl.to_seq_values t.attempts
+        |> Seq.find_map (fun (attempt : attempt) ->
+               match attempt.check with New_frame | Responded | Awaits_person -> Some Running_preview | Unchanged -> None)
+        |> Option.value ~default:No_preview
+      in
+      (preview, outcome))
 
 let finished t ending =
   Lwt_mutex.with_lock t.lock (fun () ->

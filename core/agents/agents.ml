@@ -3831,6 +3831,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
       in
       let waiting_for_command = ref 0 in
       let widget_checks = ref [] in
+      let widget_preview = ref Native_widget.No_preview in
+      let awaiting_model () =
+        match !widget_preview with
+        | No_preview -> "Waiting for the model"
+        | Running_preview -> "Widget preview is running · Waiting for the model"
+      in
       let progress description =
         if !step <> Some description then (
           step := Some description;
@@ -3893,9 +3899,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                    && (transport = Native || not (List.exists (fun line -> String.starts_with ~prefix:"```" (String.trim line)) (String.split_on_char '\n' text))) ->
                 progressed "Receiving the model's reply";
                 append t (Question_message { question; text })
-            | Streamed (Tool { name = "command_execution"; _ }) -> progressed "Codex is running a command"
-            | Streamed (Tool { name = "mcp_tool_call"; _ }) -> progressed "Codex is using an integration"
-            | Streamed (Tool { name = "web_search"; _ }) -> progressed "Codex is searching the web"
+            | Streamed (Native_activity (Some Running_command)) -> progressed "Codex is running a command"
+            | Streamed (Native_activity (Some (Calling_integration tool))) ->
+                progressed (Option.fold ~none:"Codex is using an integration" ~some:(fun name -> "Codex is calling " ^ name) tool)
+            | Streamed (Native_activity (Some Searching_web)) -> progressed "Codex is searching the web"
+            | Streamed (Native_activity None) -> progressed (awaiting_model ())
             | Streamed (Other item) -> Option.iter (fun action -> append t (Question_acted { question; action })) (Acted.of_codex item)
             | Began | Over | Streamed _ -> ())
       in
@@ -4101,10 +4109,13 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                    widget_checks := !widget_checks @ [ (check, description) ];
                                    progressed description;
                                    Lwt.finalize
-                                     (fun () -> Native_widget.called widgets ~name request)
+                                     (fun () ->
+                                       let+ preview, result = Native_widget.called widgets ~name request in
+                                       widget_preview := preview;
+                                       result)
                                      (fun () ->
                                        widget_checks := List.filter (fun (active, _) -> active != check) !widget_checks;
-                                       progressed "Waiting for the model";
+                                       progressed (awaiting_model ());
                                        Lwt.return_unit))
                                  call)
                         | None -> Option.map (Result.map (declare name)) (Session_tools.Declaration.called name arguments))

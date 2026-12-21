@@ -84,8 +84,8 @@ let codex_resume () =
 
 let codex_tools () =
   let wire = tape "codex-tools.jsonl" in
-  let tools = ref [] in
-  let heard = function Streaming.Event.Tool { name; _ } -> tools := name :: !tools | _ -> () in
+  let activity = ref [] in
+  let heard = function Streaming.Event.Native_activity state -> activity := state :: !activity | _ -> () in
   Lwt_main.run
     (Lwt.bind (Runtimes.Codex_server.opened wire) (function
       | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" report)
@@ -94,7 +94,7 @@ let codex_tools () =
             (function
               | Ok (turned : Runtimes.Codex_server.turned) ->
                   (Streaming.Reply.text turned.reply = "done" || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
-                  && (!tools = [ "mcp_tool_call" ] || Test.fail_report "the MCP call was not heard")
+                  && (!activity = [ None; Some (Calling_integration (Some "lane__run")) ] || Test.fail_report "the MCP call did not start and finish by name")
               | Error report -> Test.fail_reportf "the turn failed: %s" report)
             (Runtimes.Codex_server.turn server settings ~thread:(Fresh Kept) ~operation:(Prompt { text = "go"; images = [] }) ~heard ~control:ignore)))
 

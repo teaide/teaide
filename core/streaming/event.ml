@@ -1,11 +1,14 @@
 open Jsonkit.Primitives
 open Derived.Lenient
 
+type native_activity = Running_command | Calling_integration of string option | Searching_web
+
 type t =
   | Thinking of string
   | Text of string
   | Message of string
   | Tool of { name : string; input : Derived.Foreign.t }
+  | Native_activity of native_activity option
   | Usage of Llm.usage
   | Stopped of string
   | Refused of string

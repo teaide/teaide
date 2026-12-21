@@ -91,7 +91,14 @@ type item_kind =
   | Web_search [@name "webSearch"]
 [@@deriving of_json] [@@compact_variants]
 
-type item = { type_ : item_kind; [@key "type"] text : string option; [@option] review : string option [@option] } [@@deriving of_json]
+type item = {
+  type_ : item_kind; [@key "type"]
+  id : string option; [@option]
+  text : string option; [@option]
+  review : string option; [@option]
+  tool : string option; [@option]
+}
+[@@deriving of_json]
 
 (** The notifications of the app server a turn listens to; any other goes unheard. *)
 type heard =
@@ -280,6 +287,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
   in
   Hashtbl.replace t.loaded thread_id ();
   let native_turn = ref None and answer = ref Streaming.Reply.empty and messages = Hashtbl.create 4 and spent = ref Llm.unused in
+  let activity = ref [] in
   let finished, finish = Lwt.task () in
   let emit event =
     answer := Streaming.Reply.heard !answer event;
@@ -293,6 +301,9 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
         t.closing <- ignore;
         Lwt.wakeup_later finish outcome
     | Return _ | Fail _ -> ()
+  in
+  let busy () =
+    emit (Native_activity (Option.map snd (List.nth_opt !activity 0)))
   in
   let in_turn (notice : notice) =
     match !native_turn with Some turn -> notice.thread = Some thread_id && Option.value ~default:turn notice.turn_id = turn | None -> false
@@ -317,15 +328,25 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
               match item.type_ with
               | Agent_message -> Option.iter (fun text -> emit (Message text)) item.text
               | Exited_review_mode -> Option.iter (fun text -> emit (Message text)) item.review
-              | Command_execution -> emit (Other whole)
-              | Mcp_tool_call | Web_search -> ())
+              | Command_execution | Mcp_tool_call | Web_search ->
+                  Option.iter
+                    (fun id ->
+                      Option.iter
+                        (fun _ ->
+                          activity := List.remove_assoc id !activity;
+                          busy ())
+                        (List.assoc_opt id !activity))
+                    item.id;
+                  (match item.type_ with Command_execution -> emit (Other whole) | _ -> ()))
       | Item_started when in_turn notice ->
           itemed notice (fun _ item ->
-              let began name = emit (Tool { name; input = Foreign `Null }) in
+              let began work =
+                Option.iter (fun id -> activity := (id, work) :: List.remove_assoc id !activity; busy ()) item.id
+              in
               match item.type_ with
-              | Command_execution -> began "command_execution"
-              | Mcp_tool_call -> began "mcp_tool_call"
-              | Web_search -> began "web_search"
+              | Command_execution -> began Running_command
+              | Mcp_tool_call -> began (Calling_integration item.tool)
+              | Web_search -> began Searching_web
               | Agent_message | Exited_review_mode -> ())
       | Token_usage_updated when in_turn notice ->
           let last = Option.bind notice.usage (fun usage -> usage.last) in

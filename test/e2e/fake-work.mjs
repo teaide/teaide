@@ -92,8 +92,11 @@ const made = [
 
 const noted = (name) => process.env.FAKE_CALLS && appendFileSync(process.env.FAKE_CALLS, name + "\n");
 
-export const answered = async ({ system, asked, server, heard = () => {} }) => {
-  const call = (server, name, args) => (noted(name), heard(name), called(server, name, args));
+export const answered = async ({ system, asked, server, heard = (_tool, response) => response }) => {
+  const call = (server, name, args) => {
+    noted(name);
+    return heard(name, called(server, name, args));
+  };
   const widgetScenario = widgetScenarios.find((scenario) => asked.includes(scenario.words));
   if (widgetScenario && server) {
     let frame;
@@ -130,7 +133,8 @@ export const answered = async ({ system, asked, server, heard = () => {} }) => {
   }
   const rereading = asked.match(/read ([\w./-]+) (\d+) times/);
   if (system.includes("session__read") && rereading) {
-    const read = await (noted("session__read"), heard("session__read"), repeated(server, "session__read", { path: rereading[1] }, Number(rereading[2])));
+    noted("session__read");
+    const read = await heard("session__read", repeated(server, "session__read", { path: rereading[1] }, Number(rereading[2])));
     return read.failed ?? read.answered;
   }
   if (system.includes("session__write") && works.some((known) => asked.includes(known.words))) {
