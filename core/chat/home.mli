@@ -11,4 +11,8 @@ type error = Unreadable of { path : string; report : string } | Unwritable of { 
 
 val resolve : string -> string
 val identity : home:string -> (identity, [> `Home of error ]) result
+
+(** The id a folder's checkout has already; makes none. *)
+val checkout : home:string -> Ulid.t option
+
 val place : home:string -> string -> (Event.place, [> `Event of Event.refusal ]) result

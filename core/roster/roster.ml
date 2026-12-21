@@ -634,7 +634,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
               | Error fault -> refused { (refusal "question_failed") with thread = Some thread; turn = Some turn; fault = Some fault })
             answer)
   in
-  let set thread change = Lwt.map (answering (fun () -> told_thread (Conversation_id thread))) (Converse.set converse ~author:owner (Conversation_id thread) change) in
+  let set thread change = Lwt.map (answering (fun () -> told_thread (Conversation_id thread))) (Converse.set converse ~role:Owner ~author:owner (Conversation_id thread) change) in
   let changing change ({ thread } : of_thread) ~given:_ = set thread change in
   let timeline ({ id } : of_either) ~given:_ =
     let concerned = Hashtbl.create 8 in
@@ -738,7 +738,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
     Lwt.return (ok (list_to_json described_subject_to_json (List.map described Chat_api.Subject.kinds)))
   in
   let sampled ({ subject = One kind as subject } : sampling) ~given:_ =
-    let* rows = Converse.chat_rows converse in
+    let* rows = Converse.chat_rows converse ~viewer:owner in
     let sessions =
       List.filter_map
         (fun row -> Result.to_option (Result.map (fun (row : Protocol.chat_row) -> row.session) (Derived.Foreign.read Protocol.chat_row_of_json row)))
@@ -1021,7 +1021,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chats"
         ~about:
           "Every goal and Ask thread as one chat, newest first: its session, title, and where it stands (needs you with the decision it waits on, working with its current step, done, failed or idle), and its place: the project and the checkout its next turns run in, and how it was filed. A goal started from a thread is that thread's."
-        Reads Derived.nothing (fun () ~given:_ -> Lwt.map Result.ok (Converse.chat_rows converse));
+        Reads Derived.nothing (fun () ~given:_ -> Lwt.map Result.ok (Converse.chat_rows converse ~viewer:owner));
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"projects"
         ~about:
           "The projects of this machine a chat can be in, each with its checkouts: this one, General, and every project opened here; each checkout with its branch or commit and whether TeaIDE made it for a chat or it is the person's."
@@ -1029,7 +1029,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"window"
         ~about:
           "Every project's chats on this machine for one window, as [chats] lists them: this project's, the other projects' as their cores last listed them, each chat once, in the project it was last filed into."
-        Reads Derived.nothing (fun () ~given:_ -> Lwt.map Result.ok (Converse.window converse));
+        Reads Derived.nothing (fun () ~given:_ -> Lwt.map Result.ok (Converse.window converse ~viewer:owner));
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chat"
         ~about:
           "One chat's thread: where it stands and, in order, the person's words, the finished steps, the answers, the widgets made."

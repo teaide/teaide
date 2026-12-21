@@ -138,6 +138,47 @@ try {
     "each answer is kept by the core of its chat's project, not by the window's",
     journal(join(home, "launcher")).includes(generalAnswer) && journal(beta).includes(followAnswer) && !journal(alpha).includes(generalAnswer) && !journal(alpha).includes(followAnswer),
   );
+  const focusOn = (where, words) => where.waitForFunction((said) => document.activeElement?.matches(".ch-row") && document.activeElement.textContent.includes(said), words, { timeout: 5000 });
+  const remove = async (where, trash, question, shot) => {
+    await trash.focus();
+    await where.keyboard.press("Enter");
+    const strip = where.getByRole("group", { name: question, exact: true });
+    await strip.waitFor({ timeout: 10000 });
+    await where.locator("#ch-keep:focus").waitFor({ timeout: 5000 });
+    if (screenshots) await where.screenshot({ path: join(screenshots, shot + ".png") });
+    await where.keyboard.press("Escape");
+    await strip.waitFor({ state: "detached", timeout: 5000 });
+    await where.waitForFunction((name) => document.activeElement?.getAttribute("aria-label") === name, await trash.getAttribute("aria-label"), { timeout: 5000 });
+    await where.keyboard.press("Enter");
+    await strip.getByRole("button", { name: "Delete", exact: true }).click();
+  };
+  const rowsOf = (where, words) => where.locator(".ch-row[data-chat]").filter({ hasText: words });
+  invoke(["close", beta]);
+  await remove(phone, phone.locator("#ch-trash"), `Delete “${asked}”?`, "delete-open-390");
+  await phone.locator(".ch-listed").waitFor({ timeout: 5000 });
+  await focusOn(phone, "Old ghost chat");
+  check("on a phone an open chat of a project that is closed is deleted from its header, and the next chat takes the focus", true);
+  const kept = () => {
+    const places = join(home, "chats/places.jsonl");
+    return existsSync(places) ? readFileSync(places, "utf8").split("\n").filter((line) => line.includes('"deleted"')).length : 0;
+  };
+  for (let waited = 0; kept() < 1 && waited < 120; waited += 1) await phone.waitForTimeout(500);
+  await page.locator(".ch-list-back").click();
+  await rowsOf(page, asked).waitFor({ state: "detached", timeout: 20000 });
+  check("it leaves the other window's list too", kept() === 1);
+  await remove(page, page.getByRole("button", { name: "Delete " + general, exact: true }), `Delete “${general}”?`, "delete-ask-1440");
+  await rowsOf(page, general).waitFor({ state: "detached", timeout: 5000 });
+  await focusOn(page, "Old ghost chat");
+  check("a row of All chats is deleted in place, and the chat beside it takes the focus", true);
+  for (let waited = 0; kept() < 2 && waited < 40; waited += 1) await page.waitForTimeout(500);
+  invoke(["open", beta, "--json"]);
+  for (const where of [page, phone]) {
+    await where.reload();
+    await where.locator('[data-dock="view:threads"]:visible').first().click();
+    await rowsOf(where, "Old ghost chat").waitFor({ timeout: 20000 });
+    await where.waitForTimeout(3000);
+  }
+  check("deleted chats stay away after a reload and with their project open again", (await rowsOf(page, asked).count()) + (await rowsOf(page, general).count()) + (await rowsOf(phone, asked).count()) === 0);
   await page.getByRole("button", { name: "New chat in ghost", exact: true }).click();
   await say.fill("Hello there");
   await say.press("Enter");

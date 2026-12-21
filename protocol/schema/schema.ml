@@ -127,7 +127,8 @@ let protocol =
           fields =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "last_model" (Option String);
               field "place" (Option (Record "chat_location"));
-              field "filing" (Option (Variant "chat_filing")) ];
+              field "filing" (Option (Variant "chat_filing"));
+              field "origin" (Option (Variant "chat_origin")) ];
         };
         { name = "workspace_choice"; fields = [ field "path" String; field "label" String ] };
         { name = "checkout"; fields = [ field "path" String; field "head" (Variant "checkout_head"); field "kind" (Variant "checkout_kind"); field "owner" (Variant "checkout_owner") ] };
@@ -919,6 +920,10 @@ let protocol =
         };
         { name = "bar_reach"; cases = [ named "in_bar_only" "in_bar_only" []; named "above" "above_apps" [] ] };
         { name = "bar_standing"; cases = [ named "in_bar" "in_bar" []; named "out_of_bar" "out_of_bar" [] ] };
+        {
+          name = "chat_origin";
+          cases = [ named "yours" "your_chat" []; named "shared" "your_shared_chat" []; named "theirs" "their_chat" [ field "starter" String ] ];
+        };
         { name = "chat_history"; cases = [ named "fresh" "fresh_chat" []; named "spoken" "spoken_chat" [] ] };
         {
           name = "chat_filing";

@@ -446,7 +446,7 @@ let () =
                                   compare (a.person.id, placed a) (b.person.id, placed b))
                                 people))))))
               ~conversations:
-                { command = (fun person command -> Converse.command converse ~author:(author person) command); recorded = Converse.recorded converse }
+                { command = (fun person command -> Converse.command converse ~role:person.role ~author:(author person) command); recorded = Converse.recorded converse }
               {
                 owner =
                   Option.value
@@ -917,6 +917,11 @@ let () =
                         | Ok (upload, words) ->
                             begin_ (Protocol.New_in_project { folder = root_dir }) (match String.trim text with "" -> words | said -> said) (uploads @ [ upload ])))
                   (answering (Some by) None));
+              chat_delete =
+                (fun ~conversation ~reply ->
+                  Lwt.bind (Converse.deleted converse ~role:Owner ~author:owner conversation) (function
+                    | Ok () -> Lwt.return_unit
+                    | Error problem -> reply (Protocol.Problem { problem })));
               chat_edits =
                 (fun ~session ~choice ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.edits_chosen converse session choice));

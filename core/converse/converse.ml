@@ -406,66 +406,6 @@ let fork t ~author conversation ~turn =
                 (fun () -> Protocol.Conversation_id (Chat.Ulid.to_string id))
                 (Result.map_error unwritable (Chat.Store.record t.store (placed t ~author id @ events)))))
 
-let set t ~author conversation setting =
-  match found t conversation with
-  | Error problem -> Lwt.return_error problem
-  | Ok found -> (
-      let changed change = kept t found.id [ event t ~author found.id change ] in
-      match (setting : Protocol.conversation_setting) with
-      | Set_title { title } -> (
-          match String.trim title with
-          | "" -> Lwt.return_error Protocol.Title_empty
-          | title when String.length title > 200 -> Lwt.return_error (Protocol.Title_too_long { length = String.length title })
-          | title -> changed (Titled title))
-      | Set_pinned -> changed (Pin Pinned)
-      | Set_unpinned -> changed (Pin Unpinned)
-      | Set_archived -> changed (Shelf Archived)
-      | Set_restored -> changed (Shelf Active)
-      | Set_shared -> (
-          let shared = event t ~author found.id (Visibility Shared) in
-          let* secrets = secrets t in
-          let refused =
-            List.find_map
-              (fun event ->
-                match Chat.Redaction.published secrets event with
-                | Ok _ -> None
-                | Error (`Redaction (Chat.Redaction.Token_shaped shape)) -> Some shape
-                | Error (`Redaction Chat.Redaction.Secret_remains) -> Some "known_secret")
-              (List.filter (fun event -> Chat.Event.reach event = Published) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) found.id))
-          in
-          match refused with
-          | Some shape -> Lwt.return_error (Protocol.Secret_left { conversation; shape })
-          | None ->
-              let* () = Worktree.excluded ~project:t.home in
-              kept t found.id [ shared ])
-      | Set_private ->
-          Lwt.return
-            (Result.bind
-               (Result.map_error unwritable (Chat.Store.record t.store [ event t ~author found.id (Visibility Private) ]))
-               (fun () -> Result.map_error unwritable (Chat.Store.withdraw t.store found.id)))
-      | Set_deleted -> changed (if Chat.Author.key author = Chat.Author.key found.starter then Deleted else Hidden))
-
-let command t ~author (command : Protocol.command) =
-  match command with
-  | Conversation_ask { question; context } ->
-      Lwt.map
-        (Result.map (fun (posted : posted) ->
-             Lwt.async (fun () -> Lwt.map ignore posted.answer);
-             Some (Protocol.Conversation_started { conversation = posted.conversation; turn = posted.turn })))
-        (ask t ~author ~context question)
-  | Conversation_reply { conversation; text; context } ->
-      Lwt.map
-        (Result.map (fun (posted : posted) ->
-             Lwt.async (fun () -> Lwt.map ignore posted.answer);
-             None))
-        (reply t ~author ~context conversation text)
-  | Conversation_fork { conversation; turn } ->
-      Lwt.return (Result.map (fun conversation -> Some (Protocol.Conversation_started { conversation; turn })) (fork t ~author conversation ~turn))
-  | Conversation_set { conversation; setting } -> Lwt.map (Result.map (fun () -> None)) (set t ~author conversation setting)
-  | other ->
-      Lwt.return_error
-        (Protocol.Wrong_channel { kind = Protocol.command_kind other })
-
 let time millis =
   let t = Unix.gmtime (Duration.to_seconds (Duration.of_ms millis)) in
   Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
@@ -674,7 +614,7 @@ let grown t = Chat.Store.grown t.store (Chat.Store.version t.store)
 
 let chats t =
   Chats.of_events (Log.since t.log 0)
-    (List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live && c.shelf = Active) (Chat.Ledger.conversations (Chat.Store.ledger t.store)))
+    (Chat.Ledger.conversations (Chat.Store.ledger t.store))
 
 let answering t session ~answered =
   match Model.turn_selection ~project:t.project session with
@@ -682,17 +622,51 @@ let answering t session ~answered =
   | Some (`Project fallback) -> Some (Option.value ~default:(Model.chosen fallback) answered)
   | None -> (match answered with Some _ -> answered | None -> Result.to_option (Result.map Model.chosen (Model.read ~project:t.project)))
 
-let own_rows t =
+let folders t =
+  t.project
+  :: List.filter
+       (fun folder -> folder <> t.project)
+       (List.sort_uniq String.compare
+          (t.machine.general :: t.machine.registered ()
+          @ List.map (fun ((project : Protocol.chat_project), _) -> project.folder) (Projects.Listing.read ~home:t.machine.data)))
+
+(** Who started a conversation, to the person who looks at it. *)
+type starter = Viewer | Someone of string
+
+let starter t ~(role : Protocol.role) ~viewer (c : Chat.Conversation.t) =
+  let at checkout =
+    let key = Chat.Author.key viewer and here = String.length (Chat.Ulid.to_string t.identity.checkout) in
+    Chat.Ulid.to_string checkout ^ String.sub key here (String.length key - here)
+  in
+  let elsewhere = match role with Owner -> Seq.filter_map (fun folder -> Chat.Home.checkout ~home:folder) (List.to_seq (folders t)) | Guest -> Seq.empty in
+  Option.fold
+    ~none:(Someone (match c.starter with Person { name; _ } -> name | Assistant { model } -> model))
+    ~some:(fun _ -> Viewer)
+    (Seq.find (fun checkout -> at checkout = Chat.Author.key c.starter) (Seq.cons t.identity.checkout elsewhere))
+
+let own_rows t ~viewer =
   let+ project, place = placing t in
+  let origin : Protocol.session_ref -> Protocol.chat_origin = function
+    | Goal_session _ -> Your_chat
+    | Thread_session { conversation } ->
+        Result.fold
+          ~error:(fun _ -> Protocol.Your_chat)
+          ~ok:(fun (c : Chat.Conversation.t) : Protocol.chat_origin ->
+            match (starter t ~role:Owner ~viewer c, c.visibility) with
+            | Someone starter, (Private | Shared) -> Their_chat { starter }
+            | Viewer, Shared -> Your_shared_chat
+            | Viewer, Private -> Your_chat)
+          (found t conversation)
+  in
   ( project,
     List.map
       (fun (row : Protocol.chat_row) ->
         let where, filing, _ = place row.session in
-        { row with place = Some where; filing; last_model = answering t row.session ~answered:row.last_model })
-      (Chats.rows (chats t)) )
+        { row with place = Some where; filing; last_model = answering t row.session ~answered:row.last_model; origin = Some (origin row.session) })
+      (Projects.Window.present (Projects.Places.read ~home:t.machine.data) project (Chats.rows (chats t))) )
 
-let chat_rows t =
-  let+ project, own = own_rows t in
+let chat_rows t ~viewer =
+  let+ project, own = own_rows t ~viewer in
   let rows = List.filter (fun (row : Protocol.chat_row) -> match row.filing with Some (Filing_left _) -> false | Some _ | None -> true) own in
   Result.iter_error
     (fun (`Listing (Projects.Listing.Unwritable { path; report })) -> prerr_endline ("teaide: the chat list for other windows is not written, " ^ path ^ ": " ^ report))
@@ -704,7 +678,12 @@ let destination t conversation = Chats.destination (chats t) conversation
 let mark t session =
   answering t session ~answered:(Option.bind (List.find_opt (fun (row : Protocol.chat_row) -> row.session = session) (Chats.rows (chats t))) (fun row -> row.last_model))
 
-let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
+let standing t session =
+  match Projects.Places.presence (Projects.Places.read ~home:t.machine.data) (chat_of t session) with
+  | Present -> Chats.shown (chats t) session
+  | Gone -> None
+
+let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (standing t session)
 
 let thread_of t (session : Protocol.session_ref) =
   Option.to_result
@@ -712,7 +691,7 @@ let thread_of t (session : Protocol.session_ref) =
       (match session with
       | Goal_session { goal } -> Protocol.Goal_not_found { goal }
       | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
-    (Chats.shown (chats t) session)
+    (standing t session)
 
 let changed t (thread : Protocol.chat_thread) =
   let events = Log.since t.log 0 in
@@ -831,6 +810,87 @@ let noted t entries =
             (fun (`Places (Projects.Places.Unwritable { path; report })) -> refused (Places_unwritable { path; report }))
             (Projects.Places.append ~home:t.machine.data entry)))
     (Ok ()) entries
+
+let deleted t ~role ~author conversation =
+  match found t conversation with
+  | Error problem -> Lwt.return_error problem
+  | Ok found ->
+      let session = Protocol.Thread_session { conversation } in
+      let left author change =
+        Lwt.map
+          (fun kept -> Result.bind kept (fun () -> noted t [ Deleted { chat = chat_of t session } ]))
+          (kept t found.id [ event t ~author found.id change ])
+      in
+      (match starter t ~role ~viewer:author found with
+      | Viewer ->
+          List.iter
+            (function
+              | Chats.Goal goal -> ignore (Agents.stop_goal t.agents goal)
+              | Question question -> ignore (Agents.stop_question t.agents question))
+            (Chats.working (chats t) session);
+          Agents.close_room t.agents conversation;
+          left found.starter Deleted
+      | Someone _ -> left author Hidden)
+
+let set t ~role ~author conversation setting =
+  match found t conversation with
+  | Error problem -> Lwt.return_error problem
+  | Ok found -> (
+      let changed change = kept t found.id [ event t ~author found.id change ] in
+      match (setting : Protocol.conversation_setting) with
+      | Set_title { title } -> (
+          match String.trim title with
+          | "" -> Lwt.return_error Protocol.Title_empty
+          | title when String.length title > 200 -> Lwt.return_error (Protocol.Title_too_long { length = String.length title })
+          | title -> changed (Titled title))
+      | Set_pinned -> changed (Pin Pinned)
+      | Set_unpinned -> changed (Pin Unpinned)
+      | Set_archived -> changed (Shelf Archived)
+      | Set_restored -> changed (Shelf Active)
+      | Set_shared -> (
+          let shared = event t ~author found.id (Visibility Shared) in
+          let* secrets = secrets t in
+          let refused =
+            List.find_map
+              (fun event ->
+                match Chat.Redaction.published secrets event with
+                | Ok _ -> None
+                | Error (`Redaction (Chat.Redaction.Token_shaped shape)) -> Some shape
+                | Error (`Redaction Chat.Redaction.Secret_remains) -> Some "known_secret")
+              (List.filter (fun event -> Chat.Event.reach event = Published) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) found.id))
+          in
+          match refused with
+          | Some shape -> Lwt.return_error (Protocol.Secret_left { conversation; shape })
+          | None ->
+              let* () = Worktree.excluded ~project:t.home in
+              kept t found.id [ shared ])
+      | Set_private ->
+          Lwt.return
+            (Result.bind
+               (Result.map_error unwritable (Chat.Store.record t.store [ event t ~author found.id (Visibility Private) ]))
+               (fun () -> Result.map_error unwritable (Chat.Store.withdraw t.store found.id)))
+      | Set_deleted -> deleted t ~role ~author conversation)
+
+let command t ~role ~author (command : Protocol.command) =
+  match command with
+  | Conversation_ask { question; context } ->
+      Lwt.map
+        (Result.map (fun (posted : posted) ->
+             Lwt.async (fun () -> Lwt.map ignore posted.answer);
+             Some (Protocol.Conversation_started { conversation = posted.conversation; turn = posted.turn })))
+        (ask t ~author ~context question)
+  | Conversation_reply { conversation; text; context } ->
+      Lwt.map
+        (Result.map (fun (posted : posted) ->
+             Lwt.async (fun () -> Lwt.map ignore posted.answer);
+             None))
+        (reply t ~author ~context conversation text)
+  | Conversation_fork { conversation; turn } ->
+      Lwt.return (Result.map (fun conversation -> Some (Protocol.Conversation_started { conversation; turn })) (fork t ~author conversation ~turn))
+  | Conversation_set { conversation; setting } -> Lwt.map (Result.map (fun () -> None)) (set t ~role ~author conversation setting)
+  | other ->
+      Lwt.return_error
+        (Protocol.Wrong_channel { kind = Protocol.command_kind other })
 
 let adopting t folder =
   Result.iter_error (fun report -> prerr_endline ("teaide: " ^ folder ^ " has no model of its own and did not take this one's: " ^ report)) (Model.adopted ~from:t.project ~into:folder)
@@ -1293,8 +1353,8 @@ let branched t ({ thread; worktree = { base; name } } : Agents.branching) =
         (Result.map_error plainly)
         (worktree_made t session ~base branch)
 
-let window t =
-  let+ this, own = own_rows t in
+let window t ~viewer =
+  let+ this, own = own_rows t ~viewer in
   let listed = Projects.Listing.read ~home:t.machine.data in
   let chats = Projects.Window.merged ~this ~own listed ~known:(this :: List.map fst listed) (Projects.Places.read ~home:t.machine.data) in
   (Wire.chats_to_json { chats } :> Yojson.Safe.t)
@@ -1313,14 +1373,6 @@ let reach t key =
           match List.find_opt (fun (project : Protocol.chat_project) -> project.key = key) known with
           | None -> Lwt.return_error (Protocol.Project_unopened { project = key; cause = Project_unknown; report = "TeaIDE knows no project " ^ key ^ " on this machine." })
           | Some project -> resolve (started_core t ~name:project.name project.folder)
-
-let folders t =
-  t.project
-  :: List.filter
-       (fun folder -> folder <> t.project)
-       (List.sort_uniq String.compare
-          (t.machine.general :: t.machine.registered ()
-          @ List.map (fun ((project : Protocol.chat_project), _) -> project.folder) (Projects.Listing.read ~home:t.machine.data)))
 
 let projects t =
   let+ described = known t in
@@ -1373,7 +1425,7 @@ let watch t ~owner ~arrived =
   in
   let rec listed () =
     let seen = Log.last t.log in
-    let* _ = chat_rows t in
+    let* _ = chat_rows t ~viewer:owner in
     let* () = Lwt.pick [ Lwt.map ignore (Log.after t.log seen); grown t ] in
     let* () = Duration.sleep (Duration.of_seconds 1.) in
     listed ()

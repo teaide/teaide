@@ -420,18 +420,19 @@ homeEditsDecoder =
         (Decode.field "added" (Decode.list startTileDecoder))
 
 type alias ChatRow =
-    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String, place : Maybe ChatLocation, filing : Maybe ChatFiling }
+    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String, place : Maybe ChatLocation, filing : Maybe ChatFiling, origin : Maybe ChatOrigin }
 
 chatRowDecoder : Decode.Decoder ChatRow
 chatRowDecoder =
-    Decode.map6
-        (\session title state lastModel place filing ->  { session = session, title = title, state = state, lastModel = lastModel, place = place, filing = filing })
+    Decode.map7
+        (\session title state lastModel place filing origin ->  { session = session, title = title, state = state, lastModel = lastModel, place = place, filing = filing, origin = origin })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "title" Decode.string)
         (Decode.field "state" chatStateDecoder)
         (Decode.oneOf [ Decode.field "last_model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "origin" (Decode.nullable chatOriginDecoder), Decode.succeed Nothing ])
 
 type alias WorkspaceChoice =
     { path : String, label : String }
@@ -3913,6 +3914,34 @@ barStandingDecoder =
 
                     _ ->
                         Decode.fail ("unknown bar_standing " ++ constructor)
+            )
+
+type ChatOrigin
+    = YourChat
+    | YourSharedChat
+    | TheirChat { starter : String }
+
+chatOriginDecoder : Decode.Decoder ChatOrigin
+chatOriginDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "yours" ->
+                        Decode.succeed YourChat
+
+                    "shared" ->
+                        Decode.succeed YourSharedChat
+
+                    "theirs" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\starter -> TheirChat { starter = starter })
+                                (Decode.field "starter" Decode.string)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown chat_origin " ++ constructor)
             )
 
 type ChatHistory

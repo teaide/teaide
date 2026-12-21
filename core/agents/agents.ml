@@ -106,6 +106,9 @@ type chats =
 (** A goal's ask to run its agents' commands: open, with the commands it names and the answer to come, or put off. *)
 type held = Open_ask of { ask : Protocol.decision_id; commands : string list ref; answer : Protocol.run_reply Lwt.t } | Held_off
 
+(** A room as its lane turns see it: the jobs of those running, or closed with its chat. *)
+type room = Open_room of Job.t list | Closed_room
+
 type t = {
   log : Log.t;
   session : Protocol.session_id;
@@ -129,6 +132,7 @@ type t = {
   question_controls : (Protocol.conversation_id, Protocol.question_id * (string -> (unit, string) result Lwt.t)) Hashtbl.t;
   question_jobs : (Protocol.question_id, Job.t) Hashtbl.t;
   question_widgets : (Protocol.question_id, Native_widget.t) Hashtbl.t;
+  rooms : (Protocol.conversation_id, room) Hashtbl.t;
   live : Runtimes.Live.t;  (** Each live chat's runtime process, kept between its turns. *)
   performers : (Protocol.conversation_id, Integration.Mcp_host.perform ref) Hashtbl.t;
       (** What answers a live chat's MCP calls: its running turn's handler, or a refusal between turns. *)
@@ -250,7 +254,7 @@ let create ?widget_host log ~session ~project ~toolchain ~hub ~skills ~studio ~c
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; question_widgets = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; question_widgets = Hashtbl.create 4; rooms = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -3788,6 +3792,12 @@ let stop_question t question =
       Ok ()
   | None -> Error (Protocol.Question_not_running { question })
 
+let close_room t conversation =
+  (match Hashtbl.find_opt t.rooms conversation with
+  | Some (Open_room jobs) -> List.iter (fun job -> Job.kill job "Stopped by the person.") jobs
+  | Some Closed_room | None -> ());
+  Hashtbl.replace t.rooms conversation Closed_room
+
 let keep_preview t ~question revision =
   Option.fold ~none:(Lwt.return_error (Protocol.Question_not_running { question }))
     ~some:(fun widgets -> Native_widget.keep widgets revision)
@@ -4708,6 +4718,18 @@ let lane t (lane : lane) =
   in
   let workspace = Os.workspace os in
   let job = Servers.Core.child t.core ~name:("lane " ^ Filename.basename lane.folder) ~journal:Job.Journal.unkept os (Servers.Meter.quota ~tokens:settings.budget) in
+  let within =
+    match lane.asker with
+    | Asked_by_room { conversation; _ } -> Some conversation
+    | Asked_by_agent _ | Asked_by_question _ -> None
+  in
+  Option.iter
+    (fun conversation ->
+      match Hashtbl.find_opt t.rooms conversation with
+      | Some Closed_room -> Job.kill job "The chat was deleted."
+      | Some (Open_room jobs) -> Hashtbl.replace t.rooms conversation (Open_room (job :: jobs))
+      | None -> Hashtbl.replace t.rooms conversation (Open_room [ job ]))
+    within;
   let shown = ref None in
   let on (event : Session.event) =
     Option.iter
@@ -5027,4 +5049,10 @@ let lane t (lane : lane) =
         report.ending)
     (fun () ->
       Job.kill job "The lane turn ended.";
+      Option.iter
+        (fun conversation ->
+          match Hashtbl.find_opt t.rooms conversation with
+          | Some (Open_room jobs) -> Hashtbl.replace t.rooms conversation (Open_room (List.filter (( != ) job) jobs))
+          | Some Closed_room | None -> ())
+        within;
       Lwt.return_unit)

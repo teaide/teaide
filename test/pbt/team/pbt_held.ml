@@ -267,7 +267,7 @@ let narrowed =
       let key = "goal:g1" in
       let model, _ = oracle key acts in
       let held = Team.Sight.seen (room key) (events acts) in
-      let row goal : Protocol.chat_row = { session = Goal_session { goal = Goal_id goal }; title = goal; state = Chat_idle; last_model = None; place = None; filing = None } in
+      let row goal : Protocol.chat_row = { session = Goal_session { goal = Goal_id goal }; title = goal; state = Chat_idle; last_model = None; place = None; filing = None; origin = None } in
       let window = `Assoc [ ("chats", `List (List.map (fun goal -> (Protocol.chat_row_to_json (row goal) :> Yojson.Safe.t)) goals)) ] in
       let source = "mcp:agents/window?{}" in
       let tree : Protocol.chat_tree =

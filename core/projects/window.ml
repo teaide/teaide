@@ -6,10 +6,15 @@ type standing = Here | Gone of string  (** It left for the project with this key
 (** A chat across projects: a thread is one wherever it is, a goal is its project's. *)
 type identity = Thread of Protocol.conversation_id | Goal of string * Protocol.goal_id
 
+let present places (project : Protocol.chat_project) rows =
+  List.filter
+    (fun (row : Protocol.chat_row) -> match Places.presence places { project = project.key; session = row.session } with Present -> true | Gone -> false)
+    rows
+
 let merged ~(this : Protocol.chat_project) ~own listed ~known places =
   let candidates =
     List.concat_map
-      (fun ((project : Protocol.chat_project), rows) -> List.map (fun (row : Protocol.chat_row) -> (project, row)) rows)
+      (fun ((project : Protocol.chat_project), rows) -> List.map (fun row -> (project, row)) (present places project rows))
       ((this, own) :: List.filter (fun ((project : Protocol.chat_project), _) -> project.key <> this.key) listed)
   in
   let identity ((project : Protocol.chat_project), (row : Protocol.chat_row)) =

@@ -1433,6 +1433,15 @@ update msg model =
                 Chats.Back ->
                     ( { model | chats = Chats.back model.chats }, Cmd.none )
 
+                Chats.RemovalAsked key ->
+                    ( { model | chats = Chats.removalAsked (Just key) model.chats }, focus Ui.Chat.keepId )
+
+                Chats.RemovalKept trash ->
+                    ( { model | chats = Chats.removalAsked Nothing model.chats }, focus trash )
+
+                Chats.Removed gone ->
+                    Tuple.mapBoth (\chats -> { model | chats = chats }) (\command -> Cmd.batch [ send command, focus gone.focus ]) (Chats.removed gone model.chats)
+
                 Chats.Started ->
                     let
                         chats =
@@ -2172,7 +2181,7 @@ update msg model =
                                         _ ->
                                             model.pins
                             in
-                            Tuple.mapFirst (\next -> { next | code = code, pins = pins }) <|
+                            Tuple.mapFirst (\next -> { next | code = code, pins = pins, chats = Chats.stayed next.chats }) <|
                             case model.overlay of
                                 Viewing portal ->
                                     case portal.file of

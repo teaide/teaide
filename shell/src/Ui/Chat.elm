@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Listing(..), Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, inkOf, list, reminder, thread, tone, unopened, view)
+module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Listing(..), Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Removal, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, headTrashId, inkOf, keepId, list, newId, order, reminder, rowId, trashId, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -174,7 +174,13 @@ type Mark
 {-| A chat in the list: its key, its title, where it runs, how it stands, its model's mark, the others looking at it now, and what picking it does.
 -}
 type alias Row msg =
-    { key : String, title : String, place : Place, standing : Standing, mark : Mark, viewers : List Ui.Os.Person, onPick : msg }
+    { key : String, title : String, place : Place, standing : Standing, mark : Mark, viewers : List Ui.Os.Person, removal : Maybe (Removal msg), onPick : msg }
+
+
+{-| Taking a chat off the list: its trash button's name, what pressing it does, and, once pressed, the question in place with what Cancel and the verb do (told the row the list shows next).
+-}
+type alias Removal msg =
+    { label : String, onAsk : msg, asked : Maybe { question : String, detail : String, verb : String, onKeep : msg, onGo : Maybe String -> msg } }
 
 
 {-| A button of a card: its words and what pressing it does.
@@ -464,22 +470,155 @@ picture kind attached =
         []
 
 
+rowId : String -> String
+rowId key =
+    "ch-row-" ++ key
+
+
+trashId : String -> String
+trashId key =
+    "ch-trash-" ++ key
+
+
+headTrashId : String
+headTrashId =
+    "ch-trash"
+
+
+keepId : String
+keepId =
+    "ch-keep"
+
+
+newId : String
+newId =
+    "ch-new"
+
+
+trash : String -> Removal msg -> Html msg
+trash name removal =
+    Html.button [ class "ch-trash", id name, attribute "type" "button", attribute "aria-label" removal.label, Html.Events.onClick removal.onAsk ] [ Ui.Os.glyph "trash-can" ]
+
+
+confirm : Maybe String -> { question : String, detail : String, verb : String, onKeep : msg, onGo : Maybe String -> msg } -> Html msg
+confirm next asked =
+    Html.div
+        [ class "ch-confirm"
+        , attribute "role" "group"
+        , attribute "aria-label" asked.question
+        , Html.Events.custom "keydown"
+            (Json.Decode.andThen
+                (\key ->
+                    case key of
+                        "Escape" ->
+                            Json.Decode.succeed { message = asked.onKeep, stopPropagation = True, preventDefault = True }
+
+                        _ ->
+                            Json.Decode.fail key
+                )
+                (Json.Decode.field "key" Json.Decode.string)
+            )
+        ]
+        [ Html.span [ class "ch-confirm-text" ] [ Html.strong [] [ Html.text asked.question ], Html.small [] [ Html.text asked.detail ] ]
+        , Html.span [ class "ch-confirm-acts" ]
+            [ Html.button [ class "hs-press hs-press-medium", id keepId, attribute "type" "button", Html.Events.onClick asked.onKeep ] [ Html.text "Cancel" ]
+            , Html.button [ class "hs-press hs-press-medium hs-press-destroying", attribute "type" "button", Html.Events.onClick (asked.onGo next) ] [ Html.text asked.verb ]
+            ]
+        ]
+
+
+grouped : Folder msg -> List ( Checkout, List (Row msg) )
+grouped found =
+    let
+        checkoutOf row =
+            case row.place of
+                Placed workspace ->
+                    workspace.checkout
+
+                Unfiled ->
+                    found.workspace.checkout
+
+                Away ->
+                    found.workspace.checkout
+
+        seen =
+            List.foldl
+                (\row kept ->
+                    if List.member (checkoutKey (checkoutOf row)) (List.map checkoutKey kept) then
+                        kept
+
+                    else
+                        kept ++ [ checkoutOf row ]
+                )
+                []
+                found.rows
+
+        checkouts =
+            if List.member (checkoutKey found.workspace.checkout) (List.map checkoutKey seen) then
+                seen
+
+            else
+                seen ++ [ found.workspace.checkout ]
+    in
+    List.map (\checkout -> ( checkout, List.filter (\row -> checkoutKey (checkoutOf row) == checkoutKey checkout) found.rows )) checkouts
+
+
+checkoutKey : Checkout -> String
+checkoutKey checkout =
+    case checkout of
+        MainFolder _ ->
+            "main"
+
+        Worktree worktree ->
+            "worktree " ++ worktree.name
+
+        Scratch ->
+            "scratch"
+
+
+laid : List (Folder msg) -> List (Folder msg)
+laid folders =
+    let
+        ( scratch, projects ) =
+            List.partition (\found -> checkoutKey found.workspace.checkout == "scratch") folders
+    in
+    projects ++ scratch
+
+
+order : List (Folder msg) -> String -> Maybe String
+order folders key =
+    let
+        beside_ rows =
+            case rows of
+                one :: other :: rest ->
+                    if one == key then
+                        Just other
+
+                    else if other == key then
+                        Just (Maybe.withDefault one (List.head rest))
+
+                    else
+                        beside_ (other :: rest)
+
+                _ ->
+                    Nothing
+    in
+    beside_ (List.map .key (List.concatMap Tuple.second (List.concatMap grouped (laid folders))))
+
+
 list : { picked : Maybe String, folders : List (Folder msg), onNew : Maybe msg, listing : Listing msg } -> Html msg
 list shown =
     let
-        keyOf checkout =
-            case checkout of
-                MainFolder _ ->
-                    "main"
-
-                Worktree worktree ->
-                    "worktree " ++ worktree.name
-
-                Scratch ->
-                    "scratch"
-
         chat found row =
             let
+                removal =
+                    case shown.listing of
+                        Directory ->
+                            row.removal
+
+                        Sidebar _ ->
+                            Nothing
+
                 mark =
                     case row.mark of
                         Brand brand ->
@@ -539,9 +678,11 @@ list shown =
                         [ class "ch-row" ]
             in
             Html.li []
-                [ Html.button
+              (Maybe.withDefault
+                (Html.button
                     (picked
                         ++ [ attribute "type" "button"
+                           , id (rowId row.key)
                            , attribute "data-chat" row.key
                            , attribute "data-standing" standing
                            , Html.Events.onClick row.onPick
@@ -562,41 +703,14 @@ list shown =
                            )
                         ++ [ Ui.Os.glyph "chevron--right" ]
                     )
-                ]
+                    :: Maybe.withDefault [] (Maybe.map (\each -> [ trash (trashId row.key) each ]) removal)
+                )
+                (Maybe.map (\asked -> [ confirm (order shown.folders row.key) asked ]) (Maybe.andThen .asked removal))
+              )
 
         groups found =
             let
-                checkoutOf row =
-                    case row.place of
-                        Placed workspace ->
-                            workspace.checkout
-
-                        Unfiled ->
-                            found.workspace.checkout
-
-                        Away ->
-                            found.workspace.checkout
-
-                seen =
-                    List.foldl
-                        (\row kept ->
-                            if List.member (keyOf (checkoutOf row)) (List.map keyOf kept) then
-                                kept
-
-                            else
-                                kept ++ [ checkoutOf row ]
-                        )
-                        []
-                        found.rows
-
-                checkouts =
-                    if List.member (keyOf found.workspace.checkout) (List.map keyOf seen) then
-                        seen
-
-                    else
-                        seen ++ [ found.workspace.checkout ]
-
-                group checkout =
+                group ( checkout, rows ) =
                     let
                         ( glyph, name, branch ) =
                             case checkout of
@@ -608,16 +722,13 @@ list shown =
 
                                 Scratch ->
                                     ( "chat", "Without a workspace", Nothing )
-
-                        rows =
-                            List.filter (\row -> keyOf (checkoutOf row) == keyOf checkout) found.rows
                     in
                     Html.section [ class "ch-group", attribute "data-project" found.workspace.project, attribute "data-workspace-tone" (tone found.workspace) ]
                         (Html.div [ class "ch-group-head" ]
                             ([ Ui.Os.glyph glyph
                              , Html.h2 [] (Html.strong [] [ Html.text name ] :: Maybe.withDefault [] (Maybe.map (\each -> [ Html.span [ class "ch-checkout" ] [ Html.text each ] ]) branch))
                              ]
-                                ++ (if keyOf checkout == keyOf found.workspace.checkout then
+                                ++ (if checkoutKey checkout == checkoutKey found.workspace.checkout then
                                         Maybe.withDefault []
                                             (Maybe.map
                                                 (\onNew ->
@@ -647,10 +758,7 @@ list shown =
                                )
                         )
             in
-            List.map group checkouts
-
-        ( scratch, projects ) =
-            List.partition (\found -> keyOf found.workspace.checkout == "scratch") shown.folders
+            List.map group (grouped found)
     in
     Html.nav [ class "ch-list", attribute "aria-label" "All chats" ]
         (Html.header [ class "ch-list-head" ]
@@ -665,14 +773,14 @@ list shown =
                 :: Maybe.withDefault []
                     (Maybe.map
                         (\onNew ->
-                            [ Html.button [ class "ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick onNew ]
+                            [ Html.button [ class "ch-new", id newId, attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick onNew ]
                                 [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "+" ], Html.text " New chat" ]
                             ]
                         )
                         shown.onNew
                     )
             )
-            :: List.concatMap groups (projects ++ scratch)
+            :: List.concatMap groups (laid shown.folders)
         )
 
 
@@ -710,7 +818,7 @@ cover shown =
         ]
 
 
-thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, adder : Maybe (Ui.Os.Adder msg), onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, adder : Maybe (Ui.Os.Adder msg), onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, removal : Maybe { removal : Removal msg, next : Maybe String }, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         adding =
@@ -1671,6 +1779,7 @@ thread shown =
                             ]
                    )
                 ++ Maybe.withDefault [] (Maybe.map (\share -> [ Html.button [ class "ch-share", attribute "type" "button", attribute "aria-label" "Share", attribute "data-share" "", Html.Events.onClick share ] [ Ui.Os.glyph "share" ] ]) shown.share)
+                ++ Maybe.withDefault [] (Maybe.map (\each -> [ trash headTrashId each.removal ]) shown.removal)
                 ++ Maybe.withDefault []
                     (Maybe.map
                         (\onToggle ->
@@ -1704,6 +1813,7 @@ thread shown =
                 )
              ]
             )
+        , Maybe.withDefault (Html.text "") (Maybe.andThen (\each -> Maybe.map (confirm each.next) each.removal.asked) shown.removal)
         , case ( together, shown.room ) of
             ( _, Just room ) ->
                 Html.p [ class "ch-presence", attribute "data-presence" "" ]
