@@ -7,6 +7,7 @@
 - A build that needs the network or writes outside the project asks you once, then runs on the agent's latest edits, whatever the language.
 - A command you allowed may run as long as it needs: TeaIDE no longer stops waiting after 30 seconds, and a command has ten minutes unless the agent asks for more.
 - Work asked for in a separate worktree is done there in the same turn, and the commands you allow run there too; before, the agent stopped once the worktree was made.
+- A computer taken off the account signs itself out and says Sign in; before, Share went on making invite links that nobody could open.
 - A project is one section of the chat list, with its worktrees' chats inside.
 - A chat stopped by a model's usage limit goes on by itself once you pick another model for it.
 - A chat that moved into a project follows that project's model when you change it.

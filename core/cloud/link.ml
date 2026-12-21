@@ -22,12 +22,14 @@ type t = {
   room : unit Lwt_condition.t;
   inboxes : (string, inbox) Hashtbl.t;
   mutable running : running;
+  gone : unit Lwt.t * unit Lwt.u;  (** Told once the cloud no longer has this device on the account. *)
   mutable listeners : Lwt_unix.file_descr list;  (** The direct candidates' sockets, closed when it stops. *)
   mutable served : unit -> unit Lwt.t;  (** Says this core again, with its doors as they are now. *)
 }
 
 let peers t = t.peers
 let presence t = fst t.heard
+let revoked t = fst t.gone
 
 let rec up t message =
   match Option.map (fun _ -> Outbox.push t.outbox message) t.socket with
@@ -96,6 +98,7 @@ let start credentials role ~say =
       room = Lwt_condition.create ();
       inboxes = Hashtbl.create 8;
       running = Running;
+      gone = Lwt.wait ();
       listeners = [];
       served = (fun () -> Lwt.return_unit);
     }
@@ -209,7 +212,8 @@ let start credentials role ~say =
     let* session = Client.session credentials in
     match session with
     | Error (`Client (Client.Refused (Device_revoked | Device_unknown))) ->
-        say "cloud: this device is no longer on the account; sign in again with teaide cloud login";
+        say "cloud: this device is no longer on the account; sign in again";
+        Lwt.wakeup_later (snd t.gone) ();
         Lwt.return_unit
     | Error (`Client failure) ->
         say ("cloud: no session: " ^ Yojson.Safe.to_string (Client.json_of_error failure));

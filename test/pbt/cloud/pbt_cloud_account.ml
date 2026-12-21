@@ -141,4 +141,53 @@ let () =
                  | Unconfigured -> true
                  | Signed_out _ | Signed_in _ -> false)
               && List.length (ids phone) = 1));
+      Test.make ~name:"taken off the account from another device, while it serves its core or before it starts, this computer signs itself out and names no Mac for an invite"
+        ~count:(Pbt.count 4) ~print:(function `Serving -> "serving" | `Started_later -> "started later")
+        Gen.(oneof_list [ `Serving; `Started_later ])
+        (fun order ->
+          served (fun origin ->
+              let open Lwt.Syntax in
+              let mac = account origin "Mac" and phone = account origin "iPhone" in
+              let serve () =
+                Cloud.Account.serve mac ~core:origin
+                  ~phones:
+                    (Host
+                       {
+                         asked = (fun ~name:_ -> Error Name);
+                         codes = (fun () -> []);
+                         missed = (fun () -> Code);
+                         pair = (fun ~code:_ ~name:_ ~peer:_ -> Error Code);
+                         proven = (fun _ -> None);
+                         serve = (fun () _ -> Lwt.return_unit);
+                         invited = (fun _ -> None);
+                         version = "test";
+                         origin = "https://app.test";
+                       })
+                  ~doors:(fun () -> [])
+                  ~say:ignore
+              in
+              let named_mac () = Option.map (fun (device : Cloud_wire.Device.t) -> Cloud_wire.Device.Id.to_string device.id) (Cloud.Account.here mac) in
+              let* _ = Cloud.Account.sign_in mac (named "Gleb") in
+              let* _ = Cloud.Account.sign_in phone (named "Gleb") in
+              let own = List.hd (ids mac) in
+              let* before =
+                match order with
+                | `Serving ->
+                    serve ();
+                    let+ () = Lwt_unix.sleep 0.3 in
+                    named_mac () = Some own
+                | `Started_later -> Lwt.return true
+              in
+              let* revoked = Cloud.Account.revoke phone own in
+              (match order with `Serving -> () | `Started_later -> serve ());
+              let rec out tries =
+                match (Cloud.Account.standing mac, tries) with
+                | Signed_out _, _ -> Lwt.return true
+                | (Signed_in _ | Unconfigured), 0 -> Lwt.return false
+                | (Signed_in _ | Unconfigured), _ ->
+                    let* () = Lwt_unix.sleep 0.05 in
+                    out (tries - 1)
+              in
+              let+ out = out 100 in
+              before && Result.is_ok revoked && out && named_mac () = None && ids mac = []));
     ]

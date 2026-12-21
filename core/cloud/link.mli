@@ -19,6 +19,10 @@ val stop : t -> unit Lwt.t
 
 (** Says this core again, with its doors as they are now: after an invite is made or revoked. *)
 val announce : t -> unit Lwt.t
+
+(** Resolves once the cloud says this device is no longer on the account. *)
+val revoked : t -> unit Lwt.t
+
 val peers : t -> Cloud_wire.Peer.t list
 val presence : t -> Cloud_wire.Peer.t list Lwt.t
 val stream : t -> Cloud_wire.Device.Id.t -> (Tunnel.carrier, [> `Link of error ]) result

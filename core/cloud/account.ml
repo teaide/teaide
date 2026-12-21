@@ -40,18 +40,32 @@ let kept t listed =
   t.listed <- listed;
   match same with true -> () | false -> t.changed ()
 
-let linked t =
-  match (t.serving, standing t) with
-  | Served { core; phones; doors; say; link = None }, Signed_in credentials ->
-      t.serving <- Served { core; phones; doors; say; link = Some (Link.start credentials (Serving { core; phones; doors }) ~say) }
-  | Served { link = Some _; _ }, _ | Served _, (Unconfigured | Signed_out _) | Unserved, _ -> ()
-
 let unlinked t =
   match t.serving with
   | Served { core; phones; doors; say; link = Some link } ->
       t.serving <- Served { core; phones; doors; say; link = None };
       Lwt.map (fun () -> say "cloud: unlinked") (Link.stop link)
   | Served { link = None; _ } | Unserved -> Lwt.return_unit
+
+let forgotten t =
+  let forgotten = Credentials.forget ~config:t.config in
+  t.listed <- [];
+  t.changed ();
+  forgotten
+
+let linked t =
+  match (t.serving, standing t) with
+  | Served { core; phones; doors; say; link = None }, Signed_in credentials ->
+      let link = Link.start credentials (Serving { core; phones; doors }) ~say in
+      t.serving <- Served { core; phones; doors; say; link = Some link };
+      Lwt.async (fun () ->
+          let* () = Link.revoked link in
+          match standing t with
+          | Signed_in { device; _ } when Cloud_wire.Device.Id.equal device.id credentials.device.id ->
+              let+ () = unlinked t in
+              Result.iter_error (fun (`Credentials failure) -> say ("cloud: " ^ Yojson.Safe.to_string (Credentials.json_of_error failure))) (forgotten t)
+          | Signed_in _ | Unconfigured | Signed_out _ -> Lwt.return_unit)
+  | Served { link = Some _; _ }, _ | Served _, (Unconfigured | Signed_out _) | Unserved, _ -> ()
 
 let serve t ~core ~phones ~doors ~say =
   t.serving <- Served { core; phones; doors; say; link = None };
@@ -157,10 +171,7 @@ let sign_out t =
   | Signed_in credentials ->
       let* () = unlinked t in
       let* _ = Client.revoke credentials.server credentials.session credentials.device.id in
-      let forgotten = Credentials.forget ~config:t.config in
-      t.listed <- [];
-      t.changed ();
-      Lwt.return forgotten
+      Lwt.return (forgotten t)
 
 let revoke t device =
   match (standing t, Cloud_wire.Device.Id.of_string device) with
