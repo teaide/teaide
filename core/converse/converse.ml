@@ -847,7 +847,7 @@ let started_core t ~name folder =
   let classified error =
     let detail = match error with `Client (Integration.Client.Tool_failed { error; _ }) -> Some error | _ -> None in
     let fault = Option.bind detail Node.Fault.read in
-    let report = Option.value (Option.bind fault (fun (fault : Node.Fault.t) -> fault.report)) ~default:(Yojson.Basic.pretty_to_string (Integration.Hub.error_to_json error)) in
+    let report = Option.value (Option.bind fault (fun (fault : Node.Fault.t) -> fault.report)) ~default:(Integration.Hub.said error) in
     match Option.bind fault (fun (fault : Node.Fault.t) -> Derived.Word.read Node.Fault.Code.of_json fault.code) with
     | Some Core_late -> unopened Protocol.Core_late report
     | Some Core_failed -> unopened Protocol.Core_stopped report

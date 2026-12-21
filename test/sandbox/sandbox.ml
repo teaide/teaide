@@ -171,7 +171,7 @@ let () =
         match Toolchain.adopt project with
         | Toolchain.Adopted found -> found
         | Toolchain.Fallen_back { inherited; error } ->
-            prerr_endline ("teaide: the project's toolchain is not used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error));
+            prerr_endline ("teaide: the project's toolchain is not used: " ^ Toolchain.said error);
             inherited
       in
       let kernel = Commands.create log (Workspace.at project) ~toolchain ~session in
@@ -307,12 +307,12 @@ let () =
                 secret =
                   (fun ~integration ~variable value ->
                     Lwt.map
-                      (Result.map_error (fun error -> Protocol.Secret_refused { integration; variable; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) }))
+                      (Result.map_error (fun error -> Protocol.Secret_refused { integration; variable; report = Integration.Hub.said error }))
                       (Integration.Hub.keep_secret hub ~integration ~variable value));
                 use =
                   (fun ~integration side ->
                     Lwt.map
-                      (Result.map_error (fun error -> Protocol.Integration_unchanged { integration; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) }))
+                      (Result.map_error (fun error -> Protocol.Integration_unchanged { integration; report = Integration.Hub.said error }))
                       (Integration.Hub.choose hub ~integration side));
               })
            (fun started ->

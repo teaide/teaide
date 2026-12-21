@@ -238,7 +238,7 @@ let resolve ~project ~hub ~recall log items =
     | Ok { tool = { access = Reads; _ }; _ } ->
         Lwt.map
           (Result.map_error (fun error ->
-               `Context (Refused { index; integration; tool; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })))
+               `Context (Refused { index; integration; tool; report = Integration.Hub.said error })))
           (Integration.Hub.call hub ~integration ~tool arguments)
   in
   let read index item =
