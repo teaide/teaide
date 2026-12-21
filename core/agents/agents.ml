@@ -648,6 +648,7 @@ let mapped t ~root ~task ~budget ~apis =
     (fun _ -> Lwt.return_none)
 
 let self_map = "ui"
+let toolchain_integration = "toolchain"
 
 let host t =
   Servers.Mounts.kept (Servers.Core.mounts t.core) ~name:self_map (fun ~caller request ->
@@ -673,11 +674,21 @@ let host t =
          Code.Tool.symbol (defined t ~root:t.project ~shown:(fun _ -> true));
        ])
     (fun () ->
-      Integration.Hub.host t.hub ~name:self_map ~title:"TeaIDE's self map" ~category:"TeaIDE"
-        ~changed:(fun () -> fst (Lwt.wait ()))
-        (List.map
-           (Integration.Offer.served ~touches:(Fun.const Integration.Touch.Nothing) (fun call ~given:_ -> Lwt.return (Self.Directory.hosted (catalogue t (Log.since t.log 0)) call)))
-           Self.Directory.offers))
+      Result.bind
+        (Integration.Hub.host t.hub ~name:toolchain_integration ~title:"Project toolchain" ~category:"TeaIDE"
+           ~changed:(fun () -> fst (Lwt.wait ()))
+           [
+             Integration.Hub.typed ~name:"set"
+               ~about:"Save how this project runs commands. Supply one opam_switch or command prefix. The person approves the write to .teaide/toolchain.json."
+               ~touches:(Fun.const Integration.Touch.Nothing) Changes Toolchain.Config.arguments
+               (fun _ ~given:_ -> Lwt.return_error (Integration.Refusal.to_json { code = "agents_only"; report = "Only an agent can ask to save a toolchain." } :> Yojson.Safe.t));
+           ])
+        (fun () ->
+          Integration.Hub.host t.hub ~name:self_map ~title:"TeaIDE's self map" ~category:"TeaIDE"
+            ~changed:(fun () -> fst (Lwt.wait ()))
+            (List.map
+               (Integration.Offer.served ~touches:(Fun.const Integration.Touch.Nothing) (fun call ~given:_ -> Lwt.return (Self.Directory.hosted (catalogue t (Log.since t.log 0)) call)))
+               Self.Directory.offers)))
 
 let performer t conversation ~idle =
   match Hashtbl.find_opt t.performers conversation with
@@ -3808,6 +3819,41 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         Option.iter progressed event.step;
         Lwt.return_unit
       in
+      let set_toolchain sources (bound : Integration.Hub.bound) =
+        let refused words = Error (Device.refused ~name:bound.tool words) in
+        match Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project with
+        | Ok (General _) | Error _ -> Lwt.return (refused "Open a project before saving its toolchain.")
+        | Ok (Repository _ | Folder _) -> (
+            match Derived.read Toolchain.Config.arguments.of_json bound.arguments with
+            | Error _ -> Lwt.return (refused "Name an opam switch or a nonempty command prefix.")
+            | Ok config ->
+                let path = Filename.concat t.project Toolchain.Config.path in
+                let said =
+                  "Save the toolchain this project will use for later commands in " ^ path ^ "?\n"
+                  ^ Toolchain.Config.to_string config
+                in
+                let call = Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments } in
+                let outside = Servers.Mounts.outside (Servers.Core.mounts t.core) os in
+                let* answer =
+                  Consent.ask_worded t.log ~session:t.session ~said For_teaide (Consent.steering ~untrusted:outside sources call)
+                in
+                match (answer : Device.consent) with
+                | Declines -> Lwt.return (refused "The person did not allow the toolchain to be saved.")
+                | Agrees ->
+                    Lwt.return
+                      (match Trust.rewrite ~project:t.project (fun () -> Toolchain.Config.saved ~project:t.project config) with
+                      | Error report -> refused ("Could not save the toolchain: " ^ report)
+                      | Ok () -> (
+                          match Trust.standing ~project:t.project with
+                          | Untrusted _ -> Ok (Value.V_string "Saved the toolchain. It takes effect when the person allows this project to run commands.")
+                          | Trusted -> (
+                              match Toolchain.adopt t.project with
+                              | Adopted _ ->
+                                  Switches.Offer.restarted t.hub;
+                                  Ok (Value.V_string "Saved the toolchain. Later commands in this project will use it.")
+                              | Fallen_back { error; _ } ->
+                                  refused ("Saved the toolchain, but it could not be used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error))))))
+      in
       let reading (inner : Handler.Overlay.t Handler.t) =
         {
           Handler.perform =
@@ -3892,6 +3938,10 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   in
                   match Integration.Hub.bound t.hub ~name argument with
                   | None -> inner.perform tool sources state
+                  | Some bound when transport = Native && String.equal bound.integration toolchain_integration ->
+                      let+ result = set_toolchain sources bound in
+                      append t (Question_acted { question; action = Acted.called name result });
+                      Handler.Performed (result, state)
                   | Some { integration = "node"; tool = "start_work"; arguments; _ } -> (
                       match (thread, t.chats, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"start_work" arguments) with
                       | None, _, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))

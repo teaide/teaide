@@ -27,24 +27,24 @@ let suggested (switch : Switch.t) =
 
 let unfound = Printf.sprintf "No OCaml language server: neither this project's environment nor an opam switch with an OCaml it builds with has %s. Install it with: opam install ocaml-lsp-server" server
 
+let restarted hub = Integration.Hub.restarted hub [ "lsp"; "ocaml"; "tests"; "debug"; "terminal" ]
+
 let used ~project hub name =
   match List.find_opt (fun (switch : Switch.t) -> String.equal switch.name name) (Switch.found ~servers:[ server ]) with
   | None -> Error (`Offer (Unknown_switch name))
-  | Some switch -> (
-      let path = List.fold_left Filename.concat project [ ".teaide"; "toolchain.json" ] in
-      match
-        Trust.rewrite ~project (fun () ->
-            Out_channel.with_open_bin path (fun channel -> output_string channel (Toolchain.Config.to_string (Opam_switch name) ^ "\n")))
-      with
-      | exception Sys_error report -> Error (`Offer (Unwritable { path; report }))
-      | () ->
-          Integration.Hub.noted hub ~integration:"lsp"
-            (match (Toolchain.adopt project, switch.servers) with
-            | Fallen_back { error; _ }, _ -> [ "The toolchain is not used: " ^ Toolchain.said error ]
-            | Adopted _, [] -> [ Printf.sprintf "Opam switch %s has no %s. Install it with: opam install --switch=%s ocaml-lsp-server" name server name ]
-            | Adopted _, _ :: _ -> []);
-          Integration.Hub.restarted hub [ "lsp"; "ocaml"; "tests"; "debug"; "terminal" ];
-          Ok switch)
+  | Some switch ->
+      Result.map_error
+        (fun report -> `Offer (Unwritable { path = Filename.concat project Toolchain.Config.path; report }))
+        (Result.map
+           (fun () ->
+             Integration.Hub.noted hub ~integration:"lsp"
+               (match (Toolchain.adopt project, switch.servers) with
+               | Fallen_back { error; _ }, _ -> [ "The toolchain is not used: " ^ Toolchain.said error ]
+               | Adopted _, [] -> [ Printf.sprintf "Opam switch %s has no %s. Install it with: opam install --switch=%s ocaml-lsp-server" name server name ]
+               | Adopted _, _ :: _ -> []);
+             restarted hub;
+             switch)
+           (Trust.rewrite ~project (fun () -> Toolchain.Config.saved ~project (Opam_switch name))))
 
 let run log ~session ~project hub (toolchain : Toolchain.t) =
   match (Sys.file_exists (Filename.concat project "dune-project"), toolchain.source, serving toolchain) with

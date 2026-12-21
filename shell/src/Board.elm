@@ -328,13 +328,13 @@ type alias Asking =
 {-| A surface's tree as the display channel delivered it, with the version the core drew it as.
 -}
 type alias Frame =
-    { surface : WidgetId, version : Int, tree : Decode.Value }
+    { surface : WidgetId, version : Maybe Int, tree : Decode.Value }
 
 
 {-| A widget's tree as the shell draws it, with the version the core drew it as, which its events name.
 -}
 type alias Painted =
-    { version : Int, tree : Decode.Value }
+    { version : Maybe Int, tree : Decode.Value }
 
 
 {-| A screenshot an agent or the person took, at one viewport, with its critique once there is one.
