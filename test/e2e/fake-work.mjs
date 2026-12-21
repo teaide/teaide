@@ -4,7 +4,8 @@
 // with the chat's work ("same") or start one ("new"), the task's brief, the files it writes and what it says when done.
 // When the chat's own session offers TeaIDE's Session tools (session__write), a known edit is done by that session
 // itself: it reads the first file and writes each file, then says it is done; [heard] hears each MCP tool it calls.
-// Asked "show me <path>", it opens that file on the person's screen with ui__open. FAKE_CALLS, when set, names a file
+// Asked "show me <path>", it opens that file on the person's screen with ui__open. Asked "read <path> <n> times", it
+// reads that file n times over one MCP connection, as a code-mode program that printed too little reads it again. FAKE_CALLS, when set, names a file
 // that gets the name of every MCP tool it calls, a line each. In the work's session it plans the task, then writes the files and says it is done; asked to make a widget, it
 // answers with a small widget module named FAKE_WIDGET.
 import { spawn } from "node:child_process";
@@ -34,6 +35,34 @@ const called = (server, name, args) =>
     send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } } });
   });
 
+const repeated = (server, name, args, times) =>
+  new Promise((resolve) => {
+    const child = spawn(server.command, server.args, { stdio: ["pipe", "pipe", "ignore"] });
+    child.on("error", (error) => resolve({ failed: `TeaIDE's MCP server did not start: ${error.message}` }));
+    child.on("exit", (code) => resolve({ failed: `TeaIDE's MCP server exited with ${code} before it answered.` }));
+    const lines = createInterface({ input: child.stdout });
+    const send = (message) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+    let made = 0;
+    const next = () => send({ id: 2 + made, method: "tools/call", params: { name, arguments: args } });
+    lines.on("line", (line) => {
+      const message = JSON.parse(line);
+      if (message.id === 1) {
+        send({ method: "notifications/initialized" });
+        next();
+      } else if (message.id === 2 + made) {
+        made += 1;
+        if (message.error || message.result?.isError) {
+          child.kill();
+          resolve({ failed: `Call ${made} was refused: ${message.error ? JSON.stringify(message.error) : message.result?.content?.[0]?.text}` });
+        } else if (made === times) {
+          child.kill();
+          resolve({ answered: `Read it ${times} times.` });
+        } else next();
+      }
+    });
+    send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } } });
+  });
+
 const widget = process.env.FAKE_WIDGET ?? "Dictaphone";
 const made = [
   "```elm", `module ${widget} exposing (main)`, "", "import Live", "import Widget", "", "",
@@ -53,6 +82,11 @@ export const answered = async ({ system, asked, server, heard = () => {} }) => {
   if (system.includes("ui__open") && showing) {
     const shown = await call(server, "ui__open", { ref: `teaide:file/${showing[1]}` });
     return shown.failed ?? shown.answered;
+  }
+  const rereading = asked.match(/read ([\w./-]+) (\d+) times/);
+  if (system.includes("session__read") && rereading) {
+    const read = await (noted("session__read"), heard("session__read"), repeated(server, "session__read", { path: rereading[1] }, Number(rereading[2])));
+    return read.failed ?? read.answered;
   }
   if (system.includes("session__write") && works.some((known) => asked.includes(known.words))) {
     const read = await call(server, "session__read", { path: Object.keys(files)[0] });

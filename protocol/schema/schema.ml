@@ -899,6 +899,7 @@ let protocol =
               named "browser" "capability_browser" [ field "origin" String ];
               named "projects" "capability_projects" [ field "folder" String ];
               named "reading" "capability_reading" [ field "reading" (Variant "private_reading") ];
+              named "calls" "capability_calls" [ field "used" Int; field "next" Int ];
             ];
         };
         {

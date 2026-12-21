@@ -14,7 +14,8 @@
 // widget: …" on the same Claude Code makes the widget. (9) The same edit in a chat on the person's own Codex
 // (fake-codex-work.mjs, a fake `codex app-server` first on PATH) whose planner thinks for seconds a turn: the live line
 // counts them, two planner turns and a part end in Changed 2 files, and it opens the diff; on a Codex in code mode
-// (FAKE_CODE_MODE, its only native tool exec) the same edit is made by its own MCP calls, with no start_work. (10) A second message sent at once after "open project …",
+// (FAKE_CODE_MODE, its only native tool exec) the same edit is made by its own MCP calls, with no start_work, and when it reads one file 201
+// times each read runs, the turn pauses at 200 calls with Continue, and it ends once the person continues. (10) A second message sent at once after "open project …",
 // before the move is done: the thread reads first message, the move, the second message, its work; each message is
 // said and answered once, and the work carries the second message's words. (11) The same edit on a Codex in code mode
 // (fake-codex-work.mjs in a folder named execd): its planner guesses a plan, its first program goes to Codex's own
@@ -433,6 +434,18 @@ try {
     check("9", "code mode: both files are changed in the clone", Object.entries(codedComments).every(([path, text]) => readFileSync(join(codeMode, path), "utf8") === text));
     const madeCalls = readFileSync(codeModeCalls, "utf8").split("\n").filter(Boolean);
     check("9", "code mode: its MCP calls did it, with no start_work", madeCalls.includes("session__write") && !madeCalls.includes("node__start_work"), madeCalls.join(" "));
+    await own.locator("#ch-say").fill("read lib/lexer.ml 201 times");
+    await own.locator("#ch-say").press("Enter");
+    const main = own.locator(".ch-main");
+    await main.getByText("Paused: used its 200 calls. Continue?").waitFor({ timeout: 120000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("9", "code mode: the same read again and again runs, and at 200 calls the turn pauses and asks to go on", true);
+    await main.getByRole("button", { name: "Continue", exact: true }).click();
+    await main.getByText("Read it 201 times.").waitFor({ timeout: 60000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — after Continue the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("9", "code mode: Continue lets the turn go on to its end", !(await main.innerText()).includes("Paused: used its"));
     await own.close();
   });
 

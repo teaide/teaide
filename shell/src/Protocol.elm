@@ -3898,6 +3898,7 @@ type TurnCapability
     | CapabilityBrowser { origin : String }
     | CapabilityProjects { folder : String }
     | CapabilityReading { reading : PrivateReading }
+    | CapabilityCalls { used : Int, next : Int }
 
 turnCapabilityDecoder : Decode.Decoder TurnCapability
 turnCapabilityDecoder =
@@ -3927,6 +3928,14 @@ turnCapabilityDecoder =
                             (Decode.map
                                 (\reading -> CapabilityReading { reading = reading })
                                 (Decode.field "reading" privateReadingDecoder)
+                            )
+
+                    "calls" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\used next -> CapabilityCalls { used = used, next = next })
+                                (Decode.field "used" Decode.int)
+                                (Decode.field "next" Decode.int)
                             )
 
                     _ ->

@@ -278,6 +278,11 @@ let unbranched t unbranching =
   | Unwired -> Lwt.return_error "this core cannot remove worktrees"
   | Wired { unbranch; _ } -> unbranch unbranching
 
+(** How many calls a chat's own session may still make in its turn. *)
+type allowance =
+  | Up_to of int  (** Calls it makes before TeaIDE asks the person whether it goes on. *)
+  | Halted  (** The person chose not to go on. *)
+
 let calls_spent = "This turn's calls are spent: call nothing more. Say in one or two sentences what you did and what stopped you."
 let search_limit = "No more searching. Use the tools you found, or tell the person in one sentence what you cannot do here and ask how to go on."
 
@@ -1611,7 +1616,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     let delivery = match cue with Model.Planning _ -> Planner_update | _ -> Stream_updates in
     let update = ref None in
     let meter = run.meter delivery agent own model and workspace = Os.workspace (Job.os own) in
-    let budget = ref Budget.start in
+    let budget = ref (Budget.start Program) in
     {
       Driver.ask =
         closing budget
@@ -3825,7 +3830,16 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                           | { access = Changes; integration; tool; _ } ->
                               Lwt.return
                                 (Handler.Performed
-                                   (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state))))
+                                   ( Error
+                                     (Device.refused ~name
+                                        (match transport with
+                                        | Hosted -> Printf.sprintf "%s.%s changes something; a question only reads" integration tool
+                                        | Native ->
+                                            Printf.sprintf
+                                              "%s.%s changes something outside the project, which TeaIDE does as work: call \
+                                               Node.startWork with what the person asked, and the work does it with their consent."
+                                              integration tool)),
+                                   state ))))
                   in
                   let presented opening =
                     let refused why = Lwt.return (Handler.Performed (Error (Device.refused ~name why), state)) in
@@ -3921,7 +3935,16 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     when Option.is_some (Option.bind (Called.said Called.Said.given_of_json arguments) (fun (given : Called.Said.given) -> given.url)) ->
                       Lwt.return
                         (Handler.Performed
-                           (Error (Device.refused ~name (Printf.sprintf "design.%s loads a page whose scripts may change something; a question only reads" tool)), state))
+                           ( Error
+                               (Device.refused ~name
+                                  (match transport with
+                                  | Hosted -> Printf.sprintf "design.%s loads a page whose scripts may change something; a question only reads" tool
+                                  | Native ->
+                                      Printf.sprintf
+                                        "design.%s loads a page whose scripts may change something: open a page of this computer \
+                                         with browsertools__open, or call Node.startWork for design work on it."
+                                        tool)),
+                             state ))
                   | Some ({ integration; tool; arguments; _ } as bound) when String.equal integration self_map -> (
                       match Integration.Offer.read Self.Directory.offers ~tool arguments with
                       | Ok (Open opening) -> presented opening
@@ -3939,7 +3962,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     (inner.perform tool sources state));
         }
       in
-      let budget = ref Budget.start in
+      let budget = ref (Budget.start (match transport with Hosted -> Program | Native -> Session)) in
       let handler = guarded t budget (reading (Handler.staged workspace Contained)) in
       let world =
         {
@@ -4087,7 +4110,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   browsertools__open opens a page in TeaIDE's shared browser: a page of this computer (localhost, \
                                   127.0.0.1), such as the project's dev server, at once, any other after capabilities__request; \
                                   browsertools__screenshot, read and console tell you what it shows. Something to make for the \
-                                  person, such as a widget or an app for their Home: Node.startWork, and TeaIDE's maker builds it. \
+                                  person, such as a widget or an app for their Home: call Node.startWork with their words at \
+                                  once; TeaIDE's maker builds it and reads the design skills itself, so read no skill for it. \
                                   Sharing this chat is the person's Share button: point them to it"
                                ~changing:
                                  (match Build.code_edits with
@@ -4113,6 +4137,34 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               in
               let refusing (entry : Integration.Surface.entry) _ = Lwt.return_error (Device.refused ~name:entry.call "no turn of this chat is running") in
               let overlay = ref Handler.Overlay.empty and editing = Lwt_mutex.create () in
+              let allowance = ref (Up_to Budget.session_calls) and pausing = Lwt_mutex.create () in
+              let paced (entry : Integration.Surface.entry) =
+                let stopped =
+                  Device.refused ~name:entry.call
+                    "The person chose not to let this turn go on: call nothing more, and say in one or two sentences what you did and what is left."
+                in
+                let going () =
+                  match !allowance with
+                  | Up_to limit when Budget.made !budget < limit -> Lwt.return_ok ()
+                  | Up_to _ ->
+                      let used = Budget.made !budget in
+                      let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log and next = 2 * used in
+                      append t
+                        (Capability_asked
+                           { ask; asker = Asked_by_question { question }; capability = Capability_calls { used; next }; why = "Let this turn go on?"; command = None });
+                      Lwt.map
+                        (function
+                          | Protocol.Capability_once | Capability_always ->
+                              allowance := Up_to next;
+                              Ok ()
+                          | Capability_not_now ->
+                              allowance := Halted;
+                              Error stopped)
+                        (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))
+                  | Halted -> Lwt.return_error stopped
+                in
+                match !allowance with Up_to limit when Budget.made !budget < limit -> Lwt.return_ok () | Up_to _ | Halted -> Lwt_mutex.with_lock pausing going
+              in
               let performing (entry : Integration.Surface.entry) arguments =
                 let performed tool state =
                   Lwt.map
@@ -4121,17 +4173,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | Blocked | Exhausted -> (Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"), state))
                     (handler.perform tool [] state)
                 in
-                Option.fold
-                  ~none:(Lwt.map fst (performed (Call { name = entry.call; argument = V_json arguments }) Handler.Overlay.empty))
-                  ~some:
-                    (Result.fold ~error:Lwt.return_error ~ok:(fun tool ->
-                         Lwt_mutex.with_lock editing (fun () ->
-                             Lwt.map
-                               (fun (result, after) ->
-                                 overlay := after;
-                                 result)
-                               (performed tool !overlay))))
-                  (match Build.code_edits with Through_work -> None | In_session -> Session_tools.called entry arguments)
+                Lwt_result.bind (paced entry) (fun () ->
+                    Option.fold
+                      ~none:(Lwt.map fst (performed (Call { name = entry.call; argument = V_json arguments }) Handler.Overlay.empty))
+                      ~some:
+                        (Result.fold ~error:Lwt.return_error ~ok:(fun tool ->
+                             Lwt_mutex.with_lock editing (fun () ->
+                                 Lwt.map
+                                   (fun (result, after) ->
+                                     overlay := after;
+                                     result)
+                                   (performed tool !overlay))))
+                      (match Build.code_edits with Through_work -> None | In_session -> Session_tools.called entry arguments))
               in
               let landed () =
                 let* changes = Staging.trackable ~root:folder (Handler.Overlay.changes !overlay) in
@@ -4470,7 +4523,7 @@ let lane t (lane : lane) =
           | Read _ | Write _ | Edit _ | Grep _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local inner tool sources state);
     }
   in
-  let budget = ref Budget.start in
+  let budget = ref (Budget.start Program) in
   let attached () =
     let overlay = ref Handler.Overlay.empty in
     let handler = guarded t budget (room_calls (Handler.staged workspace Contained)) in
