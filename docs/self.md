@@ -25,6 +25,11 @@ TeaIDE can do this because almost everything in it is interpreted. Widgets, laye
 
 "What is open", "что у меня открыто" lists what is open and where (at most twelve, the rest counted), with no model.
 
+In a chat on the person's Claude Code or Codex login, the session edits code and builds widgets itself through
+TeaIDE's MCP tools. It can open files and diffs for the person. A running widget stays in the chat with Undo.
+If it needs a new project command, the agent can propose it and **Add command** saves it as a Commands tool.
+Running that command has its own consent.
+
 Words typed into a chat read with no model before its agents get them (D109, 2026-12-05):
 - **A question** ("which widget was made last", "what is running", "какой последний виджет был сделан", "почему сборка упала", "есть ли …", "tell me …") to a goal that is not running goes to Ask: a thread starts with the goal as its context, and the goal gets no turn (`Sessions.Words.Question`, `Agents.Questioned`). A request put as a question ("can you…", "could you…", "можешь…", "how about…") stays work. To a running goal a question goes to its agents, as before.
 - **Which widget a widget ask makes** (`Widgets.Aim`): words that ask for a widget ("make a widget that…", "сделай виджет…", "another widget") make a new one with its own name and file. A kept widget is changed only when the words name it ("ShopTables", "shop tables"), point at it ("make it prettier", "сделай его крупнее": the widget of the chat, else the one open), or ask a change while the person has it open (the map's `where` and focus). An open widget with words that say neither goes to one model turn (cue `resolution: <words>`, "change" or "new"). Anything else makes a new widget. The decision is journaled as `widget.aimed` (how: words or model, and why in a line) and shown as the maker's first step.

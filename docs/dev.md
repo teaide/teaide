@@ -22,14 +22,26 @@ tests) a **development** build. No setting or environment variable changes it.
 - **Development**: TeaIDE's own helpers (the widget maker, the critic, planners, parts, arrangers, design reviews and
   any turn outside a chat's own session) may run on the Claude Code or Codex sign-in on this machine, so a Claude or
   ChatGPT plan works for testing.
-- **Release**: what people download. Those helpers run on an API key or another provider (the Anthropic API,
-  an OpenAI-compatible endpoint such as Groq, OpenRouter or a local model). With no key, a goal asked in a chat on
-  Claude Code or Codex runs in that chat's own live session, on the person's own sign-in (`Model.worker`'s `Own`), so an
-  edit or a widget needs no key; a bare headless helper on a plan login never runs. Any command
-  answers its owner's chats the same way. Replay is not offered: Settings → Model lists it under "For tests" only in a
-  development build, and a release build refuses to save or pick it. Demo doubles do not run either: an integration
+- **Release**: what people download. Standalone helpers need a provider from **With a key**, such as the Anthropic
+  API, OpenRouter or an OpenAI-compatible local endpoint. Claude Code and Codex edit code and build widgets in
+  the live chat session on the person's own sign-in (`Model.worker`'s `Own`). **Any command** can answer its
+  owner's chats. Settings → Model lists Replay under "For tests" in development builds. A release build refuses
+  to save or pick it. Demo doubles do not run either: an integration
   whose use is `demo` is off in a release build (TeaIDE's own integrations run as before), so nothing made-up reaches
   Waiting for you or the widget maker.
+
+Claude Code and Codex edit and run checks in the current chat via `session__read`, `session__grep`,
+`session__edit`, `session__write` and `session__shell`. TeaIDE disables their file and shell tools and runs
+its MCP calls through teagent. `session__shell` runs in a sealed project copy. Commands that need the network
+or act outside the project use `terminal__run_command`, which asks first. A chat turn pauses at 200 calls and
+can continue. Edits land as one diff at the end of the turn. In a project, `toolchain__set` asks before saving
+its build environment.
+
+The same native session builds widgets with `widget__build`, inspects them with `widget__look` and exercises
+them with `widget__act`. A running widget stays in the chat with Undo. When it needs a project command,
+`integration__declare` uses the same typed proposal and consent sheet as the hosted widget maker.
+**Add command** writes `.teaide/commands.json` and refreshes the project's Commands tools. Calls to the new
+command still go through their own consent. Hosted widget requests run through the maker.
 
 In the code a bare run on a plan login needs `Build.development`, evidence only a development build has: `Claude.run`
 and Codex's `Ephemeral` thread take it, and `Model.helper` hands it out only in a development build. `scripts/build.sh

@@ -11,9 +11,8 @@
 - **Model sources in two groups.** Settings › Model offers **With a key**: Anthropic, OpenAI, OpenRouter, Qwen,
   DeepSeek, Gemini or any OpenAI-compatible address; and **Your own agent**: Claude Code, Codex or Any command. A key
   stays on this computer. Any command now answers your own chats in a release build, as Claude Code and Codex do.
-  When a room's agent is your own,
-  Share › Agents says it will answer the room's guests too. Replay is offered only in development builds, and a
-  release build treats a project that still names it as having no model yet.
+  Replay is offered only in development builds. A release build treats a project that still names it as having
+  no model yet.
 - **Lane Hop, a new game in the Store.** Run three lanes of track at dusk: change lanes past the trains, jump the
   barriers and pick up the coins, with the keyboard or by touch.
 - **A Grafana widget from your words.** Ask for one and the widget maker builds it on Grafana's real MCP server
@@ -29,12 +28,16 @@
 - **Chats that move keep their order.** Opening a project from a chat keeps your first message first, answers it
   once, and never says "Not answered" for a message that was only waiting. When another TeaIDE already holds the
   project, the chat says so at once.
-- **A failed step reads as lines.** A program's failed output opens to real lines, its last twenty first. When a
-  failed program's edits are undone, or a turn runs out of calls, the chat says so in one plain line; a turn now
-  allows 100 calls instead of 40.
-- **Edits and widgets on your own agent.** With no key, an edit or a new widget asked in a chat on Claude Code or
-  Codex runs on that agent, on your own login: it ends in Changed N files with the diff, and the live line counts
-  the seconds while the model plans. Codex plans at medium effort, so a step no longer thinks for a minute.
+- **A failed step reads as lines.** A program's failed output opens to real lines, its last twenty first. The
+  chat says when it undoes a failed program's edits. A native turn pauses at 200 TeaIDE tool calls. Choose
+  Continue to resume.
+- **Edits and widgets on your own agent.** Claude Code and Codex edit and check code in the chat on your own
+  login. Changes show as a diff. Those same sessions build and exercise widgets. A working widget stays in
+  the chat, where you can undo it.
+- **Approve project commands.** When a widget needs a new project command, the agent can propose what to run.
+  **Add command** saves the declaration in `.teaide/commands.json`. Running the command still uses its own consent.
+- **Save a project's toolchain.** Claude Code and Codex can ask to save how the project builds. Later commands
+  use the saved environment.
 - **Share opens at once.** On a project with a long history the Share sheet took up to 20 s to open and Revoke
   needed several presses; the secrets check now keeps its result per event, so the sheet opens in under 0.1 s and
   Revoke takes one press. Widgets are compiled once and kept, so Share shows on a new project within a second.

@@ -109,6 +109,9 @@ let page =
     ([
        "# TeaIDE apps";
        "> How to write software for TeaIDE: an app is a folder of Elm (Dartea) programs that teagent interprets, with an `app.json` that names it and the rights it asks for. Read this page whole before you write one. Every example below builds and passes its replay test in TeaIDE's CI.";
+       "## A widget in a chat";
+       "In a chat on the person's Claude Code or Codex login, the session uses TeaIDE's MCP tools to build a widget, inspect its rendered frame and exercise its controls. A running widget stays in the chat with Undo.";
+       "If the widget needs a project command that is missing, propose it with `integration__declare`. TeaIDE adds the Commands tool when the person chooses **Add command**. Running it still goes through the command's own consent.";
        "## What an app is";
        String.concat "\n"
          [

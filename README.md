@@ -24,13 +24,15 @@ opens the first time from System Settings → Privacy & Security → Open Anyway
   uses them.
 - **teagent is the kernel.** Every effect, from a file write to a process, a fetch or a model turn, is a call under a
   job with quotas and a journal. Agents and widgets get the same gates.
-- **TeaIDE is the harness, not the runtime.** Claude Code and Codex run as themselves; their own file and shell
-  tools are off, and TeaIDE's MCP server is their only way into the project.
+- **Claude Code and Codex run in their own sessions.** They edit code and build widgets in the chat on your
+  existing sign-in. Their own file and shell tools are off. They use TeaIDE's MCP tools through teagent for
+  project reads, edits and commands. If a widget needs a project command, the agent can propose it and TeaIDE
+  saves it when you choose **Add command**.
 - **The shell** is Elm compiled by [Dartea](https://github.com/jongleb/dartea), without a virtual DOM. The core is
   OCaml 5.4.
-- **Shared sessions.** Share a chat and a guest joins it, with their own agent and their own plan. Your phone reaches
-  your Mac from any network through `cloud.teaide.dev`, sealed end to end (X25519, ChaCha20-Poly1305): the cloud
-  relays bytes it can't read.
+- **Shared sessions.** Invite a guest into one chat. A Claude or ChatGPT plan answers only its owner. Your phone
+  reaches your Mac from any network through `cloud.teaide.dev`, sealed end to end (X25519, ChaCha20-Poly1305): the
+  cloud relays bytes it can't read.
 
 ## Build
 
