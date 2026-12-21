@@ -2397,7 +2397,8 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
         again = (fun () -> Lwt_condition.wait retried);
       }
     in
-    let announced name =
+    let announced running =
+      let name = Maker.Running.widget running in
       let source = match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> Some source | exception Sys_error _ -> None in
       append t
         (Widget_made
@@ -2427,8 +2428,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
               noticed t agent (Began (Awaiting_tool { tool = "build" }))
           | Broke { failure; _ } -> step ("The widget didn't build: " ^ Maker.broken failure)
           | Trying _ -> step "Checking the widget on live data"
-          | Tried { widget = Widget_id key; trial; _ } -> (
-              let+ () =
+          | Tried { trial; _ } ->
                 step
                   (match trial with
                   | Fine -> "The widget shows live data"
@@ -2439,10 +2439,10 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                   | Unseen -> "The widget runs, but what it shows could not be read"
                   | Overdue seconds -> Printf.sprintf "The widget runs; its first screen did not come within %d seconds" seconds
                   | Garbled _ | Failing _ | Empty _ -> "Live data check: " ^ Maker.Trial.describe trial)
-              in
-              match trial with
-              | Fine | Rendered | Awaits_person | Unfed | Silent _ -> Option.iter (fun name -> ignore (announced name)) (Widgets.Layer.Name.parsed key)
-              | Garbled _ | Failing _ | Empty _ | Unseen | Overdue _ -> ())
+          | Stopped_running { failure; _ } -> step ("Must fix: the widget stopped running: " ^ Maker.broken failure)
+          | Seen_running { running } ->
+              ignore (announced running);
+              Lwt.return_unit
           | Shooting _ -> step "Checking the widget at a dock's and a tab's size"
           | Reviewed { findings; _ } ->
               let named severity =
@@ -2541,7 +2541,9 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                    (match problem with
                    | Model_sent_no_module { attempts } -> Printf.sprintf "The model sent no widget after %d attempts." attempts
                    | Widget_unanswered { seconds; _ } -> Printf.sprintf "The widget did not start within %d s." seconds
-                   | Widget_build_failed { attempts; failure; _ } -> Printf.sprintf "The widget did not build after %d attempts: %s." attempts (Maker.broken failure)
+                   | Widget_build_failed { attempts; failure; _ } ->
+                       Printf.sprintf "The widget didn't build: no version of it ran after %d %s (%s). Send your words again to try once more, or say what to change."
+                         attempts (match attempts with 1 -> "attempt" | _ -> "attempts") (Maker.broken failure)
                    | Widget_unwritable _ -> "The widget could not be written into the widgets folder."
                    | _ -> "The widget could not be made.");
                  report = (match problem with Widget_build_failed { failure; _ } -> Some (Maker.explained failure) | _ -> None);
@@ -2557,7 +2559,8 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                    ^ ". Install it from the Store and connect it, then ask for the widget again; nothing was written to the project.";
                });
           Lwt.return_unit
-      | Ended (Ok (Made { widget = name; checked; trial })) -> (
+      | Ended (Ok (Made { running; checked; trial })) -> (
+          let name = Maker.Running.widget running in
           let made = Widgets.Layer.Name.widget name in
           let report =
             String.concat " "
@@ -2569,7 +2572,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
             | Shared -> "this project's shared workspace (.teaide/workspace/widgets; commit it to share it)"
           in
           let previous = List.assoc_opt name before in
-          let source = announced name in
+          let source = announced running in
           let shown = Option.value ~default:(Widgets.Layer.Name.to_string name) (Option.bind source Widgets.Layer.display_title) in
           let acts =
             match Integration.Hub.changing t.hub (Option.value ~default:"" source) with

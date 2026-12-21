@@ -151,6 +151,8 @@ module Kernel = struct
               "Its program is `Live.program`; each frame is `Widget.onFrame msg body`, keys are `Widget.keys`, and the pointer on a canvas is `Canvas.onPointer`." );
             ("Process", "A delay is `Widget.every ms msg body`: act on the tick and stop counting.");
             ("Random", "Keep a seed in the model and step it on each use, such as `modBy 2147483648 (seed * 1103515245 + 12345)`.");
+            ( "Debug",
+              "Remove every use of Debug. Show a value with a function of its own type (`String.fromInt`, `String.fromFloat`, a `case` on its constructors); key a list by text or a number the item already gives, or by its position (`List.indexedMap`)." );
             ("Task", "Remove `import Task`, even if it is unused. Send the original fallible integration task directly with `Live.attempt Received task`, then handle its Result in update.");
           ]
     | _ -> None
@@ -164,7 +166,19 @@ module Kernel = struct
 end
 
 type checked = Clean | Left of Design.Critique.finding list | Unchecked of string
-type made = Made of { widget : Widgets.Layer.Name.t; trial : Trial.t; checked : checked } | Needs of string
+type build = Runs | Breaks of Protocol.widget_failure
+type watch = { built : unit -> build Lwt.t; failure : unit -> Protocol.widget_failure option }
+
+module Running = struct
+  type t = Ran of Widgets.Layer.Name.t
+
+  let confirmed name build (watch : watch) =
+    match build with Breaks failure -> Error failure | Runs -> Option.fold ~none:(Ok (Ran name)) ~some:Result.error (watch.failure ())
+
+  let widget (Ran name) = name
+end
+
+type made = Made of { running : Running.t; trial : Trial.t; checked : checked } | Needs of string
 
 type progress =
   | Asked of { attempt : int }
@@ -180,10 +194,10 @@ type progress =
   | Criticised of { round : int; widget : Protocol.widget_id; seen : Design.Critique.finding list }
   | Fixing of { round : int; widget : Protocol.widget_id }
   | Kept of { round : int; widget : Protocol.widget_id }
+  | Seen_running of { running : Running.t }
+  | Stopped_running of { round : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
 
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
-type build = Runs | Breaks of Protocol.widget_failure
-type watch = { built : unit -> build Lwt.t; failure : unit -> Protocol.widget_failure option }
 
 type bench = {
   watched : Protocol.widget_id -> watch;
@@ -232,6 +246,12 @@ type drive = Undriven | Responds | Missing of string
 
 (** A version the self-review shot: its round, its source and what the critique found in it. *)
 type version = { round : int; source : string; findings : Design.Critique.finding list; shots : Design.Shot.Id.t list }
+
+(** The versions the self-review saw run, in round order, or what stopped the latest when none did. *)
+type standing = Some_run of (version * Design.Rounds.tally) * (version * Design.Rounds.tally) list | None_runs of Protocol.problem
+
+(** The version on disk as the self-review left it: one the host ran, with its word since, or one it did not run. *)
+type disk = Ran_on of { source : string; watch : watch } | Unran
 
 let explained : Protocol.widget_failure -> string = function
   | Compile_failed { report } | Misshaped { report } -> report
@@ -353,6 +373,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
         "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules; invent nothing.";
         "For an interactive widget, implement the basic action people expect to complete and show its result. Check the complete interaction from input to result before returning the source.";
         "A game, an animation or a free drawing can use `Widget.drawing` with a `Canvas`; data uses the Carbon constructors of `Widget`.";
+        "There is no Debug module: widgets run optimised, as `elm make --optimize` builds them, so never call Debug.toString, Debug.log or Debug.todo.";
         "Every widget exposes `main`, built with `Live.program`. The Live module is all of this; there is no `Live.element`, `Live.sandbox` or `Browser`:";
         "```elm\nmodule Live exposing (Program, program, attempt, perform, listen)\n\nprogram :\n    { init : ( model, Cmd msg ), update : msg -> model -> ( model, Cmd msg ), view : model -> view, subscriptions : model -> Sub msg }\n    -> Program model msg view\n\nattempt : (Result e a -> msg) -> Task e a -> Cmd msg\n\nperform : (a -> msg) -> Task Never a -> Cmd msg\n\nlisten : String -> (Json.Decode.Value -> msg) -> Sub msg\n```";
         "For an integration call returning `Task String Decode.Value`, declare a message such as `Received (Result String Decode.Value)` and use `Live.attempt Received (SomeIntegration.someCall args)`. Construct JSON arguments with `Json.Encode.object` and `Json.Encode.string`. Handle both outcomes in update. Do not import Task, wrap tasks in Result, or use Live.perform on a fallible task.";
@@ -566,7 +587,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
     in
     anew (fun () -> checking Check.begun)
   in
-  let reviewed name ~trial ~source ~history =
+  let reviewed name ~attempt ~trial ~watch ~source ~history =
     let widget = Widgets.Layer.Name.widget name and (Protocol.Widget_id shown) = Widgets.Layer.Name.widget name in
     let fix_note findings shots =
       String.concat "\n"
@@ -578,8 +599,15 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
             findings
         @ [ String.concat "\n" (List.map (fun (shot : Studio.shot) -> Design.Shot.marker shot.id) shots); "Fix these and keep everything else as it is: send the blocks of changes, or the whole module." ])
     in
+    let mended way failure =
+      (match way with `Stopped -> "The widget built, then stopped running in the host:\n" | `Unbuilt -> "The core answered:\n")
+      ^ explained failure
+      ^ Option.fold ~none:"" ~some:(fun kernel -> "\n\n" ^ Kernel.hint kernel) (Kernel.missing failure)
+      ^ "\n\nFix it: send the blocks of changes, or the whole module."
+    in
+    let failed answers failure = Protocol.Widget_build_failed { widget; attempts = answers; failure } in
     let weighty (finding : Design.Critique.finding) = match finding.severity with Must_fix | Should_fix -> true | Consider | Verify -> false in
-    let finished ~on_disk first rest =
+    let rec finished ~on_disk first rest =
       let order ((_, tally) : version * Design.Rounds.tally) = (tally.must_fix, tally.should_fix, tally.consider) in
       let least = List.fold_left (fun least version -> min least (order version)) (order first) rest in
       let* preference =
@@ -604,36 +632,83 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
           preference
       in
       let best, tally = Design.Rounds.best ~prefer (first, rest) in
-      let made =
-        Made { widget = name; trial; checked = (match (tally.must_fix, tally.should_fix) with 0, 0 -> Clean | _ -> Left (List.filter weighty best.findings)) }
+      let made running =
+        Made { running; trial; checked = (match (tally.must_fix, tally.should_fix) with 0, 0 -> Clean | _ -> Left (List.filter weighty best.findings)) }
       in
-      match best.source = on_disk with
-      | true -> Lwt.return (Finished made)
-      | false ->
-          let** _ = built name best.source in
-          Lwt.map (fun () -> Finished made) (on (Kept { round = best.round; widget }))
-    in
-    let rec round number source history versions =
+      let others problem =
+        match List.filter (fun ((version : version), _) -> version.round <> best.round) (first :: rest) with
+        | [] -> None_runs problem
+        | next :: later -> Some_run (next, later)
+      in
+      match on_disk with
+      | Ran_on { source; watch } when source = best.source ->
+          Result.fold
+            ~ok:(fun running -> Lwt.return (Finished (Ok (made running))))
+            ~error:(fun failure -> settled ~on_disk:Unran (others (failed (attempt + best.round) failure)))
+            (Running.confirmed name Runs watch)
+      | Ran_on _ | Unran -> (
+          let** watch, fared = built name best.source in
+          match fared with
+          | Built build ->
+              Result.fold
+                ~ok:(fun running -> Lwt.map (fun () -> Finished (Ok (made running))) (on (Kept { round = best.round; widget })))
+                ~error:(fun failure -> settled ~on_disk:Unran (others (failed (attempt + best.round) failure)))
+                (Running.confirmed name build watch)
+          | Silent -> settled ~on_disk:Unran (others (Protocol.Widget_unanswered { widget; seconds = patience }))
+          | Unwritten _ -> settled ~on_disk (others (Protocol.Widget_unwritable { widget })))
+    and settled ~on_disk = function Some_run (first, rest) -> finished ~on_disk first rest | None_runs problem -> Lwt.return (Finished (Error problem))
+    and fix number ~source ~history ~note ~on_disk standing =
+      let history = history @ [ Servers.Turn.person note ] in
+      let* () = on (Fixing { round = number + 1; widget }) in
+      let* answer = turned (attempts + number + 1) history in
+      match Result.map (fun answer -> (answer, Result.map fresh (written ~draft:(Some source) answer))) answer with
+      | Error _ | Ok (_, Error _) -> settled ~on_disk standing
+      | Ok (_, Ok fixed) when fixed = source || named fixed <> Some name -> settled ~on_disk standing
+      | Ok (answer, Ok fixed) -> (
+          let* () = on (Wrote { attempt = attempts + number + 1; widget }) in
+          let history = history @ [ Servers.Turn.model answer ] in
+          let** watch, fared = built name fixed in
+          match fared with
+          | Built Runs -> round (number + 1) fixed watch history (match standing with Some_run (first, rest) -> first :: rest | None_runs _ -> [])
+          | Built (Breaks failure) -> (
+              let* () = on (Broke { attempt = attempts + number + 1; widget; failure }) in
+              let standing = match standing with Some_run _ -> standing | None_runs _ -> None_runs (failed (attempt + number + 1) failure) in
+              match number + 1 < fixes with
+              | true -> fix (number + 1) ~source:fixed ~history ~note:(mended `Unbuilt failure) ~on_disk:Unran standing
+              | false -> settled ~on_disk:Unran standing)
+          | Silent -> settled ~on_disk:Unran standing
+          | Unwritten _ -> settled ~on_disk standing)
+    and round number source watch history versions =
+      let on_disk = Ran_on { source; watch } in
+      let stopped failure =
+        let standing = match versions with [] -> None_runs (failed (attempt + number) failure) | first :: rest -> Some_run (first, rest) in
+        let* () = on (Stopped_running { round = number; widget; failure }) in
+        match number < fixes with
+        | true -> fix number ~source ~history ~note:(mended `Stopped failure) ~on_disk:Unran standing
+        | false -> settled ~on_disk:Unran standing
+      in
       let* () = on (Shooting { round = number; widget }) in
       let* shot = shots shown ~label:(Printf.sprintf "self-review %d" number) in
-      match (shot, versions) with
-      | Error (`Browser error), None ->
+      match (shot, Running.confirmed name Runs watch, versions) with
+      | _, Error failure, _ -> stopped failure
+      | Error (`Browser error), Ok running, [] ->
           Lwt.return
             (Finished
-               (Made
-                  {
-                    widget = name;
-                    trial;
-                    checked =
-                      Unchecked
-                        (match error with
-                        | Design.Browser.No_browser -> "no Chrome or Chromium on this machine"
-                        | Exited asked -> "the browser stopped while " ^ asked
-                        | Timed_out waiting -> "the browser timed out waiting for " ^ waiting
-                        | Refused report -> "the browser refused: " ^ report);
-                  }))
-      | Error (`Browser _), Some (first, rest) -> finished ~on_disk:source first rest
-      | Ok shots, _ -> (
+               (Ok
+                  (Made
+                     {
+                       running;
+                       trial;
+                       checked =
+                         Unchecked
+                           (match error with
+                           | Design.Browser.No_browser -> "no Chrome or Chromium on this machine"
+                           | Exited asked -> "the browser stopped while " ^ asked
+                           | Timed_out waiting -> "the browser timed out waiting for " ^ waiting
+                           | Refused report -> "the browser refused: " ^ report);
+                     })))
+      | Error (`Browser _), Ok _, first :: rest -> finished ~on_disk first rest
+      | Ok shots, Ok _, _ -> (
           let carbon, measured =
             List.partition
               (fun (finding : Design.Critique.finding) -> finding.check = Carbon)
@@ -670,41 +745,28 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
           in
           let tally = Design.Rounds.tally findings in
           let* () = on (Reviewed { round = number; widget; findings = List.filter weighty findings }) in
-          let version = ({ round = number; source; findings; shots = List.map (fun (shot : Studio.shot) -> shot.id) shots }, tally) in
-          let first, rest = Option.fold ~none:(version, []) ~some:(fun (first, rest) -> (first, rest @ [ version ])) versions in
           let standing (findings : Design.Critique.finding list) =
             List.sort_uniq compare (List.filter_map (fun (finding : Design.Critique.finding) -> match weighty finding with true -> Some (finding.check, finding.places) | false -> None) findings)
           in
           let moved =
             Option.fold ~none:`Moved
-              ~some:(fun (first, rest) ->
-                let (previous : version), _ = List.fold_left (fun _ version -> version) first rest in
-                match standing previous.findings = standing findings with true -> `Unmoved | false -> `Moved)
-              versions
+              ~some:(fun ((previous : version), _) -> match standing previous.findings = standing findings with true -> `Unmoved | false -> `Moved)
+              (List.fold_left (fun _ version -> Some version) None versions)
           in
-          match (tally.must_fix, tally.should_fix, number < fixes, moved) with
-          | 0, 0, _, _ | _, _, false, _ | _, _, _, `Unmoved -> finished ~on_disk:source first rest
-          | 0, _, true, `Moved when number > 0 -> finished ~on_disk:source first rest
-          | _, _, true, `Moved -> (
-              let note = fix_note (List.filter (fun (finding : Design.Critique.finding) -> weighty finding || finding.severity = Verify) findings) shots in
-              let history = history @ [ Servers.Turn.person note ] in
-              let* () = on (Fixing { round = number + 1; widget }) in
-              let* answer = turned (attempts + number + 1) history in
-              match Result.map (fun answer -> (answer, Result.map fresh (written ~draft:(Some source) answer))) answer with
-              | Error _ | Ok (_, Error _) -> finished ~on_disk:source first rest
-              | Ok (_, Ok fixed) when fixed = source || named fixed <> Some name -> finished ~on_disk:source first rest
-              | Ok (answer, Ok fixed) -> (
-                  let* () = on (Wrote { attempt = attempts + number + 1; widget }) in
-                  let** _, fared = built name fixed in
-                  match fared with
-                  | Built Runs -> round (number + 1) fixed (history @ [ Servers.Turn.model answer ]) (Some (first, rest))
-                  | Built (Breaks failure) ->
-                      let* () = on (Broke { attempt = attempts + number + 1; widget; failure }) in
-                      finished ~on_disk:fixed first rest
-                  | Silent -> finished ~on_disk:fixed first rest
-                  | Unwritten _ -> finished ~on_disk:source first rest)))
+          match Running.confirmed name Runs watch with
+          | Error failure -> stopped failure
+          | Ok _ -> (
+              let version = ({ round = number; source; findings; shots = List.map (fun (shot : Studio.shot) -> shot.id) shots }, tally) in
+              let first, rest = match versions with [] -> (version, []) | first :: rest -> (first, rest @ [ version ]) in
+              match (tally.must_fix, tally.should_fix, number < fixes, moved) with
+              | 0, 0, _, _ | _, _, false, _ | _, _, _, `Unmoved -> finished ~on_disk first rest
+              | 0, _, true, `Moved when number > 0 -> finished ~on_disk first rest
+              | _, _, true, `Moved ->
+                  fix number ~source ~history
+                    ~note:(fix_note (List.filter (fun (finding : Design.Critique.finding) -> weighty finding || finding.severity = Verify) findings) shots)
+                    ~on_disk (Some_run (first, rest))))
     in
-    round 0 source history None
+    round 0 source watch history []
   in
   let rec attempt number history (told : told) =
     Telemetry.Span.lwt Entry "maker.attempt" [ ("teaide.attempt", `Int number) ] @@ fun _ ->
@@ -782,23 +844,30 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                     let* () = on (Trying { attempt = number; widget }) in
                     let* trial, drive = tried widget watch in
                     let* () = on (Tried { attempt = number; widget; trial }) in
+                    let* () =
+                      match (trial, Running.confirmed name Runs watch) with
+                      | (Fine | Rendered | Awaits_person | Unfed | Silent _), Ok running -> on (Seen_running { running })
+                      | (Garbled _ | Failing _ | Empty _ | Unseen | Overdue _), _ | _, Error _ -> Lwt.return_unit
+                    in
                     let kept = history @ [ Servers.Turn.model answer ] in
                     let review () =
-                      let** made = reviewed name ~trial ~source ~history:kept in
+                      let** made = reviewed name ~attempt:number ~trial ~watch ~source ~history:kept in
                       Lwt.return
                         (Finished
-                           (Ok
-                              (match (made, drive) with
-                              | Made made, Missing missing ->
-                                  Made
-                                    {
-                                      made with
-                                      checked =
-                                        Left
-                                          ({ check = Behaviour; severity = Must_fix; summary = missing; places = [] }
-                                          :: (match made.checked with Left findings -> findings | Clean | Unchecked _ -> []));
-                                    }
-                              | Made _, (Undriven | Responds) | Needs _, _ -> made)))
+                           (Result.map
+                              (fun made ->
+                                match (made, drive) with
+                                | Made made, Missing missing ->
+                                    Made
+                                      {
+                                        made with
+                                        checked =
+                                          Left
+                                            ({ check = Behaviour; severity = Must_fix; summary = missing; places = [] }
+                                            :: (match made.checked with Left findings -> findings | Clean | Unchecked _ -> []));
+                                      }
+                                | Made _, (Undriven | Responds) | Needs _, _ -> made)
+                              made))
                     in
                     match (trial, Trial.retry trial, told.emptiness, drive) with
                     | Trial.Empty _, Some _, Asked_once, _ -> review ()
@@ -851,7 +920,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
       }
   in
   let summary : (made, Protocol.problem) result -> string = function
-    | Ok (Made { widget; _ }) -> "Made " ^ Widgets.Layer.Name.to_string widget ^ "."
+    | Ok (Made { running; _ }) -> "Made " ^ Widgets.Layer.Name.to_string (Running.widget running) ^ "."
     | Ok (Needs integration) -> "Needs: " ^ integration
     | Error _ -> "The widget could not be made."
   in

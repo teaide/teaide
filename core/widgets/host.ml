@@ -1529,9 +1529,11 @@ let build (t : t) name modules ceiling ~path ~config =
       built)
   @@
   let main = { Value.module_name = name; name = "main" } in
-  if List.exists (fun (module_name, _) -> List.mem module_name (taken t)) modules then
-    Lwt.return_error Protocol.Name_taken
-  else
+  match (List.exists (fun (module_name, _) -> List.mem module_name (taken t)) modules, Optimised.of_modules modules) with
+  | true, _ -> Lwt.return_error Protocol.Name_taken
+  | false, Error uses -> Lwt.return_error (Protocol.Compile_failed { report = Optimised.report modules uses })
+  | false, Ok optimised -> (
+    let modules = Optimised.modules optimised in
     let sources = libraries (List.map snd modules) @ modules in
     match
       ( ceiling (List.map snd sources),
@@ -1564,7 +1566,7 @@ let build (t : t) name modules ceiling ~path ~config =
                append t (Widget_installed { widget = Widget_id name; title = Option.value ~default:name (Hashtbl.find_opt t.titles name); source = String.concat ", " sources; path; config });
                let* live, fed, _ = listened t name manifest program live [] in
                let* drawn = Lwt.return (drew t name manifest live None) in
-               Lwt.return_ok { program; manifest; live; fed; view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value Renders.empty }))
+               Lwt.return_ok { program; manifest; live; fed; view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value Renders.empty })))
 
 let candidate (t : t) name modules =
   let open Lwt_result.Syntax in
