@@ -2,7 +2,7 @@
 // The bundle: its version, its parts in Contents/Helpers and Contents/Resources, only system libraries, a valid ad-hoc
 // signature. The launcher's environment comes from the login shell when launchd starts it. Its core, started the way
 // the launcher starts it (`TeaIDE --address`), draws General's Home in headless Chrome (the prompt and the dock) with no
-// page errors; a copy of the taxonomy demo opens by words in a new chat, with a replay model, in the same window, and
+// page errors; a copy of the taxonomy demo opens by words in a new chat, with a local test model, in the same window, and
 // the chat moves into it; ending the launcher stops its core, the daemon it started, and the project's core. Then the real app, opened
 // by LaunchServices as a double-click opens it (`open TeaIDE.app --args --smoke --open FOLDER`), checks its WKWebView
 // window: the start screen, the folder opened in the same window, ⌘1 ⌘2 ⌘E ⌘J ⌘K ⌘P ⌘N ⌘/ reaching the page with no
@@ -13,6 +13,7 @@ import { chromium } from "playwright-core";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
+import { startOpenai } from "./fake-models.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -49,7 +50,7 @@ writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modu
 const isolated = (name) => {
   const home = join(scratch, name);
   mkdirSync(home);
-  return { ...process.env, TEAIDE_HOME: home, GIT_CEILING_DIRECTORIES: scratch };
+  return { ...process.env, TEAIDE_HOME: home, TEAIDE_CONFIG: join(home, "config"), TEAIDE_KEYCHAIN: "off", GIT_CEILING_DIRECTORIES: scratch };
 };
 const daemonUp = (env) => spawnSync(core, ["daemon", "status"], { env, encoding: "utf8", timeout: 10000 }).status === 0;
 const alive = (pid) => {
@@ -95,26 +96,19 @@ check("started by launchd, the core gets the login shell's environment", /^the l
 const headless = isolated("home-headless");
 headless.TEAIDE_PROJECT_SEARCH_ROOTS = work;
 const asked = "Open the taxonomy project";
-const program = (said, call) =>
-  [said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "import Node", "", "", "main : Task String String", "main =", `    ${call}`, '        |> mapErr (\\_ -> "it failed")', "```"].join("\n");
-const replay = join(scratch, "replay.json");
-writeFileSync(
-  replay,
-  JSON.stringify({
-    goals: [
-      {
-        goal: asked,
-        planner: [
-          { reply: program("Looking for taxonomy.", 'Node.findProject { name = "taxonomy" } Node.findProjectOptions') },
-          { reply: program("", `Node.openProject { path = "${project}" }`) },
-          { reply: ["```json", JSON.stringify({ target: "project", no_work: "taxonomy is open." }), "```"].join("\n") },
-        ],
-      },
-    ],
-  }),
-);
+const model = await startOpenai({
+  asks: [{
+    words: asked,
+    calls: [{ elm: "Node.moveChat { project = " + JSON.stringify(project) + " }", imports: ["Node"], mcp: ["node__move_chat", { project }] }],
+    say: "taxonomy is open in this chat.",
+  }],
+  plans: [],
+});
+headless.TEAIDE_TRUST = "yes";
+headless.OPENAI_API_KEY = "fake-key";
+headless.NO_PROXY = headless.no_proxy = "127.0.0.1,localhost";
 mkdirSync(join(headless.TEAIDE_HOME, "launcher", ".teaide"), { recursive: true, mode: 0o700 });
-writeFileSync(join(headless.TEAIDE_HOME, "launcher", ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
+writeFileSync(join(headless.TEAIDE_HOME, "launcher", ".teaide", "model.json"), JSON.stringify({ provider: "openai", base_url: model.url, model: "qwen3-coder" }));
 const running = start(launcher, ["--address"], { cwd: scratch, env: headless, stdio: ["pipe", "pipe", "inherit"] });
 const printed = await new Promise((found) => {
   const lines = {};
@@ -147,6 +141,7 @@ const listed = JSON.parse(spawnSync(core, ["open", project, "--json"], { env: he
 const projectPort = listed.project?.url ? new URL(listed.project.url).port : "";
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await browser.close();
+model.close();
 running.stdin.end();
 check("ending the launcher stops its core", await eventually(() => !alive(printed.core), 10), `core ${printed.core}`);
 check("and the daemon the start screen started", await eventually(() => !daemonUp(headless), 10));
