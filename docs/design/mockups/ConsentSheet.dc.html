@@ -27,6 +27,13 @@ body{margin:0;background:#161616}
 .input-device{box-sizing:border-box;width:100%;min-height:44px;padding:0 16px;border:0;border-bottom:1px solid #8d8d8d;border-radius:0;background:#393939;color:#f4f4f4;color-scheme:dark;font:inherit;font-size:14px}
 .input-device:focus-visible{outline:2px solid #fff;outline-offset:-2px}
 .pri:focus-visible,.sec:focus-visible,.gho:focus-visible,.ico:focus-visible,.link:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.rows{display:grid;margin:0 0 16px}
+.row{display:flex;flex-direction:column;gap:2px;min-height:48px;box-sizing:border-box;padding:8px 0;border-top:1px solid #393939;font-size:14px;line-height:20px;justify-content:center}
+.row:last-child{border-bottom:1px solid #393939}
+.row small{font-size:12px;line-height:16px;color:#c6c6c6;overflow-wrap:anywhere}
+.row code{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:12px;line-height:16px;color:#c6c6c6}
+.passing{display:flex;align-items:center;gap:8px;margin:16px 0 0;font-size:13px;line-height:18px;color:#c6c6c6}
+.passing::before{content:'';flex:none;width:16px;height:16px;border-radius:50%;background:#4589ff}
 .sheet{animation:rise .24s cubic-bezier(0,0,.38,.9)}
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}
 .slide{animation:slide .24s cubic-bezier(0,0,.38,.9)}
@@ -52,7 +59,7 @@ body{margin:0;background:#161616}
 <main style="position:absolute;top:52px;left:0;right:0;bottom:0;background:#262626;padding:16px;box-sizing:border-box">
 <sc-if value="{{ requestedDevice }}">
 <div style="max-width:720px;margin:0 auto;padding:8px 0">
-<p style="font-size:13px;color:#c6c6c6">Without a workspace</p>
+<p style="font-size:13px;color:#c6c6c6">{{ where }}</p>
 <p>{{ prompt }}</p>
 <p role="status">{{ result }}</p>
 <sc-if value="{{ recording }}"><p style="color:#c6c6c6;font-size:14px">{{ selectedInput }}</p><button class="sec" onClick="{{ stop }}">Stop recording</button></sc-if>
@@ -97,10 +104,18 @@ body{margin:0;background:#161616}
 <p style="margin:8px 0 0"><button class="link" onClick="{{ toggle }}">{{ toggleLabel }}</button></p>
 <p style="margin:16px 0 0;display:flex;align-items:center;gap:8px;font-size:13px;line-height:18px;color:#c6c6c6"><span aria-hidden="true" style="flex:none;width:16px;height:15px;background:#f1c21b;clip-path:polygon(50% 0,100% 100%,0 100%);display:inline-flex;align-items:flex-end;justify-content:center;font-size:10px;font-weight:600;line-height:12px;color:#000">!</span>It cannot be taken back.</p>
 </sc-if>
+<sc-if value="{{ proposal }}">
+<div class="rows">
+<sc-for list="{{ facts }}" as="fact"><div class="row"><span>{{ fact.title }}</span><sc-if value="{{ fact.code }}"><code>{{ fact.detail }}</code></sc-if><sc-if value="{{ fact.words }}"><small>{{ fact.detail }}</small></sc-if></div></sc-for>
+</div>
+<sc-if value="{{ entryOpen }}"><pre class="cmd" style="max-height:200px">{{ entry }}</pre></sc-if>
+<p style="margin:8px 0 0"><button class="link" onClick="{{ toggleEntry }}">{{ entryLabel }}</button></p>
+<p class="passing">Nothing runs now. Every run asks you first.</p>
+</sc-if>
 <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:24px">
 <sc-if value="{{ showAlways }}"><button class="gho" onClick="{{ always }}">Always for this widget</button></sc-if>
 <button class="sec" onClick="{{ deny }}">Deny</button>
-<button class="pri" onClick="{{ allow }}">Allow once</button>
+<button class="pri" onClick="{{ allow }}">{{ allowLabel }}</button>
 </div>
 </section>
 </sc-if>
@@ -113,7 +128,7 @@ body{margin:0;background:#161616}
 <main style="position:absolute;top:54px;left:0;right:0;bottom:34px;background:#262626;padding:16px;box-sizing:border-box">
 <sc-if value="{{ requestedDevice }}">
 <div style="max-width:720px;margin:0 auto;padding:8px 0">
-<p style="font-size:13px;color:#c6c6c6">Without a workspace</p>
+<p style="font-size:13px;color:#c6c6c6">{{ where }}</p>
 <p>{{ prompt }}</p>
 <p role="status">{{ result }}</p>
 <sc-if value="{{ recording }}"><p style="color:#c6c6c6;font-size:14px">{{ selectedInput }}</p><button class="sec" onClick="{{ stop }}">Stop recording</button></sc-if>
@@ -152,8 +167,16 @@ body{margin:0;background:#161616}
 <p style="margin:8px 0 0"><button class="link" onClick="{{ toggle }}" style="min-height:44px;display:inline-flex;align-items:center">{{ toggleLabel }}</button></p>
 <p style="margin:8px 0 0;display:flex;align-items:center;gap:8px;font-size:13px;line-height:18px;color:#c6c6c6"><span aria-hidden="true" style="flex:none;width:16px;height:15px;background:#f1c21b;clip-path:polygon(50% 0,100% 100%,0 100%);display:inline-flex;align-items:flex-end;justify-content:center;font-size:10px;font-weight:600;line-height:12px;color:#000">!</span>It cannot be taken back.</p>
 </sc-if>
+<sc-if value="{{ proposal }}">
+<div class="rows">
+<sc-for list="{{ facts }}" as="fact"><div class="row"><span>{{ fact.title }}</span><sc-if value="{{ fact.code }}"><code>{{ fact.detail }}</code></sc-if><sc-if value="{{ fact.words }}"><small>{{ fact.detail }}</small></sc-if></div></sc-for>
+</div>
+<sc-if value="{{ entryOpen }}"><pre class="cmd" style="max-height:160px">{{ entry }}</pre></sc-if>
+<p style="margin:0"><button class="link" onClick="{{ toggleEntry }}" style="min-height:44px;display:inline-flex;align-items:center">{{ entryLabel }}</button></p>
+<p class="passing" style="margin-top:8px">Nothing runs now. Every run asks you first.</p>
+</sc-if>
 <div style="display:flex;flex-direction:column;gap:8px;margin-top:20px">
-<button class="pri" onClick="{{ allow }}" style="height:44px;justify-content:center">Allow once</button>
+<button class="pri" onClick="{{ allow }}" style="height:44px;justify-content:center">{{ allowLabel }}</button>
 <button class="sec" onClick="{{ deny }}" style="height:44px;justify-content:center">Deny</button>
 <sc-if value="{{ showAlways }}"><button class="gho" onClick="{{ always }}" style="height:44px;justify-content:center">Always for this widget</button></sc-if>
 </div>
@@ -173,6 +196,7 @@ class Component extends DCLogic {
     const defaults = [{ id: '', name: 'System default' }];
     this.state = {
       form: params.get('device') === 'phone' ? 'phone' : 'desktop', network: params.get('network') === 'draft',
+      proposal: params.get('proposal') === 'draft' ? (params.get('example') === 'changes' ? 'changes' : 'reads') : null, entryOpen: false,
       microphone, open: false, decision: null, input: '',
       inputs: this.device ? defaults : defaults.concat(['Built-in microphone', 'USB microphone'].map(name => ({ id: name, name })))
     };
@@ -198,14 +222,46 @@ class Component extends DCLogic {
       'fi',
       'echo "@@ql-done"'
     ];
-    const requestedDevice = s.network || s.microphone;
+    const proposed = {
+      reads: {
+        name: 'sqlgg.generate', title: 'sqlgg generate', program: '_build/default/src/cli.exe',
+        arguments: ['-gen', '{gen}', '-dialect', '{dialect}', '-static-header', '-'],
+        parameters: { gen: { choice: ['xml', 'caml', 'cxx', 'java', 'csharp'] }, dialect: { choice: ['mysql', 'sqlite', 'postgresql'] }, sql: { input: 'your query' } },
+        reach: 'reads', seconds: 60,
+        where: 'In sqlgg', prompt: 'Make a widget: a query on the left, the generated code on the right.'
+      },
+      changes: {
+        name: 'site.new_post', title: 'new post', program: 'scripts/new-post.sh',
+        arguments: ['{slug}'],
+        parameters: { slug: { word: 'the new post\'s file name' } },
+        reach: 'changes', seconds: 30,
+        where: 'In blog', prompt: 'Make a widget that starts a new blog post from a title.'
+      }
+    }[s.proposal];
+    const said = words => words.length < 2 ? words.join('') : words.slice(0, -1).join(', ') + ' or ' + words[words.length - 1];
+    const facts = proposed ? [
+      { title: 'Runs a program in this project', detail: [proposed.program, ...proposed.arguments].join(' '), code: true },
+      ...Object.entries(proposed.parameters).map(([key, kind]) =>
+        kind.choice ? { title: key + ': ' + said(kind.choice), detail: 'The caller picks one on each run.', words: true }
+        : kind.word ? { title: key + ': one word, ' + kind.word, detail: 'The caller gives it on each run; it can never be a flag.', words: true }
+        : { title: 'Takes ' + kind.input + ' as its input', detail: 'On its standard input, never as an argument.', words: true }),
+      proposed.reach === 'reads'
+        ? { title: 'Only reads', detail: 'Runs sealed in a copy of the project with no network; what it writes stays in the copy. Stops after ' + proposed.seconds + ' seconds.', words: true }
+        : { title: 'Changes files', detail: 'Runs sealed in a copy of the project with no network; what it changes waits for your review as a diff. Stops after ' + proposed.seconds + ' seconds.', words: true }
+    ] : [];
+    const entry = proposed ? JSON.stringify({ [proposed.name]: { title: proposed.title, program: proposed.program, arguments: proposed.arguments, parameters: proposed.parameters, reach: proposed.reach, seconds: proposed.seconds } }, null, 2) : '';
+    const requestedDevice = s.network || s.microphone || !!proposed;
     return {
       surface: requestedDevice ? 'Chats' : 'QueryLab',
-      requestedDevice, command: !requestedDevice, network: s.network, microphone: s.microphone, showConsent: s.decision === null,
-      showAlways: !s.microphone,
-      title: s.microphone ? 'Allow Voice recorder to use your microphone?' : s.network ? 'Allow Weather chart to access the forecast?' : 'QueryLab wants to run a shell command',
-      prompt: s.microphone ? 'Make a voice recorder widget.' : 'Make a widget that graphs the weather forecast.',
-      description: s.microphone ? 'Start one recording on this device. Stop recording to save it locally.' : 'Fetch the forecast for the selected location.',
+      requestedDevice, command: !requestedDevice, network: s.network, microphone: s.microphone, proposal: !!proposed, showConsent: s.decision === null,
+      showAlways: !s.microphone && !proposed,
+      allowLabel: proposed ? 'Add command' : 'Allow once',
+      facts, entry, entryOpen: s.entryOpen, where: proposed ? proposed.where : 'Without a workspace',
+      entryLabel: s.entryOpen ? 'Hide the entry' : 'Show what TeaIDE writes to .teaide/commands.json',
+      toggleEntry: () => this.setState({ entryOpen: !s.entryOpen }),
+      title: proposed ? 'Add ' + proposed.title + ' to this project\'s commands?' : s.microphone ? 'Allow Voice recorder to use your microphone?' : s.network ? 'Allow Weather chart to access the forecast?' : 'QueryLab wants to run a shell command',
+      prompt: proposed ? proposed.prompt : s.microphone ? 'Make a voice recorder widget.' : 'Make a widget that graphs the weather forecast.',
+      description: proposed ? 'Claude read the project and proposes this command for the widget you asked for. TeaIDE writes it; Claude cannot.' : s.microphone ? 'Start one recording on this device. Stop recording to save it locally.' : 'Fetch the forecast for the selected location.',
       host: 'GET https://api.weather.example',
       inputs: s.inputs.map(input => ({ ...input, selected: input.id === s.input, available: input.id !== s.input })),
       selectedInput: s.activeName || s.inputs.find(input => input.id === s.input)?.name,
@@ -214,7 +270,9 @@ class Component extends DCLogic {
         this.setState({ input: value });
         document.getElementById(id)?.focus();
       },
-      result: s.microphone
+      result: proposed
+        ? { denied: 'Claude stopped: without a command, the widget cannot run ' + proposed.title + '.', allowed: 'Making the widget with ' + proposed.title }[s.decision] || 'Waiting for you to add the command'
+        : s.microphone
         ? { denied: 'Microphone access declined.', starting: 'Waiting for microphone access', recording: 'Recording', saved: this.device ? 'Recording ready.' : 'Recording saved locally.', failed: s.fault }[s.decision] || 'Waiting for microphone access'
         : { denied: 'Network access declined. The forecast is unavailable.', allowed: 'Fetching the forecast…', always: 'Fetching the forecast…' }[s.decision] || 'Waiting for network access',
       recording: s.decision === 'recording',
@@ -227,7 +285,7 @@ class Component extends DCLogic {
       },
       allow: async () => {
         if (!this.device) {
-          this.setState(s.microphone ? { decision: 'recording' } : s.network ? { decision: 'allowed' } : { open: false });
+          this.setState(s.microphone ? { decision: 'recording' } : s.network || proposed ? { decision: 'allowed' } : { open: false });
           return;
         }
         if (this.state.decision !== null) return;
@@ -258,7 +316,7 @@ class Component extends DCLogic {
       cmdHeightPhone: s.open ? '160px' : '44px',
       toggleLabel: s.open ? 'Show the first line only' : 'Show all ' + lines.length + ' lines',
       toggle: () => this.setState({ open: !s.open }),
-      close: () => this.setState(s.microphone ? { decision: 'denied' } : { open: false })
+      close: () => this.setState(s.microphone || proposed ? { decision: 'denied' } : { open: false })
     };
   }
 }
