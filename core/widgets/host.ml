@@ -281,7 +281,7 @@ type t = {
     nobody when its init, a source or a timer set them going. *)
 type audience =
   | Nobody
-  | Probe of { needs_person : unit -> unit; question : Protocol.question_id }
+  | Probe of { needs_person : unit -> unit; nothing_there : unit -> unit; question : Protocol.question_id }
   | Person of {
       by : Protocol.steerer;
       control : Yojson.Safe.t;
@@ -397,6 +397,8 @@ let hosted =
             ("cloud.sign_out", Value.Irreversible { question = "sign this computer out of your TeaIDE account"; declined = Value.V_string "declined" });
             ("cloud.revoke", Value.Irreversible { question = "remove a device from your TeaIDE account"; declined = Value.V_string "declined" });
           ];
+      Device.hosted ~name:"Media" ~source:Library.media
+        ~calls:[ ("media.load", Value.Egress { declined = Error (Value.V_string "declined") }) ];
       Device.hosted ~name:"Audio" ~source:Library.audio ~calls:(List.map (fun (name, _) -> (name, Value.Pure)) audio_calls);
       Device.hosted ~name:"Teaide"
        ~source:
@@ -1061,7 +1063,7 @@ let ran bus program task =
               });
     }
   in
-  let get = "fetch.get" and post = "fetch.post" in
+  let get = "fetch.get" and post = "fetch.post" and load = "media.load" in
   let answered manifest ~name argument sources =
     let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
     let unattended () =
@@ -1178,6 +1180,17 @@ let ran bus program task =
                   (Clips.Shelf.removed shelf clip)
             | Some _, Some _ | None, _ | _, None -> Error (Value.V_string "missing"))
     else if String.equal name get || String.equal name post then Device.fetched ~hosts:(Manifest.hosts manifest) ~name argument
+    else if String.equal name load then
+      Lwt.return
+        (match snd (Value.plain argument) with
+        | V_string url ->
+            Result.fold
+              ~ok:(fun remote -> Ok (Value.V_string (Clips.Remote.address bus.widget remote)))
+              ~error:(function
+                | `Not_granted _ -> Error (Value.V_string "not_granted")
+                | `Unreachable report -> Error (Value.V_string report))
+              (Clips.Remote.granted ~hosts:(Manifest.hosts manifest) url)
+        | _ -> Error (Value.V_string "malformed"))
     else if name = "teaide.create_widget" then
       Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
         ~some:(fun order ->
@@ -1329,8 +1342,8 @@ let ran bus program task =
       Handler.perform =
         (fun tool sources state ->
           let run () = ordinary.perform tool sources state in
-          match (bus.audience, asking.provenance, tool) with
-          | (Person _ | Probe _), Made, Value.Call { name; argument } when String.equal name get ->
+          match tool with
+          | Value.Call { name; argument } when String.equal name get || String.equal name load ->
               let requested =
                 match snd (Value.plain argument) with
                 | V_string url -> Manifest.requesting_host bus.manifest url
@@ -1338,22 +1351,25 @@ let ran bus program task =
               in
               (match requested with
               | None -> run ()
-              | Some (host, manifest) ->
+              | Some (host, manifest) -> (
                   let destination = Capability.Network.Host.to_string host in
                   let requested =
                     Consent.steering ~untrusted sources
                       (Teagent_question { question = "Fetch data from " ^ destination })
                   in
                   let wording = Consent.Worded ("Allow " ^ asking.title ^ " to fetch data from " ^ destination ^ "?") in
-                  Lwt.bind
-                    (Consent.widget_gated ?question bus.host.log ~session:bus.host.session asking ~wording requested
-                       (fun () -> (for_manifest manifest).perform tool sources state))
-                    (function
-                    | Ok outcome -> Lwt.return outcome
-                    | Error `Declined ->
-                        (match Handler.class_of devices tool with
-                        | Value.Egress { declined } -> Lwt.return (Handler.Performed (declined, state))
-                        | _ -> run ())))
+                  let reached () = (for_manifest manifest).perform tool sources state in
+                  match bus.audience with
+                  | Nobody -> Option.fold ~none:run ~some:(fun () -> reached) (Consent.widget_remembered bus.host.log asking requested) ()
+                  | Person _ | Probe _ ->
+                      Lwt.bind
+                        (Consent.widget_gated ?question bus.host.log ~session:bus.host.session asking ~wording requested reached)
+                        (function
+                        | Ok outcome -> Lwt.return outcome
+                        | Error `Declined ->
+                            (match Handler.class_of devices tool with
+                            | Value.Egress { declined } -> Lwt.return (Handler.Performed (declined, state))
+                            | _ -> run ()))))
           | _ -> run ());
     }
   in
@@ -2405,7 +2421,9 @@ let delivered ?(drawing = Visible) t ~audience ~widget ~version ~path ~arguments
          | Some ({ built = Running running; _ } as entry), Some steps -> (
              let rejected error = Lwt.map (fun () -> None) (problem (Widget_rejected_event { widget; failure = failure error })) in
              match Renders.message running.renders running.live ~version steps arguments with
-             | Gone -> Lwt.return_none
+             | Gone ->
+                 (match audience with Probe { nothing_there; _ } -> nothing_there () | Nobody | Person _ -> ());
+                 Lwt.return_none
              | Refused error -> rejected error
              | Message message ->
                  Result.fold ~error:rejected
@@ -2695,7 +2713,7 @@ let framed t (Protocol.Widget_id name) ~path ~source =
   in
   Duration.timeout (Duration.of_seconds 15.) ~late:(Error (Protocol.Crashed { report = "The widget did not draw a frame." })) (awaited ())
 
-type probe = Delivered | Needs_person
+type probe = Delivered | Needs_person | Nothing_there
 
 let acted t ~widget ~version ~path ~text ~question =
   let problem = ref None in
@@ -2705,7 +2723,7 @@ let acted t ~widget ~version ~path ~text ~question =
     | _ -> Lwt.return_unit
   in
   Lwt.map (fun () -> Option.fold ~none:(Ok !outcome) ~some:Result.error !problem)
-    (delivered ~drawing:Always t ~audience:(Probe { needs_person = (fun () -> outcome := Needs_person); question }) ~widget ~version:(Some version) ~path
+    (delivered ~drawing:Always t ~audience:(Probe { needs_person = (fun () -> outcome := Needs_person); nothing_there = (fun () -> outcome := Nothing_there); question }) ~widget ~version:(Some version) ~path
        ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply)
 
 let reaches t (Protocol.Widget_id name) = Option.value ~default:Display.Sent (Hashtbl.find_opt t.reach name)

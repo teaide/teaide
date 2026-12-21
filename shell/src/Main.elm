@@ -6638,7 +6638,7 @@ packView model toasting =
                                                         )
                                                         (Dict.values model.board.agents)
                                                     )
-                                            , offered = List.concatMap .entries (Faces.sections faced)
+                                            , offered = Faces.offered faced
                                             , held =
                                                 let
                                                     review position =

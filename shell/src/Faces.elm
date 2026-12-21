@@ -1,4 +1,4 @@
-module Faces exposing (Context, face, sections)
+module Faces exposing (Context, face, offered)
 
 {-| The live faces of a start screen's tiles (the live tiles preset): what each pinned thing shows at each size, from what the shell already knows. A widget that declares a live tile (`Widget.liveTile`) shows its own faces (the largest one not larger than the tile), any other widget an automatic summary of its tree (its title, its first figures, then its first rows, a few per frame); the shell's own things draw themselves: the agents and what they wait on, the Ask threads with what is new since the person last looked, problems, files, reviews, places, palette commands, integrations; the terminal's last lines are read from its own element (`x-tail`). A face with several frames flips through them; a widget's face is drawn behind `Html.Lazy`, keyed by its tree, so a refresh of anything else draws nothing again.
 -}
@@ -512,8 +512,8 @@ face context key size =
         missing key
 
 
-sections : Context msg -> List Start.Section
-sections context =
+offered : Context msg -> { apps : List Start.Entry, others : List Start.Entry }
+offered context =
     let
         hostedTitle hosted =
             case hosted.shape of
@@ -523,9 +523,7 @@ sections context =
                 _ ->
                     humanized hosted.title
     in
-    [ { name = "Views", entries = List.map (\each -> { key = "view:" ++ each.id, title = each.title, detail = "", icon = Widget.iconName each.icon }) context.desktop.views }
-    , { name = "Screens and widgets"
-      , entries =
+    { apps =
             List.map (\hosted -> { key = "tab:doc:widget:" ++ Protocol.widgetIdToString hosted.id, title = hostedTitle hosted, detail = Protocol.widgetIdToString hosted.id, icon = "dashboard" })
                 (List.filter
                     (\hosted ->
@@ -534,24 +532,24 @@ sections context =
                     )
                     (Dict.values context.board.hosted)
                 )
-      }
-    , { name = "Agents", entries = List.map (\goal -> { key = "agent:" ++ goalIdToString goal.id, title = goal.text, detail = "Goal", icon = "bot" }) (List.reverse context.board.goals) }
-    , { name = "Changes for review"
-      , entries =
-            List.filterMap
-                (\diff ->
-                    if diff.resolution == Board.Open then
-                        Just { key = "tab:doc:review:" ++ Protocol.diffIdToString diff.id, title = diff.claim, detail = "Review", icon = "compare" }
-
-                    else
-                        Nothing
-                )
-                (Dict.values context.board.diffs)
-      }
-    , { name = "Threads", entries = List.map (\row -> { key = "thread:" ++ row.id, title = row.title, detail = plural row.turns "turn" "turns", icon = "chat" }) context.threads }
-    , { name = "Integrations", entries = List.map (\found -> { key = "integration:" ++ found.name, title = found.title, detail = plural found.tools "tool" "tools", icon = "plug" }) context.integrations }
-    , { name = "Commands", entries = List.map (\command -> { key = "command:" ++ command.id, title = command.title, detail = command.keys, icon = commandIcon command.id }) context.desktop.commands }
-    ]
+                ++ List.map (\each -> { key = "view:" ++ each.id, title = each.title, detail = "", icon = Widget.iconName each.icon }) context.desktop.views
+    , others =
+        List.concat
+            [ List.map (\goal -> { key = "agent:" ++ goalIdToString goal.id, title = goal.text, detail = "Goal", icon = "bot" }) (List.reverse context.board.goals)
+            , List.filterMap
+                    (\diff ->
+                        if diff.resolution == Board.Open then
+                            Just { key = "tab:doc:review:" ++ Protocol.diffIdToString diff.id, title = diff.claim, detail = "Review", icon = "compare" }
+    
+                        else
+                            Nothing
+                    )
+                    (Dict.values context.board.diffs)
+            , List.map (\row -> { key = "thread:" ++ row.id, title = row.title, detail = plural row.turns "turn" "turns", icon = "chat" }) context.threads
+            , List.map (\found -> { key = "integration:" ++ found.name, title = found.title, detail = plural found.tools "tool" "tools", icon = "plug" }) context.integrations
+            , List.map (\command -> { key = "command:" ++ command.id, title = command.title, detail = command.keys, icon = commandIcon command.id }) context.desktop.commands
+            ]
+    }
 
 
 humanized : String -> String

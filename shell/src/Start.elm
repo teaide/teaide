@@ -1,4 +1,4 @@
-module Start exposing (Adding(..), Editing(..), Entry, Event(..), Face, Fold(..), Section, Session, Sharing(..), Showing(..), Switching(..), Tab(..), Tone(..), documentKey, idle, reference)
+module Start exposing (Adding(..), Editing(..), Entry, Event(..), Face, Fold(..), Session, Sharing(..), Showing(..), Switching(..), Tab(..), Tone(..), documentKey, idle, reference)
 
 {-| The home screen's session (docs/home.md): the app on screen by its key, the recent apps the switcher steps through, the page on show, Edit home and the phone's folds; what a widget's live face draws; and what the person did on the home screen.
 -}
@@ -168,10 +168,6 @@ type alias Face msg =
 -}
 type alias Entry =
     { key : String, title : String, detail : String, icon : String }
-
-
-type alias Section =
-    { name : String, entries : List Entry }
 
 
 {-| What the person did on the home screen: an app opened or left, the commands, the switcher stepped, a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill, its tray's other apps, the account's sheet opened or closed, an app in the bar opened or all of them shut, the Share sheet opened on a tab or shut, who is here now told; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.

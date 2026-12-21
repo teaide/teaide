@@ -357,7 +357,7 @@ subscriptions model =
                 GotProjects
                     (Result.withDefault []
                         (Decode.decodeValue
-                            (Decode.field "projects" (Decode.list (Decode.oneOf [ Decode.field "fullPath" Decode.string, Decode.field "path_with_namespace" Decode.string ])))
+                            (Decode.field "nodes" (Decode.list (Decode.oneOf [ Decode.field "fullPath" Decode.string, Decode.field "path_with_namespace" Decode.string ])))
                             value
                         )
                     )

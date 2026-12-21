@@ -71,7 +71,7 @@ update msg model =
                     Feed.decode
                         (rows [ "merge_requests", "nodes" ]
                             (Json.Decode.map6 Request
-                                (Json.Decode.field "iid" Json.Decode.int)
+                                (Json.Decode.field "iid" (Json.Decode.oneOf [ Json.Decode.int, Json.Decode.string |> Json.Decode.map (String.toInt >> Maybe.withDefault 0) ]))
                                 (Json.Decode.field "title" Json.Decode.string)
                                 (Json.Decode.field "state" Json.Decode.string)
                                 (Json.Decode.oneOf [ Json.Decode.at [ "author", "name" ] Json.Decode.string, Json.Decode.at [ "author", "username" ] Json.Decode.string, Json.Decode.succeed "" ])

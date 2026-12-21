@@ -1,4 +1,4 @@
-module Ui.Content exposing (Copying(..), Maker(..), Snippet(..), Tip(..), Typeface(..), aiLabel, madeBy, clickableTile, code, codeSnippet, definition, shortName, tile, toggletip, tooltip, truncated)
+module Ui.Content exposing (Copying(..), Maker(..), Media(..), Snippet(..), Tip(..), Typeface(..), aiLabel, madeBy, clickableTile, code, codeSnippet, definition, media, shortName, tile, toggletip, tooltip, truncated)
 
 {-| Carbon's tile, code snippet, tooltip, definition tooltip and toggletip (C-TILE, C-SNIPPET, C-TOOLTIP); never a native `title`.
 -}
@@ -14,6 +14,14 @@ import Ui
 type Maker
     = Made
     | AgentMade String
+
+
+{-| What a widget plays or shows from an address.
+-}
+type Media
+    = Sound
+    | Photo
+    | Film
 
 
 {-| Carbon's code snippet kinds.
@@ -232,3 +240,20 @@ shortName words =
 
     else
         tooltip Below { key = words.key, label = words.label } (\described -> Html.span [ described ] [ Html.text (short ++ "…") ])
+
+
+media : Media -> { address : String, label : String } -> Html msg
+media kind { address, label } =
+    let
+        player tag =
+            Html.node tag [ attribute "class" "ui-media", attribute "controls" "", attribute "playsinline" "", attribute "preload" "metadata", attribute "src" address, attribute "aria-label" label ] []
+    in
+    case kind of
+        Sound ->
+            player "audio"
+
+        Film ->
+            player "video"
+
+        Photo ->
+            Html.img [ attribute "class" "ui-media", attribute "src" address, attribute "alt" label, attribute "referrerpolicy" "no-referrer" ] []

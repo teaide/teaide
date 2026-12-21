@@ -602,7 +602,7 @@ type Widget msg
     | Journal (List { label : String, note : String, step : Step, actions : List (Widget msg) })
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
     | Preview { url : String, title : String }
-    | Sound { address : String, label : String }
+    | Media Ui.Content.Media { address : String, label : String }
     | Terminal { session : Maybe String, place : String }
     | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg, density : Density }
     | Excerpt { before : String, match : String, after : String, swap : Swap }
@@ -2564,8 +2564,8 @@ view widget =
                     (List.map (\label -> Html.node "cds-tab" [ attribute "value" label, Html.Events.onClick (nav.onSelect label) ] [ Html.text label ]) nav.tabs)
                 ]
 
-        Sound sound ->
-            Html.node "audio" [ attribute "controls" "", attribute "preload" "metadata", attribute "src" sound.address, attribute "aria-label" sound.label ] []
+        Media kind shown ->
+            Ui.Content.media kind shown
 
         Preview preview ->
             Html.node "x-preview"
@@ -3317,6 +3317,20 @@ decoded depth wiring path =
 
         items steps =
             indexed (\index -> Decode.map (\label -> { label = label, onPress = pressed (steps ++ [ int index, key "onPress" ]) }) (text "label"))
+
+        media kind =
+            at 1
+                (Decode.map2
+                    (\address label ->
+                        if List.any (\route -> String.startsWith (route ++ wiring.widget ++ "/") address) [ "clips/", "media/" ] && String.all (\char -> Char.isAlphaNum char || String.contains (String.fromChar char) "/-_.?=") address then
+                            Media kind { address = address, label = label }
+
+                        else
+                            Text Muted "This is not one of this widget's own addresses."
+                    )
+                    (text "address")
+                    (text "label")
+                )
 
         scoped =
             wiring.scope
@@ -4203,18 +4217,13 @@ decoded depth wiring path =
                         at 1 (Decode.map2 (\url title -> Preview { url = url, title = title }) (text "url") (text "title"))
 
                     "Sound" ->
-                        at 1
-                            (Decode.map2
-                                (\address label ->
-                                    if String.startsWith ("clips/" ++ wiring.widget ++ "/") address && String.all (\char -> Char.isAlphaNum char || String.contains (String.fromChar char) "/-.?=") address then
-                                        Sound { address = address, label = label }
+                        media Ui.Content.Sound
 
-                                    else
-                                        Text Muted "This sound is not one of this widget's own."
-                                )
-                                (text "address")
-                                (text "label")
-                            )
+                    "Photo" ->
+                        media Ui.Content.Photo
+
+                    "Film" ->
+                        media Ui.Content.Film
 
                     "ControlledToggle" ->
                         at 1 (Decode.map2 (\label state -> ControlledToggle { label = label, state = state, onToggle = sent [ int 1, key "onToggle" ] }) (text "label") (Decode.field "state" switchOf))

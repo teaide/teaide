@@ -129,6 +129,23 @@ let () =
                   && Clips.Shelf.removed (Option.get (Clips.Shelf.of_widget ~config widget)) id = Ok ()
                   && Clips.Shelf.served ~config ~path ~key = Error `Missing
               | _ -> false));
+      Test.make ~name:"remote: a URL opens only at its signed address, for its own widget, and only when its host was granted" ~count
+        Gen.(triple (oneof_list [ "http"; "https" ]) (oneof_list [ "127.0.0.1:8080"; "example.com"; "media.example.com" ]) (string_size ~gen:(char_range '!' '~') (int_range 0 60)))
+        (fun (scheme, authority, rest) ->
+          let url = scheme ^ "://" ^ authority ^ "/" ^ rest in
+          let parts address = match String.split_on_char '?' address with [ path; query ] -> ("/" ^ path, String.sub query 4 (String.length query - 4)) | _ -> ("", "") in
+          match Clips.Remote.granted ~hosts:[ "127.0.0.1"; "example.com"; "media.example.com" ] url with
+          | Error _ -> true
+          | Ok remote ->
+              let path, key = parts (Clips.Remote.address widget remote) in
+              let other, _ = parts (Clips.Remote.address (Protocol.Widget_id "Other") remote) in
+              Result.map Clips.Remote.url (Clips.Remote.opened ~path ~key) = Ok url
+              && Clips.Remote.opened ~path:other ~key = Error `Forbidden
+              && Clips.Remote.opened ~path ~key:(String.make 64 '0') = Error `Forbidden
+              && Result.is_error (Clips.Remote.granted ~hosts:[] url));
+      Test.make ~name:"remote: a URL with a space or a line break in it is refused" ~count:(Pbt.count 50)
+        Gen.(oneof_list [ " "; "\n"; "\r"; "\t"; "\000" ])
+        (fun bad -> Result.is_error (Clips.Remote.granted ~hosts:[ "example.com" ] ("https://example.com/a" ^ bad ^ "b")));
       Test.make ~name:"clips: a recording no device feeds any more ends as failed, and a fed one stays until it is cancelled" ~count:(Pbt.count 20)
         ~print:Print.(pair Clips.Clip.Id.to_string Clips.Clip.Id.to_string)
         Gen.(pair id id) (fun (fed, lost) ->

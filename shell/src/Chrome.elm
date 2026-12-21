@@ -149,7 +149,7 @@ type alias HomeParts msg =
     , chatDraft : String
     , screen : Springboard.Screen
     , working : Int
-    , offered : List Start.Entry
+    , offered : { apps : List Start.Entry, others : List Start.Entry }
     , held : System.Queue (Ui.Os.Notice msg)
     , stop : String -> msg
     , more : msg
@@ -1068,11 +1068,14 @@ view handlers parts arrangement layout desktop =
                                 hidden =
                                     Maybe.withDefault [] (Maybe.map .hidden (Arrange.homed layout.name arrangement))
     
-                                ( taken, others ) =
-                                    List.partition (\entry -> List.member entry.key hidden)
-                                        (List.filter (\entry -> not (List.member entry.key (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages))) found.offered)
+                                free =
+                                    List.filter (\entry -> not (List.member entry.key (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages)))
+
+                                ( taken, apps ) =
+                                    List.partition (\entry -> List.member entry.key hidden) (free found.offered.apps)
                             in
-                            List.map (\entry -> { key = entry.key, title = entry.title }) (taken ++ others)
+                            List.map (\entry -> { key = entry.key, title = entry.title })
+                                (taken ++ List.filter (\entry -> List.member entry.key hidden) (free found.offered.others) ++ apps)
                         , chords = launched
                         , switchKey =
                             Maybe.withDefault "⌥Tab"

@@ -246,7 +246,7 @@ run =
 request : Json.Decode.Decoder Request
 request =
     Json.Decode.map8 Request
-        (Json.Decode.field "iid" Json.Decode.int)
+        (Json.Decode.field "iid" (Json.Decode.oneOf [ Json.Decode.int, Json.Decode.string |> Json.Decode.map (String.toInt >> Maybe.withDefault 0) ]))
         (Json.Decode.field "title" Json.Decode.string)
         (Json.Decode.field "state" Json.Decode.string
             |> Json.Decode.map

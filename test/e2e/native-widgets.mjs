@@ -100,7 +100,10 @@ const fileWidget = [
 const requested = [];
 const api = createServer((request, response) => {
   requested.push(request.url);
-  response.end("words-from-the-api");
+  if (request.url === "/MediaAllowed") {
+    response.setHeader("Content-Type", "image/svg+xml");
+    response.end('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="teal"/></svg>');
+  } else response.end("words-from-the-api");
 });
 await new Promise((ready, failed) => {
   api.once("error", failed);
@@ -119,6 +122,21 @@ const networkWidget = (name) => [
   "              Got (Ok response) -> ( response.body, Cmd.none )",
   '              Got (Err _) -> ( "Request refused", Cmd.none )',
   '        , view = \\model -> Widget.column [ Widget.button "Load data" Load, Widget.text model ]',
+  "        , subscriptions = \\_ -> Sub.none",
+  "        }",
+].join("\n");
+const mediaWidget = (name) => [
+  "module " + name + " exposing (main)",
+  "import Live",
+  "import Media",
+  "import Widget",
+  "type Msg = Load | Got (Result Media.Problem Media.Media)",
+  "main =",
+  "    Live.program { init = ( Err Media.Declined, Cmd.none )",
+  "        , update = \\msg model -> case msg of",
+  '              Load -> ( model, Live.attempt Got (Media.load "http://127.0.0.1:' + api.address().port + '/' + name + '") )',
+  "              Got answer -> ( answer, Cmd.none )",
+  '        , view = \\model -> Widget.column [ Widget.button "Show it" Load, Result.withDefault (Widget.text "Nothing loaded") (Result.map (Media.image "A teal box") model) ]',
   "        , subscriptions = \\_ -> Sub.none",
   "        }",
 ].join("\n");
@@ -214,6 +232,19 @@ const cases = [
       network,
       phone: network === "Allow once",
     })),
+  {
+    provider: "codex",
+    name: "MediaAllowed",
+    words: "Build a widget that shows a picture from the network",
+    steps: [
+      built("MediaAllowed", mediaWidget("MediaAllowed")),
+      { tool: "widget__act", args: { name: "MediaAllowed", event: { path: [9, "onPress"] } }, expect: ["No control is at this path"] },
+      press("MediaAllowed", ['"changed"', '"Photo"']),
+    ],
+    done: "The widget shows the picture.",
+    network: "Allow once",
+    picture: "A teal box",
+  },
   {
     provider: "codex",
     name: "ProjectReport",
@@ -344,7 +375,7 @@ try {
         const thread = page.locator(".ch-thread");
         await thread.getByText(consent.payload.said, { exact: true }).waitFor();
         const preview = thread.getByRole("region", { name: / preview$/ });
-        await preview.getByText("No request yet", { exact: true }).waitFor();
+        await preview.getByText(test.picture ? "Nothing loaded" : "No request yet", { exact: true }).waitFor();
         assert.equal(await preview.locator("[inert]").count(), 1);
         assert.equal(await preview.getByText(consent.payload.said, { exact: true }).count(), 0);
         assert.equal(await thread.locator(".ch-spin").count(), 0);
@@ -379,6 +410,13 @@ try {
       const outcome = await until(() => events().find((event) => event.kind === "question.answered" || event.kind === "question.failed"),
         "The native widget turn did not finish.");
       assert.equal(outcome.payload.answer, test.rejected ?? test.done, JSON.stringify(outcome));
+      if (test.picture) {
+        await until(() => requested.includes("/" + test.name), "The picture was not asked for.");
+        const picture = page.locator(".ch-thread").getByRole("img", { name: test.picture, exact: true }).first();
+        await picture.waitFor();
+        assert.match(await picture.getAttribute("src"), new RegExp("^media/" + test.name + "/"));
+        assert.equal(await picture.evaluate((image) => image.decode().then(() => image.naturalWidth)), 40);
+      }
       if (test.network) assert.equal(requested.includes("/" + test.name), test.network === "Allow once");
       const statuses = events()
         .filter((event) => event.kind === "question.step" && event.payload.question === outcome.payload.question)

@@ -4431,7 +4431,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                              Inspect the rendered frame; \
                                              exercise the controls that can run in the check with widget__act and verify that \
                                              they do what the person asked. If a control needs the person's device or presence, tell them \
-                                             what to try in the widget. For network reads, test the control that calls Fetch.get; \
+                                             what to try in the widget. For the network, test the control that calls Fetch.get or Media.load; \
                                              TeaIDE shows any pending access request in the chat with a Review button. The tool \
                                              result can describe what the check encountered earlier. Treat it as evidence about that \
                                              check. A permission request may already be answered when your message arrives. \

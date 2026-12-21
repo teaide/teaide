@@ -1,5 +1,8 @@
 # Build and run
 
+On a new machine, `make setup` does everything below at the pinned versions (the opam packages' own dependencies are opam's choice), in an opam switch named `teaide` (or
+`$TEAIDE_OPAM_SWITCH`) and with Dartea in `_dartea/`; then `make build`, `make test` and `make run PROJECT=…`.
+
 You need: an opam switch with OCaml 5.4 (currently `test54`), the pinned Dartea built (below, "The pinned Dartea"), Node.js and Chrome (only for e2e). jsonkit comes from opam (`opam install jsonkit.1.1.0`, with `ppxlib` 0.39). The core gzips the shell's files with `decompress` (MIT, `packaging/opam-packages`; `opam install decompress.1.6.0`). httpun-ws is our patched 0.2.0 from `packaging/opam-overlay` (`decisions.md`, "A closed peer never freezes the cloud server"): `opam repository add teaide-overlay packaging/opam-overlay --this-switch && opam install httpun-ws.0.2.0+teaide`.
 
 ```

@@ -144,7 +144,7 @@ update msg model =
                 | open =
                     Result.withDefault model.open
                         (Json.Decode.decodeValue
-                            (rows [ "merge_requests", "nodes" ] (Json.Decode.map2 Pick (Json.Decode.field "iid" Json.Decode.int) (Json.Decode.field "title" Json.Decode.string)))
+                            (rows [ "merge_requests", "nodes" ] (Json.Decode.map2 Pick (Json.Decode.field "iid" (Json.Decode.oneOf [ Json.Decode.int, Json.Decode.string |> Json.Decode.map (String.toInt >> Maybe.withDefault 0) ])) (Json.Decode.field "title" Json.Decode.string)))
                             value
                         )
               }
@@ -156,7 +156,7 @@ update msg model =
                 | review =
                     Feed.decode
                         (Json.Decode.map8 Review
-                            (Json.Decode.field "iid" Json.Decode.int)
+                            (Json.Decode.field "iid" (Json.Decode.oneOf [ Json.Decode.int, Json.Decode.string |> Json.Decode.map (String.toInt >> Maybe.withDefault 0) ]))
                             (Json.Decode.field "title" Json.Decode.string)
                             (facet "author" person "")
                             (either "sourceBranch" "source_branch")

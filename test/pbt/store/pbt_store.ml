@@ -498,4 +498,27 @@ let () =
           match Store.Storage.files theirs with
           | [ (path, "theirs") ] when Store.Storage.Path.to_string path = "secret" -> true
           | files -> Test.fail_reportf "the other app's data changed: %s" (String.concat ", " (List.map (fun (path, _) -> Store.Storage.Path.to_string path) files)));
+      Test.make ~name:"first screens: the answers the real servers give are read" ~count:1 Gen.unit (fun () ->
+          let screen integration answers =
+            match Lwt_main.run (Option.get (Store.First.screen ~integration ~call:(fun tool _ -> Lwt.return_ok (List.assoc tool answers)))) with
+            | Ok (shown : Store.First.t) -> (shown.count, List.map (fun (row : Store.Page.Row.t) -> (row.title, row.under)) shown.rows)
+            | Error (`First error) -> Test.fail_reportf "%s: %s" integration (Store.First.explained error)
+          in
+          let json = Yojson.Safe.from_string in
+          screen "gitlab"
+            [
+              ("list_projects", json {|{"pageInfo":{"hasNextPage":false},"nodes":[{"fullPath":"team/app","name":"app"}]}|});
+              ( "list_merge_requests",
+                json {|{"pageInfo":{},"nodes":[{"iid":"12","title":"Fix it","draft":false,"author":{"id":"gid://gitlab/User/1","username":"mira"},"targetBranch":"main"}]}|} );
+            ]
+          = ("1 open", [ ("Fix it", Some "!12 · mira · main") ])
+          && screen "kubernetes" [ ("resources_list", json {|{"items":[{"Name":"web-1","Namespace":"prod","Ready":"0/1","Status":"CrashLoopBackOff","Restarts":"4"}]}|}) ]
+             = ("1 not running", [ ("web-1", Some "prod · 0/1 · 4 restarts") ])
+          && screen "kubernetes" [ ("resources_list", `String "No resources found") ] = ("0 not running", [])
+          && screen "sentry"
+               [
+                 ("find_organizations", json {|{"organizations":[{"slug":"acme"}]}|});
+                 ("search_issues", json {|{"issues":[{"shortId":"APP-1","title":"TypeError","culprit":null,"occurrences":2}]}|});
+               ]
+             = ("1 open", [ ("TypeError", Some "APP-1 · 2 events") ]));
     ]
