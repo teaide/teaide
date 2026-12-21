@@ -1453,16 +1453,21 @@ update msg model =
                 Chats.CapabilityAnswered ask answer ->
                     ( model, send (Chats.routed model.chats (Protocol.CapabilityAnswer { ask = ask, answer = answer })) )
 
-                Chats.ReviewConsent ->
-                    Maybe.withDefault ( model, Cmd.none )
-                        (Maybe.map
-                            (\{ project, consent } ->
-                                ( { model | overlay = ReviewingChat project consent.consent, note = "", queueFilter = External.Everything, focusing = Just { id = "hs-sheet", frames = 6 } }
-                                , Cmd.none
+                Chats.ReviewConsent route consent ->
+                    case route of
+                        Chats.InWindow ->
+                            reached (Notices.OnConsent (Protocol.consentIdToString consent)) { model | queueFilter = External.Everything }
+
+                        Chats.InProject project ->
+                            Maybe.withDefault ( model, Cmd.none )
+                                (Maybe.map
+                                    (\_ ->
+                                        ( { model | overlay = ReviewingChat project consent, note = "", queueFilter = External.Everything, focusing = Just { id = "hs-sheet", frames = 6 } }
+                                        , Cmd.none
+                                        )
+                                    )
+                                    (Chats.consentFor project consent model.chats)
                                 )
-                            )
-                            (Chats.projectConsent model.chats)
-                        )
 
                 Chats.ChangeOpened ->
                     ( { model | chats = Chats.changeShown event model.chats }, Cmd.none )
@@ -6544,18 +6549,18 @@ packView model toasting =
                                                                                 ( Protocol.AppRights app, Board.Open ) ->
                                                                                     Just
                                                                                         (Ui.Chat.Asks
-                                                                                            { title = app.title
-                                                                                            , wish =
+                                                                                            { title =
                                                                                                 case app.reach of
                                                                                                     Just Protocol.AboveApps ->
-                                                                                                        "asks to remind you"
+                                                                                                        "Allow " ++ app.title ++ " to remind you?"
 
                                                                                                     Just Protocol.InBarOnly ->
-                                                                                                        "asks to sit in the bar"
+                                                                                                        "Allow " ++ app.title ++ " in the app bar?"
 
                                                                                                     Nothing ->
-                                                                                                        "asks to come into your chats"
+                                                                                                        "Allow " ++ app.title ++ " in Chats?"
                                                                                             , rights = app.rights
+                                                                                            , access = app.access
                                                                                             , allow = Consent consent.id Protocol.Always
                                                                                             , later = Consent consent.id Protocol.Deny
                                                                                             }

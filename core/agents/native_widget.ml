@@ -47,6 +47,7 @@ let called t ~name request =
     let built result = answered (build_result_to_json result) in
     let failed = function
       | Protocol.Compile_failed { report } -> built (Compile_failed { report })
+      | Name_taken -> refused "An app already provides this widget. Edit the app with apps.write, or choose a different widget name."
       | failure -> built (Stopped { failure = Derived.Foreign.Foreign (Protocol.widget_failure_to_json failure) })
     in
     let before = List.assoc_opt widget (Widgets.Layer.held t.layer) in

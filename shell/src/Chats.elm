@@ -1,4 +1,4 @@
-module Chats exposing (AddressAct(..), heardOnly, heardIn, waitingAsked, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, projectConsent, consentFor, shownKey, workingSince, lookup, view, wrote)
+module Chats exposing (AddressAct(..), heardOnly, heardIn, waitingAsked, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -236,7 +236,7 @@ type Event
     | Trusted (List String)
     | RunAnswered Protocol.DecisionId Protocol.RunReply
     | CapabilityAnswered Protocol.DecisionId Protocol.CapabilityReply
-    | ReviewConsent
+    | ReviewConsent Route Protocol.ConsentId
     | ChangeOpened
     | ChangeClosed
     | Placed Protocol.PlaceChange
@@ -460,32 +460,26 @@ targetKey target model =
         model.projects
 
 
-projectConsent : Model -> Maybe { project : String, consent : Protocol.ChatConsent }
-projectConsent model =
+chatConsent : Model -> Maybe { route : Route, consent : Protocol.ChatConsent }
+chatConsent model =
     case model.pane of
         Showing shown ->
-            case routeOf model shown.project of
-                InProject project ->
-                    Maybe.map (\consent -> { project = project, consent = consent }) (Maybe.andThen .consent shown.thread)
-
-                InWindow ->
-                    Nothing
+            Maybe.map (\consent -> { route = routeOf model shown.project, consent = consent }) (Maybe.andThen .consent shown.thread)
 
         _ ->
             Nothing
-
 
 consentFor : String -> Protocol.ConsentId -> Model -> Maybe Protocol.ChatConsent
 consentFor project id model =
     Maybe.andThen
         (\pending ->
-            if pending.project == project && pending.consent.consent == id then
+            if pending.route == InProject project && pending.consent.consent == id then
                 Just pending.consent
 
             else
                 Nothing
         )
-        (projectConsent model)
+        (chatConsent model)
 
 
 chatSource : String -> Model -> { a | project : String, session : SessionRef } -> String
@@ -3198,14 +3192,14 @@ view event drawn =
                     case
                         Maybe.withDefault (permissions project working.goal)
                             (Maybe.map
-                                (\{ consent } ->
+                                (\pending ->
                                     [ Ui.Chat.Filed
-                                        { text = Maybe.withDefault "The agent needs your consent." consent.said
-                                        , keep = Just { label = "Review", onPress = event ReviewConsent }
+                                        { text = Maybe.withDefault "The agent needs your consent." pending.consent.said
+                                        , keep = Just { label = "Review", onPress = event (ReviewConsent pending.route pending.consent.consent) }
                                         }
                                     ]
                                 )
-                                (projectConsent model)
+                                (chatConsent model)
                             )
                     of
                         [] ->

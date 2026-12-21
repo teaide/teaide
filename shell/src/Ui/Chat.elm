@@ -339,7 +339,7 @@ type Turn msg
     | Invitation String
     | Offer (Choice msg)
     | Appeared { widget : String, title : String, body : Html msg }
-    | Asks { title : String, wish : String, rights : List String, allow : msg, later : msg }
+    | Asks { title : String, rights : List String, access : Maybe Protocol.AppAccess, allow : msg, later : msg }
     | By Speaker (Turn msg)
     | Line { verb : String, target : String, counts : Maybe { added : Int, removed : Int }, by : String, git : Maybe (Git msg) }
     | Plan (List (Task msg))
@@ -1437,25 +1437,61 @@ thread shown =
                         ]
 
                 Asks asks ->
-                    Html.section [ class "ch-asks", placed, attribute "aria-label" (asks.title ++ " " ++ asks.wish) ]
-                        [ Html.h3 [] [ Html.text (asks.title ++ " " ++ asks.wish) ]
-                        , Html.ul []
-                            (List.map
-                                (\right ->
-                                    case String.split " — " right of
-                                        said :: aside :: _ ->
-                                            Html.li [] [ Html.text said, Html.small [] [ Html.text (String.toUpper (String.left 1 aside) ++ String.dropLeft 1 aside) ] ]
+                    let
+                        access =
+                            Maybe.withDefault
+                                { rows = List.map (\detail -> { label = Nothing, detail = detail }) asks.rights, excluded = [] }
+                                asks.access
 
-                                        _ ->
-                                            Html.li [] [ Html.text right ]
-                                )
-                                asks.rights
-                            )
-                        , Html.div [ class "ch-decision-actions" ]
-                            [ button "hs-secondary" { label = "Not now", onPress = asks.later }
-                            , button "hs-primary" { label = "Allow", onPress = asks.allow }
-                            ]
-                        ]
+                        excluded =
+                            case List.reverse access.excluded of
+                                [] ->
+                                    []
+
+                                [ one ] ->
+                                    [ Html.p [] [ Html.text ("No access to " ++ one ++ ".") ] ]
+
+                                last :: rest ->
+                                    [ Html.p [] [ Html.text ("No access to " ++ String.join ", " (List.reverse rest) ++ " or " ++ last ++ ".") ] ]
+                    in
+                    Html.section [ class "ch-asks", placed, attribute "aria-label" asks.title ]
+                        ([ Html.h3 [] [ Html.text asks.title ] ]
+                            ++ (case access.rows of
+                                    [] ->
+                                        []
+
+                                    rows ->
+                                        [ Html.h4 [] [ Html.text "Requested access" ]
+                                        , Html.ul []
+                                            (List.map
+                                                (\row ->
+                                                    Maybe.withDefault
+                                                        (case String.split " — " row.detail of
+                                                            said :: aside :: _ ->
+                                                                Html.li []
+                                                                    [ Html.text said
+                                                                    , Html.small [] [ Html.text (String.toUpper (String.left 1 aside) ++ String.dropLeft 1 aside) ]
+                                                                    ]
+
+                                                            _ ->
+                                                                Html.li [] [ Html.text row.detail ]
+                                                        )
+                                                        (Maybe.map
+                                                            (\label -> Html.li [ attribute "data-labelled" "" ] [ Html.strong [] [ Html.text label ], Html.span [] [ Html.text row.detail ] ])
+                                                            row.label
+                                                        )
+                                                )
+                                                rows
+                                            )
+                                        ]
+                               )
+                            ++ excluded
+                            ++ [ Html.div [ class "ch-decision-actions" ]
+                                    [ button "hs-secondary" { label = "Not now", onPress = asks.later }
+                                    , button "hs-primary" { label = "Allow access", onPress = asks.allow }
+                                    ]
+                               ]
+                        )
 
     in
     Html.main_

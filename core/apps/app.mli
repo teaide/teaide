@@ -210,4 +210,6 @@ val sectioned : people -> devices -> account -> Handler.Ceiling.grant list
 (** Every right as the consent card lists it, the server's and the chats' too. *)
 val lines : t -> string list
 
+val access : t -> Protocol.app_access
+
 val explained : error -> string

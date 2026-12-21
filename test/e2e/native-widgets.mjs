@@ -133,6 +133,10 @@ const cases = [
       { uri: "teaide://widgets/lib/Canvas.elm", expect: ["module Canvas exposing"] },
       { uri: "teaide://widgets/lib/Audio.elm", expect: ["module Audio exposing"] },
       { uri: "teaide://widgets/lib/Fetch.elm", expect: ["module Fetch exposing"] },
+      {
+        ...built("PackagedCounter", fixture("PackagedCounter"), ["An app already provides this widget"], false),
+        refused: true,
+      },
       built("RuntimeCounter", fixture("RuntimeCounter").replace("import Live", "import Debug\nimport Live"), ['"compile_failed"', "DEBUG"], false),
       built("RuntimeCounter", fixture("RuntimeCounter").replace("String.fromInt count", "String.fromInt (modBy 0 count)"), ['"stopped"'], false),
       built("RuntimeCounter", fixture("RuntimeCounter")),
@@ -236,6 +240,18 @@ const cases = [
 ];
 mkdirSync(bin, { recursive: true });
 mkdirSync(shots, { recursive: true });
+const packaged = join(config, "widgets", "packaged-counter");
+mkdirSync(packaged, { recursive: true });
+writeFileSync(join(packaged, "app.json"), JSON.stringify({
+  name: "packaged-counter",
+  title: "Packaged counter",
+  version: "0.1.0",
+  author: "teaide",
+  kinds: ["view"],
+  rights: { modules: {}, calls: [], files: "none", commands: "none", network: "none" },
+  entries: ["PackagedCounter"],
+}));
+writeFileSync(join(packaged, "PackagedCounter.elm"), fixture("PackagedCounter"));
 const scenario = JSON.stringify(cases).replaceAll("'", "'\\''");
 for (const provider of ["claude", "codex"]) {
   writeFileSync(join(bin, provider),
@@ -324,13 +340,9 @@ try {
           event.kind === "consent.asked" && event.payload.said?.includes("fetch data from 127.0.0.1")), "Fetch did not ask for the host.");
         const card = page.locator('.hs-banner[data-held="consent:' + consent.payload.consent + '"]');
         assert.equal(requested.includes("/" + test.name), false);
-        if (!test.phone) await page.locator(".ch-thread").getByText("Waiting for your approval", { exact: false }).waitFor();
-        if (test.phone) {
-          await page.locator(".ch-thread").getByRole("button", { name: "Review", exact: true }).click();
-          const sheet = page.locator(".hs-sheet");
-          assert.match(await sheet.innerText(), /127\.0\.0\.1/);
-          await sheet.locator('[data-press="Allow once"]').click();
-        } else if (test.network === "Stop") {
+        const thread = page.locator(".ch-thread");
+        await thread.getByText(consent.payload.said, { exact: true }).waitFor();
+        if (test.network === "Stop") {
           await page.getByRole("button", { name: "Stop", exact: true }).click();
           const stopped = await until(() => events().find((event) => event.kind === "question.failed"), "Stop did not end the turn waiting for consent.");
           assert.equal(stopped.payload.fault[0], "stopped");
@@ -343,7 +355,10 @@ try {
           console.log("Stopping a turn clears the permission without reaching the host.");
           continue;
         } else {
-          await card.locator('[data-answer="' + test.network + '"]').click();
+          await thread.getByRole("button", { name: "Review", exact: true }).click();
+          const sheet = page.locator(".hs-sheet");
+          assert.match(await sheet.innerText(), /127\.0\.0\.1/);
+          await sheet.locator('[data-press="' + test.network + '"]').click();
         }
       }
       const outcome = await until(() => events().find((event) => event.kind === "question.answered" || event.kind === "question.failed"),
@@ -391,6 +406,8 @@ try {
     }
   }
   assert.doesNotMatch(readFileSync(env.FAKE_CALLS, "utf8"), /node__start_work/);
+  assert.equal(existsSync(join(config, "widgets", "PackagedCounter.elm")), false);
+  assert.equal(readFileSync(join(packaged, "PackagedCounter.elm"), "utf8"), fixture("PackagedCounter"));
   console.log("Screenshots: " + shots);
 } finally {
   await browser?.close();

@@ -79,6 +79,39 @@ writeFileSync(join(home, "launcher", ".teaide", "model.json"), JSON.stringify({ 
 mkdirSync(join(config, "widgets"), { recursive: true });
 cpSync(join(root, "examples/apps/eye-break"), join(config, "widgets/eye-break"), { recursive: true });
 cpSync(join(root, "examples/apps/tiny-editor"), join(config, "widgets/tiny-editor"), { recursive: true });
+const voice = join(config, "widgets/voice-anime-lab");
+mkdirSync(voice);
+writeFileSync(join(voice, "app.json"), JSON.stringify({
+  name: "voice-anime-lab",
+  title: "Voice Anime Lab",
+  version: "0.1.0",
+  author: "teaide",
+  kinds: ["view"],
+  rights: {
+    modules: { audio: "acts" },
+    calls: [],
+    files: "none",
+    commands: "none",
+    network: { hosts: ["api.dicebear.com"] },
+  },
+  entries: ["VoiceAnimeLab"],
+}));
+const voiceSource = `module VoiceAnimeLab exposing (main)
+
+import Live
+import Widget
+
+main =
+    Live.program
+        { init = ( (), Cmd.none )
+        , update = \\_ model -> ( model, Cmd.none )
+        , view = \\_ -> Widget.text "Voice Anime Lab"
+        , subscriptions = \\_ -> Sub.none
+        }
+`;
+writeFileSync(join(voice, "VoiceAnimeLab.elm"), voiceSource);
+const looseVoice = join(config, "widgets", "VoiceAnimeLab.elm");
+writeFileSync(looseVoice, voiceSource.replace('Widget.text "Voice Anime Lab"', 'Widget.text "Loose widget"'));
 
 let browser;
 let page;
@@ -121,7 +154,31 @@ try {
   await phone.locator(".ch-row[data-chat]").filter({ hasText: asked }).click();
   await phone.locator(".ch-thread").getByText(answer).first().waitFor({ timeout: 20000 });
 
-  const asks = page.locator(".ch-asks", { hasText: "Eye Break asks to remind you" });
+  for (const each of [page, phone]) {
+    const card = each.getByRole("region", { name: "Allow Voice Anime Lab in Chats?" });
+    await card.waitFor({ timeout: 30000 });
+    await card.scrollIntoViewIfNeeded();
+    const width = each.viewportSize().width;
+    const bounds = await card.boundingBox();
+    check(`app access at ${width} px shows the requested rights and two choices`,
+      bounds && bounds.x >= 0 && bounds.x + bounds.width <= width &&
+      await card.getByText("Asks before recording", { exact: true }).isVisible() &&
+      await card.getByText("api.dicebear.com", { exact: true }).isVisible() &&
+      await card.getByText("No access to project files or commands.", { exact: true }).isVisible() &&
+      await card.getByRole("checkbox").count() === 0 &&
+      await card.getByRole("button").count() === 2);
+    await shot(each, `app-access-${width}.png`);
+    await shot(card, `app-access-card-${width}.png`);
+  }
+  const voiceCard = page.getByRole("region", { name: "Allow Voice Anime Lab in Chats?" });
+  const voiceInstalls = events().filter((event) => event.kind === "widget.installed" && event.payload.widget === "VoiceAnimeLab");
+  check("the package owns its widget even when a loose file has the same name",
+    voiceInstalls.length === 1 && voiceInstalls[0].payload.path === join(voice, "VoiceAnimeLab.elm"),
+    JSON.stringify(voiceInstalls.map(({ payload }) => payload.path)));
+  await voiceCard.getByRole("button", { name: "Not now", exact: true }).click();
+  await voiceCard.waitFor({ state: "detached", timeout: 10000 });
+
+  const asks = page.getByRole("region", { name: "Allow Eye Break to remind you?" });
   await asks.waitFor({ timeout: 30000 });
   const lines = await asks.locator("li").allInnerTexts();
   check(
@@ -134,7 +191,7 @@ try {
   await shot(page, "consent-1440.png");
   await phone.locator(".ch-asks", { hasText: "Eye Break" }).scrollIntoViewIfNeeded();
   await shot(phone, "consent-390.png");
-  await asks.getByRole("button", { name: "Allow", exact: true }).click();
+  await asks.getByRole("button", { name: "Allow access", exact: true }).click();
 
   const item = page.locator(".hs-extra-item[data-extra=EyeBreak]");
   await item.waitFor({ timeout: 30000 });
@@ -249,10 +306,10 @@ try {
   }
   check("without access it is nowhere", (await page.locator(".hs-extras").count()) === 0 && (await page.locator(".ch-list", { hasText: "Apps with access" }).count()) === 0);
 
-  const tiny = page.locator(".ch-asks", { hasText: "Tiny Editor asks to come into your chats" });
+  const tiny = page.getByRole("region", { name: "Allow Tiny Editor in Chats?" });
   await tiny.waitFor({ timeout: 30000 });
   check("Tiny Editor asks to open changed files", /Open changed files from a chat when you pick it/.test(await tiny.innerText()), await tiny.innerText());
-  await tiny.getByRole("button", { name: "Allow", exact: true }).click();
+  await tiny.getByRole("button", { name: "Allow access", exact: true }).click();
   const edit = page.locator(".ch-edit").filter({ has: page.locator('.ch-open[data-file="src/marker.ml"]') });
   await reveal(edit);
   await edit.locator(".ch-more").click();

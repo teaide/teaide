@@ -645,6 +645,26 @@ waitingItemDecoder =
         |> Decode.map2 (|>) (Decode.field "detail" (Decode.list Decode.string))
     )
 
+type alias AppAccessRow =
+    { label : Maybe String, detail : String }
+
+appAccessRowDecoder : Decode.Decoder AppAccessRow
+appAccessRowDecoder =
+    Decode.map2
+        (\label detail ->  { label = label, detail = detail })
+        (Decode.oneOf [ Decode.field "label" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        (Decode.field "detail" Decode.string)
+
+type alias AppAccess =
+    { rows : List AppAccessRow, excluded : List String }
+
+appAccessDecoder : Decode.Decoder AppAccess
+appAccessDecoder =
+    Decode.map2
+        (\rows excluded ->  { rows = rows, excluded = excluded })
+        (Decode.field "rows" (Decode.list appAccessRowDecoder))
+        (Decode.field "excluded" (Decode.list Decode.string))
+
 type alias ChatConsent =
     { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, binds : Maybe ShellGrant, since : Float }
 
@@ -2405,7 +2425,7 @@ type ConsentCall
     | CommandCall { command : String, title : String, choices : List String, input : Maybe String, reach : CallReach, shape : String, arguments : Decode.Value }
     | CommandProposal { command : String, title : String, program : String, arguments : List String, parameters : List ProposedParameter, reach : CallReach, seconds : Int, entry : String }
     | TeagentQuestion { question : String }
-    | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, reach : Maybe BarReach, rights : List String }
+    | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, reach : Maybe BarReach, rights : List String, access : Maybe AppAccess }
     | ToolchainSwitch { switch : String, ocaml : String, server : String }
     | MicrophoneCall { clip : ClipId }
     | AppInstall { app : String, title : String, version : String, author : String, seal : AppSeal, source : String, step : InstallStep, rights : List String }
@@ -2461,8 +2481,8 @@ consentCallDecoder =
 
                     "app_rights" ->
                         Decode.index 1
-                            (Decode.map7
-                                (\app title version author standing reach rights -> AppRights { app = app, title = title, version = version, author = author, standing = standing, reach = reach, rights = rights })
+                            (Decode.map8
+                                (\app title version author standing reach rights access -> AppRights { app = app, title = title, version = version, author = author, standing = standing, reach = reach, rights = rights, access = access })
                                 (Decode.field "app" Decode.string)
                                 (Decode.field "title" Decode.string)
                                 (Decode.field "version" Decode.string)
@@ -2470,6 +2490,7 @@ consentCallDecoder =
                                 (Decode.field "standing" authorStandingDecoder)
                                 (Decode.oneOf [ Decode.field "reach" (Decode.nullable barReachDecoder), Decode.succeed Nothing ])
                                 (Decode.field "rights" (Decode.list Decode.string))
+                                (Decode.oneOf [ Decode.field "access" (Decode.nullable appAccessDecoder), Decode.succeed Nothing ])
                             )
 
                     "toolchain_switch" ->

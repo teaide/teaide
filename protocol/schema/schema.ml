@@ -175,6 +175,8 @@ let protocol =
               field "detail" (List String);
             ];
         };
+        { name = "app_access_row"; fields = [ field "label" (Option String); field "detail" String ]; };
+        { name = "app_access"; fields = [ field "rows" (List (Record "app_access_row")); field "excluded" (List String) ]; };
         {
           name = "chat_consent";
           fields =
@@ -654,6 +656,7 @@ let protocol =
                   field "standing" (Variant "author_standing");
                   field "reach" (Option (Variant "bar_reach"));
                   field "rights" (List String);
+                  field "access" (Option (Record "app_access"));
                 ];
               case "toolchain_switch" [ field "switch" String; field "ocaml" String; field "server" String ];
               case "microphone_call" [ field "clip" (Id "clip") ];

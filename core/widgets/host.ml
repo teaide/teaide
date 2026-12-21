@@ -1792,8 +1792,8 @@ let run (t : t) =
   let files folder origin =
     Option.value (app folder origin)
       ~default:
-        (List.map (fun (name, path) -> (name, Alone path, origin)) (elm folder)
-        @ List.concat_map (fun inner -> Option.value ~default:[] (app (Filename.concat folder inner) origin)) (listed folder))
+        (List.concat_map (fun inner -> Option.value ~default:[] (app (Filename.concat folder inner) origin)) (List.sort String.compare (listed folder))
+        @ List.map (fun (name, path) -> (name, Alone path, origin)) (elm folder))
   in
   let scan reach =
     let through = Log.last t.log in
@@ -1849,6 +1849,7 @@ let run (t : t) =
                      standing = (match installed with Some { verdict = Verified _; _ } -> Known_author | Some _ | None -> Unknown_author);
                      reach = (match app.bar with No_bar -> None | Bar { reach = In_bar_only; _ } -> Some Protocol.In_bar_only | Bar { reach = Above_apps; _ } -> Some Protocol.Above_apps);
                      rights;
+                     access = Some (Apps.App.access app);
                    })
           | Withheld, (Unanswered | Allowed | Denied) | Granted, _ -> ());
           Hashtbl.replace standings (Apps.App.Name.to_string app.name) standing;
@@ -1909,14 +1910,16 @@ let run (t : t) =
     let packed = List.concat_map (fun (packs, folder) -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack { pack; folder })) (listed packs)) t.packs in
     let found =
       List.fold_left
-        (fun found (name, making, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, making, origin) ])
-        (List.concat_map (fun (folder, origin) -> files folder origin) (t.folders @ List.map (fun folder -> (folder, Installed)) (Store.Installed.folders ~config:t.workspace.config)))
-        (List.filter
+        (fun found (name, making, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else (name, making, origin) :: found)
+        []
+        (List.concat_map (fun (folder, origin) -> files folder origin) (t.folders @ List.map (fun folder -> (folder, Installed)) (Store.Installed.folders ~config:t.workspace.config))
+        @ List.filter
            (fun (name, _, origin) ->
              match origin with
              | Pack { pack; _ } when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t (pack, Layers.Stack.Owner)
              | Pack _ | Personal | Installed | Project -> true)
            packed)
+      |> List.rev
       |> List.stable_sort (fun (_, making, origin) (_, other_making, other_origin) ->
              let rank making origin =
                match (origin, making) with Pack _, Entry _ -> 0 | Pack _, (Alone _ | Unreadable _) -> 1 | (Project | Personal | Installed), _ -> 2
@@ -1987,7 +1990,7 @@ let run (t : t) =
         | Pack _ | Personal | Installed | Project -> ());
         let generation = Integration.Hub.generation t.hub in
         let times paths =
-          List.filter_map (fun path -> match (Unix.stat path).st_mtime with time -> Some (Printf.sprintf "%h" time) | exception Unix.Unix_error _ -> None) paths
+          List.filter_map (fun path -> match (Unix.stat path).st_mtime with time -> Some (Printf.sprintf "%s %h" path time) | exception Unix.Unix_error _ -> None) paths
         in
         let held = function Manifest.Granted -> "granted" | Withheld -> "withheld" in
         let stamp =
@@ -2023,7 +2026,10 @@ let run (t : t) =
             let key =
               Digest.string
                 (String.concat "\000"
-                   ((match making with Entry { app; _ } -> [ Apps.App.print app; held (standing name app); chatted (in_chats app) ] | Alone _ | Unreadable _ -> [])
+                   ((match making with
+                     | Entry { folder; app } -> [ folder; Apps.App.print app; held (standing name app); chatted (in_chats app) ]
+                     | Alone path -> [ path ]
+                     | Unreadable _ -> [])
                    @ List.concat_map (fun (module_name, source) -> [ module_name; source ]) modules
                    @ (String.concat "," (List.filter (String.equal name) (taken t))
                      :: List.concat_map
@@ -2673,8 +2679,10 @@ let framed t (Protocol.Widget_id name) ~path ~source =
   let key = Some (path, Digest.string source) in
   let read () =
     Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
-        if entry.source <> key then None
-        else
+        match entry.source with
+        | None -> Some (Error Protocol.Name_taken)
+        | Some _ when entry.source <> key -> None
+        | Some _ ->
           match entry.built with
           | Running running -> Some (frame running)
           | Broken failure -> Some (Error failure)

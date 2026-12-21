@@ -1195,12 +1195,18 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-reminder-acts .ch-reminder-go { background: #08bdba; color: #161616; }
 .ch-reminder-acts button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 @media (pointer: coarse), (max-width: 767.98px) { .ch-reminder-acts button { min-block-size: 44px; } }
-.ch-asks { box-sizing: border-box; max-inline-size: 460px; padding: 14px 16px; border: 1px solid #393939; background: #1c1c1c; }
-.ch-asks h3 { margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 600; }
-.ch-asks ul { margin: 0 0 10px; padding: 0; list-style: none; }
-.ch-asks li { position: relative; padding: 6px 0 6px 26px; font-size: 14px; line-height: 20px; }
-.ch-asks li::before { content: ""; position: absolute; inset-inline-start: 0; inset-block-start: 9px; inline-size: 14px; block-size: 14px; box-sizing: border-box; border: 1px solid #c6c6c6; }
-.ch-asks small { display: block; color: #8d8d8d; font-size: 12px; line-height: 16px; }
+.ch-asks { box-sizing: border-box; max-inline-size: 460px; padding: 16px; border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); font-size: 14px; line-height: 20px; }
+.ch-asks h3 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.ch-asks h4 { margin: 16px 0 8px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--cds-text-secondary); }
+.ch-asks ul { margin: 0; padding: 0; list-style: none; }
+.ch-asks li { padding: 8px 0; border-block-start: 1px solid var(--cds-border-subtle-01); overflow-wrap: anywhere; }
+.ch-asks li[data-labelled] { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; }
+.ch-asks p, .ch-asks li span { color: var(--cds-text-secondary); }
+.ch-asks small { display: block; color: var(--cds-text-secondary); font-size: 12px; line-height: 16px; }
+.ch-asks p { margin: 8px 0 0; }
+.ch-asks .ch-decision-actions { margin-top: 16px; }
+.ch-asks .ch-decision-actions button { min-block-size: 40px; padding-inline: 16px; font-size: 14px; }
+@media (max-width: 767.98px) { .ch-asks .ch-decision-actions button { flex: 1; min-block-size: 48px; } }
 .ch-cover { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; box-sizing: border-box; background: rgba(0, 0, 0, 0.88); text-align: center; }
 .ch-cover-head { margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.04em; color: #9ef0f0; }
 .ch-cover-body { inline-size: min(560px, 100%); }

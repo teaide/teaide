@@ -895,22 +895,17 @@ let grants rights =
   @ (match rights.commands with No_commands -> [] | Commands -> [ Handler.Ceiling.Commands ])
   @ match rights.network with No_network -> [] | Hosts (first, rest) -> [ Handler.Ceiling.Hosts (first :: rest) ]
 
-let lines t =
+type right = Requested of { line : string; row : Protocol.app_access_row } | Excluded of { label : string; line : string option }
+
+type described_module = Audio [@name "audio"] [@@deriving to_json] [@@compact_variants]
+
+let described t =
   let served = Option.map (fun (server : Server.t) -> Name.to_string server.name) t.server in
-  List.map
-    (fun (name, access) ->
-      match (name, (access : Handler.Ceiling.access)) with
-      | "listen", _ -> "Follow feeds (listen)"
-      | _ when Some name = served -> "Use " ^ name ^ ", the server it brings: what you do in the app runs it without asking again"
-      | _, Reads -> "Read through " ^ name
-      | _, Acts -> "Read and change through " ^ name ^ " (each change still asks you)")
-    t.rights.modules
-  @ List.map (fun call -> "Call " ^ call) t.rights.calls
-  @ (let refused line = match (t.chat = Chat.none, t.bar) with true, No_bar -> [ line ] | _ -> [] in
-     (match t.rights.files with No_files -> refused "Project files: none" | Files Reads -> [ "Project files: read" ] | Files Acts -> [ "Project files: read and write" ])
-     @ (match t.rights.commands with No_commands -> refused "Commands: none" | Commands -> [ "Commands: run them" ])
-     @ match t.rights.network with No_network -> refused "Network: none" | Hosts (first, rest) -> [ "Network: " ^ String.concat ", " (first :: rest) ])
-  @ (match t.rights.people with
+  let plain line = Requested { line; row = { label = None; detail = line } } in
+  let row ~label ~detail line = Requested { line; row = { label = Some label; detail } } in
+  let excluded label line = Excluded { label; line = (match (t.chat = Chat.none, t.bar) with true, No_bar -> Some line | _ -> None) } in
+  let extra =
+    (match t.rights.people with
     | No_people -> []
     | See_people -> [ "See who is here in this project and where they are" ]
     | Invite_people ->
@@ -960,6 +955,40 @@ let lines t =
         @ [ "Agents may call its " ^ Name.to_string server.name ^ " tools too; their changes still ask you" ])
       t.server
   @ Bar.lines t.bar @ Chat.lines t.chat
+  in
+  List.map
+    (fun (name, access) ->
+      match (name, (access : Handler.Ceiling.access)) with
+      | "listen", _ -> plain "Follow feeds (listen)"
+      | _ when Some name = served -> plain ("Use " ^ name ^ ", the server it brings: what you do in the app runs it without asking again")
+      | _, Reads -> plain ("Read through " ^ name)
+      | _, Acts ->
+          let line = "Read and change through " ^ name ^ " (each change still asks you)" in
+          if String.equal name (Derived.Word.said described_module_to_json Audio) then row ~label:"Microphone" ~detail:"Asks before recording" line
+          else plain line)
+    t.rights.modules
+  @ List.map (fun call -> plain ("Call " ^ call)) t.rights.calls
+  @ [
+      (match t.rights.files with
+      | No_files -> excluded "project files" "Project files: none"
+      | Files Reads -> row ~label:"Project files" ~detail:"Read" "Project files: read"
+      | Files Acts -> row ~label:"Project files" ~detail:"Read and write" "Project files: read and write");
+      (match t.rights.commands with
+      | No_commands -> excluded "commands" "Commands: none"
+      | Commands -> row ~label:"Commands" ~detail:"Run project commands" "Commands: run them");
+      (match t.rights.network with
+      | No_network -> excluded "network" "Network: none"
+      | Hosts (first, rest) ->
+          let hosts = String.concat ", " (first :: rest) in
+          row ~label:"Network" ~detail:hosts ("Network: " ^ hosts));
+    ]
+  @ List.map plain extra
+
+let lines t = List.filter_map (function Requested { line; _ } -> Some line | Excluded { line; _ } -> line) (described t)
+
+let access t =
+  let rows, excluded = List.partition_map (function Requested { row; _ } -> Either.Left row | Excluded { label; _ } -> Right label) (described t) in
+  { Protocol.rows; excluded }
 
 let explained = function
   | Not_json report -> "app.json is not JSON: " ^ report
