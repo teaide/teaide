@@ -123,7 +123,7 @@ const send = (event) => process.stdout.write(JSON.stringify(event) + "\\n");
 const notify = (method, params) => send({ method, params: { threadId, turnId, ...params } });
 const answer = (text) => {
   notify("item/agentMessage/delta", { itemId: "final", delta: text });
-  notify("item/completed", { item: { type: "agentMessage", text } });
+  notify("item/completed", { item: { type: "agentMessage", id: "final", text } });
   notify("turn/completed", { turn: { id: turnId, status: "completed" } });
 };
 const lower = (text) => text.toLowerCase();

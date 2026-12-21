@@ -81,7 +81,10 @@ let events text =
       in
       (List.rev (emitted parsed current), String.sub text (at + 1) (String.length text - at - 1))
 
-let request t meth params =
+(** How long an answer is awaited: a while, or for as long as the server answers a ping. *)
+type patience = Briefly | While_alive
+
+let rec request t patience meth params =
   incr t.next;
   let id = !(t.next) in
   let awaited waiting send =
@@ -94,15 +97,27 @@ let request t meth params =
               Hashtbl.remove waiting id;
               Lwt.return failed
           | Ok () ->
-              Lwt.pick
-                [
-                  Lwt.map Result.ok reply;
-                  Lwt.map
-                    (fun () ->
-                      Hashtbl.remove waiting id;
-                      Error (`Client Silent))
-                    (Lwt_unix.sleep 30.);
-                ]))
+              let rec settled () =
+                Lwt.bind
+                  (Lwt.pick
+                     [
+                       Lwt.map (fun message -> `Answered message) (Lwt.protected reply);
+                       Lwt.bind (Duration.sleep (Duration.of_seconds 30.)) (fun () ->
+                           match patience with
+                           | Briefly -> Lwt.return `Silent
+                           | While_alive ->
+                               Lwt.map
+                                 (function Ok _ | Error (`Client (Server _)) -> `Working | Error _ -> `Silent)
+                                 (request t Briefly "ping" (Yojson.Safe.to_basic Derived.no_fields)));
+                     ])
+                  (function
+                    | `Answered message -> Lwt.return_ok message
+                    | `Working -> settled ()
+                    | `Silent ->
+                        Hashtbl.remove waiting id;
+                        Lwt.return_error (`Client Silent))
+              in
+              settled ()))
       (fun _ ->
         Hashtbl.remove waiting id;
         Lwt.return_error (`Client Closed))
@@ -303,7 +318,7 @@ let connect endpoint =
   let t = { channel; next = ref 0 } in
   Lwt.bind
     (let* initialized =
-       request t "initialize"
+       request t Briefly "initialize"
          (Mcp_wire.Initialize.to_json
             {
               protocol_version = Some "2025-06-18";
@@ -316,7 +331,7 @@ let connect endpoint =
      | (Pipe _ | Post _ | Stream _), _ -> ());
      let* () = Lwt.map Result.ok (notify t "notifications/initialized") in
      let rec listed cursor acc =
-       let* page = request t "tools/list" (Mcp_wire.Page.to_json { cursor }) in
+       let* page = request t Briefly "tools/list" (Mcp_wire.Page.to_json { cursor }) in
        let { Mcp_wire.Tools.tools; next_cursor } = Result.value ~default:{ Mcp_wire.Tools.tools = []; next_cursor = None } (Derived.Foreign.read Mcp_wire.Tools.of_json page) in
        let tools =
          List.map
@@ -365,7 +380,7 @@ type failure = { error : Derived.Foreign.t [@default Derived.Foreign.Foreign `Nu
 let call t tool arguments =
   let meta = { Mcp_wire.Call.traceparent = Telemetry.Context.traceparent (Telemetry.Context.current ()) } in
   Lwt_result.bind
-    (request t "tools/call" (Mcp_wire.Call.to_json { name = Some tool; arguments = Some (Derived.Foreign.taken arguments); meta = Some meta }))
+    (request t While_alive "tools/call" (Mcp_wire.Call.to_json { name = Some tool; arguments = Some (Derived.Foreign.taken arguments); meta = Some meta }))
     (fun result ->
       let called = Result.value ~default:{ Mcp_wire.Called.content = []; structured = None; outcome = Done } (Derived.Foreign.read Mcp_wire.Called.of_json result) in
       let texts = List.filter_map (function Mcp_wire.Part.Text text -> Some text | Image _ | Resource _ -> None) called.content in

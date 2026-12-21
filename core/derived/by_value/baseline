@@ -94,7 +94,7 @@ core/inbox/attribution.ml 2 0 0 0 1
 core/inbox/pulls.ml 0 1 0 1 0
 core/inbox/snapshot.ml 2 16 0 0 0
 core/integration/bridge.ml 3 0 0 0 0
-core/integration/client.ml 0 2 4 0 0
+core/integration/client.ml 0 2 3 0 0
 core/integration/config.ml 1 4 0 0 0
 core/integration/form.ml 1 0 0 0 0
 core/integration/http.ml 0 7 0 4 0

@@ -23,7 +23,7 @@ type tool = { name : string; about : string; access : access; schema : Yojson.Sa
 type error =
   | Missing_program of string  (** Found neither on the path nor next to the core. *)
   | Closed  (** The server's process or event stream ended. *)
-  | Silent  (** No answer within 30 seconds. *)
+  | Silent  (** No answer within 30 seconds, and none to a ping during a call. *)
   | Unauthorized of Oauth.challenge  (** HTTP 401, with what the server said about logging in. *)
   | Forbidden
   | Status of int

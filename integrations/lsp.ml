@@ -265,7 +265,7 @@ let symbol_kinds =
   |]
 
 let lsp () =
-  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
   let root = Sys.getcwd () in
   let states = List.map (fun language -> (language, ref Idle)) Lsp_language.all in
   at_exit (fun () ->

@@ -38,7 +38,7 @@ end
 let of_bound ~project (bound : Integration.Hub.bound) =
   let given = Result.value ~default:{ Given.command = None; name = None; timeout = None } (Derived.read Given.of_json bound.arguments) in
   let text given = Option.bind given (fun text -> if String.trim text <> "" then Some text else None) in
-  let seconds = max 1 (min 3600 (Option.value ~default:60 given.timeout)) in
+  let seconds = max 1 (min 3600 (Option.value ~default:600 given.timeout)) in
   let ordered answer = Option.fold ~none:(Refused "the command is empty") ~some:(fun command -> Contained { command; seconds; answer }) (text given.command) in
   match (bound.integration, bound.tool) with
   | "terminal", "run_command" -> ordered Ran

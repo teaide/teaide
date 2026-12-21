@@ -1,4 +1,5 @@
 let () =
+  Filename.set_temp_dir_name "/tmp";
   let project = Filename.temp_dir "teaide-signals" "" in
   let ended () =
     Lwt_main.run (Lwt_process.pread ("/bin/sh", [| "/bin/sh"; "-c"; "{ { yes 2>/dev/null; echo ended with $? >&2; } | head -1 >/dev/null; } 2>&1" |]))

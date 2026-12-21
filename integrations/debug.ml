@@ -250,7 +250,7 @@ type refused = { command : string; message : string } [@@deriving to_json]
 type silent = { command : string; seconds : float } [@@deriving to_json]
 
 let debug () =
-  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
   let root = Sys.getcwd () in
   let sessions : Debug_session.t list ref = ref [] in
   let breakpoints : (string * Debug_session.breakpoint list) list ref = ref [] in

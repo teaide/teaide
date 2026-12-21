@@ -4,6 +4,7 @@
  (libraries
   elm_source
   derived
+  duration
   exit_status
   json_rpc
   jsonkit

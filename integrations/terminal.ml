@@ -47,7 +47,7 @@ type ran = {
 (** A command to run, and how long to wait for it. *)
 type command = {
   command : string; [@description "The command"]
-  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 60 by default"]
+  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 600 by default"]
 }
 [@@deriving of_json, jsonschema]
 
@@ -352,7 +352,7 @@ type tasks = { tasks : listed_task list } [@@deriving to_json, jsonschema]
 (** A task to run. *)
 type run_task = {
   name : string; [@description "The task name, for example \"dune: build\""]
-  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 60 by default"]
+  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 600 by default"]
 }
 [@@deriving of_json, jsonschema]
 
@@ -424,7 +424,7 @@ type session = { id : string [@description "The session id from pty_open or pty_
 (** A command to run on a fresh terminal. *)
 type terminal_run = {
   command : string; [@description "The command"]
-  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 60 by default"]
+  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 600 by default"]
   cols : int option; [@option] [@description "Columns, 120 by default"]
   rows : int option; [@option] [@description "Rows, 30 by default"]
 }
@@ -443,9 +443,9 @@ type transcript = {
 type streamed = { port : int; key : string } [@@deriving to_json]
 
 let terminal () =
-  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
   let root = Sys.getcwd () in
-  let seconds timeout = max 1 (min 3600 (Derived.Number.value ~default:60 timeout)) in
+  let seconds timeout = max 1 (min 3600 (Derived.Number.value ~default:600 timeout)) in
   let failure = function
     | `Terminal Empty_command -> { Tool.code = "empty_command"; id = Tool.Nothing; text = "Empty command" }
     | `Terminal (Unknown_task name) -> { Tool.code = "unknown_task"; id = Tool.Named name; text = "No task " ^ name }

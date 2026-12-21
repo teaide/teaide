@@ -5,6 +5,7 @@
 - An agent on your own Claude Code or Codex reads the widget guide through TeaIDE, shows a first running version early, and the chat says what runs while you wait. Claude Code's updates show in the chat as they come.
 - A command whose output is cut short, such as a build piped into `head`, ends as it does in a terminal instead of hanging the chat.
 - A build that needs the network or writes outside the project asks you once, then runs on the agent's latest edits, whatever the language.
+- A command you allowed may run as long as it needs: TeaIDE no longer stops waiting after 30 seconds, and a command has ten minutes unless the agent asks for more.
 - A chat stopped by a model's usage limit goes on by itself once you pick another model for it.
 - A chat that moved into a project follows that project's model when you change it.
 - Chats open at once in a project with a long log: a page is sent each widget's state once, not every repeat.
