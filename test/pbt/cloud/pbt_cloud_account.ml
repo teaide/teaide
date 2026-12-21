@@ -126,16 +126,18 @@ let () =
                      naming = As_asked && Cloud_wire.Name.to_string credentials.device.name = "gleb-mac"
                      && List.for_all (fun (device : Cloud_wire.Device.t) -> Cloud_wire.Device.Id.equal device.id credentials.device.id) keyed)
                    signed));
-      Test.make ~name:"signing out forgets the sign-in and takes this computer off the account" ~count:1 Gen.unit (fun () ->
+      Test.make ~name:"signing out forgets the sign-in, takes this computer off the account and offers the ways to sign in at once" ~count:1 Gen.unit (fun () ->
           served (fun origin ->
               let open Lwt.Syntax in
               let config = folder () in
               let mac = Cloud.Account.create ~config ~server:(Some origin) ~device:(named "Mac") ~browse:(fun _ -> Lwt.return_unit) ~every:0.1 ~changed:ignore in
               let* _ = Cloud.Account.sign_in mac (named "Gleb") in
               let* out = Cloud.Account.sign_out mac in
+              let* () = Lwt_unix.sleep 0.5 in
               let phone = account origin "iPhone" in
               let+ _ = Cloud.Account.sign_in phone (named "Gleb") in
               Result.is_ok out
+              && Option.is_some (Cloud.Account.offer mac)
               && (match Cloud.Account.standing mac with Signed_out _ -> true | Unconfigured | Signed_in _ -> false)
               && (match Cloud.Account.standing (Cloud.Account.create ~config ~server:None ~device:(named "Mac") ~browse:(fun _ -> Lwt.return_unit) ~every:0.1 ~changed:ignore) with
                  | Unconfigured -> true

@@ -47,10 +47,20 @@ let unlinked t =
       Lwt.map (fun () -> say "cloud: unlinked") (Link.stop link)
   | Served { link = None; _ } | Unserved -> Lwt.return_unit
 
+let asked t server =
+  let+ offered = Client.offer server in
+  Result.iter
+    (fun offered ->
+      let known = t.offered in
+      t.offered <- Some offered;
+      match known = Some offered with true -> () | false -> t.changed ())
+    offered
+
 let forgotten t =
   let forgotten = Credentials.forget ~config:t.config in
   t.listed <- [];
   t.changed ();
+  (match standing t with Signed_out server -> Lwt.async (fun () -> asked t server) | Unconfigured | Signed_in _ -> ());
   forgotten
 
 let linked t =
@@ -192,13 +202,7 @@ let rec watch t ~every =
     | Unconfigured -> unlinked t
     | Signed_out server ->
         let* () = unlinked t in
-        let+ offered = Client.offer server in
-        Result.iter
-          (fun offered ->
-            let fresh = t.offered <> Some offered in
-            t.offered <- Some offered;
-            match fresh with true -> t.changed () | false -> ())
-          offered
+        asked t server
   in
   let* () = Lwt_unix.sleep every in
   watch t ~every
