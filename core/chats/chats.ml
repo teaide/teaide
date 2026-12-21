@@ -354,6 +354,17 @@ let of_events events threads =
             | true -> { g with items = List.map (fun (item : item) -> match item.said with Made shown when item.turn = g.turn && shown.widget = widget -> { item with said = made } | _ -> item) g.items }
             | false -> { g with items = { at = event.ts; turn = g.turn; said = made } :: g.items })
           t
+    | Widget_failed { widget; _ } ->
+        {
+          t with
+          goals =
+            List.map
+              (fun (g : goal) ->
+                match g.course with
+                | Going -> { g with items = List.filter (fun (item : item) -> match item.said with Made shown -> item.turn <> g.turn || shown.widget <> widget | _ -> true) g.items }
+                | Ended _ -> g)
+              t.goals;
+        }
     | Question_asked { question = asked; conversation; turn; _ } ->
         { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; read = []; message = None; acted = []; edited = []; wants = None; answering = Pending } ] }
     | Question_step { question = id; description; _ } -> question id (fun q -> { q with step = Some (event.ts, description) })

@@ -2,7 +2,8 @@
 // (D58), "Build todomvc widget" (D62) and a widget mended by blocks of changes each take one step: the hints route them
 // to the widget maker with no planner turn, the widget lands in the person's own TeaIDE, the repository stays untouched,
 // nothing asks for consent, and it takes under 2 minutes. A summon word typed in that widget chat's composer ("show widgets") summons the panel as it
-// does from the start prompt, and never reaches the chat's maker.
+// does from the start prompt, and never reaches the chat's maker. A widget that runs and then stops while the maker
+// reviews it is never called ready: no Keep, no card, and the chat says it did not build and why.
 // Usage: node widget-asks.mjs [build dir].
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -76,6 +77,27 @@ const played = (name) => [
 // asks to see tools with a `Show:` line: the chat shows the maker's steps, never its module, its blocks or its asks.
 const unbuilt = widget("Ticker", "Ticking").slice(1, -1).map((line) => line.replace("Widget.emptyState", "Widget.emptyStat"));
 const mended = ["<<<<<<< SEARCH", unbuilt.find((line) => line.includes("Widget.emptyStat")), "=======", widget("Ticker", "Ticking").find((line) => line.includes("Widget.emptyState")), ">>>>>>> REPLACE"];
+// A widget that builds and runs, then stops once the maker's self-review begins: its view divides by zero when an agent
+// at work says "dock" (the step "Checking the widget at a dock's and a tab's size"), as a recorder stopped on its first clip.
+const watcher = [
+  "```elm",
+  "module Watcher exposing (main)",
+  "",
+  "import Bus",
+  "import Live",
+  "import Widget",
+  "",
+  "",
+  "main : Live.Program Int Int (Widget.Widget Int)",
+  "main =",
+  "    Live.program",
+  "        { init = ( 1, Cmd.none )",
+  "        , update = \\docked _ -> ( docked, Cmd.none )",
+  "        , view = \\docked -> Widget.text (\"Agents at work, \" ++ String.fromInt (modBy docked 7))",
+  "        , subscriptions = \\_ -> Bus.on Bus.agents (\\agents -> if List.any (\\agent -> String.contains \"dock\" agent.doing) agents then 0 else 1)",
+  "        }",
+  "```",
+];
 writeFileSync(
   join(project, ".teaide/replay.json"),
   JSON.stringify({
@@ -84,6 +106,7 @@ writeFileSync(
       { widget: "todomvc", turns: [{ reply: widget("Todomvc", "No todos yet") }] },
       { widget: "ticker", turns: [{ reply: unbuilt }, { reply: mended }] },
       { widget: "recorder", turns: [{ reply: "Show: Terminal.startProcess, Terminal.runCommand" }, { reply: widget("Recorder", "Ready to record") }] },
+      { widget: "watcher", turns: [{ reply: watcher }] },
     ],
   }),
 );
@@ -164,6 +187,16 @@ check("the ticker's chat shows the maker's steps and none of its module or block
 const recorder = await asked("widget: a voice recorder", "Recorder");
 const recorderSaid = logged("agent.message").filter((event) => agentsOf(recorder).includes(event.payload.agent)).map((event) => event.payload.text);
 check("the recorder's chat shows none of the maker's Show: ask", recorderSaid.length === 0 && cues().filter((cue) => /^widget: .*recorder/.test(cue)).length >= 2, JSON.stringify({ recorderSaid, cues: cues() }));
+// A widget that stops running after it was built is never called ready: no Keep, no card, and the chat says it did not build and why.
+const watching = await submitted("widget: a watcher of agents");
+const watchers = await until(() => (agentsOf(watching).length > 0 ? agentsOf(watching) : null), 10000);
+const stopped = await until(() => logged("agent.failed").find((event) => watchers?.includes(event.payload.agent)), 120000);
+check("a widget that stops running once its review begins ends as not built, with why", /didn.t build/.test(stopped?.payload.reason ?? "") && /division by zero/.test(stopped?.payload.reason ?? ""), JSON.stringify({ stopped, problems }));
+check("it is never offered to keep", !logged("decision.asked").some((event) => watchers?.includes(event.payload.agent)), JSON.stringify(logged("decision.asked").map((event) => event.payload.question)));
+check("no step says it kept the version with the fewest findings", !logged("agent.step").some((event) => watchers?.includes(event.payload.agent) && /fewest findings/.test(event.payload.description)));
+send("tool.call", { call: "watcher-chat", integration: "agents", tool: "chat", arguments: { goal: watching } });
+const watcherChat = JSON.stringify((await until(() => answers.get("watcher-chat"), 10000)) ?? null);
+check("its chat says it didn't build and shows no ready card", /didn.t build/.test(watcherChat) && !/chat_made|is ready/.test(watcherChat), watcherChat.slice(0, 600));
 check("no chat message holds a block of changes", !logged("agent.message").some((event) => event.payload.text.includes("<<<<<<< SEARCH")), JSON.stringify(logged("agent.message").map((event) => event.payload.text)));
 
 check("the repository has no widgets/ folder", !existsSync(join(project, "widgets")));

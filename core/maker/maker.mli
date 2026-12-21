@@ -57,14 +57,31 @@ end
     shoot the widget. *)
 type checked = Clean | Left of Design.Critique.finding list | Unchecked of string
 
+(** How a written widget fared in the host. *)
+type build = Runs | Breaks of Protocol.widget_failure
+
+(** What the host tells of one widget from the moment the maker is about to write it. *)
+type watch = {
+  built : unit -> build Lwt.t;  (** Resolves once the widget runs or breaks. *)
+  failure : unit -> Protocol.widget_failure option;  (** A failure of the widget the host told of since. *)
+}
+
+(** Evidence that a widget runs as it is on disk: the host ran it after its last build and told of no failure of it
+    since. Only the maker makes one, from the host's word. *)
+module Running : sig
+  type t
+
+  val widget : t -> Widgets.Layer.Name.t
+end
+
 (** What making a widget came to: a widget that runs in the layer, with how its trial and its self-review went, or the
     integration its data needs first. *)
-type made = Made of { widget : Widgets.Layer.Name.t; trial : Trial.t; checked : checked } | Needs of string
+type made = Made of { running : Running.t; trial : Trial.t; checked : checked } | Needs of string
 
 (** How far making a widget got: the model asked for an attempt and answered it, a module written for the core to
     build, a build that broke and goes back to the model, a trial on live data begun and how it went, the self-review shooting the widget, what else the critic saw in a
     round (asked only when a must-fix or should-fix finding was measured), a round of the self-review, the model fixing
-    what it found, and the round kept when it was not the last. *)
+    what it found, the round kept when it was not the last, the widget seen running, and a version that stopped running. *)
 type progress =
   | Asked of { attempt : int }
   | Instructed
@@ -79,18 +96,12 @@ type progress =
   | Criticised of { round : int; widget : Protocol.widget_id; seen : Design.Critique.finding list }
   | Fixing of { round : int; widget : Protocol.widget_id }
   | Kept of { round : int; widget : Protocol.widget_id }
+  | Seen_running of { running : Running.t }  (** The widget on disk runs: the host ran it and told of no failure since. *)
+  | Stopped_running of { round : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
+      (** The host told of a failure of the version under review after it ran: a must-fix finding. *)
 
 (** What the model starts from: nothing, or a widget it changes in place, with its whole source. *)
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
-
-(** How a written widget fared in the host. *)
-type build = Runs | Breaks of Protocol.widget_failure
-
-(** What the host tells of one widget from the moment the maker is about to write it. *)
-type watch = {
-  built : unit -> build Lwt.t;  (** Resolves once the widget runs or breaks. *)
-  failure : unit -> Protocol.widget_failure option;  (** A failure of the widget the host told of since. *)
-}
 
 (** What the maker checks a built widget with: the host's word on it, what it shows once its sources answered, the
     design studio that shoots it at a dock's and a tab's size and asks a critic apart from the author, and what

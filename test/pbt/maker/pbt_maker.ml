@@ -24,6 +24,9 @@ type start = Fresh | Changing_todo
 (** Whether the person's widgets folder is there before the maker writes into it. *)
 type folder = Present | Absent
 
+(** Whether a version that built goes on running, or the host tells of a failure of it once a person uses it. *)
+type fall = Holds | Falls
+
 type plan = {
   answers : answer list;
   builds : Maker.build list;
@@ -34,6 +37,7 @@ type plan = {
   fixes : int;
   start : start;
   folder : folder;
+  falls : fall list;
   stop : stop;
 }
 
@@ -44,6 +48,8 @@ type told = Progress of Maker.progress | Journal of Driver.event
     system prompts the replayed model received. *)
 type observed = {
   ended : Maker.ended;
+  ran : (Maker.build * fall) list;  (** How the version on disk stood each time the maker said it was seen running. *)
+  last : (Maker.build * fall) option;  (** How the version written last stood. *)
   told : told list;
   stopped_after : int option;
   layer_at_stop : (string * string) list option;
@@ -123,7 +129,8 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
   let answered value = match called () with Returns -> Lwt.return value | Hangs -> fst (Lwt.wait ()) in
   let queue items = ref items in
   let next queue fallback = match !queue with item :: rest -> queue := rest; item | [] -> fallback in
-  let builds = queue plan.builds and sights = queue plan.sights and shots = queue plan.shots and critics = queue plan.critics in
+  let builds = queue plan.builds and sights = queue plan.sights and shots = queue plan.shots and critics = queue plan.critics and falls = queue plan.falls in
+  let last = ref None and ran = ref [] in
   let shot_of severities =
     {
       Studio.id = Option.get (Design.Shot.Id.of_string "sh1-288x720");
@@ -134,7 +141,19 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
   in
   let bench : Maker.bench =
     {
-      watched = (fun _ -> { built = (fun () -> answered (next builds Maker.Runs)); failure = (fun () -> None) });
+      watched =
+        (fun _ ->
+          let build = next builds Maker.Runs and fall = next falls Holds in
+          last := Some (build, fall);
+          {
+            built = (fun () -> answered build);
+            failure =
+              (fun () ->
+                match (build, fall) with
+                | Breaks failure, _ -> Some failure
+                | Runs, Falls -> Some (Protocol.Interpreter_stuck { report = "a kernel with the wrong arguments: Debug.toString" })
+                | Runs, Holds -> None);
+          });
       sight =
         (fun (Protocol.Widget_id name) ->
           answered
@@ -182,6 +201,7 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
     {
       on =
         (fun progress ->
+          (match progress with Seen_running _ -> ran := !ran @ Option.to_list !last | _ -> ());
           told := !told @ [ Progress progress ];
           answered ());
       journal =
@@ -223,6 +243,8 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
   let observed =
     {
       ended;
+      ran = !ran;
+      last = !last;
       told = !told;
       stopped_after = !stopped_after;
       layer_at_stop = !layer_at_stop;
@@ -290,8 +312,8 @@ let plans =
       [ (1, pure Not_stopped); (2, map2 (fun call hang -> Stopped_at { call; hang }) (int_range 1 40) (oneof_list [ Returns; Hangs ])) ]
   in
   map
-    (fun ((answers, builds, sights, shots), (critics, (attempts, fixes), (start, folder), stop)) ->
-      { answers; builds; sights; shots; critics; attempts; fixes; start; folder; stop })
+    (fun ((answers, builds, sights, shots), (critics, (attempts, fixes), (start, folder), (falls, stop))) ->
+      { answers; builds; sights; shots; critics; attempts; fixes; start; folder; falls; stop })
     (pair
        (quad (list_size (int_range 0 12) answer) (list_size (int_range 0 6) build) (list_size (int_range 0 4) (oneof_list [ Sighted; Unsighted ]))
           (list_size (int_range 0 4) (oneof [ pure No_browser; map (fun found -> Shot found) severities ])))
@@ -299,7 +321,7 @@ let plans =
           (list_size (int_range 0 4) (oneof [ pure Critic_fails; map (fun found -> Critic_finds found) severities ]))
           (pair (int_range 1 6) (int_range 0 4))
           (pair (oneof_list [ Fresh; Changing_todo ]) (oneof_list [ Present; Absent ]))
-          stop))
+          (pair (list_size (int_range 0 6) (oneof_weighted [ (3, pure Holds); (1, pure Falls) ])) stop)))
 
 let shown plan =
   String.concat "; "
@@ -408,7 +430,7 @@ let () =
           let run =
             observed
               { answers = [ Module { name = "Replacement"; body = "main = 2" } ];
-                builds = []; sights = []; shots = []; critics = []; attempts = 1; fixes = 0; start = Changing_todo; folder = Absent; stop = Not_stopped }
+                builds = []; sights = []; shots = []; critics = []; attempts = 1; fixes = 0; start = Changing_todo; folder = Absent; falls = []; stop = Not_stopped }
           in
           match run.ended with
           | Maker.Ended (Error (Model_sent_no_module _)) -> List.assoc_opt "Replacement.elm" run.layer = None
@@ -465,6 +487,7 @@ let () =
                 fixes = 0;
                 start = Fresh;
                 folder = Absent;
+                falls = [];
                 stop = Not_stopped;
               })
             (int_range 9 12))
@@ -497,6 +520,82 @@ let () =
                 (String.concat " | " (List.map (function Progress _ -> "progress" | Journal event -> Yojson.Safe.to_string (Driver.event_to_json event)) later))
           | Some _, _, Cut report -> Test.fail_reportf "cut: %s" report
           | Some _, None, _ -> false);
+      Test.make
+        ~name:"maker: it says a widget runs, and ends with one made, only when the version on disk built and the host told of no failure of it since"
+        ~count:(Pbt.count 80) ~print:shown plans
+        (fun plan ->
+          let observed = observed { plan with stop = Not_stopped } in
+          let failed = List.filter (function Maker.Runs, Holds -> false | Runs, Falls | Breaks _, _ -> true) in
+          match (failed observed.ran, observed.ended, failed (Option.to_list observed.last)) with
+          | _ :: _, _, _ -> Test.fail_report "it said the widget runs while the version on disk had failed"
+          | [], Ended (Ok (Made _)), _ :: _ -> Test.fail_report "it made a widget whose version on disk had failed"
+          | [], Ended (Ok (Made _)), [] when observed.last = None -> Test.fail_report "it made a widget it never wrote"
+          | [], _, _ -> true);
+      Test.make ~name:"maker: a widget that runs and then fails once used is never kept, and with no version that runs it ends as not built, with why" ~count:1
+        Gen.unit (fun () ->
+          let made falls fixes =
+            (observed
+               {
+                 answers = List.init 3 (fun index -> Module { name = "Recorder"; body = "main = " ^ string_of_int index });
+                 builds = [];
+                 sights = [];
+                 shots = [ Shot [ Should_fix ]; Shot [ Should_fix ] ];
+                 critics = [];
+                 attempts = 1;
+                 fixes;
+                 start = Fresh;
+                 folder = Absent;
+                 falls;
+                 stop = Not_stopped;
+               })
+              .ended
+          in
+          match (made [ Falls ] 0, made [ Holds; Falls; Falls ] 1, made [ Holds; Falls; Holds ] 1) with
+          | ( Ended (Error (Widget_build_failed { failure = Interpreter_stuck _; _ })),
+              Ended (Error (Widget_build_failed { failure = Interpreter_stuck _; _ })),
+              Ended (Ok (Made { checked = Left _; _ })) ) ->
+              true
+          | Ended (Ok (Made _)), _, _ -> Test.fail_report "a widget that failed once used was made"
+          | _, Ended (Ok (Made _)), _ -> Test.fail_report "the fewest findings chose a version that failed again when it was put back"
+          | _, _, Ended (Ok (Made _)) -> Test.fail_report "the version put back ran, but not with its findings"
+          | _, _, _ -> Test.fail_report "it did not end as expected");
+      Test.make ~name:"maker: the widget check finds every use of Debug, at its line and column, and nothing in comments, strings or other modules' paths"
+        ~count:(Pbt.count 300)
+        ~print:(fun lines -> String.concat "\n" (List.map (fun (indent, (line, _)) -> String.make indent ' ' ^ line) lines))
+        Gen.(
+          list_size (int_range 0 12)
+            (pair (int_range 0 6)
+               (oneof_list
+                  [
+                    ("x = String.fromInt 1", None);
+                    ("-- Debug.toString in a comment", None);
+                    ("s = \"Debug.log in a string\"", None);
+                    ("y = Foo.Debug.thing", None);
+                    ("{- Debug.todo -} t = 1", None);
+                    ("v = debug.toString", None);
+                    ("z = Debug.toString 1", Some ("Debug.toString", 4));
+                    ("w = Debug.log \"a\" 2", Some ("Debug.log", 4));
+                    ("import Debug", Some ("Debug", 7));
+                    ("import Debug as D", Some ("Debug", 7));
+                  ])))
+        (fun lines ->
+          let source = String.concat "\n" ("module Probe exposing (main)" :: List.map (fun (indent, (line, _)) -> String.make indent ' ' ^ line) lines) in
+          let expected =
+            List.concat
+              (List.mapi (fun index (indent, (_, use)) -> Option.to_list (Option.map (fun (named, column) -> (named, index + 2, indent + column)) use)) lines)
+          in
+          match (Widgets.Optimised.of_modules [ ("Probe", source) ], expected) with
+          | Ok _, [] -> true
+          | Ok _, _ :: _ -> Test.fail_reportf "%d uses of Debug went unseen" (List.length expected)
+          | Error (first, rest), _ -> (
+              let found = List.map (fun (use : Widgets.Optimised.use) -> (use.named, use.line, use.column)) (first :: rest) in
+              let report = Widgets.Optimised.report [ ("Probe", source) ] (first, rest) in
+              match (found = expected, Option.map Maker.Kernel.plain (Maker.Kernel.missing (Compile_failed { report }))) with
+              | true, Some "it uses Debug, which widgets do not have" -> true
+              | true, _ -> Test.fail_reportf "the report does not read as Debug's: %s" report
+              | false, _ ->
+                  Test.fail_reportf "found %s"
+                    (String.concat ", " (List.map (fun (named, line, column) -> Printf.sprintf "%s at %d:%d" named line column) found))));
       Test.make ~name:"maker: a 2048 without key handling gets a must-fix for behaviour, and one played with the arrows passes" ~count:1
         Gen.(pure ())
         (fun () ->
@@ -513,6 +612,7 @@ let () =
                   fixes = 0;
                   start = Fresh;
                   folder = Absent;
+                  falls = [];
                   stop = Not_stopped;
                 }
             in
@@ -546,6 +646,7 @@ let () =
                 fixes = 0;
                 start = Fresh;
                 folder = Absent;
+                falls = [];
                 stop = Not_stopped;
               }
           in
@@ -587,6 +688,7 @@ let () =
                 fixes = 0;
                 start = Fresh;
                 folder = Absent;
+                falls = [];
                 stop = Not_stopped;
               }
           in
@@ -612,7 +714,7 @@ let () =
           let run =
             observed ~instructions
               { answers = [ Module { name = "Stale"; body = "main = 1" }; Module { name = "Weather"; body = "main = 2" } ];
-                builds = []; sights = []; shots = []; critics = []; attempts = 1; fixes = 0; start = Fresh; folder = Absent; stop = Not_stopped }
+                builds = []; sights = []; shots = []; critics = []; attempts = 1; fixes = 0; start = Fresh; folder = Absent; falls = []; stop = Not_stopped }
           in
           List.exists (String.ends_with ~suffix:"Ada says: Keep only today's forecast.") run.prompts
           && List.exists (function Progress Maker.Instructed -> true | _ -> false) run.told
@@ -669,6 +771,7 @@ let () =
                 fixes = 3;
                 start = Fresh;
                 folder = Absent;
+                falls = [];
                 stop = Not_stopped;
               }
           in
