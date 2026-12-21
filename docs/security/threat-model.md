@@ -49,6 +49,9 @@ TeaIDE runs on one person's machine (the owner). Agents write code there; people
      refused).
    - A raw script's reach comes from parsing it (`Shell_reach`): anything it does not follow is a change. A typed
      command's reach is its declaration in `.teaide/commands.json`, which no agent, widget or contained run can write.
+   - An agent may propose a declaration (D112 amended 2026-12-21). The core writes it, and only on the person's yes to
+     a card that shows the program, its arguments, its choices, its input, its reach and the whole entry; it never
+     replaces a declared command. Every run of it is still contained and asked.
 
 ## STRIDE by component
 

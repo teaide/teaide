@@ -757,7 +757,8 @@ let () =
                 (fun prompt ->
                   ((not (List.exists (fun refused -> holds refused prompt) [ "Needs: a SQLite"; "SQLite integration"; "integration that lists the tables"; "sqlite3"; "sqlgg" ]))
                   || Test.fail_report "the prompt still gives a local database as the example of a missing integration")
-                  && (holds "Prefer a command the project declares" prompt && holds "Commands.<name>Once" prompt && holds "Needs: a project command" prompt
+                  && (holds "Prefer a command the project declares" prompt && holds "Commands.<name>Once" prompt && holds "propose one and write no module" prompt && holds "Look: <path>" prompt
+                      && holds "TeaIDE writes it to .teaide/commands.json, never you" prompt && holds "\"entry\"" prompt
                       && holds "never build a shell script out of here-documents" prompt
                       && not (List.exists (fun default -> holds default prompt) [ "is read through Terminal's runCommand"; "with the query in a quoted here-document" ])
                      || Test.fail_report "the prompt still makes a here-document shell script through runCommand the way to local data"))

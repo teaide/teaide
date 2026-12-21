@@ -856,7 +856,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
             | None, (_ :: _ as paths), _ when told.peeked < 6 ->
                 attempt number
                   (again
-                     (String.concat "\n\n" (List.map (fun path -> "Look: " ^ path ^ "\n" ^ bench.look path) paths)
+                     (String.concat "\n\n" (List.map (fun path -> Printf.sprintf "Look: %s\n%s" path (bench.look path)) paths)
                      ^ "\n\nLook further, or answer with the proposal as one ```json block."))
                   { told with peeked = told.peeked + 1 }
             | None, _, Some (Ok proposal) -> (
@@ -866,10 +866,15 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                 match declared with
                 | Refused reason -> Lwt.return (Finished (Ok (Undeclared { title; reason })))
                 | Declared command ->
+                    let camel =
+                      String.concat String.empty
+                        (List.mapi (fun at part -> match at with 0 -> part | _ -> String.capitalize_ascii part) (String.split_on_char '_' (Project_command.tool command).name))
+                    in
                     attempt (number + 1)
                       (again
-                         ("The person allowed it: TeaIDE declared " ^ Project_command.name command ^ ". Call it as the Commands module's "
-                         ^ (Project_command.tool command).name ^ " in camel case with Once, `Commands.<name>Once (Encode.object [ ... ]) ToMsg`, whose Feed carries stdout, stderr, exitCode and durationMs. Now write the widget: send the whole module."))
+                         ("The person allowed it: TeaIDE declared " ^ Project_command.name command ^ ". Call it as `Commands." ^ camel
+                        ^ "Once (Encode.object [ ... ]) ToMsg`; its Feed carries a Commands." ^ String.capitalize_ascii camel
+                        ^ " with stdout, stderr, exitCode and durationMs. Now write the widget: send the whole module."))
                       told)
             | None, _, Some (Error why) when number < attempts ->
                 attempt (number + 1) (again ("The command you proposed does not fit: " ^ why ^ ". Send the whole proposal again as one ```json block.")) told

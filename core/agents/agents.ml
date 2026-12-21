@@ -2399,6 +2399,9 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
           (fun path ->
             let parts = List.filter (fun part -> not (List.exists (String.equal part) [ String.empty; Filename.current_dir_name ])) (String.split_on_char '/' (String.trim path)) in
             let wanted = String.concat Filename.dir_sep parts in
+            match List.find_opt (String.starts_with ~prefix:Filename.current_dir_name) parts with
+            | Some hidden -> hidden ^ " is not shown: hidden folders and files stay TeaIDE's and the project's own."
+            | None ->
             Result.fold
               ~error:(fun (`Chat_files (Chat_files.Gone why)) -> "The project is not there: " ^ why)
               ~ok:(fun files ->

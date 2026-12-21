@@ -102,7 +102,9 @@ Run ->
     "reach": "reads" } } }
 ```
 
-When the tool you need is not declared, ask for the declaration instead of building a shell script. Only for a
+When the tool you need is not declared, propose the declaration instead of building a shell script: look at the
+project first, then answer the typed proposal your brief describes. The person sees it in words and TeaIDE writes it
+on their yes; you never write `.teaide/commands.json` yourself. Only for a
 one-off read no command fits, fall back to `Terminal.runCommandOnce` with one plain command (`/bin/sh -c` in a sealed
 copy of the project; stdout and stderr together in `output`); a script of here-documents, temp files and redirects
 shows the person "it runs a program TeaIDE does not know only reads" and never gets "Always". Show a run as it
