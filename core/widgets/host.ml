@@ -2267,7 +2267,17 @@ let run (t : t) =
   Lwt.bind (restacked ()) (fun () ->
       Lwt.async watched;
       Lwt.bind (Lwt_mutex.with_lock t.lock (fun () -> Lwt.bind (scan `Apps) draw)) (fun () ->
-          Lwt.bind (Integration.Hub.connected t.hub) (fun () -> loop (Log.last t.log) (-1))))
+          let connected = Lwt.map (fun () -> `Connected) (Integration.Hub.connected t.hub) in
+          let rec early seen =
+            Lwt.bind
+              (Lwt.choose [ connected; Lwt.map (fun () -> `Woken) (Lwt.pick [ Lwt.map ignore (Log.after t.log seen); Display.sighted t.display ]) ])
+              (function
+                | `Connected -> loop (Log.last t.log) (-1)
+                | `Woken ->
+                    let now = Log.last t.log in
+                    Lwt.bind (Lwt_mutex.with_lock t.lock draw) (fun () -> early now))
+          in
+          early (Log.last t.log)))
 
 let steps_of (path : Yojson.Safe.t) =
   match path with

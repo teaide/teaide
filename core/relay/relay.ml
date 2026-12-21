@@ -133,10 +133,16 @@ let rec linked t project =
       link
 
 and rewatched t project =
-  let* link = linked t project in
-  match link with
-  | Ok link -> link.socket.post (watching t project)
-  | Error problem -> t.reply (Problem { problem })
+  let patience = Duration.of_seconds 30. and pause = Duration.of_seconds 1. in
+  let rec tried waited =
+    let* link = linked t project in
+    match (link, List.find_opt (fun (source : Source.t) -> source.project = project) t.watched) with
+    | Ok link, _ -> link.socket.post (watching t project)
+    | Error problem, None -> t.reply (Problem { problem })
+    | Error problem, Some _ when Duration.compare waited patience >= 0 -> t.reply (Problem { problem })
+    | Error _, Some _ -> Lwt.bind (Duration.sleep pause) (fun () -> tried (Duration.add waited pause))
+  in
+  tried Duration.zero
 
 let watch t sources =
   let before = List.map (fun (source : Source.t) -> source.project) t.watched in
