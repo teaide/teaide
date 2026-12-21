@@ -281,7 +281,7 @@ view config drawn =
 
                                         else
                                             Ui.Os.HasRoom
-                                    , offers = List.map (\offer -> { key = offer.key, title = offer.title, onPress = event (Start.PinnedKey offer.key) }) (List.take 4 drawn.offered)
+                                    , offers = List.map (\offer -> { key = offer.key, title = offer.title, onPress = event (Start.PinnedKey offer.key) }) drawn.offered
                                     }
 
                             else

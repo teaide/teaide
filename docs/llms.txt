@@ -58,7 +58,8 @@ The comments are for you to read here only: app.json is strict JSON, and a field
 - Draw only with the `Widget` and `Canvas` modules. The shell draws in Carbon's styles; an app chooses no fonts or colours outside a canvas.
 - Keys: `Widget.keys [ ( "ArrowLeft", Left ), ... ] body`. On a touch screen a swipe across the body is the arrow key in its direction, so a game bound to the arrows plays on a phone.
 - The network: import `Fetch` and list the hosts in `rights.network` (`api.example.com`, or `*.example.com` for every name under it). Nothing else is reachable, a redirect is not followed, and an app from an author the person does not know has no network until they allow it.
-- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Chat`, `Scheme`, `Schemes`, `Fetch`, `Audio`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.
+- Sounds, pictures and videos from the network: import `Media`, add `"media": "acts"` to `rights.modules` and the hosts to `rights.network`; `Media.load url` from a control, then `Media.sound`, `Media.image` or `Media.video` draws it.
+- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Chat`, `Scheme`, `Schemes`, `Fetch`, `Audio`, `Media`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.
 
 ## Replay tests
 
@@ -334,6 +335,8 @@ module Widget exposing
     , paneBar
     , panel
     , preview
+    , film
+    , photo
     , sound
     , progress
     , radio
@@ -1045,6 +1048,10 @@ preview : { url : String, title : String } -> Widget msg
 {-| A clip this widget recorded, with play and pause. Use `Audio.player clip`; an address that is not one of the widget's own clips plays nothing.
 -}
 sound : { address : String, label : String } -> Widget msg
+
+photo : { address : String, label : String } -> Widget msg
+
+film : { address : String, label : String } -> Widget msg
 
 terminal : { session : String } -> Widget msg
 
@@ -2789,6 +2796,33 @@ milliseconds : Duration -> Int
 {-| A duration as a clock reads it: `0:07`, `12:40`.
 -}
 clock : Duration -> String
+```
+
+### Media
+
+Sounds, pictures and videos from the network: `Media.load url` from a control, then `Media.sound`, `Media.image` or `Media.video` draws it. TeaIDE asks the person about the host first, and one yes covers Fetch too. For an app, list the hosts in app.json's `rights.network`.
+
+```elm
+module Media exposing (Media, Problem(..), image, load, sound, video)
+
+{-| Something at a URL the person let this widget load, only ever made by `load`.
+-}
+type Media
+
+{-| Why it was not loaded.
+-}
+type Problem
+    = Declined
+    | NotGranted
+    | Failed String
+
+load : String -> Task Problem Media
+
+sound : String -> Media -> Widget msg
+
+image : String -> Media -> Widget msg
+
+video : String -> Media -> Widget msg
 ```
 
 ### Fetch

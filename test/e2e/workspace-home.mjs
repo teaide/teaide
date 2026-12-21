@@ -237,6 +237,10 @@ check("→ turns to the widgets", await settled(() => document.querySelector(".h
 // Edit home: take a widget off, put it back
 await page.locator("[data-edit-home]").click();
 check("Edit home shows a remove button on each widget", await settled(() => document.querySelectorAll(".hs-remove").length >= 2, null, 5000));
+check("Edit home offers more than four to add, widgets before the shell's own views", await page.evaluate(() => {
+  const keys = [...document.querySelectorAll("[data-add]")].map((chip) => chip.dataset.add);
+  return keys.length > 4 && keys.lastIndexOf(keys.findLast((key) => key.startsWith("tab:"))) < keys.findIndex((key) => key.startsWith("view:"));
+}), await page.evaluate(() => [...document.querySelectorAll("[data-add]")].map((chip) => chip.dataset.add).join(", ")));
 const removed = await page.evaluate(() => document.querySelector(".hs-remove").dataset.remove);
 await page.locator(".hs-remove").first().dispatchEvent("click");
 check("removing takes the widget off and offers it to add back", await settled((key) => !document.querySelector(`.hs-cell [data-widget="${key}"]`) && !!document.querySelector(`[data-add="${key}"]`), removed, 10000), removed);

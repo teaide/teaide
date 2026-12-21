@@ -1123,7 +1123,7 @@ let () =
                             | bytes -> Some (found.media, bytes)
                             | exception Sys_error _ -> None))
                       (Converse.folders converse))
-                  ~clips:{ capture = Widgets.Host.captured host; play = Clips.Shelf.served ~config:(Layers.Stack.config ()) }
+                  ~clips:{ capture = Widgets.Host.captured host; play = Clips.Shelf.served ~config:(Layers.Stack.config ()); remote = Clips.Remote.opened }
                   ~models:(Model.settings_command ~project:root_dir)
                   {
                     handle = Commands.handle kernel elsewhere;

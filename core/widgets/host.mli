@@ -208,7 +208,7 @@ val sighted : t -> Protocol.widget_id -> patience:float -> sighting option Lwt.t
 type frame = private { tree : Yojson.Safe.t; parts : Protocol.widget_part list; version : int }
 
 val framed : t -> Protocol.widget_id -> path:string -> source:string -> (frame, Protocol.widget_failure) result Lwt.t
-type probe = Delivered | Needs_person
+type probe = Delivered | Needs_person | Nothing_there
 
 val acted :
   t ->

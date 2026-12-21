@@ -76,7 +76,7 @@ module Widget = struct
   [@@deriving json, jsonschema]
 
   type event = {
-    path : Derived.Foreign.t list; [@description "A JSON array of field names and zero-based indices locating the control in the last frame. Copy the path from the rendered tree."]
+    path : Derived.Foreign.t list; [@description "A JSON array of field names and zero-based indices from the root of the last frame's tree to the field of the control that takes the event, for example [2, 0, 1, \"onPress\"]."]
     text : string option; [@option] [@description "The new text for a field. Omit it for a press."]
   }
   [@@deriving json, jsonschema]

@@ -186,6 +186,8 @@ module Widget exposing
     , paneBar
     , panel
     , preview
+    , film
+    , photo
     , sound
     , progress
     , radio
@@ -798,6 +800,8 @@ type Widget msg
     | Preview { url : String, title : String }
       -- A clip of this widget's own recordings with the system's play and pause: build it with `Audio.player`.
     | Sound { address : String, label : String }
+    | Photo { address : String, label : String }
+    | Film { address : String, label : String }
       -- A real terminal (x-terminal): tabs, split, find, clear with Cmd+K, copy and paste; tabs survive a reload.
     | Terminal Attach
       -- A file tree with selection, naming in place, folds the widget keeps and drag and drop.
@@ -1396,6 +1400,16 @@ preview page =
 sound : { address : String, label : String } -> Widget msg
 sound clip =
     Sound clip
+
+
+photo : { address : String, label : String } -> Widget msg
+photo shown =
+    Photo shown
+
+
+film : { address : String, label : String } -> Widget msg
+film shown =
+    Film shown
 
 
 terminal : { session : String } -> Widget msg

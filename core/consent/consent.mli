@@ -57,6 +57,9 @@ val widget_gated : ?question:Protocol.question_id -> Log.t -> session:Protocol.s
 
 val widget_ask : ?question:Protocol.question_id -> Log.t -> session:Protocol.session_id -> widget -> wording:wording -> question -> Device.consent Lwt.t
 
+(** What the person's "Always" already answers for the widget, with nobody asked. *)
+val widget_remembered : Log.t -> widget -> question -> unit option
+
 val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> unit
 
 val withdraw_question : Log.t -> session:Protocol.session_id -> Protocol.question_id -> unit

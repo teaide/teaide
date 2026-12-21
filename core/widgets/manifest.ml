@@ -14,7 +14,9 @@ let needed devices sources =
   in
   List.filter_map
     (function
-      | Device.Hosted hosted when List.mem hosted.name imported -> Some (hosted.name, List.map (fun (call, _) -> Handler.Ceiling.Call call) hosted.calls)
+      | Device.Hosted hosted when List.mem hosted.name imported ->
+          let reaching = List.find_map (function _, Value.Egress _ -> Some (Handler.Ceiling.Hosts []) | _ -> None) hosted.calls in
+          Some (hosted.name, List.map (fun (call, _) -> Handler.Ceiling.Call call) hosted.calls @ Option.to_list reaching)
       | Device.Api api when List.mem (Api.name api) imported -> Some (Api.name api, [ Handler.Ceiling.Module { name = "api." ^ Api.name api; access = Acts } ])
       | Device.Fetch when List.mem "Fetch" imported -> Some ("Fetch", [ Handler.Ceiling.Hosts [] ])
       | Device.Hosted _ | Api _ | Fetch | Model | Held_model | Person | Held_person | Held_fetch | Catalog -> None)

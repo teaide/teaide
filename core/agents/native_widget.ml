@@ -164,6 +164,14 @@ let called t ~name request =
                 | Ok probe ->
                     let* after = framed t widget attempt.source in
                     (match (probe, after) with
+                    | Nothing_there, _ ->
+                        tested
+                          (Failed
+                             {
+                               report =
+                                 "No control is at this path. Start at the root of the frame's tree and end at the field that takes the event, for example \
+                                  [2, 0, 1, \"onPress\"].";
+                             })
                     | Needs_person, Ok after ->
                         Hashtbl.replace t.attempts widget { attempt with check = Awaits_person };
                         tested (Needs_person (frame after))
@@ -173,7 +181,7 @@ let called t ~name request =
                     | Delivered, Ok after ->
                         (match attempt.check with New_frame | Unchanged -> unverified () | Responded | Awaits_person -> ());
                         tested (Unchanged (frame after))
-                    | _, Error failure ->
+                    | (Delivered | Needs_person), Error failure ->
                         unverified ();
                         tested (Failed { report = Widgets.Host.failure_code failure }))))
       in

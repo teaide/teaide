@@ -252,7 +252,7 @@ const journey = async (width) => {
     };
     const github = await integration("github");
     const githubLines = [
-      "Connects to https://api.githubcopilot.com/mcp/, a server its vendor runs, as you",
+      "Connects to https://api.githubcopilot.com/mcp/x/all, a server its vendor runs, as you",
       "Asks you once for GITHUB_PERSONAL_ACCESS_TOKEN, kept in the app's own folder on this machine and given only to its server",
     ];
     check(

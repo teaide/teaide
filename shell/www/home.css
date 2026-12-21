@@ -849,6 +849,8 @@
 .ch-thread { gap: 14px; padding-block: 24px; }
 .ch-you-wrap { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-inline-size: 80%; }
 .ch-you-wrap .ch-you { max-inline-size: none; white-space: pre-wrap; }
+.ui-media { display: block; inline-size: auto; max-inline-size: 100%; block-size: auto; max-block-size: 70vh; border-radius: 4px; }
+audio.ui-media { inline-size: 100%; block-size: 40px; }
 .ch-pics { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .ch-pic { display: block; inline-size: 220px; max-inline-size: 100%; block-size: 140px; border-radius: 12px; overflow: hidden; border: 1px solid #393939; }
 .ch-file { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: #262626; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }

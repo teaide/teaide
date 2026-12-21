@@ -46,26 +46,16 @@ let listed shelf =
                  | _ | (exception Unix.Unix_error _) -> None))
            (Array.to_list names))
 
-let signed =
-  let secret =
-    lazy
-      (match In_channel.with_open_bin "/dev/urandom" (fun channel -> really_input_string channel 32) with
-      | key -> key
-      | exception (Sys_error _ | End_of_file) ->
-          let state = Random.State.make_self_init () in
-          String.init 32 (fun _ -> Char.chr (Random.State.int state 256)))
-  in
-  fun (Protocol.Widget_id widget) clip -> Digestif.SHA256.(to_hex (hmac_string ~key:(Lazy.force secret) (widget ^ "/" ^ Clip.Id.to_string clip)))
-
+let text (Protocol.Widget_id widget) clip = widget ^ "/" ^ Clip.Id.to_string clip
 let served_folder = "clips"
 
-let address (Protocol.Widget_id name as widget) clip = Printf.sprintf "%s/%s/%s.wav?key=%s" served_folder name (Clip.Id.to_string clip) (signed widget clip)
+let address (Protocol.Widget_id name as widget) clip = Printf.sprintf "%s/%s/%s.wav?key=%s" served_folder name (Clip.Id.to_string clip) (Signature.to_string (Signature.of_text (text widget clip)))
 
 let served ~config ~path ~key =
   match String.split_on_char '/' path with
   | [ _; folder; widget; file ] when String.equal folder served_folder -> (
       match Option.bind (Filename.chop_suffix_opt ~suffix:".wav" file) Clip.Id.of_string with
-      | Some clip when Eqaf.equal key (signed (Protocol.Widget_id widget) clip) ->
+      | Some clip when Option.is_some (Signature.checked (text (Protocol.Widget_id widget) clip) ~key) ->
           Option.fold ~none:(Error `Missing)
             ~some:(fun shelf ->
               Option.fold ~none:(Error `Missing)

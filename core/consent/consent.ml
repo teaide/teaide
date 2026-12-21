@@ -168,8 +168,7 @@ let withdraw_question log ~session question =
       | _ -> ())
     (unsettled (Log.since log 0))
 
-let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording requested =
-  let events = Log.since log 0 in
+let remembered events asker requested =
   let scope = function
     | Protocol.For_widget (Widget_id widget) -> Some ("widget " ^ widget)
     | For_review _ | For_teaide -> None
@@ -209,15 +208,19 @@ let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording
         | _ -> None)
       events
   in
-  let call, steered, remembered =
+  match requested with
+  | Steered _ -> None
+  | Plain call ->
+      Option.bind (standing asker call) (function
+        | `Shell shell -> Option.map ignore (Shell_grant.covered ~granted:(List.filter_map (function `Shell given -> Some given | `Scoped _ -> None) granted) shell)
+        | `Scoped _ as scoped -> Option.map ignore (List.find_opt (( = ) scoped) granted))
+
+let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording requested =
+  let events = Log.since log 0 in
+  let call, steered =
     match requested with
-    | Plain call ->
-        ( call,
-          None,
-          Option.bind (standing asker call) (function
-            | `Shell shell -> Option.map ignore (Shell_grant.covered ~granted:(List.filter_map (function `Shell given -> Some given | `Scoped _ -> None) granted) shell)
-            | `Scoped _ as scoped -> Option.map ignore (List.find_opt (( = ) scoped) granted)) )
-    | Steered { call; by = first, rest } -> (call, Some { Protocol.by = first :: rest }, None)
+    | Plain call -> (call, None)
+    | Steered { call; by = first, rest } -> (call, Some { Protocol.by = first :: rest })
   in
   let waiting =
     match asker with
@@ -231,8 +234,8 @@ let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording
           (unsettled events)
     | For_agent _ | For_review _ | For_teaide -> None
   in
-  match remembered with
-  | Some _ -> Lwt.return Device.Agrees
+  match remembered events asker requested with
+  | Some () -> Lwt.return Device.Agrees
   | None ->
       let from = Log.last log in
       let consent = match waiting with Some consent -> consent | None -> offered ?question log ~session asker ~who:(who events) ~control ~wording call steered in
@@ -283,6 +286,8 @@ let widget_gated ?question log ~session (widget : widget) ~wording requested run
       Lwt.bind (widget_ask ?question log ~session widget ~wording requested) (function
         | Device.Declines -> Lwt.return_error `Declined
         | Agrees -> performed log ~session (For_widget widget.widget) None requested run)
+
+let widget_remembered log (widget : widget) requested = remembered (Log.since log 0) (Protocol.For_widget widget.widget) requested
 
 let granted log ~session asker ~said call =
   let from = Log.last log in

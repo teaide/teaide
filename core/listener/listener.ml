@@ -82,10 +82,12 @@ type cloud = {
 }
 
 let clips_route = "/clips/"
+let media_route = "/media/"
 
 type clips = {
   capture : take:string -> Protocol.dictation_step -> (unit, Protocol.problem) result option;
   play : path:string -> key:string -> (string, [ `Forbidden | `Missing ]) result;
+  remote : path:string -> key:string -> (Clips.Remote.t, [ `Forbidden ]) result;
 }
 
 type notifier = {
@@ -1353,6 +1355,13 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                                   (String.sub wav first (max 0 (last - first + 1)))
                             | Some _ | None -> respond output Status.Success kept wav)
                         | Some (Error `Missing) -> respond output Status.Not_found [] ""
+                        | Some (Error `Forbidden) | None -> respond output Status.Forbidden [] "")
+                        (fun () -> Lwt_io.flush output)
+                  | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:media_route path ->
+                      Lwt.bind
+                        (match Option.map (fun (clips : clips) -> clips.remote ~path ~key:(Option.value ~default:"" (Request.parameter "key" request))) clips with
+                        | Some (Ok remote) ->
+                            respond output Status.Found [ ("Location", Clips.Remote.url remote); ("Cache-Control", "private, no-store"); ("Referrer-Policy", "no-referrer") ] ""
                         | Some (Error `Forbidden) | None -> respond output Status.Forbidden [] "")
                         (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/attachments/" path ->

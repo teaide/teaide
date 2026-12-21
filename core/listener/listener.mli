@@ -87,10 +87,12 @@ type cloud = {
 }
 
 (** Widgets' recordings from the owner's microphone: a step of a take the owner's device sends whose take is a clip, and a saved clip's
-    WAV at a path the core signed, [/clips/<widget>/<clip>.wav?key=…], answered in byte ranges too. *)
+    WAV at a path the core signed, [/clips/<widget>/<clip>.wav?key=…], answered in byte ranges too. What a widget was let load from the
+    network answers at [/media/<widget>/…?key=…] with a redirect to its URL. *)
 type clips = {
   capture : take:string -> Protocol.dictation_step -> (unit, Protocol.problem) result option;
   play : path:string -> key:string -> (string, [ `Forbidden | `Missing ]) result;
+  remote : path:string -> key:string -> (Clips.Remote.t, [ `Forbidden ]) result;
 }
 
 (** What the core does for a paired device's push notifications. *)
