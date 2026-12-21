@@ -195,12 +195,13 @@ const owned = clone("owned", { "lib/tables.ml": "let store = ref []\n", "lib/sql
 const ownReadme = { "README.md": "# owned\n\nReads a schema and prints its tables.\n" };
 const ownComments = { "lib/tables.ml": "(* Tables known so far. *)\nlet store = ref []\n", "lib/sql.ml": "(* Every set of unique columns. *)\nlet unique_keys schema = schema\n" };
 const ownThird = { "lib/main.ml": "(* Reads a schema and prints its tables. *)\nlet () = ()\n" };
+const ownSetUp = { "lib/sql.ml": "(* Set up. *)\nlet unique_keys schema = schema\n" };
 const ownWork = [
   { words: "add comments to 2 files", work: "new", brief: "Comment the two files", files: ownComments, done: "Both files have their comments." },
   { words: "now also add a comment to a third file", work: "same", brief: "Comment the third file", files: ownThird, done: "The third file has its comment." },
   { words: "a short readme for the project", work: "new", brief: "Answer about a readme", files: {}, done: "", answer: "I can write one. Shall I?" },
   { words: "yes, write the readme", work: "new", brief: "Write a short readme", files: ownReadme, done: "The project has a short readme." },
-  { words: "set up what the project lacks", work: "new", brief: "Set up the project", files: {}, done: "It is set up.", runs: "printf set > lacks.txt" },
+  { words: "set up what the project lacks", work: "new", brief: "Set up the project", files: ownSetUp, done: "It is set up.", runs: "cp lib/sql.ml lacks.txt" },
 ];
 const ownClaude = join(scratch, "own", "claude");
 const ownCalls = join(scratch, "own", "calls");
@@ -439,6 +440,7 @@ try {
       throw new Error(error.message.split("\n")[0] + " — after Run it the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
     });
     check("8", "and runs it once they say Run it", existsSync(join(owned, "lacks.txt")));
+    check("8", "on the edits the turn made before it", existsSync(join(owned, "lacks.txt")) && readFileSync(join(owned, "lacks.txt"), "utf8") === ownSetUp["lib/sql.ml"]);
     await own.close();
   });
 

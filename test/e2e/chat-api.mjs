@@ -259,7 +259,7 @@ try {
   await banner.getByRole("button", { name: "Start 20 s" }).click();
 
   const cover = page.locator(".ch-cover[data-cover=EyeBreak]");
-  await cover.waitFor({ timeout: 20000 });
+  await cover.getByText("Follow the dot").waitFor({ timeout: 20000 });
   check("Start covers the screen with the countdown and the dot", /Follow the dot/.test(await cover.innerText()) && /\b(20|19|18)\b/.test(await cover.innerText()), await cover.innerText());
   await shot(page, "cover-1440.png");
   await phone.locator(".ch-cover").waitFor({ timeout: 20000 });

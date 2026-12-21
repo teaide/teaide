@@ -4445,8 +4445,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                       session__shell), never with Node.startWork. Read what you need, make the edits, then \
                                       build or test with session__shell and fix what fails. session__shell is sealed: it has \
                                       no network and writes only its copy of the project. A command that must reach the \
-                                      network or change this computer outside the project, such as installing what the \
-                                      project lacks, goes through terminal__run_command, which asks the person first. When \
+                                      network or write outside the project, such as installing what the project lacks or \
+                                      a build that keeps its cache elsewhere, goes through terminal__run_command, which asks \
+                                      the person first and runs on your edits so far. When \
                                       a build or a check fails, find the cause and fix it, or propose the fix and run it \
                                       once the person agrees; never stop at reporting the failure. Your edits land in the \
                                       project when this turn ends, and the person sees them as one diff: end with a short \
@@ -4522,6 +4523,30 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 in
                 match !allowance with Up_to limit when !made < limit -> Lwt.return (counted ()) | Up_to _ | Halted -> Lwt_mutex.with_lock pausing going
               in
+              let landed () =
+                let* changes = Staging.trackable ~root:folder (Handler.Overlay.changes !overlay) in
+                match changes with
+                | [] -> Lwt.return_ok ()
+                | _ :: _ ->
+                    Lwt.map
+                      (Result.map (fun landed ->
+                        overlay := Handler.Overlay.empty;
+                        match landed with
+                        | [] -> ()
+                        | taken ->
+                            let diff = Protocol.Diff_id (fresh t "d") and staging = Staging.of_changes taken in
+                            append t
+                              (Diff_staged
+                                 {
+                                   diff;
+                                   author = By_question question;
+                                   claim = !latest;
+                                   hunks = staging.hunks;
+                                   unshown = (match staging.unshown with [] -> None | unshown -> Some unshown);
+                                 });
+                            append t (Diff_applied { diff; checkout = folder; files = Staging.Landed.files taken })))
+                      (Staging.Landed.written ~checkout:folder changes)
+              in
               let performing (entry : Integration.Surface.entry) arguments =
                 let performed tool state =
                   Lwt.map
@@ -4547,39 +4572,21 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   | Some (Ok (Value.Shell command)) -> "Running " ^ Integration.Hub.clipped (String.concat " " (String.split_on_char '\n' (String.trim command))) 80
                   | Some (Ok _ | Error _) | None -> "Using " ^ entry.call)
                 @@ fun () ->
-                    Option.fold
-                      ~none:(Lwt.map fst (performed (Call { name = entry.call; argument = V_json arguments }) Handler.Overlay.empty))
-                      ~some:
-                        (Result.fold ~error:Lwt.return_error ~ok:(fun tool ->
-                             Lwt_mutex.with_lock editing (fun () ->
-                                 Lwt.map
-                                   (fun (result, after) ->
-                                     overlay := after;
-                                     result)
-                                   (performed tool !overlay))))
-                      session_call
-              in
-              let landed () =
-                let* changes = Staging.trackable ~root:folder (Handler.Overlay.changes !overlay) in
-                match changes with
-                | [] -> Lwt.return_ok ()
-                | _ :: _ ->
-                    Lwt.map
-                      (Result.map (function
-                        | [] -> ()
-                        | taken ->
-                            let diff = Protocol.Diff_id (fresh t "d") and staging = Staging.of_changes taken in
-                            append t
-                              (Diff_staged
-                                 {
-                                   diff;
-                                   author = By_question question;
-                                   claim = !latest;
-                                   hunks = staging.hunks;
-                                   unshown = (match staging.unshown with [] -> None | unshown -> Some unshown);
-                                 });
-                            append t (Diff_applied { diff; checkout = folder; files = Staging.Landed.files taken })))
-                      (Staging.Landed.written ~checkout:folder changes)
+                    let called () = Lwt.map fst (performed (Call { name = entry.call; argument = V_json arguments }) Handler.Overlay.empty) in
+                    match (session_call, entry.tool.access) with
+                    | Some (Error refusal), _ -> Lwt.return_error refusal
+                    | Some (Ok tool), _ ->
+                        Lwt_mutex.with_lock editing (fun () ->
+                            Lwt.map
+                              (fun (result, after) ->
+                                overlay := after;
+                                result)
+                              (performed tool !overlay))
+                    | None, Reads -> called ()
+                    | None, Changes ->
+                        Lwt.bind (Lwt_mutex.with_lock editing landed) (function
+                          | Ok () -> called ()
+                          | Error reason -> Lwt.return_error (Device.refused ~name:entry.call ("your edits so far were not written: " ^ reason)))
               in
               let chat =
                 Option.map

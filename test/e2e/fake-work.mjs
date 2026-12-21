@@ -123,6 +123,10 @@ export const answered = async ({ system, asked, server, heard = (_tool, response
   const { words, work, brief, files, done, answer, runs } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
   if (answer && asked.includes(words)) return answer;
   if (runs && asked.includes(words)) {
+    for (const [path, content] of Object.entries(files)) {
+      const wrote = await call(server, "session__write", { path, content });
+      if (wrote.failed) return wrote.failed;
+    }
     const ran = await call(server, "terminal__run_command", { command: runs });
     return ran.failed ?? done;
   }
