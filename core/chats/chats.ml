@@ -662,7 +662,15 @@ let shown t session =
               (List.find_map Fun.id
                  [ List.find_opt (fun (_, _, replied) -> moment <= Option.value ~default:moment replied) before; List.nth_opt before 0; List.nth_opt turns 0 ])
           in
-          let owner = function Opens id | Answers id -> Some id | During moment -> under_way moment in
+          let owner at = function
+            | Opens id -> Some id
+            | Answers id ->
+                Option.fold
+                  ~none:(List.fold_left (fun last (turn, stamp, _) -> if stamp <= at then Some turn else last) (Option.map (fun (turn, _, _) -> turn) (List.nth_opt turns 0)) turns)
+                  ~some:(fun _ -> Some id)
+                  (List.find_opt (fun (turn, _, _) -> turn = id) turns)
+            | During moment -> under_way moment
+          in
           let goal_placed (g : goal) =
             let began turn = List.fold_left (fun began (item : item) -> Float.min began item.at) g.touched (List.filter (fun (item : item) -> item.turn = turn) g.items) in
             List.map (fun ((item : item), entry) -> (item.at, During (began item.turn), entry)) (goal_entries g)
@@ -677,7 +685,7 @@ let shown t session =
           let ordered =
             List.concat_map
               (fun (id, _, _) ->
-                let mine = List.filter (fun (_, place, _) -> owner place = Some id) placed in
+                let mine = List.filter (fun (at, place, _) -> owner at place = Some id) placed in
                 List.filter_map (function _, Opens _, entry -> Some entry | _, (Answers _ | During _), _ -> None) mine
                 @ timed
                     (List.filter_map
@@ -691,7 +699,7 @@ let shown t session =
                             | _, During _, (Protocol.Chat_acted _ | Chat_moved_line _) -> None | at, During _, entry -> Some (at, entry) | _, (Opens _ | Answers _), _ -> None)
                           mine)))
               turns
-            @ gathered (timed (List.filter_map (fun (at, place, entry) -> match owner place with Some _ -> None | None -> Some (at, entry)) placed))
+            @ gathered (timed (List.filter_map (fun (at, place, entry) -> match owner at place with Some _ -> None | None -> Some (at, entry)) placed))
           in
           ({
              session;

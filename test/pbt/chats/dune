@@ -1,3 +1,4 @@
 (test
  (name pbt_chats)
+ (deps moved-0.1.1.jsonl)
  (libraries pbt chats chat sessions self protocol toolchain qcheck-core))
