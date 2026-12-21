@@ -634,7 +634,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
               | Error fault -> refused { (refusal "question_failed") with thread = Some thread; turn = Some turn; fault = Some fault })
             answer)
   in
-  let set thread change = Lwt.map (answering (fun () -> told_thread (Conversation_id thread))) (Converse.set converse ~author:owner (Conversation_id thread) change) in
+  let set thread change = Lwt.map (answering (fun () -> told_thread (Conversation_id thread))) (Converse.set converse ~role:Owner ~author:owner (Conversation_id thread) change) in
   let changing change ({ thread } : of_thread) ~given:_ = set thread change in
   let timeline ({ id } : of_either) ~given:_ =
     let concerned = Hashtbl.create 8 in

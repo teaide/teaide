@@ -633,16 +633,16 @@ let folders t =
 (** Who started a conversation, to the person who looks at it. *)
 type starter = Viewer | Someone of string
 
-let starter t ~viewer (c : Chat.Conversation.t) =
+let starter t ~(role : Protocol.role) ~viewer (c : Chat.Conversation.t) =
   let at checkout =
     let key = Chat.Author.key viewer and here = String.length (Chat.Ulid.to_string t.identity.checkout) in
     Chat.Ulid.to_string checkout ^ String.sub key here (String.length key - here)
   in
-  let viewers = Seq.cons t.identity.checkout (Seq.filter_map (fun folder -> Chat.Home.checkout ~home:folder) (List.to_seq (folders t))) in
+  let elsewhere = match role with Owner -> Seq.filter_map (fun folder -> Chat.Home.checkout ~home:folder) (List.to_seq (folders t)) | Guest -> Seq.empty in
   Option.fold
     ~none:(Someone (match c.starter with Person { name; _ } -> name | Assistant { model } -> model))
     ~some:(fun _ -> Viewer)
-    (Seq.find (fun checkout -> at checkout = Chat.Author.key c.starter) viewers)
+    (Seq.find (fun checkout -> at checkout = Chat.Author.key c.starter) (Seq.cons t.identity.checkout elsewhere))
 
 let own_rows t ~viewer =
   let+ project, place = placing t in
@@ -652,7 +652,7 @@ let own_rows t ~viewer =
         Result.fold
           ~error:(fun _ -> Protocol.Your_chat)
           ~ok:(fun (c : Chat.Conversation.t) : Protocol.chat_origin ->
-            match (starter t ~viewer c, c.visibility) with
+            match (starter t ~role:Owner ~viewer c, c.visibility) with
             | Someone starter, (Private | Shared) -> Their_chat { starter }
             | Viewer, Shared -> Your_shared_chat
             | Viewer, Private -> Your_chat)
@@ -811,36 +811,28 @@ let noted t entries =
             (Projects.Places.append ~home:t.machine.data entry)))
     (Ok ()) entries
 
-let deleted t ~author (session : Protocol.session_ref) =
-  let gone () = noted t [ Deleted { chat = chat_of t session } ] in
-  let stop () =
-    List.iter
-      (function
-        | Chats.Goal goal -> ignore (Agents.stop_goal t.agents goal)
-        | Question question -> ignore (Agents.stop_question t.agents question))
-      (Chats.working (chats t) session)
-  in
-  match session with
-  | Goal_session _ ->
-      Lwt.return
-        (Result.bind
-           (thread_of t session)
-           (fun (_ : Protocol.chat_thread) ->
-             stop ();
-             gone ()))
-  | Thread_session { conversation } -> (
-      match found t conversation with
-      | Error problem -> Lwt.return_error problem
-      | Ok found ->
-          let left author change = Lwt.map (fun kept -> Result.bind kept gone) (kept t found.id [ event t ~author found.id change ]) in
-          (match starter t ~viewer:author found with
-          | Viewer ->
-              stop ();
-              Agents.close_room t.agents conversation;
-              left found.starter Deleted
-          | Someone _ -> left author Hidden))
+let deleted t ~role ~author conversation =
+  match found t conversation with
+  | Error problem -> Lwt.return_error problem
+  | Ok found ->
+      let session = Protocol.Thread_session { conversation } in
+      let left author change =
+        Lwt.map
+          (fun kept -> Result.bind kept (fun () -> noted t [ Deleted { chat = chat_of t session } ]))
+          (kept t found.id [ event t ~author found.id change ])
+      in
+      (match starter t ~role ~viewer:author found with
+      | Viewer ->
+          List.iter
+            (function
+              | Chats.Goal goal -> ignore (Agents.stop_goal t.agents goal)
+              | Question question -> ignore (Agents.stop_question t.agents question))
+            (Chats.working (chats t) session);
+          Agents.close_room t.agents conversation;
+          left found.starter Deleted
+      | Someone _ -> left author Hidden)
 
-let set t ~author conversation setting =
+let set t ~role ~author conversation setting =
   match found t conversation with
   | Error problem -> Lwt.return_error problem
   | Ok found -> (
@@ -877,9 +869,9 @@ let set t ~author conversation setting =
             (Result.bind
                (Result.map_error unwritable (Chat.Store.record t.store [ event t ~author found.id (Visibility Private) ]))
                (fun () -> Result.map_error unwritable (Chat.Store.withdraw t.store found.id)))
-      | Set_deleted -> deleted t ~author (Thread_session { conversation }))
+      | Set_deleted -> deleted t ~role ~author conversation)
 
-let command t ~author (command : Protocol.command) =
+let command t ~role ~author (command : Protocol.command) =
   match command with
   | Conversation_ask { question; context } ->
       Lwt.map
@@ -895,7 +887,7 @@ let command t ~author (command : Protocol.command) =
         (reply t ~author ~context conversation text)
   | Conversation_fork { conversation; turn } ->
       Lwt.return (Result.map (fun conversation -> Some (Protocol.Conversation_started { conversation; turn })) (fork t ~author conversation ~turn))
-  | Conversation_set { conversation; setting } -> Lwt.map (Result.map (fun () -> None)) (set t ~author conversation setting)
+  | Conversation_set { conversation; setting } -> Lwt.map (Result.map (fun () -> None)) (set t ~role ~author conversation setting)
   | other ->
       Lwt.return_error
         (Protocol.Wrong_channel { kind = Protocol.command_kind other })

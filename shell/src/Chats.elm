@@ -215,7 +215,7 @@ type Event
     | Back
     | RemovalAsked String
     | RemovalKept String
-    | Removed { chat : Chat, focus : String }
+    | Removed { project : String, conversation : Protocol.ConversationId, focus : String }
     | ModelNeeded
     | ModelSwitch (Maybe SessionRef)
     | Started
@@ -1928,31 +1928,32 @@ removalAsked asked model =
     { model | removing = asked }
 
 
-removed : Chat -> Model -> ( Model, Protocol.Command )
-removed chat model =
+removed : { chat | project : String, conversation : Protocol.ConversationId } -> Model -> ( Model, Protocol.Command )
+removed { project, conversation } model =
     let
+        key =
+            chatKey { project = project, session = ThreadSession { conversation = conversation } }
+
         command =
-            Protocol.ChatDelete { session = chat.session }
+            Protocol.ConversationSet { conversation = conversation, setting = Protocol.SetDeleted }
 
         listed =
-            { model | removing = Nothing, leaving = chatKey chat :: model.leaving }
+            { model | removing = Nothing, leaving = key :: model.leaving }
     in
-    ( if shownKey model == Just (chatKey chat) then
+    ( if shownKey model == Just key then
         back listed
 
       else
         listed
-    , case routeOf model chat.project of
+    , case routeOf model project of
         InWindow ->
             command
 
-        InProject project ->
-            Protocol.ChatRelay { project = project, command = Protocol.encodeCommand command }
+        InProject elsewhere ->
+            Protocol.ChatRelay { project = elsewhere, command = Protocol.encodeCommand command }
     )
 
 
-{-| The chats a refused deletion left where they were.
--}
 stayed : Model -> Model
 stayed model =
     { model | leaving = [] }
@@ -3927,14 +3928,14 @@ view event drawn =
                     Nothing
 
         removalOf trash chat row =
-            case drawn.seat of
-                AtHome ->
+            case ( drawn.seat, row.session ) of
+                ( AtHome, ThreadSession { conversation } ) ->
                     let
                         hiding starter =
-                            { label = "Hide " ++ row.title, hint = "Hide", question = "Hide “" ++ row.title ++ "”?", detail = starter ++ " started this chat. It leaves your list and stays in theirs.", verb = "Hide" }
+                            { label = "Hide " ++ row.title, question = "Hide “" ++ row.title ++ "”?", detail = starter ++ " started this chat. It leaves your list and stays in theirs.", verb = "Hide" }
 
                         deleting =
-                            { label = "Delete " ++ row.title, hint = "Delete", question = "Delete “" ++ row.title ++ "”?", detail = "You can’t undo this. Files and widgets it made stay.", verb = "Delete" }
+                            { label = "Delete " ++ row.title, question = "Delete “" ++ row.title ++ "”?", detail = "You can’t undo this. Files and widgets it made stay.", verb = "Delete" }
 
                         stopping =
                             { deleting | question = "Stop and delete “" ++ row.title ++ "”?", detail = "Its agent is still working. " ++ deleting.detail, verb = "Stop and delete" }
@@ -3964,7 +3965,6 @@ view event drawn =
                     in
                     Just
                         { label = said.label
-                        , hint = said.hint
                         , onAsk = event (RemovalAsked (chatKey chat))
                         , asked =
                             if model.removing == Just (chatKey chat) then
@@ -3973,7 +3973,7 @@ view event drawn =
                                     , detail = said.detail
                                     , verb = said.verb
                                     , onKeep = event (RemovalKept trash)
-                                    , onGo = \next -> event (Removed { chat = chat, focus = Maybe.withDefault Ui.Chat.newId (Maybe.map Ui.Chat.rowId next) })
+                                    , onGo = \next -> event (Removed { project = chat.project, conversation = conversation, focus = Maybe.withDefault Ui.Chat.newId (Maybe.map Ui.Chat.rowId next) })
                                     }
 
                             else

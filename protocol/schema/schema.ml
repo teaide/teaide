@@ -2426,7 +2426,6 @@ let protocol =
             [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))); field "waiting" (Option String) ];
         };
         { kind = "chat.place"; about = "Move a chat to another place: a project, a checkout or a worktree."; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
-        { kind = "chat.delete"; about = "Delete a chat: what works in it stops first. A chat someone else started only leaves this person's list."; fields = [ field "session" (Variant "session_ref") ] };
         { kind = "chat.edits_choose"; about = "Choose what becomes of a chat's edits."; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
         { kind = "chat.relay"; about = "Send a chat's command to the core of another project."; fields = [ field "project" String; field "command" Json ] };
         { kind = "chat.present"; about = "Tell the core which chat the person is in now."; fields = [ field "session" (Option (Variant "session_ref")) ] };

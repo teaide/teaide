@@ -10195,7 +10195,6 @@ type Command
     | ChatStart { conversation : ConversationId, text : String }
     | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload), waiting : Maybe String }
     | ChatPlace { session : SessionRef, change : PlaceChange }
-    | ChatDelete { session : SessionRef }
     | ChatEditsChoose { session : SessionRef, choice : EditsChoice }
     | ChatRelay { project : String, command : Decode.Value }
     | ChatPresent { session : Maybe SessionRef }
@@ -11939,11 +11938,6 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.place" )
                 , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "change", (encodePlaceChange payload.change) ) ] )
-                ]
-        ChatDelete payload ->
-            Encode.object
-                [ ( "kind", Encode.string "chat.delete" )
-                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ) ] )
                 ]
         ChatEditsChoose payload ->
             Encode.object

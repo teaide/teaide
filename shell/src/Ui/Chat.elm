@@ -177,10 +177,10 @@ type alias Row msg =
     { key : String, title : String, place : Place, standing : Standing, mark : Mark, viewers : List Ui.Os.Person, removal : Maybe (Removal msg), onPick : msg }
 
 
-{-| Taking a chat off the list: its trash button's name and hint, what pressing it does, and, once pressed, the question in place with what Cancel and the verb do (told the row the list shows next).
+{-| Taking a chat off the list: its trash button's name, what pressing it does, and, once pressed, the question in place with what Cancel and the verb do (told the row the list shows next).
 -}
 type alias Removal msg =
-    { label : String, hint : String, onAsk : msg, asked : Maybe { question : String, detail : String, verb : String, onKeep : msg, onGo : Maybe String -> msg } }
+    { label : String, onAsk : msg, asked : Maybe { question : String, detail : String, verb : String, onKeep : msg, onGo : Maybe String -> msg } }
 
 
 {-| A button of a card: its words and what pressing it does.
@@ -497,7 +497,7 @@ newId =
 
 trash : String -> Removal msg -> Html msg
 trash name removal =
-    Html.button [ class "ch-trash", id name, attribute "type" "button", attribute "aria-label" removal.label, attribute "title" removal.hint, Html.Events.onClick removal.onAsk ] [ Ui.Os.glyph "trash-can" ]
+    Html.button [ class "ch-trash", id name, attribute "type" "button", attribute "aria-label" removal.label, Html.Events.onClick removal.onAsk ] [ Ui.Os.glyph "trash-can" ]
 
 
 confirm : Maybe String -> { question : String, detail : String, verb : String, onKeep : msg, onGo : Maybe String -> msg } -> Html msg
@@ -585,8 +585,6 @@ laid folders =
     projects ++ scratch
 
 
-{-| The row the list shows after a chat, else the one before it, by its key.
--}
 order : List (Folder msg) -> String -> Maybe String
 order folders key =
     let

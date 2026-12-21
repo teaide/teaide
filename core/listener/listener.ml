@@ -873,7 +873,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                 | (Launch | Phone _), Some relayed -> Relay.send (relay ()) ~project relayed
                 | (Launch | Phone _), None -> problem (Relay_refused { project; report = "Only a chat's own commands go to the core of its project." })
                 | Member _, _ -> problem Owner_only)
-          | Protocol.Chat_delete _, _, _ -> (match principal with Launch | Phone _ -> None | Member _ -> Some (problem Owner_only))
+          | Protocol.Conversation_set { setting = Set_deleted; _ }, _, _ -> (match principal with Launch | Phone _ -> None | Member _ -> Some (problem Owner_only))
           | Protocol.Device_pair { replaces }, Some pairing, _ -> Some (Result.fold ~ok:say ~error:problem (paired pairing replaces))
           | Protocol.Device_revoke { device }, Some pairing, _ -> Some (Result.fold ~ok:Lwt.return ~error:problem (unpaired pairing device))
           | (Protocol.Device_asks | Device_decline _), _, _ -> Some (Lwt.bind (runs command) (Result.fold ~ok:(Lwt_list.iter_s say) ~error:problem))

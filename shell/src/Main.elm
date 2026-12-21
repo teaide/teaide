@@ -1440,7 +1440,7 @@ update msg model =
                     ( { model | chats = Chats.removalAsked Nothing model.chats }, focus trash )
 
                 Chats.Removed gone ->
-                    Tuple.mapBoth (\chats -> { model | chats = chats }) (\command -> Cmd.batch [ send command, focus gone.focus ]) (Chats.removed gone.chat model.chats)
+                    Tuple.mapBoth (\chats -> { model | chats = chats }) (\command -> Cmd.batch [ send command, focus gone.focus ]) (Chats.removed gone model.chats)
 
                 Chats.Started ->
                     let

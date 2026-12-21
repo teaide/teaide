@@ -58,11 +58,11 @@ val room_place : t -> Protocol.conversation_id -> (room_place, Protocol.problem)
 (** What people said in the chat, and what its own agent answered before it was a room, in order. *)
 val spoken : t -> Protocol.conversation_id -> Lanes.Catchup.message list
 val fork : t -> author:Chat.Author.t -> Protocol.conversation_id -> turn:string -> (Protocol.conversation_id, Protocol.problem) result
-val set : t -> author:Chat.Author.t -> Protocol.conversation_id -> Protocol.conversation_setting -> (unit, Protocol.problem) result Lwt.t
+val set : t -> role:Protocol.role -> author:Chat.Author.t -> Protocol.conversation_id -> Protocol.conversation_setting -> (unit, Protocol.problem) result Lwt.t
 
-(** Takes a chat off every list for good: one [author] started stops working and is deleted, another's is only hidden. *)
-val deleted : t -> author:Chat.Author.t -> Protocol.session_ref -> (unit, Protocol.problem) result Lwt.t
-val command : t -> author:Chat.Author.t -> Protocol.command -> (Protocol.reply option, Protocol.problem) result Lwt.t
+(** Takes a chat off every list for good: one [author] started stops working and is deleted, another's is only hidden. The owner is one person in every project here, a guest only in this one. *)
+val deleted : t -> role:Protocol.role -> author:Chat.Author.t -> Protocol.conversation_id -> (unit, Protocol.problem) result Lwt.t
+val command : t -> role:Protocol.role -> author:Chat.Author.t -> Protocol.command -> (Protocol.reply option, Protocol.problem) result Lwt.t
 val listed : t -> selection -> Yojson.Safe.t
 val shown : t -> Protocol.conversation_id -> (Yojson.Safe.t, Protocol.problem) result
 val cited : t -> commit:string -> Yojson.Safe.t Lwt.t
