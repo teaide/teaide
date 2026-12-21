@@ -73,16 +73,16 @@ Claude Code or Codex, which thinks on their machine and on their account.
 ## Build
 
 ```sh
-# OCaml 5.4, jsonkit, and the packages in packaging/opam-packages
-opam switch create teaide 5.4.0 && opam install jsonkit.1.1.0
-# the Dartea that shell/dartea.pin names
-export DARTEA=$(scripts/build-dartea.sh ../dartea)
-(cd shell && npm ci && npm run kit)
-dune build && dune test
-dune exec teaide -- ~/some/project
-# dist/TeaIDE.app and the .dmg
-make app
+make setup                        # once: OCaml, its packages, Dartea and the npm packages
+make run PROJECT=~/some/project
+make test
+make app                          # dist/TeaIDE.app and the .dmg
 ```
+
+You need git, Node.js 24 and, on a Mac, Homebrew. On Linux, setup is for Ubuntu 24.04. The versions are
+pinned in [packaging/opam-packages](packaging/opam-packages), [shell/dartea.pin](shell/dartea.pin) and
+`shell/package-lock.json`, and CI builds with the same ones. Only the dependencies of those opam packages are left to
+opam.
 
 More in [docs/dev.md](docs/dev.md).
 
