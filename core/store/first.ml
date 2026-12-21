@@ -27,7 +27,7 @@ module Sentry = struct
   type issue = {
     short_id : string; [@key "shortId"]
     title : string;
-    culprit : string; [@default ""]
+    culprit : string option; [@option]
     occurrences : int; [@default 0]
     substatus : string option; [@option]
   }
@@ -79,7 +79,7 @@ end
 
 (** Stripe's server (mcp.stripe.com): the account, then its payments that failed. *)
 module Stripe = struct
-  type account = { stripe_context : string } [@@deriving of_json]
+  type account = { stripe_context : string; livemode : bool option [@option] } [@@deriving of_json]
   type accounts = { accounts : account list } [@@deriving of_json]
   type limited = { limit : int } [@@deriving to_json]
 
@@ -102,12 +102,12 @@ end
 (** GitLab's server (gitlab.com/api/v4/mcp): the first project's open merge requests. *)
 module Gitlab = struct
   type project = { full_path : string [@key "fullPath"] } [@@deriving of_json]
-  type projects = { projects : project list } [@@deriving of_json]
+  type projects = { nodes : project list } [@@deriving of_json]
   type listed = { project_id : string; state : string } [@@deriving to_json]
-  type person = { name : string } [@@deriving of_json]
+  type person = { username : string } [@@deriving of_json]
 
   type request = {
-    iid : int;
+    iid : string;
     title : string;
     draft : bool; [@default false]
     author : person;
@@ -116,7 +116,7 @@ module Gitlab = struct
   }
   [@@deriving of_json]
 
-  type requests = { merge_requests : request list } [@@deriving of_json]
+  type requests = { nodes : request list } [@@deriving of_json]
 end
 
 (** Atlassian's Rovo server (mcp.atlassian.com): the first site, then the person's Jira issues not done. *)
@@ -157,6 +157,13 @@ module Kubernetes = struct
   [@@deriving of_json]
 
   type pods = pod list [@@deriving of_json]
+  type listing = { items : pods } [@@deriving of_json]
+
+  let listing_of_json json =
+    match json with
+    | `String _ -> []
+    | `List _ -> pods_of_json json
+    | _ -> (listing_of_json json).items
 end
 
 (** Google's MCP Toolbox for Postgres: the tables, with their sizes when it tells them. *)
@@ -190,7 +197,7 @@ let screen ~integration ~call =
                    List.map
                      (fun (issue : Sentry.issue) ->
                        row Red issue.title
-                         ?under:(joined [ issue.short_id; issue.culprit; counted issue.occurrences "event" "events" ])
+                         ?under:(joined [ issue.short_id; Option.value ~default:"" issue.culprit; counted issue.occurrences "event" "events" ])
                          ~right:(Pill (match issue.substatus with Some "new" -> "New" | Some "regressed" -> "Regressed" | Some _ | None -> "Unresolved")))
                      issues;
                })
@@ -260,10 +267,10 @@ let screen ~integration ~call =
         (let* { accounts } = asked call "list_available_accounts_or_orgs" nothing Stripe.accounts_of_json in
          match first_of accounts with
          | None -> Lwt.return_ok { title = "Failed payments"; count = "0 failed"; rows = [] }
-         | Some { stripe_context } ->
+         | Some { stripe_context; livemode } ->
              let* { data } =
                asked call "stripe_api_read"
-                 (Stripe.read_to_json { stripe_api_operation_id = "GetPaymentIntents"; parameters = { limit = 100 }; stripe_context; livemode = false })
+                 (Stripe.read_to_json { stripe_api_operation_id = "GetPaymentIntents"; parameters = { limit = 100 }; stripe_context; livemode = Option.value ~default:false livemode })
                  Stripe.intents_of_json
              in
              let failed = List.filter_map (fun (intent : Stripe.intent) -> Option.map (fun failure -> (intent, failure)) intent.last_payment_error) data in
@@ -283,11 +290,11 @@ let screen ~integration ~call =
                })
   | "gitlab" ->
       Some
-        (let* { projects } = asked call "list_projects" nothing Gitlab.projects_of_json in
+        (let* ({ nodes = projects } : Gitlab.projects) = asked call "list_projects" nothing Gitlab.projects_of_json in
          match first_of projects with
          | None -> Lwt.return_ok { title = "Merge requests"; count = "0 open"; rows = [] }
          | Some { full_path } ->
-             let* { merge_requests } =
+             let* ({ nodes = merge_requests } : Gitlab.requests) =
                asked call "list_merge_requests" (Gitlab.listed_to_json { project_id = full_path; state = "opened" }) Gitlab.requests_of_json
              in
              Lwt.return_ok
@@ -305,7 +312,7 @@ let screen ~integration ~call =
                          | false, "mergeable" -> (Green, "Ready")
                          | false, _ -> (Purple, "Review")
                        in
-                       row tone request.title ?under:(joined [ "!" ^ string_of_int request.iid; request.author.name; request.target_branch ]) ~right:(Pill word))
+                       row tone request.title ?under:(joined [ "!" ^ request.iid; request.author.username; request.target_branch ]) ~right:(Pill word))
                      merge_requests;
                })
   | "atlassian" ->
@@ -342,7 +349,7 @@ let screen ~integration ~call =
                })
   | "kubernetes" ->
       Some
-        (let* pods = asked call "resources_list" (Kubernetes.listed_to_json { api_version = "v1"; kind = "Pod" }) Kubernetes.pods_of_json in
+        (let* pods = asked call "resources_list" (Kubernetes.listed_to_json { api_version = "v1"; kind = "Pod" }) Kubernetes.listing_of_json in
          let running (pod : Kubernetes.pod) = pod.status = "Running" && not (String.starts_with ~prefix:"0/" pod.ready) in
          let failing, fine = List.partition (fun pod -> not (running pod)) pods in
          Lwt.return_ok

@@ -41,7 +41,8 @@
   the site first, and "Always" covers its later reads too, also when the widget starts. It plays on the computer
   TeaIDE runs on, not yet on a phone or for a guest.
 - **Any app or widget on Home.** Edit home offers everything you have, your own first; before, only the first four.
-- **The GitHub app opens on real GitHub.** It connects to GitHub's full tool set, which its screens need.
+- **Store apps open on the real services.** GitHub connects to its full tool set, which its screens need. GitLab,
+  Kubernetes, Sentry and Stripe read their first screen the way those servers answer today.
 - **More reliable shared chats.** Projects opened before Cloud sign-in can create internet invites. Separate
   projects on the same Mac keep their own guest connections. A guest's sent message clears its sending state
   when it lands, even when the chat has no model available to answer.

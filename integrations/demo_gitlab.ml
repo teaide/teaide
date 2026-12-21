@@ -17,7 +17,7 @@ module Wire = struct
   [@@deriving to_json]
 
   type projects = {
-    projects : Derived.Foreign.t;
+    nodes : Derived.Foreign.t;
   }
   [@@deriving to_json]
 
@@ -88,7 +88,7 @@ module Wire = struct
 
   type merge_request = {
     id : string;
-    iid : int;
+    iid : string;
     title : string;
     state : string;
     draft : bool;
@@ -112,7 +112,7 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type merge_requests = { merge_requests : merge_request list } [@@deriving to_json]
+  type merge_requests = { nodes : merge_request list } [@@deriving to_json]
 
   type issue = {
     id : string;
@@ -210,7 +210,7 @@ let gitlab (world : World.Gitlab.t) =
   let request_info (request : World.Gitlab.merge_request) : Wire.merge_request =
     {
       id = Printf.sprintf "gid://gitlab/MergeRequest/%d" (1000 + request.iid);
-      iid = request.iid;
+      iid = string_of_int request.iid;
       title = request.title;
       state = merge_state_name request.state;
       draft = false;
@@ -285,7 +285,7 @@ let gitlab (world : World.Gitlab.t) =
         (fun _ ->
           Ok
             (Wire.projects_to_json {
-                projects = Derived.Foreign.taken (`List
+                nodes = Derived.Foreign.taken (`List
                      [
                        (Wire.project_to_json {
                            id = 1;
@@ -321,7 +321,7 @@ let gitlab (world : World.Gitlab.t) =
             && Option.fold ~none:true ~some:(String.equal (String.lowercase_ascii request.author)) (By_fields.text arguments "author_username")
           in
           Ok (Wire.merge_requests_to_json {
-              merge_requests = List.map request_info (List.filter keeps !merge_requests);
+              nodes = List.map request_info (List.filter keeps !merge_requests);
             } :> Yojson.Safe.t));
     };
     {
