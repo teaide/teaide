@@ -47,7 +47,7 @@ let () =
           List.length ran = Budget.cap
           && List.for_all (function Budget.Spent -> true | Run | Repeated _ | Searches_spent -> false) spent
           && match Budget.standing budget with Ended -> true | Going -> false);
-      Test.make ~name:"a session's turn runs every call, repeated or not, and counts each one" ~count:(Pbt.count 200)
+      Test.make ~name:"a session's turn runs every call, repeated or not" ~count:(Pbt.count 200)
         ~print:(fun calls -> String.concat ", " (List.map shown calls))
         Gen.(
           list_size (int_range 0 400)
@@ -62,5 +62,5 @@ let () =
                 | budget, (Repeated _ | Searches_spent | Spent) -> (budget, ran))
               (Budget.start Session, 0) calls
           in
-          ran = List.length calls && Budget.made budget = ran && match Budget.standing budget with Going -> true | Ended -> false);
+          ran = List.length calls && match Budget.standing budget with Going -> true | Ended -> false);
     ]

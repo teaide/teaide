@@ -1,6 +1,6 @@
 (** What one model turn may still call. A hosted program's turn makes at most [cap] calls and [searches] catalog
     searches, never a call it made already while nothing changed since, and a second refused call ends it. A chat's own
-    session only counts its calls. *)
+    session's calls all run. *)
 
 (** A call as the budget counts it. *)
 type call =
@@ -37,6 +37,3 @@ val start : pace -> 'answer t
 val asked : 'answer t -> call -> 'answer t * 'answer verdict
 val answered : 'answer t -> call -> 'answer -> 'answer t
 val standing : 'answer t -> standing
-
-(** The calls the turn made. *)
-val made : 'answer t -> int

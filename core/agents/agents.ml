@@ -4140,17 +4140,21 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               in
               let refusing (entry : Integration.Surface.entry) _ = Lwt.return_error (Device.refused ~name:entry.call "no turn of this chat is running") in
               let overlay = ref Handler.Overlay.empty and editing = Lwt_mutex.create () in
-              let allowance = ref (Up_to Budget.session_calls) and pausing = Lwt_mutex.create () in
+              let allowance = ref (Up_to Budget.session_calls) and made = ref 0 and pausing = Lwt_mutex.create () in
               let paced (entry : Integration.Surface.entry) =
                 let stopped =
                   Device.refused ~name:entry.call
                     "The person chose not to let this turn go on: call nothing more, and say in one or two sentences what you did and what is left."
                 in
+                let counted () =
+                  incr made;
+                  Ok ()
+                in
                 let going () =
                   match !allowance with
-                  | Up_to limit when Budget.made !budget < limit -> Lwt.return_ok ()
+                  | Up_to limit when !made < limit -> Lwt.return (counted ())
                   | Up_to _ ->
-                      let used = Budget.made !budget in
+                      let used = !made in
                       let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log and next = 2 * used in
                       append t
                         (Capability_asked
@@ -4159,14 +4163,14 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                         (function
                           | Protocol.Capability_once | Capability_always ->
                               allowance := Up_to next;
-                              Ok ()
+                              counted ()
                           | Capability_not_now ->
                               allowance := Halted;
                               Error stopped)
                         (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))
                   | Halted -> Lwt.return_error stopped
                 in
-                match !allowance with Up_to limit when Budget.made !budget < limit -> Lwt.return_ok () | Up_to _ | Halted -> Lwt_mutex.with_lock pausing going
+                match !allowance with Up_to limit when !made < limit -> Lwt.return (counted ()) | Up_to _ | Halted -> Lwt_mutex.with_lock pausing going
               in
               let performing (entry : Integration.Surface.entry) arguments =
                 let performed tool state =
