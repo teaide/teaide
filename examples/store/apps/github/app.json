@@ -1,7 +1,7 @@
 {
   "name": "github",
   "title": "GitHub",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "author": "teaide",
   "kinds": [
     "view"
@@ -9,7 +9,7 @@
   "rights": {
     "modules": {
       "github": "acts",
-      "git": "reads",
+      "git": "acts",
       "listen": "reads"
     },
     "calls": [],

@@ -7587,12 +7587,36 @@ storeAnswered ( store, commands, order ) model =
         Just (Store.OpenApp opens) ->
             Tuple.mapSecond (\opening -> Cmd.batch [ sent, opening ]) (startEvent (Start.Opened ("tab:doc:widget:" ++ opens)) { model | store = store })
 
+        Just (Store.Arrived { opens, landing }) ->
+            let
+                key =
+                    "tab:doc:widget:" ++ opens
+
+                ( placed, placing ) =
+                    startEvent (Start.PinnedKey key) { model | store = store }
+
+                ( shown, showing ) =
+                    case landing of
+                        Store.OnItsScreen ->
+                            startEvent (Start.Opened key) placed
+
+                        Store.InTheStore ->
+                            ( placed, Cmd.none )
+            in
+            ( shown, Cmd.batch [ sent, placing, showing ] )
+
+        Just (Store.Left opens) ->
+            Tuple.mapSecond (\leaving -> Cmd.batch [ sent, leaving ]) (startEvent (Start.UnpinnedKey ("tab:doc:widget:" ++ opens)) { model | store = store })
+
         Just (Store.AskAgent words) ->
             let
-                ( drafted, drafting ) =
-                    update (Drafted words) { model | store = store }
+                ( next, openChats ) =
+                    startEvent (Start.Opened "view:threads") { model | store = store, overlay = Bare }
+
+                ( chats, command ) =
+                    Chats.worded words next.chats
             in
-            Tuple.mapSecond (\asking -> Cmd.batch [ sent, drafting, asking ]) (update Submitted { drafted | composer = Composer.setMode GoalMode drafted.composer })
+            ( { next | chats = chats }, Cmd.batch [ sent, openChats, send command ] )
 
         Nothing ->
             ( { model | store = store }, sent )

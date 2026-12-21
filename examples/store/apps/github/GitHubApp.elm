@@ -38,6 +38,12 @@ main =
                         "merge_pull_request" ->
                             Github.mergePullRequest
 
+                        "create_pull_request" ->
+                            Github.createPullRequest
+
+                        "update_pull_request" ->
+                            Github.updatePullRequest
+
                         _ ->
                             \_ -> Agent.fail ("unknown_tool " ++ tool)
             , watch =
@@ -69,7 +75,14 @@ main =
 
                         _ ->
                             \_ _ -> Sub.none
-            , git = \tool _ -> Agent.fail ("unknown_tool " ++ tool)
+            , git =
+                \tool ->
+                    case tool of
+                        "git_checkout_pull_request" ->
+                            Git.gitCheckoutPullRequest
+
+                        _ ->
+                            \_ -> Agent.fail ("unknown_tool " ++ tool)
             , gitWatch =
                 \tool ->
                     case tool of

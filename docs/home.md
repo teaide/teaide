@@ -28,7 +28,7 @@ Mock-ups: the canvas "TeaIDE OS: minimal shell concepts". Boards A–E are the d
 - Home widgets are the same TeaIDE widgets the maker writes. "Make a widget for sqlgg" puts QueryLab on the home screen.
 - **An agent is a live activity,** like a pizza order on the iPhone's lock screen: name, the current step, a progress bar, tokens. A click opens the agent's steps.
 - **An agent that needs you turns into its decision card in place.** You answer, and it is a live activity again.
-- **Edit home** shows ✕ on each widget and an "Add a widget" row with every app, widget and view that is not on Home, the person's own first. Nothing shakes.
+- **Edit home** shows ✕ on each widget and an "Add a widget" row with every app, widget and view that is not on Home, the person's own first. An app installed from the Store goes on Home by itself, and a removed one leaves it. Nothing shakes.
 - **Waiting for you** ([board M](design/mockups/Waiting.dc.html), built 2026-12-18) is the first widget on Home: what every connected integration needs from the person, newest first, with Ask an agent on each item, which starts a chat in Chats with the item attached. Words change it ("add Grafana alerts to Waiting for you, drop Stripe"), and Undo on the tile takes it back. A new item is pushed to paired phones. With no source connected yet (a fresh install) the tile says "Nothing waits for you yet.", with no count, names Sentry, GitHub, Linear and Grafana, and offers one action, **Connect from the Store**, which opens the Store on its integrations; opened, it lists what each source brings (built 2026-12-20, board M `empty`). See [apps.md](apps.md), "Waiting for you".
 
 ## 2. Apps

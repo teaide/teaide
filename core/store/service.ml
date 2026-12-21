@@ -7,9 +7,10 @@ type t = {
   changed : unit -> unit;
   mutable read : (Catalog.t * float) option;
   mutable hub : Integration.Hub.t option;
+  asking : (Protocol.consent_call, unit) Hashtbl.t;  (** The cards the person has not answered yet: asked again, one stays one. *)
 }
 
-let create log ~session ~config ~changed = { log; session; config; changed; read = None; hub = None }
+let create log ~session ~config ~changed = { log; session; config; changed; read = None; hub = None; asking = Hashtbl.create 4 }
 
 let catalog t =
   Lwt.map
@@ -63,17 +64,21 @@ let proposed t (proposal : Proposal.t) =
           `Done (app.title ^ " " ^ Apps.App.Version.to_string app.version ^ " is installed; its rights did not grow.")
       | Error (`Installed error) -> `Failed (Installed.explained error))
   | Some call ->
-      Lwt.async (fun () ->
-          Lwt.map
-            (function
-              | Device.Agrees -> (
-                  match Proposal.carried ~config:t.config proposal Agreed with
-                  | Ok (installed, body) ->
-                      journaled t body;
-                      served t installed
-                  | Error (`Installed error) -> Option.iter (fun hub -> Integration.Hub.noted hub ~integration:"store" [ Installed.explained error ]) t.hub)
-              | Declines -> ())
-            (Consent.ask t.log ~session:t.session For_teaide (Plain call)));
+      if not (Hashtbl.mem t.asking call) then (
+        Hashtbl.replace t.asking call ();
+        Lwt.async (fun () ->
+            Lwt.map
+              (fun answer ->
+                Hashtbl.remove t.asking call;
+                match (answer : Device.consent) with
+                | Agrees -> (
+                    match Proposal.carried ~config:t.config proposal Agreed with
+                    | Ok (installed, body) ->
+                        journaled t body;
+                        served t installed
+                    | Error (`Installed error) -> Option.iter (fun hub -> Integration.Hub.noted hub ~integration:"store" [ Installed.explained error ]) t.hub)
+                | Declines -> ())
+              (Consent.ask t.log ~session:t.session For_teaide (Plain call))));
       `Asked
         (match proposal.step with
         | Fresh _ -> "Install " ^ app.title ^ "? Its rights are on the card in your queue."

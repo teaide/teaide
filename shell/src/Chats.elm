@@ -1,4 +1,4 @@
-module Chats exposing (WidgetDrawing(..), AddressAct(..), heardOnly, heardIn, waitingAsked, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
+module Chats exposing (WidgetDrawing(..), AddressAct(..), heardOnly, heardIn, waitingAsked, worded, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -880,12 +880,22 @@ returned model =
 
 waitingAsked : String -> Model -> ( Model, Protocol.Command )
 waitingAsked key model =
+    begun "" (Just key) model
+
+
+worded : String -> Model -> ( Model, Protocol.Command )
+worded words model =
+    begun words Nothing model
+
+
+begun : String -> Maybe String -> Model -> ( Model, Protocol.Command )
+begun words waiting model =
     let
         fresh =
             started model
     in
-    ( { fresh | pane = Fresh { target = Here, saying = Sending { text = "", uploads = [] } } }
-    , routed model (Protocol.ChatNew { text = "", place = newPlace Here model, attachments = Nothing, waiting = Just key })
+    ( { fresh | pane = Fresh { target = Here, saying = Sending { text = words, uploads = [] } } }
+    , routed model (Protocol.ChatNew { text = words, place = newPlace Here model, attachments = Nothing, waiting = waiting })
     )
 
 
