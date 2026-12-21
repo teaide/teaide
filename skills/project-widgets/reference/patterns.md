@@ -190,9 +190,9 @@ has a key, so the person's sizes are kept.
 ```elm
 lab : Model -> Widget Msg
 lab model =
-    Widget.split "query-lab"
+    Widget.split "lab"
         Widget.Across
-        [ { key = "sql", extent = Widget.Share 1, least = 240, most = Nothing, body = Widget.editableEditor "query.sql" "sql" model.sql Edited Saved }
+        [ { key = "input", extent = Widget.Share 1, least = 240, most = Nothing, body = Widget.editableEditor model.path model.language model.input Edited Saved }
         , { key = "result", extent = Widget.Share 1, least = 280, most = Nothing, body = result model }
         ]
 ```

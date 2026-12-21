@@ -3,7 +3,8 @@
 // to the widget maker with no planner turn, the widget lands in the person's own TeaIDE, the repository stays untouched,
 // nothing asks for consent, and it takes under 2 minutes. A summon word typed in that widget chat's composer ("show widgets") summons the panel as it
 // does from the start prompt, and never reaches the chat's maker. A widget that runs and then stops while the maker
-// reviews it is never called ready: no Keep, no card, and the chat says it did not build and why.
+// reviews it is never called ready: no Keep, no card, and the chat says it did not build and why. A stub that does not
+// do what was asked is sent back and never called ready either.
 // Usage: node widget-asks.mjs [build dir].
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -41,16 +42,40 @@ const widget = (name, title) => [
   "import Widget",
   "",
   "",
-  "main : Live.Program () () (Widget.Widget ())",
+  "main : Live.Program Int () (Widget.Widget ())",
   "main =",
   "    Live.program",
-  "        { init = ( (), Cmd.none )",
-  "        , update = \\_ model -> ( model, Cmd.none )",
-  `        , view = \\_ -> Widget.emptyState Widget.NoData "${title}" "Press a key to start." []`,
+  "        { init = ( 0, Cmd.none )",
+  "        , update = \\_ count -> ( count + 1, Cmd.none )",
+  `        , view = \\count -> Widget.column [ Widget.emptyState Widget.NoData "${title}" ("Started " ++ String.fromInt count ++ " times") [], Widget.button "Start" () ]`,
   "        , subscriptions = \\_ -> Sub.none",
   "        }",
   "```",
 ];
+// A stub that only says its function is unavailable: first with nothing that can ever change it, then with a button
+// whose message changes nothing, then still again. The review sends it back each time and it is never called ready.
+const stub = (lines) => ["```elm", "module Converter exposing (main)", "", "import Live", "import Widget", "", "", "type Msg", "    = NoOp", "", "", ...lines, "```"];
+const still = stub([
+  "main : Live.Program () Msg (Widget.Widget Msg)",
+  "main =",
+  "    Live.program",
+  "        { init = ( (), Cmd.none )",
+  "        , update = \\_ model -> ( model, Cmd.none )",
+  '        , view = \\_ -> Widget.emptyState Widget.NoData "Converter unavailable" "It needs a call this project does not have." []',
+  "        , subscriptions = \\_ -> Sub.none",
+  "        }",
+]);
+const pressable = stub([
+  "main : Live.Program () Msg (Widget.Widget Msg)",
+  "main =",
+  "    Live.program",
+  "        { init = ( (), Cmd.none )",
+  "        , update = \\_ model -> ( model, Cmd.none )",
+  '        , view = \\_ -> Widget.column [ Widget.emptyState Widget.NoData "Converter unavailable" "It needs a call this project does not have." [], Widget.button "Convert" NoOp ]',
+  "        , subscriptions = \\_ -> Sub.none",
+  "        }",
+]);
+const shortOfAsk = ["```json", JSON.stringify(["falls_short", { lacks: "it converts nothing: Convert changes nothing and the result is never shown", needs: "a call that converts the text, from an integration or a command the project declares" }]), "```"];
 // A 2048 is driven by the maker with the arrow keys (D69), so its widget binds them and every press changes what it shows.
 const played = (name) => [
   "```elm",
@@ -107,7 +132,9 @@ writeFileSync(
       { widget: "ticker", turns: [{ reply: unbuilt }, { reply: mended }] },
       { widget: "recorder", turns: [{ reply: "Show: Terminal.startProcess, Terminal.runCommand" }, { reply: widget("Recorder", "Ready to record") }] },
       { widget: "watcher", turns: [{ reply: watcher }] },
+      { widget: "converter", turns: [{ reply: still }, { reply: pressable }, { reply: still }] },
     ],
+    critiques: [{ subject: "whether the widget Converter does what the person asked", turns: [{ reply: shortOfAsk }] }],
   }),
 );
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: ".teaide/replay.json" }));
@@ -197,6 +224,20 @@ check("no step says it kept the version with the fewest findings", !logged("agen
 send("tool.call", { call: "watcher-chat", integration: "agents", tool: "chat", arguments: { goal: watching } });
 const watcherChat = JSON.stringify((await until(() => answers.get("watcher-chat"), 10000)) ?? null);
 check("its chat says it didn't build and shows no ready card", /didn.t build/.test(watcherChat) && !/chat_made|is ready/.test(watcherChat), watcherChat.slice(0, 600));
+// A stub that does not do what was asked is sent back by the review and never called ready: no Keep, no card, nothing
+// kept, and the chat says plainly what it lacks and what would make it possible.
+const converting = await submitted("widget: a converter, text on the left and the converted text on the right");
+const converters = await until(() => (agentsOf(converting).length > 0 ? agentsOf(converting) : null), 10000);
+const fellShort = await until(() => logged("agent.failed").find((event) => converters?.includes(event.payload.agent)), 120000);
+check("a stub that does not do the ask ends as not done, with what it lacks and what would make it possible", /does not do what you asked/.test(fellShort?.payload.reason ?? "") && /What would make it possible/.test(fellShort?.payload.reason ?? "") && /Nothing of it was kept/.test(fellShort?.payload.reason ?? ""), JSON.stringify({ fellShort, problems }));
+const converterSteps = logged("agent.step").filter((event) => converters?.includes(event.payload.agent)).map((event) => event.payload.description);
+check("the review sends the stub back twice, once by its stillness and once by the judge", converterSteps.filter((step) => /^Must fix: it does not do what you asked: /.test(step)).length === 2 && converterSteps.some((step) => /converts nothing/.test(step)), JSON.stringify(converterSteps));
+const sentBack = readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((received) => /^widget: .*converter/.test(received.cue)).map((received) => received.last);
+check("the maker's second and third turns carry the judge's words", sentBack.length === 3 && sentBack.slice(1).every((last) => /does not do what they asked/.test(last)), JSON.stringify(sentBack));
+check("the stub is never offered to keep, never announced and not left in the widgets folder", !logged("decision.asked").some((event) => converters?.includes(event.payload.agent)) && !logged("widget.made").some((event) => event.payload.goal === converting) && !existsSync(join(config, "widgets", "Converter.elm")), JSON.stringify(logged("decision.asked").map((event) => event.payload.question)));
+send("tool.call", { call: "converter-chat", integration: "agents", tool: "chat", arguments: { goal: converting } });
+const converterChat = JSON.stringify((await until(() => answers.get("converter-chat"), 10000)) ?? null);
+check("its chat says it does not do what was asked and shows no ready card", /does not do what you asked/.test(converterChat) && !/chat_made|is ready|Keep it/.test(converterChat), converterChat.slice(0, 600));
 check("no chat message holds a block of changes", !logged("agent.message").some((event) => event.payload.text.includes("<<<<<<< SEARCH")), JSON.stringify(logged("agent.message").map((event) => event.payload.text)));
 
 check("the repository has no widgets/ folder", !existsSync(join(project, "widgets")));

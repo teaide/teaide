@@ -74,9 +74,38 @@ module Running : sig
   val widget : t -> Widgets.Layer.Name.t
 end
 
-(** What making a widget came to: a widget that runs in the layer, with how its trial and its self-review went, or the
-    integration its data needs first. *)
-type made = Made of { running : Running.t; trial : Trial.t; checked : checked } | Needs of string
+(** Whether a made widget does what the person asked: its first screen, and a judge apart from its author that reads
+    the ask beside its source and what it shows. *)
+module Purpose : sig
+  (** Evidence that a widget does what the person asked: it can change what it shows, and the judge found it does the
+      ask. Only the maker makes one. *)
+  type serves
+
+  type t =
+    | Serves of serves
+    | Falls_short of { lacks : string; needs : string }  (** What the person cannot do with it, and what would make it possible. *)
+    | Unjudged of string  (** No judge could tell: why. *)
+
+  (** Whether anything can ever change what a widget shows: a source it listens to, or a handler anywhere in its view
+      (a control, a key, a clock), which the Widget library names [on…]. *)
+  type motion = Still | Stirs
+
+  val motion : sources:(string * Widgets.Host.answer) list -> Yojson.Safe.t -> motion
+
+  (** The judge's answer, as the model gives it. *)
+  type verdict = Does | Short of { lacks : string; needs : string }
+
+  val verdict_of_json : Yojson.Basic.t -> verdict
+  val verdict_to_json : verdict -> Yojson.Basic.t
+
+  (** How a widget's purpose stands from its motion, when its first screen was seen, and the judge's verdict, asked
+      only of a widget that can change. *)
+  val judged : motion option -> (unit -> (verdict, string) result Lwt.t) -> t Lwt.t
+end
+
+(** What making a widget came to: a widget that runs in the layer, with how its trial, its self-review and the check of
+    its purpose went, or what its data needs first. *)
+type made = Made of { running : Running.t; trial : Trial.t; checked : checked; purpose : Purpose.t } | Needs of string
 
 (** How far making a widget got: the model asked for an attempt and answered it, a module written for the core to
     build, a build that broke and goes back to the model, a trial on live data begun and how it went, the self-review shooting the widget, what else the critic saw in a
@@ -99,6 +128,8 @@ type progress =
   | Seen_running of { running : Running.t }  (** The widget on disk runs: the host ran it and told of no failure since. *)
   | Stopped_running of { round : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
       (** The host told of a failure of the version under review after it ran: a must-fix finding. *)
+  | Fell_short of { attempt : int; widget : Protocol.widget_id; lacks : string }
+      (** The widget does not do what the person asked: a must-fix finding that goes back to the model. *)
 
 (** What the model starts from: nothing, or a widget it changes in place, with its whole source. *)
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }

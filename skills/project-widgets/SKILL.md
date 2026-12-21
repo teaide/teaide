@@ -14,7 +14,7 @@ looks like a part of the IDE: a pane of Carbon components, dense, calm, with the
 
 ## Taste, in eight rules
 
-1. **The first fact first.** Decide what the person checks in five seconds (3 tests fail; 146 queries; exit 1) and put
+1. **The first fact first.** Decide what the person checks in five seconds (3 tests fail; 12 files changed; exit 1) and put
    it in the first line, in words and a number. Everything else is detail under it.
 2. **Carbon before anything drawn by hand.** Every control is a standard one: `Widget.table` for rows, `Widget.tag` or
    `Widget.status` for a state, `Widget.checkbox`, `Widget.progress`, `Widget.tabs`, `Widget.search`. Never a table of
@@ -61,9 +61,9 @@ files feed =
             Widget.notification Widget.Error "The answer did not fit" report
 
         Feed.Ready tree ->
-            case List.filter (\entry -> String.endsWith ".sql" entry.path) tree.entries of
+            case List.filter (\entry -> String.endsWith model.suffix entry.path) tree.entries of
                 [] ->
-                    Widget.emptyState Widget.NoData "No SQL files" "Nothing in the project ends in .sql." []
+                    Widget.emptyState Widget.NoData "No matching files" ("Nothing in the project ends in " ++ model.suffix ++ ".") []
 
                 found ->
                     Widget.keyedTable [ "File", "Folder" ] (List.map (\entry -> ( entry.path, [ Widget.text entry.name, Widget.muted entry.path ] )) found)
@@ -77,29 +77,28 @@ when it helps, one action; it is not an error.
 ## Running a project command
 
 A command-line tool the project declares in `.teaide/commands.json` is a typed call of the `Commands` module
-(docs/decisions.md, D112): `sqlgg.generate` is `Commands.sqlggGenerateOnce`. Its arguments are the declared choices
-and words, its input goes to the program on stdin, and the core runs it sealed, in a copy of the project with no
-network: a command declared `reads` keeps nothing it wrote, one declared `changes` hands its writes to the person as a
-diff. The answer is `{ stdout, stderr, exitCode, durationMs, timedOut }`. Run it when the person presses something,
-never in `init`: the first run asks the person in words ("QueryLab wants to run sqlgg generate (xml, sqlite) on your
-query, read only"), and "Always for this widget" binds to the command's declared shape.
+(docs/decisions.md, D112): a command named `<tool>.<verb>` is `Commands.<tool><Verb>Once`. Its arguments are the
+declared choices and words, its input goes to the program on stdin, and the core runs it sealed, in a copy of the
+project with no network: a command declared `reads` keeps nothing it wrote, one declared `changes` hands its writes to
+the person as a diff. The answer is `{ stdout, stderr, exitCode, durationMs, timedOut }`. Run it when the person
+presses something, never in `init`: the first run asks the person in words (the widget, the command's title, its
+choices and its reach), and "Always for this widget" binds to the command's declared shape.
 
 ```elm
 Run ->
     ( { model | run = Feed.Waiting }
-    , Commands.sqlggGenerateOnce
-        (Encode.object [ ( "gen", Encode.string "xml" ), ( "dialect", Encode.string model.dialect ), ( "sql", Encode.string model.sql ) ])
+    , Commands.<tool><Verb>Once
+        (Encode.object [ ( "<choice>", Encode.string model.choice ), ( "<input>", Encode.string model.input ) ])
         Ran
     )
 ```
 
 ```json
-{ "commands": { "sqlgg.generate": {
-    "title": "sqlgg generate", "program": "_build/default/src/cli.exe",
-    "arguments": ["-gen", "{gen}", "-dialect", "{dialect}", "-static-header", "-"],
-    "parameters": { "gen": { "choice": ["xml", "caml", "cxx", "java", "csharp"] },
-                    "dialect": { "choice": ["mysql", "sqlite", "postgresql"] },
-                    "sql": { "input": "your query" } },
+{ "commands": { "<tool>.<verb>": {
+    "title": "<tool> <verb>", "program": "<path of the program, from the project's root>",
+    "arguments": ["<flag>", "{<choice>}", "-"],
+    "parameters": { "<choice>": { "choice": ["<one>", "<another>"] },
+                    "<input>": { "input": "<what the person types>" } },
     "reach": "reads" } } }
 ```
 
@@ -125,19 +124,19 @@ subscriptions _ =
 
 ## Parts that read like an IDE
 
-- **Tables**: `Widget.keyedTable [ "Query", "Params", "Row" ] rows`, the identifying column first, few columns, short
+- **Tables**: `Widget.keyedTable [ "Name", "Kind", "Line" ] rows`, the identifying column first, few columns, short
   cells; a `Widget.toolbar` above it with a search, a filter and the count; `Widget.table` only for rows that never move.
-- **Trees**: `Widget.tree "Files" [ Widget.folder "test" "test" [ Widget.file "test/a.sql" "a.sql" ] ] Picked`.
-- **Code**: `Widget.code text` for output, signatures and generated code; `Widget.editableEditor path "sql" text Edited Saved`
+- **Trees**: `Widget.tree "Files" [ Widget.folder "test" "test" [ Widget.file "test/a.txt" "a.txt" ] ] Picked`.
+- **Code**: `Widget.code text` for output, signatures and generated code; `Widget.editableEditor path language text Edited Saved`
   for text the person edits (⌘S calls `Saved`); `Widget.codeDiff path "xml" expected actual` for expected against actual.
-- **Open a file at a line**: `Widget.act (Action.Open (Action.Line "test/a.sql" 3)) "test/a.sql:3"` with
+- **Open a file at a line**: `Widget.act (Action.Open (Action.Line "test/a.txt" 3)) "test/a.txt:3"` with
   `import Action exposing (Action(..), Ref(..))`; the shell opens it at once.
 - **Status**: a tag with a word (`Widget.tag Widget.Green "pass"`, `Widget.tag Widget.Red "fail"`), never colour alone.
-- **Choices**: `Widget.select "Generator" [ "caml", "cxx", "java", "xml" ] model.gen PickedGen`; in a `Widget.toolbar`
+- **Choices**: `Widget.select "Format" [ "one", "another" ] model.format PickedFormat`; in a `Widget.toolbar`
   it is drawn inline (label on its left, as wide as its value), in a `Widget.column` or a `Widget.form` it takes its
   width from the grid, and fields in a `Widget.line` are grid columns that stack in a dock. Never set widths: the
   shell lays fields on Carbon's grid.
-- **Split**: `Widget.split "tester" Widget.Across [ { key = "sql", extent = Widget.Share 1, least = 240, most = Nothing, body = left }, ... ]`
+- **Split**: `Widget.split "tester" Widget.Across [ { key = "input", extent = Widget.Share 1, least = 240, most = Nothing, body = left }, ... ]`
   puts the input left of its result in a tab; in a dock it stacks.
 - **Pane actions**: `Widget.paneBar [ Widget.iconButton Widget.RefreshIcon "Run again" (Action.Tell Run) ]`.
 

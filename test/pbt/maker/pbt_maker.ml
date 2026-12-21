@@ -4,7 +4,7 @@ open QCheck2
 type answer = Module of { name : string; body : string } | Needing of string | Prose of string
 
 (** What the fake host shows once a widget's sources answered; [Driven] runs the module the maker wrote, to be pressed. *)
-type sight = Sighted | Unsighted | Driven
+type sight = Sighted | Unsighted | Driven | Inert
 
 (** What the fake studio does with a shot: no browser, or shots with findings of these severities. *)
 type shooting = No_browser | Shot of Design.Critique.severity list
@@ -160,6 +160,13 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
             (match next sights Sighted with
             | Sighted -> Some { Widgets.Host.tree = `Null; sources = [ ("todos", Gave_items) ]; pressed = (fun _ _ -> None) }
             | Unsighted -> None
+            | Inert ->
+                Some
+                  {
+                    Widgets.Host.tree = `List [ `String "EmptyState"; `Assoc [ ("title", `String "Unavailable"); ("text", `String "It needs a call first.") ] ];
+                    sources = [];
+                    pressed = (fun _ _ -> None);
+                  }
             | Driven ->
                 let main = { Value.module_name = name; name = "main" } in
                 Option.bind
@@ -253,7 +260,7 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
       outside_after;
       status = output (Printf.sprintf "git -C %s status --porcelain --untracked-files=all" (quoted (at "project")));
       commits = output (Printf.sprintf "git -C %s rev-list --count --all" (quoted (at "project")));
-      received = received "system";
+      received = List.filter (fun system -> not (String.starts_with ~prefix:"You check whether a widget" system)) (received "system");
       prompts = received "last";
     }
   in
@@ -361,9 +368,93 @@ let game ~keyed =
 
 let sources plan = List.filter_map (function Module { name; body } -> Some (name, "module " ^ name ^ " exposing (main)\n\n" ^ body) | Needing _ | Prose _ -> None) plan.answers
 
+let trees =
+  let open Gen in
+  let plain = oneof_list [ "label"; "title"; "text"; "body"; "items"; "on"; "only"; "onward"; "one" ] in
+  let handler = oneof_list [ "onPress"; "onInput"; "onTick"; "onKey"; "onSubmit" ] in
+  let tag = oneof_list [ "EmptyState"; "Text"; "Stack"; "LiveTile"; "Act"; "Heading" ] in
+  sized_size (int_range 0 4)
+  @@ fix (fun tree depth ->
+         match depth with
+         | 0 -> oneof [ map (fun text -> `String text) (string_size ~gen:printable (int_range 0 6)); pure `Null ]
+         | _ ->
+             oneof
+               [
+                 map (fun items -> `List items) (list_size (int_range 0 3) (tree (depth - 1)));
+                 map2
+                   (fun tag fields -> `List [ `String tag; `Assoc fields ])
+                   tag
+                   (list_size (int_range 0 3) (pair (oneof_weighted [ (5, plain); (1, handler) ]) (tree (depth - 1))));
+               ])
+
+let rec stirring (json : Yojson.Safe.t) =
+  match json with
+  | `List items -> List.exists stirring items
+  | `Assoc fields -> List.exists (fun (field, child) -> List.mem field [ "onPress"; "onInput"; "onTick"; "onKey"; "onSubmit" ] || stirring child) fields
+  | _ -> false
+
 let () =
   Pbt.run
     [
+      Test.make ~name:"maker: a widget stirs exactly when a source feeds it or a handler sits anywhere in its view"
+        ~count:(Pbt.count 500) ~print:Yojson.Safe.to_string trees
+        (fun tree ->
+          match (Maker.Purpose.motion ~sources:[] tree, stirring tree, Maker.Purpose.motion ~sources:[ ("todos", Gave_none) ] tree) with
+          | Still, false, Stirs | Stirs, true, Stirs -> true
+          | Still, true, _ -> Test.fail_report "still, with a handler in its view"
+          | Stirs, false, _ -> Test.fail_report "stirs with no source or handler"
+          | _, _, Still -> Test.fail_report "still although a source feeds it");
+      Test.make ~name:"maker: only a widget that stirs and the judge found doing the ask serves it; a still one falls short without a judge"
+        ~count:(Pbt.count 200)
+        Gen.(
+          pair
+            (oneof_list Maker.Purpose.[ None; Some Still; Some Stirs ])
+            (oneof
+               [
+                 pure (Ok Maker.Purpose.Does);
+                 map2 (fun lacks needs -> Ok (Maker.Purpose.Short { lacks; needs })) (string_size (int_range 1 8)) (string_size (int_range 1 8));
+                 pure (Error "no answer");
+               ]))
+        (fun (motion, verdict) ->
+          let asked = ref 0 in
+          let purpose = Lwt_main.run (Maker.Purpose.judged motion (fun () -> incr asked; Lwt.return verdict)) in
+          match (motion, verdict, purpose, !asked) with
+          | Some Stirs, Ok Does, Serves _, 1 -> true
+          | Some Stirs, Ok (Short { lacks; needs }), Falls_short shown, 1 -> (lacks, needs) = (shown.lacks, shown.needs) || Test.fail_report "the judge's words changed"
+          | Some Stirs, Error _, Unjudged _, 1 -> true
+          | Some Still, _, Falls_short _, 0 -> true
+          | None, _, Unjudged _, 0 -> true
+          | _, _, Serves _, _ -> Test.fail_report "it serves without evidence"
+          | _ -> Test.fail_reportf "asked the judge %d times for this" !asked);
+      Test.make ~name:"maker: the judge's verdict reads back as it was written" ~count:(Pbt.count 200)
+        Gen.(oneof [ pure Maker.Purpose.Does; map2 (fun lacks needs -> Maker.Purpose.Short { lacks; needs }) (string_size ~gen:printable (int_range 0 20)) (string_size ~gen:printable (int_range 0 20)) ])
+        (fun verdict -> Derived.parsed Maker.Purpose.verdict_of_json (Yojson.Basic.to_string (Maker.Purpose.verdict_to_json verdict)) = Ok verdict);
+      Test.make ~name:"maker: a still stub is sent back on each attempt, never seen running, and ends falling short" ~count:(Pbt.count 6)
+        Gen.(int_range 1 3)
+        (fun attempts ->
+          let observed =
+            observed
+              {
+                answers = List.init attempts (fun index -> Module { name = "Todo"; body = "main = " ^ string_of_int index });
+                builds = [];
+                sights = List.init attempts (fun _ -> Inert);
+                shots = [];
+                critics = [];
+                attempts;
+                fixes = 1;
+                start = Fresh;
+                folder = Absent;
+                falls = [];
+                stop = Not_stopped;
+              }
+          in
+          let short = List.length (List.filter (function Progress (Maker.Fell_short _) -> true | _ -> false) observed.told) in
+          let seen = List.exists (function Progress (Maker.Seen_running _) -> true | _ -> false) observed.told in
+          let sent_back = List.length (List.filter (fun prompt -> String.starts_with ~prefix:"A judge apart from you" prompt) observed.prompts) in
+          match observed.ended with
+          | Ended (Ok (Made { purpose = Falls_short _; _ })) when short = attempts - 1 && sent_back = attempts - 1 && not seen -> true
+          | Ended (Ok (Made { purpose = Serves _ | Unjudged _; _ })) -> Test.fail_report "a still stub was made"
+          | _ -> Test.fail_reportf "%d sent back, %d short, seen %b" sent_back short seen);
       Test.make ~name:"maker: a render check reports live data only after a source has answered" ~count:1 Gen.unit (fun () ->
           Maker.Trial.judged ~sources:[] ~hands:No_controls `Null = Rendered
           && Maker.Trial.judged ~sources:[ ("source", Gave_items) ] ~hands:No_controls `Null = Fine);
@@ -596,7 +687,7 @@ let () =
               | false, _ ->
                   Test.fail_reportf "found %s"
                     (String.concat ", " (List.map (fun (named, line, column) -> Printf.sprintf "%s at %d:%d" named line column) found))));
-      Test.make ~name:"maker: a 2048 without key handling gets a must-fix for behaviour, and one played with the arrows passes" ~count:1
+      Test.make ~name:"maker: a 2048 without key handling gets a must-fix for behaviour or falls short, and one played with the arrows passes" ~count:1
         Gen.(pure ())
         (fun () ->
           let played keyed =
@@ -617,7 +708,8 @@ let () =
                 }
             in
             match observed.ended with
-            | Maker.Ended (Ok (Made { checked = Left findings; _ })) -> List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Must_fix && finding.check = Behaviour) findings
+            | Maker.Ended (Ok (Made { purpose = Falls_short { lacks; _ }; _ })) -> [ { Design.Critique.check = Behaviour; severity = Must_fix; summary = lacks; places = [] } ]
+            | Ended (Ok (Made { checked = Left findings; _ })) -> List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Must_fix && finding.check = Behaviour) findings
             | Ended (Ok (Made { checked = Clean | Unchecked _; _ })) -> []
             | Ended (Ok (Needs what)) -> Test.fail_reportf "it asked for %s" what
             | Ended (Error problem) -> Test.fail_reportf "the making failed: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem))
@@ -660,8 +752,7 @@ let () =
           | prompts ->
               List.for_all
                 (fun prompt ->
-                  ((holds "sqlite3 -readonly" prompt
-                   && not (List.exists (fun refused -> holds refused prompt) [ "Needs: a SQLite"; "SQLite integration"; "integration that lists the tables" ]))
+                  ((not (List.exists (fun refused -> holds refused prompt) [ "Needs: a SQLite"; "SQLite integration"; "integration that lists the tables"; "sqlite3"; "sqlgg" ]))
                   || Test.fail_report "the prompt still gives a local database as the example of a missing integration")
                   && (holds "Prefer a command the project declares" prompt && holds "Commands.<name>Once" prompt && holds "Needs: a project command" prompt
                       && holds "never build a shell script out of here-documents" prompt
