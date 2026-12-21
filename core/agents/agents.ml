@@ -4407,7 +4407,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                              the whole module, and fix Compile_failed or Stopped. Inspect the rendered frame; \
                                              exercise the controls that can run in the check with widget__act and verify that \
                                              they do what the person asked. If a control needs the person's device or presence, tell them \
-                                             what to try in the widget. For a project command, find how the tool runs and \
+                                             what to try in the widget. For network reads, test the control that calls Fetch.get; \
+                                             TeaIDE names the host and asks the person to allow it. When permission is needed, \
+                                             tell the person what you need and continue after they answer. For a project command, find how the tool runs and \
                                              use integration__declare. Call its Commands tool from the widget after an event. \
                                              Use widget__look at 390 and 1440 to check the layout. Fix what matters and check \
                                              the revised layout once. Report any remaining findings. A stub or \

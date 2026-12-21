@@ -118,8 +118,9 @@ let called t ~name request =
             with_name name (fun widget -> running widget (fun attempt before ->
                 let tested result = answered (act_result_to_json result) in
                 let unverified () = Hashtbl.replace t.attempts widget { attempt with check = Unchanged } in
+                let path : Yojson.Basic.t = Jsonkit.Primitives.list_to_json Derived.Foreign.to_json path in
                 let* acted =
-                  Widgets.Host.acted t.host ~widget:(Widgets.Layer.Name.widget widget) ~version:before.version ~path:(Derived.Foreign.given path) ~text ~question:t.question
+                  Widgets.Host.acted t.host ~widget:(Widgets.Layer.Name.widget widget) ~version:before.version ~path:(path :> Yojson.Safe.t) ~text ~question:t.question
                 in
                 match acted with
                 | Error problem ->

@@ -220,7 +220,7 @@ core/waiting/readers.ml 3 2 0 1 0
 core/waiting/service.ml 0 0 0 0 1
 core/web/web.ml 0 14 0 1 0
 core/widgets/blueprint.ml 1 11 0 0 0
-core/widgets/host.ml 12 0 5 1 2
+core/widgets/host.ml 11 0 5 1 2
 core/widgets/layer.ml 0 11 0 0 0
 core/widgets/llms.ml 1 1 0 0 0
 core/widgets/manifest.ml 4 0 0 0 0

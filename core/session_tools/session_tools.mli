@@ -10,7 +10,7 @@ val called : Integration.Surface.entry -> Yojson.Safe.t -> (Value.tool, Value.t)
 module Widget : sig
   type build = { name : string; source : string }
   type look = { name : string; width : Derived.Number.t }
-  type event = { path : Derived.Foreign.t; text : string option }
+  type event = { path : Derived.Foreign.t list; text : string option }
   type act = { name : string; event : event }
   type request = Build of build | Look of look | Act of act
 

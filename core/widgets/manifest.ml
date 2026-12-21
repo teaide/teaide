@@ -128,5 +128,16 @@ let audio t =
   | true -> Records
   | false -> No_audio
 
+let requesting_host t url =
+  let open Capability.Network.Host in
+  match List.mem (Handler.Ceiling.Hosts []) t.grants, Tools.aimed ~hosts:[] url with
+  | true, Error (`Not_granted requested) ->
+      Option.bind (of_string requested) (fun host ->
+          let named = to_string host in
+          Option.map
+            (fun _ -> (host, { t with grants = Handler.Ceiling.Hosts [ named ] :: t.grants }))
+            (Result.to_option (Tools.aimed ~hosts:[ named ] url)))
+  | _ -> None
+
 let ceiled t devices handler = Handler.ceiled t.grants ~class_of:(Handler.class_of devices) handler
 let hosts t = List.concat_map (function Handler.Ceiling.Hosts hosts -> hosts | Module _ | Call _ | Files _ | Commands -> []) t.grants

@@ -468,12 +468,17 @@ let thread_standing t (c : Chat.Conversation.t) =
   let own_part =
     match List.find_opt (fun (q : question) -> q.conversation = Some (conversation c) && q.answering = Pending) (List.rev t.questions) with
     | Some q ->
+        let step =
+          Option.fold ~none:q.step
+            ~some:(fun (consent : Protocol.chat_consent) -> Some (consent.since, "Waiting for your approval"))
+            (List.nth_opt q.consents 0)
+        in
         Option.fold
           ~none:
             (Option.fold
                ~none:{ state = Chat_working { step = None; question = Some q.asked; goal = None; since = Some q.since }; at = q.since }
                ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked; goal = None; since = Some at }; at })
-               q.step)
+               step)
           ~some:(fun (wanting : wanting) -> { state = Chat_needs_capability { ask = wanting.ask; capability = wanting.capability; why = wanting.why; asker = None; command = wanting.command }; at = wanting.at })
           q.wants
     | None ->

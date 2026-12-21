@@ -39,6 +39,7 @@
   servers
   sessions
   consent
+  capability
   self
   apps
   store

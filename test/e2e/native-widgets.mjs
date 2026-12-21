@@ -2,6 +2,7 @@ import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -96,6 +97,31 @@ const fileWidget = [
   "        , subscriptions = \\_ -> Sub.none",
   "        }",
 ].join("\n");
+const requested = [];
+const api = createServer((request, response) => {
+  requested.push(request.url);
+  response.end("words-from-the-api");
+});
+await new Promise((ready, failed) => {
+  api.once("error", failed);
+  api.listen(0, "127.0.0.1", ready);
+});
+const networkWidget = (name) => [
+  "module " + name + " exposing (main)",
+  "import Fetch",
+  "import Live",
+  "import Widget",
+  "type Msg = Load | Got (Result Fetch.FetchErr Fetch.Response)",
+  "main =",
+  '    Live.program { init = ( "No request yet", Cmd.none )',
+  "        , update = \\msg model -> case msg of",
+  '              Load -> ( model, Live.attempt Got (Fetch.get "http://127.0.0.1:' + api.address().port + '/' + name + '") )',
+  "              Got (Ok response) -> ( response.body, Cmd.none )",
+  '              Got (Err _) -> ( "Request refused", Cmd.none )',
+  '        , view = \\model -> Widget.column [ Widget.button "Load data" Load, Widget.text model ]',
+  "        , subscriptions = \\_ -> Sub.none",
+  "        }",
+].join("\n");
 const cases = [
   {
     provider: "claude",
@@ -169,6 +195,15 @@ const cases = [
     done: "The click counter is ready.",
     rejected: "TeaIDE rolled back StillCounter because the widget checks did not pass.",
   },
+  ...[["NetworkDenied", "Deny", "Request refused"], ["NetworkAllowed", "Allow once", "words-from-the-api"]]
+    .map(([name, network, words]) => ({
+      provider: "codex",
+      name,
+      words: "Build the network widget " + name,
+      steps: [built(name, networkWidget(name)), press(name, ['"changed"', words])],
+      done: words,
+      network,
+    })),
   {
     provider: "codex",
     name: "ProjectReport",
@@ -276,9 +311,18 @@ try {
         await review.click();
         await sheet.locator('[data-press="Allow once"]').click();
       }
+      if (test.network) {
+        const consent = await until(() => events().find((event) =>
+          event.kind === "consent.asked" && event.payload.said?.includes("fetch data from 127.0.0.1")), "Fetch did not ask for the host.");
+        const card = page.locator('.hs-banner[data-held="consent:' + consent.payload.consent + '"]');
+        await page.locator(".ch-thread").getByText("Waiting for your approval", { exact: false }).waitFor();
+        assert.equal(requested.includes("/" + test.name), false);
+        await card.locator('[data-answer="' + test.network + '"]').click();
+      }
       const outcome = await until(() => events().find((event) => event.kind === "question.answered" || event.kind === "question.failed"),
         "The native widget turn did not finish.");
       assert.equal(outcome.payload.answer, test.rejected ?? test.done, JSON.stringify(outcome));
+      if (test.network) assert.equal(requested.includes("/" + test.name), test.network === "Allow once");
       const statuses = events()
         .filter((event) => event.kind === "question.step" && event.payload.question === outcome.payload.question)
         .map((event) => event.payload.description);
@@ -323,6 +367,7 @@ try {
   console.log("Screenshots: " + shots);
 } finally {
   await browser?.close();
+  api.close();
   if (launcher) stop(launcher);
   try { invoke(["daemon", "stop"]); } catch {}
 }

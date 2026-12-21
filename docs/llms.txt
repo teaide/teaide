@@ -2793,7 +2793,7 @@ clock : Duration -> String
 
 ### Fetch
 
-The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.
+The network: `Fetch.get url` reads text, `Fetch.post url body` sends text. In a personal widget, call `Fetch.get` from a control. TeaIDE asks the person about the host before the request goes out. For an app, list the hosts in app.json's `rights.network`; the person's app rights apply.
 
 ```elm
 module Fetch exposing (Response, FetchErr(..), get, post)

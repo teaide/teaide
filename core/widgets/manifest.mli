@@ -41,6 +41,8 @@ type audio = Records | No_audio
 
 val audio : t -> audio
 
+val requesting_host : t -> string -> (Capability.Network.Host.t * t) option
+
 val ceiled : t -> Device.t list -> 'state Handler.t -> 'state Handler.t
 
 (** The hosts [fetch] may reach: app.json's [rights.network] when the app imports [Fetch] and holds its rights, else none. *)

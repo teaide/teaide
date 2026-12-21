@@ -648,13 +648,18 @@ let shipped =
     imported = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Bar", Library.bar); ("Room", Library.room) ];
   }
 
+let device_module device =
+  match String.split_on_char ' ' (Device.source device) with "module" :: name :: _ -> Some name | _ -> None
+
+let builtins t =
+  let devices = Device.Fetch :: t.teaide in
+  (devices, List.map fst (shipped.always @ shipped.imported) @ List.filter_map device_module devices)
+
 let devices t =
-  (Device.Fetch :: t.teaide)
+  let native, reserved = builtins t in
+  native
   @ List.filter
-      (fun device ->
-        match String.split_on_char ' ' (Device.source device) with
-        | "module" :: name :: _ -> not (List.mem_assoc name (shipped.always @ shipped.imported))
-        | _ -> true)
+      (fun device -> match device_module device with Some name -> not (List.mem name reserved) | None -> true)
       (Integration.Hub.devices t.hub)
 
 let outlines t =
@@ -683,8 +688,7 @@ let taken t =
   @ List.map fst (shipped.always @ shipped.imported)
   @ List.concat_map
       (fun device ->
-        Option.to_list
-          (match String.split_on_char ' ' (Device.source device) with "module" :: name :: _ -> Some name | _ -> None)
+        Option.to_list (device_module device)
         @ (match device with Device.Hosted hosted -> [ hosted.name ] | Device.Api api -> [ Api.name api ] | _ -> []))
       (devices t)
 
@@ -1057,7 +1061,8 @@ let ran bus program task =
               });
     }
   in
-  let answered ~name argument sources =
+  let get = "fetch.get" and post = "fetch.post" in
+  let answered manifest ~name argument sources =
     let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
     let unattended () =
       (match bus.audience with Probe { needs_person; _ } -> needs_person () | Nobody | Person _ -> ());
@@ -1172,7 +1177,7 @@ let ran bus program task =
                   ~error:(fun (`Shelf report) -> Error (Value.V_string report))
                   (Clips.Shelf.removed shelf clip)
             | Some _, Some _ | None, _ | _, None -> Error (Value.V_string "missing"))
-    else if name = "fetch.get" || name = "fetch.post" then Device.fetched ~hosts:(Manifest.hosts bus.manifest) ~name argument
+    else if String.equal name get || String.equal name post then Device.fetched ~hosts:(Manifest.hosts manifest) ~name argument
     else if name = "teaide.create_widget" then
       Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
         ~some:(fun order ->
@@ -1227,8 +1232,8 @@ let ran bus program task =
                (fun () -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
       | None, _ -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)
   in
-  let handler =
-    Manifest.ceiled bus.manifest devices
+  let for_manifest manifest =
+    Manifest.ceiled manifest devices
       (Handler.booted ~untrusted Handler.Boot.standard
          ~class_of:(fun tool ->
            match tool with
@@ -1313,10 +1318,44 @@ let ran bus program task =
            perform =
              (fun tool sources () ->
                match tool with
-               | Call { name; argument } -> Lwt.map (fun result -> Handler.Performed (result, ())) (answered ~name argument sources)
+               | Call { name; argument } -> Lwt.map (fun result -> Handler.Performed (result, ())) (answered manifest ~name argument sources)
                | Open _ | Duplicate _ -> Lwt.return (Handler.Performed (Ok Value.V_unit, ()))
                | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Send _ | Receive _ -> Lwt.return Handler.Blocked);
          })
+  in
+  let ordinary = for_manifest bus.manifest in
+  let handler =
+    {
+      Handler.perform =
+        (fun tool sources state ->
+          let run () = ordinary.perform tool sources state in
+          match (bus.audience, asking.provenance, tool) with
+          | (Person _ | Probe _), Made, Value.Call { name; argument } when String.equal name get ->
+              let requested =
+                match snd (Value.plain argument) with
+                | V_string url -> Manifest.requesting_host bus.manifest url
+                | _ -> None
+              in
+              (match requested with
+              | None -> run ()
+              | Some (host, manifest) ->
+                  let destination = Capability.Network.Host.to_string host in
+                  let requested =
+                    Consent.steering ~untrusted sources
+                      (Teagent_question { question = "Fetch data from " ^ destination })
+                  in
+                  let wording = Consent.Worded ("Allow " ^ asking.title ^ " to fetch data from " ^ destination ^ "?") in
+                  Lwt.bind
+                    (Consent.widget_gated ?question bus.host.log ~session:bus.host.session asking ~wording requested
+                       (fun () -> (for_manifest manifest).perform tool sources state))
+                    (function
+                    | Ok outcome -> Lwt.return outcome
+                    | Error `Declined ->
+                        (match Handler.class_of devices tool with
+                        | Value.Egress { declined } -> Lwt.return (Handler.Performed (declined, state))
+                        | _ -> run ())))
+          | _ -> run ());
+    }
   in
   Lwt.map
     (fun (outcome, ()) ->
@@ -1920,6 +1959,7 @@ let run (t : t) =
               | Some _ | None -> Foreign)
           | Personal, Unreadable _ | Installed, _ | Project, _ -> Foreign))
       found;
+    let _, builtin_modules = builtins t in
     let integrations =
       lazy
         ( List.filter_map
@@ -1977,7 +2017,7 @@ let run (t : t) =
                    (fun module_name ->
                      module_name
                      :: Option.fold ~none:[] ~some:imports
-                          (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Bar", Library.bar); ("Room", Library.room) ]))
+                          (List.assoc_opt module_name shipped.imported))
                    (List.concat_map (fun (_, source) -> imports source) modules))
             in
             let key =
@@ -2002,7 +2042,7 @@ let run (t : t) =
               ( known,
                 List.find_map
                   (fun module_name -> Option.map (fun absent -> (module_name, absent)) (Integration.Hub.absent t.hub ~module_name))
-                  imported )
+                  (List.filter (fun module_name -> not (List.mem module_name builtin_modules)) imported) )
             with
             | Some ({ built = Running _; _ } as entry), _ when Digest.equal entry.key key ->
                 Hashtbl.replace t.entries name { entry with stamp; generation };
