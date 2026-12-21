@@ -37,5 +37,5 @@ end
 
 module Declaration : sig
   val surface : Integration.Surface.t -> Integration.Surface.t
-  val called : string -> Yojson.Safe.t -> (Project_command.declaring, Value.t) result option
+  val called : string -> Yojson.Safe.t -> (Project_command.proposal, Value.t) result option
 end

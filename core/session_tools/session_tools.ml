@@ -137,9 +137,9 @@ module Declaration = struct
     {
       name = "declare";
       about =
-        "Declare a typed tool of the project for a widget. The command runs in a sealed copy after consent and returns stdout, stderr, exitCode, durationMs and timedOut. Call it on demand from the widget's update with the generated Commands tool.";
+        "Propose a typed project command for a widget. Add command saves its declaration. Each run asks for consent, uses a sealed copy and returns stdout, stderr, exitCode, durationMs and timedOut. Call it on demand from the widget's update with the generated Commands tool.";
       access = Changes;
-      schema = Derived.declared Project_command.declaration.schema;
+      schema = Derived.declared Project_command.declaration_jsonschema;
       answer = None;
     }
 
@@ -147,6 +147,6 @@ module Declaration = struct
 
   let called name arguments =
     if String.equal name (Integration.Surface.call_name ~module_name tool.name) then
-      Some (Result.map_error (fun refusal -> Value.V_string (Yojson.Safe.to_string refusal)) (Integration.Refusal.given tool.name Project_command.declaration arguments))
+      Some (Result.map_error (fun report -> Value.V_string report) (Project_command.proposed arguments))
     else None
 end

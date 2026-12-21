@@ -103,9 +103,19 @@ module Purpose : sig
   val judged : motion option -> (unit -> (verdict, string) result Lwt.t) -> t Lwt.t
 end
 
+(** What became of a command the maker proposed. *)
+type declared =
+  | Declared of Project_command.t  (** The person allowed it and the core wrote it to [.teaide/commands.json]. *)
+  | Refused of undeclared
+
+and undeclared = Denied | Unwritten of string  (** Why the core could not write it. *)
+
 (** What making a widget came to: a widget that runs in the layer, with how its trial, its self-review and the check of
     its purpose went, or what its data needs first. *)
-type made = Made of { running : Running.t; trial : Trial.t; checked : checked; purpose : Purpose.t } | Needs of string
+type made =
+  | Made of { running : Running.t; trial : Trial.t; checked : checked; purpose : Purpose.t }
+  | Needs of string
+  | Undeclared of { title : string; reason : undeclared }  (** The command it proposed was not declared. *)
 
 (** How far making a widget got: the model asked for an attempt and answered it, a module written for the core to
     build, a build that broke and goes back to the model, a trial on live data begun and how it went, the self-review shooting the widget, what else the critic saw in a
@@ -154,6 +164,8 @@ type bench = {
   preferred :
     Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> Design.Rounds.preference Lwt.t;
   again : unit -> unit Lwt.t;
+  look : string -> string;  (** What is at a path of the project, read only: a folder's entries or a file's text. *)
+  declare : Project_command.proposal -> declared Lwt.t;  (** Asks the person, and on their yes the core declares it. *)
 }
 
 (** Who follows a maker's session: its progress, teagent's events of the session, and what stops it (the goal, the

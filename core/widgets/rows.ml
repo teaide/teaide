@@ -286,6 +286,7 @@ let fold events =
           match call with
           | Integration_call { integration; tool; _ } -> integration ^ "." ^ tool
           | Command_call { title; _ } -> "run " ^ title
+          | Command_proposal { title; _ } -> "add the command " ^ title
           | Teagent_question { question } -> question
           | App_rights { title; _ } -> "rights for " ^ title
           | Toolchain_switch { switch; _ } -> "use opam switch " ^ switch

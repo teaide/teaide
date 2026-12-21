@@ -2019,6 +2019,9 @@ update msg model =
                         Protocol.MicrophoneCall _ ->
                             Cmd.none
 
+                        Protocol.CommandProposal _ ->
+                            Cmd.none
+
                 Protocol.DeviceAsked _ ->
                     send (DeviceAsks {})
 
@@ -6677,6 +6680,9 @@ packView model toasting =
 
                                                                                     Protocol.MicrophoneCall _ ->
                                                                                         "use your microphone"
+
+                                                                                    Protocol.CommandProposal proposal ->
+                                                                                        "add the command " ++ proposal.title ++ " to this project"
                                                                                )
 
                                                                     said =
@@ -7179,6 +7185,9 @@ waitingForYou model widget =
 
                                             Protocol.MicrophoneCall _ ->
                                                 "It records one clip once you allow it."
+
+                                            Protocol.CommandProposal proposal ->
+                                                "TeaIDE adds " ++ proposal.title ++ " to .teaide/commands.json once you allow it."
                                         )
                                     ]
                                     [ Ui.Notification.title "Waiting for your yes" ]
@@ -9163,6 +9172,9 @@ workbench model =
 
                                                                     Protocol.MicrophoneCall _ ->
                                                                         "Use your microphone?"
+
+                                                                    Protocol.CommandProposal proposal ->
+                                                                        "Add " ++ proposal.title ++ " to this project's commands?"
                                                                 )
 
                                                         ( Board.Review _, _ ) ->

@@ -98,9 +98,12 @@ const cases = [
       {
         tool: "integration__declare",
         args: {
-          name: "project.report", title: "Project report", about: "Reports the query it reads on stdin.",
-          program: "./project-report", arguments: [], parameters: [["stdin", { name: "query", about: "query" }]],
-          reach: "reads", seconds: 10,
+          name: "project.report",
+          entry: {
+            title: "Project report", about: "Reports the query it reads on stdin.",
+            program: "./project-report", arguments: [], parameters: { query: ["input", "query"] },
+            reach: "reads", seconds: 10,
+          },
         },
         expect: ["Commands.projectReportOnce"],
       },
@@ -162,10 +165,17 @@ try {
       await say.press("Enter");
       if (test.consent) {
         const declaration = await until(() => events().find((event) => event.kind === "consent.asked" &&
-          event.payload.call[1]?.integration === "integration" && event.payload.call[1]?.tool === "declare"), "The declaration did not ask for permission.");
+          event.payload.call[0] === "command_proposal"), "The declaration did not open the command proposal.");
+        const proposal = declaration.payload.call[1];
+        assert.equal(proposal.command, "project.report");
+        assert.equal(proposal.program, "./project-report");
         const manifest = join(project, ".teaide", "commands.json");
+        const card = page.locator('.hs-banner[data-held="consent:' + declaration.payload.consent + '"]');
+        await card.locator('[data-answer="Review"]').click();
+        const sheet = page.locator(".hs-sheet");
+        assert.equal(await sheet.locator(".hs-sheet-heading").innerText(), "Add Project report to this project's commands?");
         assert.equal(existsSync(manifest), false);
-        send("consent.answer", { consent: declaration.payload.consent, grant: "once" });
+        await sheet.locator('[data-press="Add command"]').click();
         const call = await until(() => events().find((event) => event.kind === "consent.asked" &&
           event.payload.call[0] === "command_call"), "The widget's project command did not ask for permission.");
         assert.equal(call.payload.call[1].command, "project.report");

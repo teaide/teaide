@@ -2074,6 +2074,18 @@ let suggest_workspace t ~goal ~text ~project ~(destination : Plan.navigation) =
   in
   append t (Workspace_suggested { goal; project; choices; direct })
 
+let add_project_command t ~asker ~waiting proposal : (Project_command.t, Maker.undeclared) result Lwt.t =
+  let+ answer = waiting (Consent.ask t.log ~session:t.session asker (Plain (Project_command.proposal_call proposal))) in
+  match (answer : Device.consent) with
+  | Declines -> Error Maker.Denied
+  | Agrees ->
+      Result.fold
+        ~ok:(fun command ->
+          ignore (Project_command.hosted t.hub ~project:t.project Unhosted);
+          Ok command)
+        ~error:(fun why -> Error (Maker.Unwritten why))
+        (Project_command.written ~project:t.project proposal)
+
 let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~opening ~by =
   let (Protocol.Goal_id goal_key) = goal in
   let halt = halted () in
@@ -2420,6 +2432,46 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
         criticise = (fun critic ~subject target viewport ~shots findings -> Studio.criticise t.studio caller critic ~subject target viewport ~shots findings);
         preferred = (fun critic ~subject ~first ~second -> Studio.preferred critic ~subject ~first ~second);
         again = (fun () -> Lwt_condition.wait retried);
+        look =
+          (fun path ->
+            let parts = List.filter (fun part -> not (List.exists (String.equal part) [ String.empty; Filename.current_dir_name ])) (String.split_on_char '/' (String.trim path)) in
+            let wanted = String.concat Filename.dir_sep parts in
+            match List.find_opt (String.starts_with ~prefix:Filename.current_dir_name) parts with
+            | Some hidden -> hidden ^ " is not shown: hidden folders and files stay TeaIDE's and the project's own."
+            | None ->
+            Result.fold
+              ~error:(fun (`Chat_files (Chat_files.Gone why)) -> "The project is not there: " ^ why)
+              ~ok:(fun files ->
+                Result.fold
+                  ~ok:(fun (file : Protocol.chat_file) ->
+                    match String.length file.text > 12_000 with
+                    | true -> String.sub file.text 0 12_000 ^ "\n… (the rest is cut)"
+                    | false -> file.text)
+                  ~error:(fun _ ->
+                    let inside =
+                      List.filter
+                        (fun (entry : Protocol.chat_tree_entry) ->
+                          entry.depth >= List.length parts
+                          && entry.depth <= List.length parts + 1
+                          && (List.is_empty parts || String.starts_with ~prefix:(Filename.concat wanted String.empty) entry.path))
+                        (Chat_files.tree files).entries
+                    in
+                    match inside with
+                    | [] -> "Nothing is at " ^ path ^ " in the project."
+                    | entries ->
+                        String.concat "\n"
+                          (List.filteri (fun index _ -> index < 400)
+                             (List.map
+                                (fun (entry : Protocol.chat_tree_entry) ->
+                                  match entry.kind with Tree_folder -> Filename.concat entry.path String.empty | Tree_file -> entry.path)
+                                entries)))
+                  (Chat_files.read files wanted))
+              (Chat_files.opened t.project []));
+        declare =
+          (fun proposal ->
+            Lwt.map
+              (Result.fold ~ok:(fun command -> Maker.Declared command) ~error:(fun why -> Maker.Refused why))
+              (add_project_command t ~asker:(For_agent agent) ~waiting:(waited_on_person t goal agent) proposal));
       }
     in
     let announced running =
@@ -2584,6 +2636,14 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                    "This widget can't do what you asked yet: it needs " ^ integration
                    ^ ". Once TeaIDE reaches it, through an integration connected from the Store or a command the project declares in .teaide/commands.json, ask for the widget again; nothing was written to the project.";
                });
+          Lwt.return_unit
+      | Ended (Ok (Undeclared { title; reason = Denied })) ->
+          append t
+            (Agent_finished
+               { agent; summary = "This widget needs the command " ^ title ^ " to do what you asked, and it was not added; nothing was written to the project." });
+          Lwt.return_unit
+      | Ended (Ok (Undeclared { title; reason = Unwritten why })) ->
+          append t (Agent_failed { agent; reason = "The command " ^ title ^ " could not be added: " ^ why; report = None });
           Lwt.return_unit
       | Ended (Ok (Made { running; purpose = Falls_short { lacks; needs }; _ })) ->
           let name = Maker.Running.widget running in
@@ -3880,33 +3940,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                               | Fallen_back { error; _ } ->
                                   refused ("Saved the toolchain, but it could not be used: " ^ Toolchain.said error)))))
       in
-      let declare sources name arguments given =
-        let refused report = Lwt.return_error (Device.refused ~name report) in
+      let declare name proposal =
+        let refused report = Error (Device.refused ~name report) in
         match Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project with
-        | Ok (General _) | Error _ -> refused "Open a project before declaring one of its commands."
-        | Ok (Repository _ | Folder _) -> (
-            match Project_command.proposed ~project:t.project given with
-            | Error report -> refused report
-            | Ok proposal ->
-                let said = "Save the command declaration in " ^ proposal.path ^ "?\n" ^ proposal.preview in
-                let call = Protocol.Integration_call { integration = "integration"; tool = "declare"; arguments } in
-                let outside = Servers.Mounts.outside (Servers.Core.mounts t.core) os in
-                let* answer = Consent.ask_worded t.log ~session:t.session ~said For_teaide (Consent.steering ~untrusted:outside sources call) in
-                (match answer with
-                | Device.Declines -> refused "The person did not allow the command declaration to be saved."
-                | Agrees ->
-                    (match Servers.Root.granted ~project:t.project (Servers.Root.placed ~project:t.project proposal.path) with
-                    | Error (`Root report) -> refused report
-                    | Ok (os, path) ->
-                        let trust = Trust.standing ~project:t.project in
-                        let* result = Tools.commit (Os.workspace os) [ { Tools.path; before = proposal.before; after = Some proposal.after } ] in
-                        (match result with
-                        | Ok () ->
-                            (match trust with Trusted -> ignore (Trust.grant ~project:t.project) | Untrusted _ -> ());
-                            ignore (Project_command.hosted t.hub ~project:t.project Unhosted);
-                            let name = Integration.Hub.function_name proposal.tool.name in
-                            Lwt.return_ok (Value.V_string ("Declared Commands." ^ name ^ "Once. Its typed answer carries stdout, stderr, exitCode, durationMs and timedOut."))
-                        | Error (`Tools (Not_found report | Denied report | Conflict report | Unavailable report)) -> refused report))))
+        | Ok (General _) | Error _ -> Lwt.return (refused "Open a project before declaring one of its commands.")
+        | Ok (Repository _ | Folder _) ->
+            let+ result = add_project_command t ~asker:For_teaide ~waiting:Fun.id proposal in
+            (match result with
+            | Error Denied -> refused "The person did not add the command."
+            | Error (Unwritten report) -> refused report
+            | Ok command ->
+                let name = Integration.Hub.function_name (Project_command.tool command).name in
+                Ok (Value.V_string ("Declared Commands." ^ name ^ "Once. Its typed answer carries stdout, stderr, exitCode, durationMs and timedOut.")))
       in
       let widgets =
         match (transport, Build.code_edits) with
@@ -4000,7 +4045,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     Option.bind widgets (fun widgets ->
                         match Session_tools.Widget.called name arguments with
                         | Some call -> Some (Result.map (Native_widget.called widgets ~name) call)
-                        | None -> Option.map (Result.map (declare sources name arguments)) (Session_tools.Declaration.called name arguments))
+                        | None -> Option.map (Result.map (declare name)) (Session_tools.Declaration.called name arguments))
                   in
                   match (native_call, Integration.Hub.bound t.hub ~name argument) with
                   | Some (Error refusal), _ -> Lwt.return (Handler.Performed (Error refusal, state))

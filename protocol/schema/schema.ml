@@ -625,6 +625,17 @@ let protocol =
                   field "shape" String;
                   field "arguments" Json;
                 ];
+              case "command_proposal"
+                [
+                  field "command" String;
+                  field "title" String;
+                  field "program" String;
+                  field "arguments" (List String);
+                  field "parameters" (List (Variant "proposed_parameter"));
+                  field "reach" (Variant "call_reach");
+                  field "seconds" Int;
+                  field "entry" String;
+                ];
               case "teagent_question" [ field "question" String ];
               case "app_rights"
                 [
@@ -685,6 +696,15 @@ let protocol =
               named "last_month" "evidence_last_month" [];
               named "period" "evidence_period" [ field "from" String; field "until" String ];
               named "change" "evidence_change" [ field "diff" (Id "diff") ];
+            ];
+        };
+        {
+          name = "proposed_parameter";
+          cases =
+            [
+              named "choice" "proposed_choice" [ field "name" String; field "words" (List String) ];
+              named "word" "proposed_word" [ field "name" String; field "about" String ];
+              named "input" "proposed_input" [ field "name" String; field "noun" String ];
             ];
         };
         { name = "call_reach"; cases = [ named "reads" "call_reads" []; named "changes" "call_changes" [] ] };
