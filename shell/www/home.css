@@ -752,7 +752,7 @@
 .ch-group-head { min-block-size: 48px; }
 .ch-group-head > .hs-glyph { color: var(--ch-ink); }
 .ch-group-head h2 { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; min-inline-size: 0; margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.ch-checkout, .ch-row-word { color: #c6c6c6; font-size: 13px; font-weight: 400; }
+.ch-row-word { color: #c6c6c6; font-size: 13px; font-weight: 400; }
 .ch-group-new { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-block-size: 44px; margin-inline-end: -8px; padding: 0 8px; border-radius: 8px; color: #c6c6c6; font-size: 13px; white-space: nowrap; }
 .ch-group-new:hover { background: #262626; color: #f4f4f4; }
 .ch-group ul { margin: 0; padding: 0; list-style: none; border-block-start: 1px solid var(--wb-line, #393939); }

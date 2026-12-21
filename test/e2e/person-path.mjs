@@ -196,12 +196,14 @@ const ownReadme = { "README.md": "# owned\n\nReads a schema and prints its table
 const ownComments = { "lib/tables.ml": "(* Tables known so far. *)\nlet store = ref []\n", "lib/sql.ml": "(* Every set of unique columns. *)\nlet unique_keys schema = schema\n" };
 const ownThird = { "lib/main.ml": "(* Reads a schema and prints its tables. *)\nlet () = ()\n" };
 const ownSetUp = { "lib/sql.ml": "(* Set up. *)\nlet unique_keys schema = schema\n" };
+const ownApart = { "lib/main.ml": "(* Apart. *)\nlet () = ()\n" };
 const ownWork = [
   { words: "add comments to 2 files", work: "new", brief: "Comment the two files", files: ownComments, done: "Both files have their comments." },
   { words: "now also add a comment to a third file", work: "same", brief: "Comment the third file", files: ownThird, done: "The third file has its comment." },
   { words: "a short readme for the project", work: "new", brief: "Answer about a readme", files: {}, done: "", answer: "I can write one. Shall I?" },
   { words: "yes, write the readme", work: "new", brief: "Write a short readme", files: ownReadme, done: "The project has a short readme." },
   { words: "set up what the project lacks", work: "new", brief: "Set up the project", files: ownSetUp, done: "It is set up.", runs: "cp lib/sql.ml lacks.txt" },
+  { words: "note the main module in a separate worktree", work: "new", brief: "Note the main module", files: ownApart, done: "The note is in the worktree.", runs: "cp lib/main.ml apart.txt", worktree: "apart" },
 ];
 const ownClaude = join(scratch, "own", "claude");
 const ownCalls = join(scratch, "own", "calls");
@@ -441,6 +443,24 @@ try {
     });
     check("8", "and runs it once they say Run it", existsSync(join(owned, "lacks.txt")));
     check("8", "on the edits the turn made before it", existsSync(join(owned, "lacks.txt")) && readFileSync(join(owned, "lacks.txt"), "utf8") === ownSetUp["lib/sql.ml"]);
+    const goalsSoFar = goals();
+    const mainBefore = readFileSync(join(owned, "lib/main.ml"), "utf8");
+    await own.locator("#ch-say").fill(ownWork[5].words);
+    await own.locator("#ch-say").press("Enter");
+    await main.getByText(ownWork[5].runs).first().waitFor({ timeout: 90000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — asked to work in a worktree the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    await main.getByRole("button", { name: "Run it", exact: true }).click();
+    await main.getByText(ownWork[5].done).waitFor({ timeout: 60000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — in the worktree the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    const apart = execFileSync("git", ["-C", owned, "worktree", "list", "--porcelain"], { encoding: "utf8" }).split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice(9)).filter((path) => !path.includes("/.teaide/worktrees/"));
+    check("8", "work asked for in a separate worktree makes one worktree", apart.length === 2, apart.join(" "));
+    const tree = apart.find((path) => path.endsWith("apart")) ?? "";
+    check("8", "and the same turn does the work there", existsSync(join(tree, "lib/main.ml")) && readFileSync(join(tree, "lib/main.ml"), "utf8") === ownApart["lib/main.ml"]);
+    check("8", "its command runs there, on the edit", existsSync(join(tree, "apart.txt")) && readFileSync(join(tree, "apart.txt"), "utf8") === ownApart["lib/main.ml"] && !existsSync(join(owned, "apart.txt")));
+    check("8", "the main folder keeps its files, and no goal starts", readFileSync(join(owned, "lib/main.ml"), "utf8") === mainBefore && goals() === goalsSoFar);
+    check("8", "the project stays one section of the chat list", (await own.locator(".ch-list section h2 strong").filter({ hasText: /^owned$/ }).count()) === 1);
     await own.close();
   });
 

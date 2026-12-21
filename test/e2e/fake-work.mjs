@@ -120,9 +120,13 @@ export const answered = async ({ system, asked, server, heard = (_tool, response
     return widgetScenario.done;
   }
   if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return made;
-  const { words, work, brief, files, done, answer, runs } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
+  const { words, work, brief, files, done, answer, runs, worktree } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
   if (answer && asked.includes(words)) return answer;
   if (runs && asked.includes(words)) {
+    if (worktree) {
+      const made = await call(server, "node__chat_worktree", { name: worktree });
+      if (made.failed) return made.failed;
+    }
     for (const [path, content] of Object.entries(files)) {
       const wrote = await call(server, "session__write", { path, content });
       if (wrote.failed) return wrote.failed;

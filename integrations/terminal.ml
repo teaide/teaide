@@ -48,6 +48,7 @@ type ran = {
 type command = {
   command : string; [@description "The command"]
   timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 600 by default"]
+  cwd : string option; [@option] [@description "Where it runs, relative to the project root or absolute; the project root by default"]
 }
 [@@deriving of_json, jsonschema]
 
@@ -60,7 +61,7 @@ type start = {
 }
 [@@deriving of_json, jsonschema]
 
-let execute root ~seconds command =
+let execute root ~folder ~seconds command =
   let limit = 200 * 1024 in
   let started = Unix.gettimeofday () in
   let reading, writing = Unix.pipe ~cloexec:true () in
@@ -68,7 +69,7 @@ let execute root ~seconds command =
   | 0 -> (
       try
         ignore (Unix.setsid ());
-        Unix.chdir root;
+        Unix.chdir folder;
         Unix.dup2 ~cloexec:false (Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0) Unix.stdin;
         Unix.dup2 ~cloexec:false writing Unix.stdout;
         Unix.dup2 ~cloexec:false writing Unix.stderr;
@@ -353,6 +354,7 @@ type tasks = { tasks : listed_task list } [@@deriving to_json, jsonschema]
 type run_task = {
   name : string; [@description "The task name, for example \"dune: build\""]
   timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 600 by default"]
+  cwd : string option; [@option] [@description "Where it runs, relative to the project root or absolute; the project root by default"]
 }
 [@@deriving of_json, jsonschema]
 
@@ -427,6 +429,7 @@ type terminal_run = {
   timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 600 by default"]
   cols : int option; [@option] [@description "Columns, 120 by default"]
   rows : int option; [@option] [@description "Rows, 30 by default"]
+  cwd : string option; [@option] [@description "Where it runs, relative to the project root or absolute; the project root by default"]
 }
 [@@deriving of_json, jsonschema]
 
@@ -543,19 +546,27 @@ let terminal () =
          (match program with Session.Shell -> Session.Shell | Command command -> Command (Toolchain.shell ~root command)))
   in
   let forgotten session = Mutex.protect lock (fun () -> sessions := List.filter (fun (_, other) -> other != session) !sessions) in
+  let folder_of cwd =
+    let wanted = Option.value ~default:"." cwd in
+    let folder = if Filename.is_relative wanted then Filename.concat root wanted else wanted in
+    match Sys.is_directory folder with true -> Ok folder | false | (exception Sys_error _) -> Error (`Terminal (Unknown_directory wanted))
+  in
   [
-    Tool.typed ~answer:ran_jsonschema ~name:"run_command" ~about:"Run a shell command (/bin/sh -c) in the project root." Changes
-      { schema = command_jsonschema; of_json = command_of_json } ran_to_json (fun ({ command; timeout } : command) ->
-        Result.map_error failure (if String.trim command = "" then Error (`Terminal Empty_command) else Ok (execute root ~seconds:(seconds timeout) command)));
+    Tool.typed ~answer:ran_jsonschema ~name:"run_command" ~about:"Run a shell command (/bin/sh -c) in the project root or cwd." Changes
+      { schema = command_jsonschema; of_json = command_of_json } ran_to_json (fun ({ command; timeout; cwd } : command) ->
+        Result.map_error failure
+          (if String.trim command = "" then Error (`Terminal Empty_command)
+           else Result.map (fun folder -> execute root ~folder ~seconds:(seconds timeout) command) (folder_of cwd)));
     Tool.typed ~answer:tasks_jsonschema ~name:"list_tasks" ~about:"Project tasks: dune build/test, npm scripts from package.json, make targets from the Makefile."
       Reads Derived.nothing tasks_to_json (fun () ->
         Ok { tasks = List.map (fun (task : task) -> ({ name = task.label; command = task.command; source = task.source } : listed_task)) (tasks root) });
     Tool.typed ~answer:ran_jsonschema ~name:"run_task" ~about:"Run a project task by its name from list_tasks." Changes
-      { schema = run_task_jsonschema; of_json = run_task_of_json } ran_to_json (fun ({ name; timeout } : run_task) ->
+      { schema = run_task_jsonschema; of_json = run_task_of_json } ran_to_json (fun ({ name; timeout; cwd } : run_task) ->
         Result.map_error failure
-          (Result.map
-             (fun (task : task) -> execute root ~seconds:(seconds timeout) task.command)
-             (Option.to_result ~none:(`Terminal (Unknown_task name)) (List.find_opt (fun (task : task) -> task.label = name) (tasks root)))));
+          (Result.bind (folder_of cwd) (fun folder ->
+               Result.map
+                 (fun (task : task) -> execute root ~folder ~seconds:(seconds timeout) task.command)
+                 (Option.to_result ~none:(`Terminal (Unknown_task name)) (List.find_opt (fun (task : task) -> task.label = name) (tasks folder))))));
     Tool.typed ~name:"start_process"
       ~about:
         "Start a long-running process (/bin/sh -c) on its own terminal in the project root, such as a dev server or a watcher. It runs \
@@ -595,16 +606,12 @@ let terminal () =
       Changes { schema = opening_jsonschema; of_json = opening_of_json } described_to_json (fun ({ cols; rows; cwd; command } : opening) ->
         Result.map_error failure
           (Result.bind (Size.of_asked { cols; rows }) (fun size ->
-               let wanted = Option.value ~default:"." cwd in
-               let cwd = if Filename.is_relative wanted then Filename.concat root wanted else wanted in
-               match Sys.is_directory cwd with
-               | true ->
+               Result.bind (folder_of cwd) (fun folder ->
                    Result.map described
-                     (opened cwd size
+                     (opened folder size
                         (Option.fold ~none:Session.Shell
                            ~some:(fun command -> if String.trim command = "" then Session.Shell else Session.Command command)
-                           command))
-               | false | (exception Sys_error _) -> Error (`Terminal (Unknown_directory wanted)))));
+                           command))))));
     Tool.typed ~name:"pty_list"
       ~about:"Terminal sessions: id, title, command, folder (relative to the project), pid, size, state, exit code and the process each belongs to."
       Reads Derived.nothing sessions_to_json (fun () ->
@@ -659,13 +666,14 @@ let terminal () =
              (session id)));
     Tool.typed ~name:"pty_run"
       ~about:
-        "Run a command (/bin/sh -c) on a fresh terminal in the project root, wait for it, and return what the terminal showed, as a person \
+        "Run a command (/bin/sh -c) on a fresh terminal in the project root or cwd, wait for it, and return what the terminal showed, as a person \
          would read it."
       Changes { schema = terminal_run_jsonschema; of_json = terminal_run_of_json } transcript_to_json
-      (fun ({ command; timeout; cols; rows } : terminal_run) ->
+      (fun ({ command; timeout; cols; rows; cwd } : terminal_run) ->
         Result.map_error failure
           (Result.bind (if String.trim command = "" then Error (`Terminal Empty_command) else Size.of_asked { cols; rows }) (fun size ->
                let started = Unix.gettimeofday () and limit = seconds timeout in
+               Result.bind (folder_of cwd) @@ fun folder ->
                Result.map
                  (fun session ->
                    let timed_out =
@@ -683,7 +691,7 @@ let terminal () =
                       timed_out;
                     }
                      : transcript))
-                 (opened root size (Session.Command command)))));
+                 (opened folder size (Session.Command command)))));
     Tool.typed ~name:"pty_stream" ~about:"Where to stream sessions live: a local port and its key (see the IDE's /pty endpoint, which relays browsers to it)."
       Reads Derived.nothing streamed_to_json (fun () ->
         Result.map_error failure

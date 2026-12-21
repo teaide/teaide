@@ -276,13 +276,25 @@ let branched t ~acted ~next branching =
       Lwt.map
         (Result.map (fun (made : Projects.Ownership.made) ->
              acted (Protocol.Action_worktree_made { branch = made.branch; base = made.base; path = made.path });
-             "This chat is now in the new worktree " ^ made.path ^ ", on the branch " ^ made.branch ^ " made from " ^ made.base ^ ". " ^ next))
+             (made, "This chat is now in the new worktree " ^ made.path ^ ", on the branch " ^ made.branch ^ " made from " ^ made.base ^ ". " ^ next)))
         (branch branching)
 
 let unbranched t unbranching =
   match t.chats with
   | Unwired -> Lwt.return_error "this core cannot remove worktrees"
   | Wired { unbranch; _ } -> unbranch unbranching
+
+(** The folder a tool runs in, where its schema takes one. *)
+module Seat = struct
+  open Jsonkit.Primitives
+
+  type t = { cwd : string option [@option] [@drop_default] } [@@deriving json]
+
+  (** What a tool's schema says of that argument. *)
+  type taken = { cwd : Derived.Foreign.t option [@option] } [@@deriving of_json]
+
+  type schema = { properties : taken } [@@deriving of_json]
+end
 
 (** How many calls a chat's own session may still make in its turn. *)
 type allowance =
@@ -1144,6 +1156,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     held
   in
   let bound own (inner : Handler.Overlay.t Handler.t) =
+    let left_for = ref None in
     let steered sources call = Consent.steering ~untrusted:(Servers.Mounts.outside (Servers.Core.mounts t.core) (Job.os own)) sources call in
     {
       Handler.perform =
@@ -1479,16 +1492,50 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                             (call ())
                       | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
                       | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
-                      | Work _ -> Lwt.return (Handler.Performed (Ok (Value.V_string "This is the work already: go on with it."), state))
+                      | Work kind ->
+                          Option.fold
+                            ~none:(Lwt.return (Handler.Performed (Ok (Value.V_string "This is the work already: go on with it."), state)))
+                            ~some:(fun going ->
+                              Lwt.map
+                                (fun started ->
+                                  Handler.Performed
+                                    ( Result.map_error
+                                        (fun why -> Value.V_string why)
+                                        (Result.map (fun () -> Value.V_string "The work goes on in the worktree. Finish this one now, with one short sentence (a plan: no_work with it).") started),
+                                      state ))
+                                (going kind))
+                            !left_for
                       | Worktree worktree ->
                           Option.fold
                             ~none:(Lwt.return (Handler.Performed (Error (Value.V_string "this request is no chat's, so there is no chat to put in a worktree"), state)))
                             ~some:(fun thread ->
+                              let going kind =
+                                match t.chats with
+                                | Unwired -> Lwt.return_error "this core cannot start work from a chat"
+                                | Wired { work; _ } ->
+                                    work
+                                      {
+                                        thread;
+                                        kind;
+                                        asked = { text = run.asked; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol run.context) };
+                                      }
+                              in
                               Lwt.map
-                                (fun result -> Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state))
+                                (fun result ->
+                                  Handler.Performed
+                                    ( Result.map_error
+                                        (fun why -> Value.V_string why)
+                                        (Result.map
+                                           (fun (_, said) ->
+                                             left_for := Some going;
+                                             Value.V_string said)
+                                           result),
+                                      state ))
                                 (branched t ~acted
                                    ~next:
-                                     "The chat's next turns run there; this work stays in its own checkout. Stop here: finish with one sentence saying where the chat is now (a plan: no_work with that sentence)."
+                                     "This work stays in its own checkout. If the person asked for more than the worktree, call Node.startWork \
+                                      with new now, which goes on with their request there; then finish with one sentence saying where the \
+                                      chat is now (a plan: no_work with that sentence)."
                                    { thread; worktree }))
                             (List.find_map
                                (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None)
@@ -3117,7 +3164,11 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                                "You plan; the agents that do the tasks run commands and builds, so never say that a shell is unavailable or how you route the request.";
                                programs_in_replies;
                                standing_rules;
-                               "A request for a fresh worktree or branch to work in: call Node.chatWorktree (base such as origin/master when they ask for a fresh one), which makes it and moves the chat there, then reply with no_work, one sentence of where the chat is now.";
+                               (match where with
+                               | Checkout { kind = Worktree; path; _ } ->
+                                   "This work runs from the chat's own worktree, " ^ path ^ ". When the request asks for a separate worktree or branch, that is this one: make no other, and plan the rest of the request."
+                               | Checkout { kind = Main_folder; _ } | Core_folder ->
+                                   "A request for a fresh worktree or branch to work in: call Node.chatWorktree (base such as origin/master when they ask for a fresh one), which makes it and moves the chat there, and do what its answer says about the rest of the request.");
                                "An explicit request to open a project or a repository is navigation, an IDE operation, not a change: find it yourself with the Node tools, open it with Node.openProject, or clone it with Node.cloneProject when it is only on a remote. When you find several, ask the person which with Person.ask; when you find none, ask where it is with Node.askPerson, which takes their written reply, and look again with what they say. Then reply with no_work, one sentence of what you opened. A request to open an existing worktree is navigation too: return the repository name or a path supplied by the person. Do not infer navigation from a question about a repository.";
                              ]
                            @ (match settings.tuning.guidance with
@@ -3829,8 +3880,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
            });
       let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
       let apis = usable t settings in
-      let os = Os.spaced settings.tuning.space.agent (Os.only [ Os.Read; Grep ] (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:folder ~apis ~untrusted:(Integration.Hub.untrusted t.hub))) in
-      let workspace = Os.workspace os in
+      let spaced folder =
+        Os.spaced settings.tuning.space.agent
+          (Os.only [ Os.Read; Grep ] (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:folder ~apis ~untrusted:(Integration.Hub.untrusted t.hub)))
+      in
+      let os = spaced folder in
+      let here = ref folder and staged = ref (Handler.staged (Os.workspace os) Contained) in
       let job =
         Servers.Core.child t.core ~name:("question " ^ key) ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os
           (Servers.Meter.quota ~tokens:settings.budget)
@@ -4047,7 +4102,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
             (fun tool sources state ->
               Integration.Hub.guarded
                 {
-                  ground = ground t ~root:folder;
+                  ground = ground t ~root:!here;
                   ask =
                     (fun { question = why; reading; command } ->
                       let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
@@ -4233,13 +4288,29 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Unworktree _) ->
                           Lwt.return (performed (Error "give base and name as branches, or leave them out"))
                       | Some thread, Ok (Worktree worktree) ->
-                          Lwt.map performed
+                          let next =
+                            match (transport, Build.code_edits) with
+                            | Native, In_session ->
+                                "This turn goes on there: your Session tools and the commands you run now work in it. If the person asked \
+                                 for more than the worktree, do it now, in this turn; otherwise end with one short sentence saying where \
+                                 the chat is now."
+                            | Native, Through_work | Hosted, (Through_work | In_session) ->
+                                "Its next turns, and work started now, run there. If the person asked for more than the worktree, \
+                                 call Node.startWork now to go on with it there; otherwise end this turn with one short sentence \
+                                 saying where the chat is now."
+                          in
+                          Lwt.map
+                            (fun result ->
+                              performed
+                                (Result.map
+                                   (fun ((made : Projects.Ownership.made), said) ->
+                                     here := made.path;
+                                     staged := Handler.staged (Os.workspace (spaced made.path)) Contained;
+                                     said)
+                                   result))
                             (branched t
                                ~acted:(fun action -> append t (Question_acted { question; action }))
-                               ~next:
-                                 "Its next turns, and work started now, run there. If the person asked for more than the worktree, \
-                                  call Node.startWork now to go on with it there; otherwise end this turn with one short sentence \
-                                  saying where the chat is now."
+                               ~next
                                { thread = thread.conversation; worktree }))
                   | None, Some { integration = "node"; tool = "remove_worktree"; arguments; _ } -> (
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"remove_worktree" arguments) with
@@ -4285,7 +4356,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         }
       in
       let budget = ref (Budget.start (match transport with Hosted -> Program | Native -> Session)) in
-      let handler = guarded t budget (reading (Handler.staged workspace Contained)) in
+      let handler = guarded t budget (reading { Handler.perform = (fun tool sources state -> !staged.perform tool sources state) }) in
       let world =
         {
           Driver.ask =
@@ -4375,7 +4446,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
              the one this chat is in: find it, then call Node.moveChat with its folder; that opens it and moves this chat there, \
              and the request goes on there. When the person asks for a fresh worktree or branch to work in, call \
-             Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it. "
+             Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it, and its answer says how the rest of the request goes on. "
           ^ changing
           ^ " If the answer needs what this turn cannot reach, such as the web, ask the person for it with Capabilities.request. "
           ^ standing_rules
@@ -4524,7 +4595,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 match !allowance with Up_to limit when !made < limit -> Lwt.return (counted ()) | Up_to _ | Halted -> Lwt_mutex.with_lock pausing going
               in
               let landed () =
-                let* changes = Staging.trackable ~root:folder (Handler.Overlay.changes !overlay) in
+                let* changes = Staging.trackable ~root:!here (Handler.Overlay.changes !overlay) in
                 match changes with
                 | [] -> Lwt.return_ok ()
                 | _ :: _ ->
@@ -4544,8 +4615,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                    hunks = staging.hunks;
                                    unshown = (match staging.unshown with [] -> None | unshown -> Some unshown);
                                  });
-                            append t (Diff_applied { diff; checkout = folder; files = Staging.Landed.files taken })))
-                      (Staging.Landed.written ~checkout:folder changes)
+                            append t (Diff_applied { diff; checkout = !here; files = Staging.Landed.files taken })))
+                      (Staging.Landed.written ~checkout:!here changes)
               in
               let performing (entry : Integration.Surface.entry) arguments =
                 let performed tool state =
@@ -4572,7 +4643,14 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   | Some (Ok (Value.Shell command)) -> "Running " ^ Integration.Hub.clipped (String.concat " " (String.split_on_char '\n' (String.trim command))) 80
                   | Some (Ok _ | Error _) | None -> "Using " ^ entry.call)
                 @@ fun () ->
-                    let called () = Lwt.map fst (performed (Call { name = entry.call; argument = V_json arguments }) Handler.Overlay.empty) in
+                    let seated =
+                      match (Derived.read Seat.schema_of_json entry.tool.schema, Derived.read Seat.of_json arguments) with
+                      | Ok { properties = { cwd = Some _ } }, Ok given when !here <> t.project ->
+                          let cwd = Option.fold ~none:!here ~some:(fun cwd -> if Filename.is_relative cwd then Filename.concat !here cwd else cwd) given.cwd in
+                          Yojson.Safe.from_string (Yojson.Basic.to_string (Derived.Object.join (Yojson.Safe.to_basic arguments) (Seat.to_json { cwd = Some cwd })))
+                      | (Ok _ | Error _), (Ok _ | Error _) -> arguments
+                    in
+                    let called () = Lwt.map fst (performed (Call { name = entry.call; argument = V_json seated }) Handler.Overlay.empty) in
                     match (session_call, entry.tool.access) with
                     | Some (Error refusal), _ -> Lwt.return_error refusal
                     | Some (Ok tool), _ ->

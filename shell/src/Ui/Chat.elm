@@ -527,60 +527,11 @@ confirm next asked =
         ]
 
 
-grouped : Folder msg -> List ( Checkout, List (Row msg) )
-grouped found =
-    let
-        checkoutOf row =
-            case row.place of
-                Placed workspace ->
-                    workspace.checkout
-
-                Unfiled ->
-                    found.workspace.checkout
-
-                Away ->
-                    found.workspace.checkout
-
-        seen =
-            List.foldl
-                (\row kept ->
-                    if List.member (checkoutKey (checkoutOf row)) (List.map checkoutKey kept) then
-                        kept
-
-                    else
-                        kept ++ [ checkoutOf row ]
-                )
-                []
-                found.rows
-
-        checkouts =
-            if List.member (checkoutKey found.workspace.checkout) (List.map checkoutKey seen) then
-                seen
-
-            else
-                seen ++ [ found.workspace.checkout ]
-    in
-    List.map (\checkout -> ( checkout, List.filter (\row -> checkoutKey (checkoutOf row) == checkoutKey checkout) found.rows )) checkouts
-
-
-checkoutKey : Checkout -> String
-checkoutKey checkout =
-    case checkout of
-        MainFolder _ ->
-            "main"
-
-        Worktree worktree ->
-            "worktree " ++ worktree.name
-
-        Scratch ->
-            "scratch"
-
-
 laid : List (Folder msg) -> List (Folder msg)
 laid folders =
     let
         ( scratch, projects ) =
-            List.partition (\found -> checkoutKey found.workspace.checkout == "scratch") folders
+            List.partition (\found -> found.workspace.checkout == Scratch) folders
     in
     projects ++ scratch
 
@@ -603,7 +554,7 @@ order folders key =
                 _ ->
                     Nothing
     in
-    beside_ (List.map .key (List.concatMap Tuple.second (List.concatMap grouped (laid folders))))
+    beside_ (List.map .key (List.concatMap .rows (laid folders)))
 
 
 list : { picked : Maybe String, folders : List (Folder msg), onNew : Maybe msg, listing : Listing msg } -> Html msg
@@ -661,7 +612,11 @@ list shown =
                                                 "Main folder"
 
                                             Worktree worktree ->
-                                                "Worktree " ++ worktree.name ++ " · " ++ worktree.branch
+                                                if worktree.name == worktree.branch then
+                                                    "Worktree " ++ worktree.name
+
+                                                else
+                                                    "Worktree " ++ worktree.name ++ " · " ++ worktree.branch
 
                                             Scratch ->
                                                 "Without a workspace"
@@ -708,57 +663,43 @@ list shown =
                 (Maybe.map (\asked -> [ confirm (order shown.folders row.key) asked ]) (Maybe.andThen .asked removal))
               )
 
-        groups found =
+        group found =
             let
-                group ( checkout, rows ) =
-                    let
-                        ( glyph, name, branch ) =
-                            case checkout of
-                                MainFolder head ->
-                                    ( "folder", found.workspace.name, head )
+                ( glyph, name ) =
+                    case found.workspace.checkout of
+                        Scratch ->
+                            ( "chat", "Without a workspace" )
 
-                                Worktree worktree ->
-                                    ( "branch", found.workspace.name, Just worktree.branch )
-
-                                Scratch ->
-                                    ( "chat", "Without a workspace", Nothing )
-                    in
-                    Html.section [ class "ch-group", attribute "data-project" found.workspace.project, attribute "data-workspace-tone" (tone found.workspace) ]
-                        (Html.div [ class "ch-group-head" ]
-                            ([ Ui.Os.glyph glyph
-                             , Html.h2 [] (Html.strong [] [ Html.text name ] :: Maybe.withDefault [] (Maybe.map (\each -> [ Html.span [ class "ch-checkout" ] [ Html.text each ] ]) branch))
-                             ]
-                                ++ (if checkoutKey checkout == checkoutKey found.workspace.checkout then
-                                        Maybe.withDefault []
-                                            (Maybe.map
-                                                (\onNew ->
-                                                    [ Html.button
-                                                        [ class "ch-group-new"
-                                                        , attribute "type" "button"
-                                                        , attribute "data-chat-new-in" found.workspace.project
-                                                        , attribute "aria-label" ("New chat in " ++ found.workspace.name)
-                                                        , Html.Events.onClick onNew
-                                                        ]
-                                                        [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "+" ], Html.text " New chat" ]
-                                                    ]
-                                                )
-                                                found.onNew
-                                            )
-
-                                    else
-                                        []
-                                   )
-                            )
-                            :: (case rows of
-                                    [] ->
-                                        []
-
-                                    _ ->
-                                        [ Html.ul [] (List.map (chat found) rows) ]
-                               )
-                        )
+                        _ ->
+                            ( "folder", found.workspace.name )
             in
-            List.map group (grouped found)
+            Html.section [ class "ch-group", attribute "data-project" found.workspace.project, attribute "data-workspace-tone" (tone found.workspace) ]
+                (Html.div [ class "ch-group-head" ]
+                    ([ Ui.Os.glyph glyph, Html.h2 [] [ Html.strong [] [ Html.text name ] ] ]
+                        ++ Maybe.withDefault []
+                            (Maybe.map
+                                (\onNew ->
+                                    [ Html.button
+                                        [ class "ch-group-new"
+                                        , attribute "type" "button"
+                                        , attribute "data-chat-new-in" found.workspace.project
+                                        , attribute "aria-label" ("New chat in " ++ found.workspace.name)
+                                        , Html.Events.onClick onNew
+                                        ]
+                                        [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "+" ], Html.text " New chat" ]
+                                    ]
+                                )
+                                found.onNew
+                            )
+                    )
+                    :: (case found.rows of
+                            [] ->
+                                []
+
+                            _ ->
+                                [ Html.ul [] (List.map (chat found) found.rows) ]
+                       )
+                )
     in
     Html.nav [ class "ch-list", attribute "aria-label" "All chats" ]
         (Html.header [ class "ch-list-head" ]
@@ -780,7 +721,7 @@ list shown =
                         shown.onNew
                     )
             )
-            :: List.concatMap groups (laid shown.folders)
+            :: List.map group (laid shown.folders)
         )
 
 
