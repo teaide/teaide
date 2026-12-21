@@ -286,6 +286,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .chats-draft .delivery-messages .ra-callout p{font-size:14px;line-height:20px}
 .ra-quote{margin:0;padding-inline-start:16px;border-inline-start:2px solid #525252;color:var(--chat-secondary)}
 
+.ra-widget-status{display:flex;align-items:center;gap:8px;color:var(--chat-secondary);font-size:14px;line-height:20px}
 .ra-widget .ra-head{padding-inline-start:12px}
 .ra-widget .ra-head img{width:20px;height:20px;border-radius:5px;flex:none}
 .ra-widget-body{display:flex;flex-direction:column;align-items:flex-start;gap:16px;padding:16px;background:var(--ra-layer)}
@@ -692,7 +693,14 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 
 <sc-if value="{{ rich.widget }}">
 <div class="ra">
-<p>Here's Eye Break, running:</p>
+<!-- Native widget completion draft (?answers=widget&widget=undo), awaiting approval. -->
+<sc-if value="{{ nativeWidgetUndo }}">
+<div class="ra-widget-status"><span role="status">{{ nativeWidgetStatus }}</span>
+<sc-if value="{{ nativeWidgetShown }}"><button type="button" class="ra-ghost" onClick="{{ undoNativeWidget }}">Undo</button></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ originalWidget }}"><p>Here's Eye Break, running:</p></sc-if>
+<sc-if value="{{ nativeWidgetShown }}">
 <section class="ra-block ra-widget" aria-label="Eye Break, a live widget">
 <div class="ra-head"><img src="../../../examples/apps/eye-break/icon.svg" alt=""><span class="ra-label"><b>Eye Break</b> · live widget</span><button class="ra-ghost" onClick="{{ addWidget }}"><span class="chat-icon chat-icon--pin" aria-hidden="true"></span><span>Add to Home</span></button></div>
 <div class="ra-widget-body">
@@ -702,7 +710,8 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <button class="ra-widget-link" onClick="{{ restNow }}">Rest now</button>
 </div>
 </section>
-<p>It keeps running while this chat is open. Add it to Home to keep it after you close the chat.</p>
+</sc-if>
+<sc-if value="{{ originalWidget }}"><p>It keeps running while this chat is open. Add it to Home to keep it after you close the chat.</p></sc-if>
 </div>
 </sc-if>
 
@@ -936,6 +945,7 @@ class Component extends DCLogic {
       directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')),
       directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : null,
       fullDiff: false,
+      nativeWidgetUndone: false,
       directoryPanel: new URLSearchParams(location.search).get('panel') !== 'hidden',
       directoryDrafts: {},
       deliveryQueue: ['Add keyboard input', 'Show the result above the keypad'],
@@ -959,6 +969,7 @@ class Component extends DCLogic {
   componentWillUnmount() { clearInterval(this.timer); }
   renderVals() {
     const s = this.state, set = (o) => this.setState(o), tick = s.tick;
+    const nativeWidgetUndo = preview.get('widget') === 'undo';
     if (preview.get('answers') === 'widget' && !this.eye) {
       this.eyeLeft = 17 * 60 + 42;
       this.eye = setInterval(() => {
@@ -1258,6 +1269,11 @@ class Component extends DCLogic {
       directoryOrdinaryThread: openingThread && !makingCalculator && !s.fullDiff,
       directoryHasAnswer: Boolean(activeChat?.answer || activeChat?.state),
       rich: Object.fromEntries(richStates.map(r => [r.state, activeChat?.state === r.state])),
+      nativeWidgetUndo,
+      originalWidget: !nativeWidgetUndo,
+      nativeWidgetShown: !nativeWidgetUndo || !s.nativeWidgetUndone,
+      nativeWidgetStatus: s.nativeWidgetUndone ? 'Eye Break removed.' : 'Eye Break is running.',
+      undoNativeWidget: () => set({ nativeWidgetUndone: true }),
       copyCode: (e) => { const b = e.currentTarget, label = b.querySelector('span'); label.textContent = 'Copied'; setTimeout(() => { label.textContent = 'Copy'; }, 2000); },
       addWidget: (e) => { e.currentTarget.querySelector('span:last-child').textContent = 'On Home'; },
       pickEvery: (e) => { const b = e.currentTarget; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', String(x === b))); this.eyeLeft = parseInt(b.textContent, 10) * 60; },
