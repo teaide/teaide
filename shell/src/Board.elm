@@ -1549,7 +1549,7 @@ settle ts body board =
         PackInstalled installed ->
             { board | packs = Dict.insert (widgetIdToString installed.widget) installed.pack board.packs }
 
-        Unknown _ ->
+        _ ->
             board
 
 

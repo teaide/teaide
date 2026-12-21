@@ -22,6 +22,7 @@
   consent
   worktree
   integration
+  mcp_server
   lanes
   model
   skills
@@ -35,6 +36,7 @@
   self
   studio
   widgets
+  elm_source
   project_command
   projects
   capability

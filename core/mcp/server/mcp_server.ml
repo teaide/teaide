@@ -71,6 +71,34 @@ let followed person session =
   in
   follow (fst (person.heard ~after:max_int))
 
+let documents ?feed resources = function
+  | Json_rpc.Request { id; method_; params } ->
+      let respond result = Some (Json_rpc.answer ~id result) in
+      let failed code text = Some (Json_rpc.refusal ~id ~code text) in
+      (match method_ with
+      | "resources/list" ->
+          let listing =
+            List.map (fun (resource : resource) -> { uri = resource.uri; name = resource.name; description = resource.about; mime_type = resource.mime }) resources
+            @ Option.to_list (Option.map (fun _ ->
+                { uri = events; name = "Your feed"; description = "The events your page gets, the last 200, and the cursor after them; subscribe to be told when it moves."; mime_type = "application/json" })
+                feed)
+          in
+          respond (resources_to_json { resources = listing })
+      | "resources/templates/list" -> respond (templates_to_json { resource_templates = [] })
+      | "resources/read" ->
+          let uri = Option.bind (Option.bind params (fun given -> Result.to_option (Derived.Foreign.read document_of_json given))) (fun (document : document) -> document.uri) in
+          (match (uri, feed) with
+          | Some uri, Some feed when String.equal uri events ->
+              respond (contents_to_json { contents = [ { uri; mime_type = "application/json"; text = feed () } ] })
+          | Some uri, _ ->
+              Option.fold
+                ~none:(failed (-32002) ("No resource " ^ uri ^ "."))
+                ~some:(fun (resource : resource) -> respond (contents_to_json { contents = [ { uri; mime_type = resource.mime; text = resource.text } ] }))
+                (List.find_opt (fun (resource : resource) -> String.equal resource.uri uri) resources)
+          | None, _ -> failed (-32602) "The read names no uri.")
+      | _ -> None)
+  | Notification _ | Answer _ | Refusal _ -> None
+
 let answer resources person session message =
   let ran = { replies = None; problem = None; refused = None; fault = None } in
   let tool_result respond outcome =
@@ -87,17 +115,6 @@ let answer resources person session message =
     let cursor, heard = person.heard ~after:0 in
     let last = List.filteri (fun at _ -> at >= List.length heard - Mcp_api.Listen.most) heard in
     Yojson.Safe.to_string (Mcp_api.Listen.answer ~cursor last)
-  in
-  let listing =
-    List.map (fun (resource : resource) -> { uri = resource.uri; name = resource.name; description = resource.about; mime_type = resource.mime }) resources
-    @ [
-        {
-          uri = events;
-          name = "Your feed";
-          description = "The events your page gets, the last 200, and the cursor after them; subscribe to be told when it moves.";
-          mime_type = "application/json";
-        };
-      ]
   in
   let listened (listen : Mcp_api.Listen.t) =
     let deadline = Unix.gettimeofday () +. listen.wait in
@@ -190,17 +207,6 @@ let answer resources person session message =
                         (Error (ran_to_json { ran with refused = Some ("the arguments are no " ^ tool.call.kind); fault = Some (Foreign (Protocol.fault_to_json fault)) } :> Yojson.Safe.t)))
               | None, Ok (entry, arguments) -> Lwt.bind (person.calls ~client:session.client entry arguments) (tool_result respond)
               | None, Error _ -> failed (-32602) ("TeaIDE has no tool " ^ name ^ ".")))
-      | "resources/list" -> respond (resources_to_json { resources = listing })
-      | "resources/templates/list" -> respond (templates_to_json { resource_templates = [] })
-      | "resources/read" -> (
-          match uri () with
-          | Some uri when uri = events -> respond (contents_to_json { contents = [ { uri; mime_type = "application/json"; text = feed () } ] })
-          | Some uri ->
-              Option.fold
-                ~none:(failed (-32002) ("No resource " ^ uri ^ "."))
-                ~some:(fun (resource : resource) -> respond (contents_to_json { contents = [ { uri; mime_type = resource.mime; text = resource.text } ] }))
-                (List.find_opt (fun (resource : resource) -> resource.uri = uri) resources)
-          | None -> failed (-32602) "The read names no uri.")
       | "resources/subscribe" -> (
           match uri () with
           | Some uri when uri = events ->
@@ -226,4 +232,5 @@ let answer resources person session message =
                           (Option.bind recipe (fun (recipe : recipe) -> recipe.arguments)))))
                 (Mcp_api.Prompt.named name)
           | None -> failed (-32602) "The request names no prompt.")
-      | other -> failed (-32601) ("Method not found: " ^ other))
+      | other ->
+          Option.fold ~none:(failed (-32601) ("Method not found: " ^ other)) ~some:Lwt.return_some (documents ~feed resources message))

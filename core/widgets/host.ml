@@ -23,10 +23,10 @@ type running = { program : Interp.t; manifest : Manifest.t; live : Live.t; fed :
 type built =
   | Running of running
   | Waiting of string  (** Not built: an integration it imports is still connecting; its title. *)
-  | Broken
+  | Broken of Protocol.widget_failure
 
 (** A widget file as last built, with the digest of its source and of the integrations it imports, and its module's doc comment. *)
-type entry = { stamp : string; generation : int; key : Digest.t; built : built; doc : string option; accepts : string list }
+type entry = { stamp : string; generation : int; key : Digest.t; source : (string * Digest.t) option; built : built; doc : string option; accepts : string list }
 
 (** Where a widget's program comes from: a file of its own, an entry of an app's folder, or an app whose [app.json] does not parse. *)
 type making = Alone of string | Entry of { folder : string; app : Apps.App.t } | Unreadable of { folder : string; report : string }
@@ -356,6 +356,7 @@ let hosted =
             ("brought.remove", Value.Irreversible { question = "take an agent out of this chat"; declined = Value.V_string "declined" });
             ("brought.answer", Value.Irreversible { question = "answer what your own agent asks you"; declined = Value.V_string "declined" });
             ("brought.ask", Value.Irreversible { question = "say this in the chat, as you, to one of its agents"; declined = Value.V_string "declined" });
+            ("brought.undo_widget", Value.Irreversible { question = "undo this widget change"; declined = Value.V_string "declined" });
           ];
       Device.hosted ~name:"Presence" ~source:Library.presence ~calls:[ ("presence.read", Value.Pure); ("presence.typing", Value.Pure) ];
       Device.hosted ~name:"Queue" ~source:Library.queue
@@ -1443,7 +1444,7 @@ let drew t name manifest live previous =
 let broken t name failure =
   Telemetry.Log.write Error "widget.failed" [ ("teaide.widget", `String name); ("teaide.failure", `String (failure_code failure)) ];
   append t (Widget_failed { widget = Widget_id name; failure });
-  Broken
+  Broken failure
 
 let listened t name manifest program live fed =
   let open Lwt_result.Syntax in
@@ -1486,9 +1487,12 @@ let listened t name manifest program live fed =
   in
   go 32 Still live fed
 
-let moved t name (running : running) =
+type drawing = Visible | Always
+
+let moved ?(drawing = Visible) t name (running : running) =
   let refreshed (running : running) =
-    match (running.view, Display.shown t.display (Widget_id name), Manifest.chat running.manifest) with
+    let shown = match drawing with Always -> Protocol.Shown | Visible -> Display.shown t.display (Widget_id name) in
+    match (running.view, shown, Manifest.chat running.manifest) with
     | Behind drawn, Shown, _ | Behind drawn, Hidden, In_chats ({ section = { appears = _ :: _; _ }; _ } | { bar = Bar _; _ }) ->
         Result.fold ~ok:(fun drawn -> Running { running with view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value running.renders }) ~error:(broken t name) (drew t name running.manifest running.live (Some drawn.looks))
     | Behind _, Hidden, (Not_in_chats | In_chats { section = { appears = []; _ }; bar = No_bar }) ->
@@ -1705,14 +1709,14 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
             end;
             let previous =
               Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
-                  match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Some drawn.looks | Waiting _ | Broken -> None)
+                  match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Some drawn.looks | Waiting _ | Broken _ -> None)
             in
             Lwt.map
               (Result.iter (fun (live, fed, _) ->
                    Result.iter
                      (fun drawn ->
                        Hashtbl.replace t.entries name
-                         { stamp = ""; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value Renders.empty }; doc = None; accepts = [] })
+                         { stamp = ""; generation; key = Layers.Stack.digest stack; source = None; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value Renders.empty }; doc = None; accepts = [] })
                      (drew t name chosen.manifest live previous)))
               (listened t name chosen.manifest chosen.compiled chosen.started chosen.fed_with)
           in
@@ -1955,7 +1959,7 @@ let run (t : t) =
         match (Hashtbl.find_opt t.entries name, making, modules) with
         | Some entry, _, _ when entry.stamp = stamp && entry.generation = generation -> Lwt.return_unit
         | _, Unreadable { report; _ }, _ ->
-            Hashtbl.replace t.entries name { stamp; generation; key = Digest.string report; built = broken t name (App_unreadable { report }); doc = None; accepts = [] };
+            Hashtbl.replace t.entries name { stamp; generation; key = Digest.string report; source = None; built = broken t name (App_unreadable { report }); doc = None; accepts = [] };
             Lwt.return_unit
         | _, (Alone _ | Entry _), [] -> Lwt.return_unit
         | known, (Alone _ | Entry _), _ :: _ -> (
@@ -1981,6 +1985,11 @@ let run (t : t) =
                           imported)))
             in
             let doc = Option.bind (List.assoc_opt name modules) Self.Names.doc_of_source in
+            let source =
+              match (making, modules) with
+              | Alone path, [ (_, source) ] -> Some (path, Digest.string source)
+              | (Alone _ | Entry _ | Unreadable _), _ -> None
+            in
             let accepts = Option.fold ~none:[] ~some:Self.Accepted.of_source (List.assoc_opt name modules) in
             match
               ( known,
@@ -1995,20 +2004,20 @@ let run (t : t) =
                 Hashtbl.replace t.entries name { entry with stamp; generation };
                 Lwt.return_unit
             | Some ({ built = Waiting waited; _ } as entry), Some (_, Connecting title) when String.equal waited title ->
-                Hashtbl.replace t.entries name { entry with stamp; generation; key; doc; accepts };
+                Hashtbl.replace t.entries name { entry with stamp; generation; key; source; doc; accepts };
                 Lwt.return_unit
             | _, Some (_, Connecting title) ->
                 append t (Widget_waiting { widget = Widget_id name; integration = title });
-                Hashtbl.replace t.entries name { stamp; generation; key; built = Waiting title; doc; accepts };
+                Hashtbl.replace t.entries name { stamp; generation; key; source; built = Waiting title; doc; accepts };
                 Lwt.return_unit
-            | Some ({ built = Broken; _ } as entry), Some (_, (Switched_off _ | Unlinked _)) when Digest.equal entry.key key ->
+            | Some ({ built = Broken _; _ } as entry), Some (_, (Switched_off _ | Unlinked _)) when Digest.equal entry.key key ->
                 Hashtbl.replace t.entries name { entry with stamp; generation };
                 Lwt.return_unit
             | _, Some (module_name, Switched_off integration) ->
-                Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_off { module_name; integration }); doc; accepts };
+                Hashtbl.replace t.entries name { stamp; generation; key; source; built = broken t name (Integration_off { module_name; integration }); doc; accepts };
                 Lwt.return_unit
             | _, Some (module_name, Unlinked { title; report }) ->
-                Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_failed { module_name; integration = title; report }); doc; accepts };
+                Hashtbl.replace t.entries name { stamp; generation; key; source; built = broken t name (Integration_failed { module_name; integration = title; report }); doc; accepts };
                 Lwt.return_unit
             | (Some _ | None), None ->
                 (match making with Entry { app; _ } when name = fst app.entries -> Hashtbl.replace t.titles name app.title | Entry _ | Alone _ | Unreadable _ -> ());
@@ -2045,7 +2054,7 @@ let run (t : t) =
                             match (standing name app, built, known) with
                             | Withheld, _, _ -> mounted (Stopped (app.title ^ " waits for you to allow the rights it asks for"))
                             | Granted, Error _, Some { built = Running _; _ } -> ()
-                            | Granted, Error failure, (Some { built = Waiting _ | Broken; _ } | None) -> mounted (Stopped (app.title ^ " does not load: " ^ failure_code failure))
+                            | Granted, Error failure, (Some { built = Waiting _ | Broken _; _ } | None) -> mounted (Stopped (app.title ^ " does not load: " ^ failure_code failure))
                             | Granted, Ok _, _ -> (
                                 let global = { Value.module_name = name; name = "server" } in
                                 match compiled ~folder:t.workspace.compiled (devices t) (libraries (List.map snd modules) @ modules) ~entries:[ global ] with
@@ -2121,7 +2130,7 @@ let run (t : t) =
                               Running running
                           | Error failure, _, _ -> broken t name failure
                         in
-                        Hashtbl.replace t.entries name { stamp; generation; key; built; doc; accepts })
+                        Hashtbl.replace t.entries name { stamp; generation; key; source; built; doc; accepts })
                       (build t name modules ceiling
                          ~path:(match making with Alone path -> Some path | Entry { folder; _ } -> Some (Filename.concat folder (name ^ ".elm")) | Unreadable { folder; _ } -> Some folder)
                          ~config:(match origin with Personal | Installed -> Some (Config_folder.id t.own) | Project | Pack _ -> None)))))
@@ -2153,7 +2162,7 @@ let run (t : t) =
     Hashtbl.fold (fun name entry acc -> (name, entry) :: acc) t.entries []
     |> Lwt_list.iter_s (fun (name, entry) ->
            match entry.built with
-           | Waiting _ | Broken -> Lwt.return_unit
+           | Waiting _ | Broken _ -> Lwt.return_unit
            | Running running -> Lwt.map (fun built -> Hashtbl.replace t.entries name { entry with built }) (moved t name running))
   in
   let briefed generation =
@@ -2242,7 +2251,7 @@ let run (t : t) =
                              Result.fold ~error:(fun _ -> sources)
                                ~ok:(List.fold_left (fun sources (l : Live.listening) -> l.source :: sources) sources)
                                (Live.listening running.live)
-                         | Waiting _ | Broken -> sources)
+                         | Waiting _ | Broken _ -> sources)
                        t.entries
                        (List.concat (List.of_seq (Hashtbl.to_seq_values t.watchers)))
                    in
@@ -2294,7 +2303,7 @@ let steps_of (path : Yojson.Safe.t) =
         items (Some [])
   | _ -> None
 
-let delivered t ~audience ~widget ~version ~path ~arguments ~reply =
+let delivered ?(drawing = Visible) t ~audience ~widget ~version ~path ~arguments ~reply =
   let (Protocol.Widget_id name) = widget in
   let problem problem = reply (Protocol.Problem { problem }) in
   let steps = steps_of path in
@@ -2314,7 +2323,7 @@ let delivered t ~audience ~widget ~version ~path ~arguments ~reply =
           (fun built ->
             Hashtbl.replace t.entries name { entry with built };
             tasks)
-          (moved t name { running with live; view = Behind drawn })
+          (moved ~drawing t name { running with live; view = Behind drawn })
   in
   let rec performed program manifest fuel tasks =
     match tasks with
@@ -2496,7 +2505,7 @@ let programs t =
         Self.Catalogue.module_name = name;
         doc = entry.doc;
         accepts = entry.accepts;
-        tree = (match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Result.to_option (displayed drawn.value) | Waiting _ | Broken -> None);
+        tree = (match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Result.to_option (displayed drawn.value) | Waiting _ | Broken _ -> None);
       }
       :: programs)
     t.entries []
@@ -2507,7 +2516,7 @@ let desktop t =
           Option.bind (Hashtbl.find_opt t.entries (Layers.Stack.surface stack)) (fun entry ->
               match entry.built with
               | Running running -> Option.bind (Result.to_option (Live.drawn running.live)) (fun value -> Result.to_option (Layers.Desktop.of_wire (Wire.json value)))
-              | Waiting _ | Broken -> None)))
+              | Waiting _ | Broken _ -> None)))
 
 let preview (t : t) ~scope ~source =
   Lwt_mutex.with_lock t.lock (fun () ->
@@ -2537,7 +2546,7 @@ let preview (t : t) ~scope ~source =
                   (Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
                        match entry.built with
                        | Running running -> Option.bind (Result.to_option (Live.drawn running.live)) (fun value -> Result.to_option (Layers.Desktop.of_wire (Wire.json value)))
-                       | Waiting _ | Broken -> None))
+                       | Waiting _ | Broken _ -> None))
               in
               let earlier =
                 Option.fold ~none:"" ~some:(fun (layer : Layers.Stack.layer) -> layer.source) (List.find_opt (fun (layer : Layers.Stack.layer) -> layer.path = path) stack.layers)
@@ -2587,7 +2596,7 @@ let sighted t (Protocol.Widget_id name) ~patience =
   let rec look () =
     let late = Unix.gettimeofday () > deadline in
     match Hashtbl.find_opt t.entries name with
-    | Some { built = Waiting _ | Broken; _ } -> Lwt.return_none
+    | Some { built = Waiting _ | Broken _; _ } -> Lwt.return_none
     | None when late -> Lwt.return_none
     | Some { built = Running running; _ } -> (
         let sources = Result.fold ~ok:(List.map (fun (listening : Live.listening) -> listening.source)) ~error:(fun _ -> []) (Live.listening running.live) in
@@ -2606,6 +2615,40 @@ let sighted t (Protocol.Widget_id name) ~patience =
     | None -> Lwt.bind (Lwt_unix.sleep 0.25) look
   in
   look ()
+
+type frame = { tree : Yojson.Safe.t; parts : Protocol.widget_part list; version : int }
+
+let frame running =
+  let (Current drawn | Behind drawn) = running.view in
+  Result.map (fun tree -> { tree; parts = drawn.looks.parts; version = drawn.version }) (displayed drawn.value)
+
+let framed t (Protocol.Widget_id name) ~path ~source =
+  let key = Some (path, Digest.string source) in
+  let read () =
+    Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
+        if entry.source <> key then None
+        else
+          match entry.built with
+          | Running running -> Some (frame running)
+          | Broken failure -> Some (Error failure)
+          | Waiting _ -> None)
+  in
+  let rec awaited () =
+    match read () with
+    | Some result -> Lwt.return result
+    | None -> Lwt.bind (Duration.sleep (Duration.of_ms 100)) awaited
+  in
+  Duration.timeout (Duration.of_seconds 15.) ~late:(Error (Protocol.Crashed { report = "The widget did not draw a frame." })) (awaited ())
+
+let acted t ~widget ~version ~path ~text =
+  let problem = ref None in
+  let reply = function
+    | Protocol.Problem { problem = failed } -> problem := Some failed; Lwt.return_unit
+    | _ -> Lwt.return_unit
+  in
+  Lwt.map (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !problem)
+    (delivered ~drawing:Always t ~audience:Nobody ~widget ~version:(Some version) ~path
+       ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply)
 
 let reaches t (Protocol.Widget_id name) = Option.value ~default:Display.Sent (Hashtbl.find_opt t.reach name)
 
@@ -2638,16 +2681,8 @@ let checked (t : t) ~folder : Scaffold.state =
               match Option.map (fun entry -> entry.built) (Hashtbl.find_opt t.entries name) with
               | Some (Running _) -> Scaffold.Running
               | Some (Waiting _) | None -> Loading
-              | Some Broken ->
-                  Option.value ~default:Scaffold.Loading
-                    (List.find_map
-                       (fun (event : Protocol.event) ->
-                         match event.body with
-                         | Widget_failed { widget = Widget_id failed; failure } when failed = name ->
-                             Some
-                               (broken (failure_code failure)
-                                  (match failure with
-                                  | Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Too_large { report } | Misshaped { report } -> report
-                                  | other -> failure_code other))
-                         | _ -> None)
-                       (List.rev (Log.since t.log 0))))))
+              | Some (Broken failure) ->
+                  broken (failure_code failure)
+                    (match failure with
+                    | Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Too_large { report } | Misshaped { report } -> report
+                    | other -> failure_code other))))

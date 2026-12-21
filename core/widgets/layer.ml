@@ -123,3 +123,9 @@ let restored layer name earlier =
       | Error problem, _ -> Lwt.return_error (failed problem)
       | Ok now, after -> Lwt.map (Result.map_error failed) (Tools.commit workspace [ { Tools.path; before = Some now; after } ]))
     (reached layer name)
+
+let changed layer name ~before ~after =
+  Result.fold ~error:Lwt.return_error
+    ~ok:(fun (workspace, path) ->
+      Lwt.map (Result.map_error failed) (Tools.commit workspace [ { Tools.path; before; after } ]))
+    (reached layer name)

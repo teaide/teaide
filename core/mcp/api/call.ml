@@ -24,6 +24,7 @@ let all =
       ("brought.remove", "room.agent_remove", Changes);
       ("brought.answer", "room.owner_answer", Changes);
       ("brought.ask", "chat.say", Changes);
+      ("brought.undo_widget", "widget.undo", Changes);
       ("presence.read", "presence.read", Reads);
       ("presence.typing", "presence.typing", Shows);
       ("queue.list", "queue.list", Reads);

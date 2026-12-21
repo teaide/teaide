@@ -408,6 +408,14 @@
 .ch-decision-question { margin: 0 0 14px; font-size: 17px; line-height: 26px; overflow-wrap: anywhere; }
 .ch-decision-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ch-decision-actions :is(.hs-primary, .hs-secondary), .ch-pin { block-size: 36px; padding: 0 14px; }
+.ch-widget-result { display: flex; flex-direction: column; gap: 16px; }
+.ch-widget-status { display: flex; align-items: center; gap: 8px; color: var(--cds-text-secondary); font-size: 14px; line-height: 20px; }
+.ch-widget-live { overflow: hidden; min-inline-size: 0; border: 1px solid var(--cds-border-subtle-00); border-radius: 8px; }
+.ch-widget-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-block-size: 40px; padding-inline: 12px 4px; border-block-end: 1px solid var(--cds-border-subtle-00); color: var(--cds-text-secondary); font-size: 12px; line-height: 16px; }
+.ch-widget-header strong { color: var(--cds-text-primary); font-weight: 600; }
+.ch-widget-result .hs-ghost { block-size: 32px; }
+.ch-widget-result .hs-ghost:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+@media (max-width: 600px) { .ch-widget-result .hs-ghost { block-size: 44px; } }
 .ch-made { display: flex; gap: 16px; align-items: center; padding: 14px; border: 1px solid #393939; border-radius: 14px; animation: hs-in 0.3s cubic-bezier(0, 0, 0.3, 1); }
 .ch-made .hs-ghost { min-block-size: 44px; }
 .ch-made-face { flex: none; inline-size: 120px; block-size: 72px; box-sizing: border-box; padding: 0 12px; border-radius: 10px; background: #262626; display: flex; flex-direction: column; justify-content: center; min-inline-size: 0; }

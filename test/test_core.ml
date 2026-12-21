@@ -202,6 +202,7 @@ let () =
           editor_focused = (fun ~path:_ -> Lwt.return_unit);
           ref_focused = (fun ~ref:_ -> Lwt.return_unit);
           evidence_export = (fun ~scope:_ ~reply:_ -> Lwt.return_unit);
+          widget_undo = (fun ~question:_ ~widget:_ -> unrouted);
           widget_drop = (fun ~widget:_ -> Lwt.return_unit);
           widget_restore = (fun ~widget:_ -> unrouted);
           person_active = (fun () -> Lwt.return_unit);

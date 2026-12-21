@@ -3,7 +3,7 @@ open Lwt.Syntax
 type perform = Surface.entry -> Yojson.Safe.t -> (Value.t, Value.t) result Lwt.t
 type t = { socket : string; listening : Lwt_unix.file_descr; accepting : unit Lwt.t; connections : Lwt_unix.file_descr list ref }
 
-let answer surface perform message =
+let answer ?documents ?(image = fun _ _ -> None) surface perform message =
   let text value = match snd (Value.plain value) with Value.V_string text -> text | V_json json -> Yojson.Safe.to_string json | other -> Value.to_elm other in
   match message with
   | Json_rpc.Notification _ -> Lwt.return_none
@@ -22,7 +22,10 @@ let answer surface perform message =
                    Some
                      (Option.value ~default:"2025-06-18"
                         (Option.bind (given Mcp_wire.Initialize.of_json) (fun (initialize : Mcp_wire.Initialize.t) -> initialize.protocol_version)));
-                 capabilities = Some { tools = Some { subscribe = None; list_changed = None }; resources = None; prompts = None };
+                 capabilities =
+                   Some { tools = Some { subscribe = None; list_changed = None };
+                          resources = Option.map (fun _ -> { Mcp_wire.Listing.subscribe = None; list_changed = None }) documents;
+                          prompts = None };
                  server_info = Some { name = "teaide"; version = Some "1" };
                  instructions = None;
                })
@@ -35,7 +38,13 @@ let answer surface perform message =
           | Error (Not_an_object name) -> failed (-32602) ("The arguments of " ^ name ^ " are not an object.")
           | Ok (entry, arguments) ->
               let* performed = Lwt.catch (fun () -> perform entry arguments) (fun problem -> Lwt.return_error (Value.V_string (Printexc.to_string problem))) in
-              let answered outcome value structured = Mcp_wire.Called.to_json { content = [ Text (text value) ]; structured; outcome } in
+              let answered outcome value structured =
+                let content =
+                  Mcp_wire.Part.Text (text value)
+                  :: Option.to_list (Option.map (fun (mime_type, data) -> Mcp_wire.Part.Image { mime_type; data }) (image entry value))
+                in
+                Mcp_wire.Called.to_json { content; structured; outcome }
+              in
               respond
                 (match performed with
                 | Ok value ->
@@ -44,7 +53,9 @@ let answer surface perform message =
                       | Value.V_json json -> Result.to_option (Result.map (fun _ -> Derived.Foreign.taken json) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json))
                       | _ -> None)
                 | Error value -> answered Failed value None))
-      | other -> failed (-32601) ("Method not found: " ^ other))
+      | other ->
+          Option.fold ~none:(failed (-32601) ("Method not found: " ^ other)) ~some:Lwt.return_some
+            (Option.bind documents (fun read -> read message)))
 
 let forwarding answering =
   let socket =
@@ -93,7 +104,7 @@ let forwarding answering =
       let* () = Lwt.catch (fun () -> Lwt_unix.close listening) (fun _ -> Lwt.return_unit) in
       Lwt.return_error (Printexc.to_string problem))
 
-let opened surface perform = forwarding (answer surface perform)
+let opened ?documents ?image surface perform = forwarding (answer ?documents ?image surface perform)
 
 let relay t =
   ( Option.value ~default:"teaide-mcp"

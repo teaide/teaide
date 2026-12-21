@@ -1,0 +1,150 @@
+open Lwt.Syntax
+
+type kept = { widget : Protocol.widget_id; source : string; previous : string option }
+
+type check = New_frame | Unchanged | Responded
+
+type attempt = { source : string; previous : string option; check : check }
+
+type t = {
+  host : Widgets.Host.t;
+  layer : Widgets.Layer.t;
+  studio : Studio.t;
+  lock : Lwt_mutex.t;
+  attempts : (Widgets.Layer.Name.t, attempt) Hashtbl.t;
+}
+
+type ending = Keep | Roll_back
+
+let started host layer studio = { host; layer; studio; lock = Lwt_mutex.create (); attempts = Hashtbl.create 2 }
+
+let changed t widget ~before ~after = Widgets.Layer.changed t.layer widget ~before ~after
+
+let framed t widget source =
+  Widgets.Host.framed t.host (Widgets.Layer.Name.widget widget) ~path:(Widgets.Layer.file t.layer widget) ~source
+
+let frame (frame : Widgets.Host.frame) : Session_tools.Widget.frame =
+  {
+    tree = Derived.Foreign.taken frame.tree;
+    parts = List.map (fun part -> Derived.Foreign.Foreign (Protocol.widget_part_to_json part)) frame.parts;
+  }
+
+let called t ~name request =
+  let open Session_tools.Widget in
+  let refused report = Lwt.return_error (Device.refused ~name report) in
+  let answered (json : Yojson.Basic.t) = Lwt.return_ok (Value.V_json (json :> Yojson.Safe.t)) in
+  let with_name name use =
+    Option.fold ~none:(refused "Use an Elm module name for the widget.") ~some:use (Widgets.Layer.Name.parsed name)
+  in
+  let built widget source =
+    let built result = answered (build_result_to_json result) in
+    let failed = function
+      | Protocol.Compile_failed { report } -> built (Compile_failed { report })
+      | failure -> built (Stopped { failure = Derived.Foreign.Foreign (Protocol.widget_failure_to_json failure) })
+    in
+    let before = List.assoc_opt widget (Widgets.Layer.held t.layer) in
+    let prior = Hashtbl.find_opt t.attempts widget in
+    let previous = Option.fold ~none:before ~some:(fun (attempt : attempt) -> attempt.previous) prior in
+    let outcome =
+      match Elm_source.Header.read source with
+      | Ok header when String.equal (Elm_source.Module_name.to_string header.name) (Widgets.Layer.Name.to_string widget) -> Ok ()
+      | Ok _ | Error _ -> Error (Protocol.Compile_failed { report = "The source must declare a module with the widget's name and export main." })
+    in
+    match outcome with
+    | Error failure -> failed failure
+    | Ok () ->
+        let* saved = changed t widget ~before ~after:(Some source) in
+        (match saved with
+        | Error (`Layer report) -> refused report
+        | Ok () ->
+            Hashtbl.replace t.attempts widget { source; previous; check = Unchanged };
+            let* running = framed t widget source in
+            match running with
+            | Ok running ->
+                Hashtbl.replace t.attempts widget { source; previous; check = New_frame };
+                built (Running (frame running))
+            | Error failure ->
+                let* restored = changed t widget ~before:(Some source) ~after:before in
+                (match restored with
+                | Error (`Layer report) -> refused report
+                | Ok () ->
+                    (match prior with Some attempt -> Hashtbl.replace t.attempts widget attempt | None -> Hashtbl.remove t.attempts widget);
+                    failed failure))
+  in
+  let running widget use =
+    Option.fold ~none:(refused "Build the widget in this turn first.")
+      ~some:(fun (attempt : attempt) ->
+        let* watched = framed t widget attempt.source in
+        match watched with
+        | Error failure -> refused (Widgets.Host.failure_code failure)
+        | Ok running -> use attempt running)
+      (Hashtbl.find_opt t.attempts widget)
+  in
+  Lwt_mutex.with_lock t.lock (fun () ->
+      match request with
+      | Build { name; source } -> with_name name (fun widget -> built widget source)
+      | Look { name; width = Number width } ->
+          with_name name (fun widget -> running widget (fun _ _ ->
+              match (Design.Target.widget name, Design.Shot.Viewport.make ~width ~height:900) with
+              | Some target, Some viewport ->
+                  let* shot = Studio.shoot t.studio Person target ~label:name Measured [ viewport ] in
+                  (match shot with
+                  | Ok (_, [ shot ]) ->
+                      answered (look_result_to_json
+                        { shot = Design.Shot.Id.to_string shot.id;
+                          findings = List.map Design.Critique.plain (Option.value ~default:[] shot.findings) })
+                  | Ok _ -> refused "The widget did not produce a screenshot."
+                  | Error (`Browser (Refused report | Exited report | Timed_out report)) -> refused report
+                  | Error (`Browser No_browser) -> refused "Chrome is unavailable for widget screenshots.")
+              | _ -> refused "Choose a viewport width from 200 to 4096."))
+      | Act { name; event = { path; text } } ->
+          with_name name (fun widget -> running widget (fun attempt before ->
+              let tested result = answered (act_result_to_json result) in
+              let unverified () = Hashtbl.replace t.attempts widget { attempt with check = Unchanged } in
+              let* acted =
+                Widgets.Host.acted t.host ~widget:(Widgets.Layer.Name.widget widget) ~version:before.version ~path:(Derived.Foreign.given path) ~text
+              in
+              match acted with
+              | Error problem ->
+                  unverified ();
+                  tested (Failed { report = Protocol.problem_name problem })
+              | Ok () ->
+                  let* after = framed t widget attempt.source in
+                  (match after with
+                  | Ok after when after.tree <> before.tree ->
+                      Hashtbl.replace t.attempts widget { attempt with check = Responded };
+                      tested (Changed (frame after))
+                  | Ok after ->
+                      (match attempt.check with New_frame | Unchanged -> unverified () | Responded -> ());
+                      tested (Unchanged (frame after))
+                  | Error failure ->
+                      unverified ();
+                      tested (Failed { report = Widgets.Host.failure_code failure })))))
+
+let finished t ending =
+  Lwt_mutex.with_lock t.lock (fun () ->
+      let attempts = List.of_seq (Hashtbl.to_seq t.attempts) in
+      Hashtbl.clear t.attempts;
+      Lwt_list.filter_map_s
+        (fun (widget, (attempt : attempt)) ->
+          let restore () =
+            Lwt.map (fun _ -> None) (changed t widget ~before:(Some attempt.source) ~after:attempt.previous)
+          in
+          match (ending, attempt.check) with
+          | Roll_back, _ | Keep, Unchanged -> restore ()
+          | Keep, (New_frame | Responded) ->
+              let* running = framed t widget attempt.source in
+              (match running with
+              | Error _ -> restore ()
+              | Ok _ when attempt.previous = Some attempt.source -> Lwt.return_none
+              | Ok _ -> Lwt.return_some { widget = Widgets.Layer.Name.widget widget; source = attempt.source; previous = attempt.previous }))
+        attempts)
+
+let image studio (entry : Integration.Surface.entry) value =
+  if String.equal entry.call (Integration.Surface.call_name ~module_name:"Widget" "look") then
+    match value with
+    | Value.V_json json ->
+        Option.bind (Result.to_option (Derived.read Session_tools.Widget.look_result_of_json json)) (fun shot ->
+            Option.map (fun png -> ("image/png", Base64.encode_string png)) (Studio.png studio shot.shot))
+    | _ -> None
+  else None

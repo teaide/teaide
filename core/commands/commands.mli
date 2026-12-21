@@ -84,6 +84,7 @@ type elsewhere = {
   chat_open : widget:Protocol.widget_id -> subject:Protocol.chat_subject -> unit Lwt.t;  (** The person opened a chat line with a widget. *)
   evidence_export : scope:Protocol.evidence_scope -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Writes the evidence pack of the scope beside the journal. *)
+  widget_undo : question:Protocol.question_id -> widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_drop : widget:Protocol.widget_id -> unit Lwt.t;  (** Takes a widget out of this config folder's Widgets list. *)
   widget_restore : widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Writes a gone widget, or one from another config folder, into the person's own widgets. *)

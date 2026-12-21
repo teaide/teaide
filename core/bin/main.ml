@@ -370,7 +370,7 @@ let () =
                 | Launcher _ -> Some (Node.Home.socket (Node.Home.resolve ())))
               (Servers.Core.mounts core)
           in
-          let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged ~machines in
+          let agents = Agents.create ~widget_host:host log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged ~machines in
           let converse =
             let machine = Node.Home.resolve () in
             let registered () = List.map (fun (entry : Node.Registry.entry) -> entry.folder.real) (Node.Registry.entries (Node.Registry.saved (Node.Home.registry machine))) in
@@ -837,6 +837,11 @@ let () =
           let elsewhere =
             {
               Commands.widget_event = Widgets.Host.event host;
+              widget_undo =
+                (fun ~question ~widget ~reply ->
+                  Lwt.bind (Agents.undo_widget agents ~question ~widget) (function
+                    | Ok () -> Lwt.return_unit
+                    | Error problem -> reply (Protocol.Problem { problem })));
               widget_pointer = Widgets.Host.pointer host;
               tool_call =
                 (fun ~call ~integration ~tool ~arguments ~reply ->
@@ -1150,25 +1155,7 @@ let () =
                             Lwt.map (function Device.Agrees -> Listener.Allowed | Declines -> Declined) (Consent.ask_worded log ~session For_teaide ~said (Plain call)));
                         resources =
                           { Mcp_server.uri = "teaide://api/reference"; name = "TeaIDE's API"; about = "Every tool, event and type, generated from the protocol's schema."; mime = "text/markdown"; text = Mcp_api.Reference.page }
-                          :: { uri = "teaide://widgets/llms.txt"; name = "Writing a TeaIDE app"; about = "The widget library, app.json and the examples: read it before writing a widget."; mime = "text/markdown"; text = Widgets.Llms.page }
-                          :: List.map
-                               (fun (name, text) -> { Mcp_server.uri = "teaide://widgets/lib/" ^ name ^ ".elm"; name = name ^ ".elm"; about = "The widget library's " ^ name ^ " module, whole."; mime = "text/x-elm"; text })
-                               [
-                                 ("Widget", Widgets.Library.widget);
-                                 ("Room", Widgets.Library.room);
-                                 ("Brought", Widgets.Library.brought);
-                                 ("Browse", Widgets.Library.browse);
-                                 ("Chat", Widgets.Library.chat);
-                                 ("Bar", Widgets.Library.bar);
-                                 ("Bars", Widgets.Library.bars);
-                                 ("People", Widgets.Library.people);
-                                 ("Presence", Widgets.Library.presence);
-                                 ("Queue", Widgets.Library.queue);
-                                 ("Spend", Widgets.Library.spend);
-                                 ("Plan", Widgets.Library.plan);
-                                 ("Bus", Widgets.Library.bus);
-                                 ("Auto", Widgets.Library.auto);
-                               ];
+                          :: Widgets.Llms.resources
                       };
                     secret =
                       (fun ~integration ~variable value ->

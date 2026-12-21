@@ -1031,6 +1031,8 @@ let protocol =
               named "workspaces" "chat_workspaces" [ field "project" String; field "choices" (List (Record "workspace_choice")); field "direct" (Option String) ];
               named "edited" "chat_edited" [ field "diff" (Id "diff") ];
               named "made" "chat_made" [ field "widget" (Id "widget"); field "title" (Option String) ];
+              named "widget_running" "chat_widget_running" [ field "question" (Id "question"); field "widget" (Id "widget"); field "title" String ];
+              named "widget_undone" "chat_widget_undone" [ field "text" String ];
               named "offered" "chat_offered" [ field "text" String ];
               named "moved" "chat_moved_line" [ field "into" String; field "kind" (Variant "project_kind"); field "by" (Variant "chat_mover") ];
               named "agent_said" "chat_agent_said" [ field "agent" String; field "answering" (Option (Variant "room_party")); field "text" String ];
@@ -1964,6 +1966,8 @@ let protocol =
         { kind = "question.touched"; fields = [ field "question" (Id "question"); field "read" (List String) ] };
         { kind = "question.message"; fields = [ field "question" (Id "question"); field "text" String ] };
         { kind = "question.acted"; fields = [ field "question" (Id "question"); field "action" (Variant "chat_action") ] };
+        { kind = "question.widget"; fields = [ field "question" (Id "question"); field "widget" (Id "widget"); field "source" String; field "previous" (Option String) ] };
+        { kind = "question.widget_undone"; fields = [ field "question" (Id "question"); field "widget" (Id "widget") ] };
         {
           kind = "question.answered";
           fields =
@@ -2306,6 +2310,7 @@ let protocol =
             ];
         };
         { kind = "widget.create_from_bus"; about = "Make a new widget that draws one of TeaIDE's feeds."; fields = [ field "name" (Option String); field "source" String ] };
+        { kind = "widget.undo"; about = "Undo the widget change of a native chat turn."; fields = [ field "question" (Id "question"); field "widget" (Id "widget") ] };
         {
           kind = "comment.on_file"; about = "Comment on a quoted line range of a file in a room.";
           fields =

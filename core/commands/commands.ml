@@ -76,6 +76,7 @@ type elsewhere = {
   person_active : unit -> unit Lwt.t;
   chat_open : widget:Protocol.widget_id -> subject:Protocol.chat_subject -> unit Lwt.t;
   evidence_export : scope:Protocol.evidence_scope -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  widget_undo : question:Protocol.question_id -> widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_drop : widget:Protocol.widget_id -> unit Lwt.t;
   widget_restore : widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   room_rule : by:Protocol.steerer -> conversation:Protocol.conversation_id -> Protocol.room_agents -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
@@ -358,6 +359,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       | Open () -> append (Capability_answered { ask; answer })
       | Closed Settled -> problem (Decision_settled { decision = ask })
       | Closed Missing -> problem (Decision_not_found { decision = ask }))
+  | Widget_undo { question; widget } -> elsewhere.widget_undo ~question ~widget ~reply
   | Widget_drop { widget } -> elsewhere.widget_drop ~widget
   | Widget_restore { widget } -> elsewhere.widget_restore ~widget ~reply
   | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply

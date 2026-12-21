@@ -1,0 +1,3 @@
+(test
+ (name pbt_native_widget)
+ (libraries pbt protocol session_tools derived qcheck-core))

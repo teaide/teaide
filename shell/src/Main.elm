@@ -1557,6 +1557,9 @@ update msg model =
                 Chats.OpenedWidget tile ->
                     startEvent (Start.Opened tile) model
 
+                Chats.UndidWidget question widget ->
+                    ( model, send (Chats.routed model.chats (WidgetUndo { question = question, widget = widget })) )
+
                 Chats.Unpinned tile ->
                     startEvent (Start.UnpinnedKey tile) model
 

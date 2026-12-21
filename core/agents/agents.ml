@@ -117,6 +117,7 @@ type t = {
   skills : Skills.Catalog.roots;
   studio : Studio.t;
   core : Servers.Core.t;  (** The core's root job, the parent of every goal's and question's. *)
+  widget_host : Widgets.Host.t option;
   sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;  (** What a widget shows once its sources answered. *)
   outlines : unit -> string list;  (** The Elm a model reads of the modules a widget calls besides the core's library. *)
   thoughts : Widgets.Thoughts.t;  (** Where each agent's model turn streams while it runs. *)
@@ -222,7 +223,7 @@ let reported t transitions =
            | Came_back agent -> Agent_responding { agent })))
     transitions
 
-let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~outlines ~thoughts ~person ~arranged ~machines =
+let create ?widget_host log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~outlines ~thoughts ~person ~arranged ~machines =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -248,7 +249,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -2073,6 +2074,18 @@ let suggest_workspace t ~goal ~text ~project ~(destination : Plan.navigation) =
   in
   append t (Workspace_suggested { goal; project; choices; direct })
 
+let add_project_command t ~asker ~waiting proposal : (Project_command.t, Maker.undeclared) result Lwt.t =
+  let+ answer = waiting (Consent.ask t.log ~session:t.session asker (Plain (Project_command.proposal_call proposal))) in
+  match (answer : Device.consent) with
+  | Declines -> Error Maker.Denied
+  | Agrees ->
+      Result.fold
+        ~ok:(fun command ->
+          ignore (Project_command.hosted t.hub ~project:t.project Unhosted);
+          Ok command)
+        ~error:(fun why -> Error (Maker.Unwritten why))
+        (Project_command.written ~project:t.project proposal)
+
 let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~opening ~by =
   let (Protocol.Goal_id goal_key) = goal in
   let halt = halted () in
@@ -2456,19 +2469,9 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
               (Chat_files.opened t.project []));
         declare =
           (fun proposal ->
-            let* answer =
-              waited_on_person t goal agent (Consent.ask t.log ~session:t.session (For_agent agent) (Plain (Project_command.proposal_call proposal)))
-            in
-            Lwt.return
-              (match answer with
-              | Declines -> Maker.Refused Denied
-              | Agrees ->
-                  Result.fold
-                    ~ok:(fun command ->
-                      ignore (Project_command.hosted t.hub ~project:t.project Unhosted);
-                      Maker.Declared command)
-                    ~error:(fun why -> Maker.Refused (Unwritten why))
-                    (Project_command.written ~project:t.project proposal)));
+            Lwt.map
+              (Result.fold ~ok:(fun command -> Maker.Declared command) ~error:(fun why -> Maker.Refused why))
+              (add_project_command t ~asker:(For_agent agent) ~waiting:(waited_on_person t goal agent) proposal));
       }
     in
     let announced running =
@@ -3721,6 +3724,31 @@ let unarrange t goal =
           append t (Goal_unarranged { goal });
           Lwt.return_ok ())
 
+let undo_widget t ~question ~widget =
+  let refused report = Lwt.return_error (Protocol.Tool_failed { integration = "widget"; tool = "undo"; report }) in
+  let (Protocol.Widget_id name) = widget in
+  let choice =
+    List.find_map
+      (fun (event : Protocol.event) ->
+        match event.body with
+        | Question_widget written when written.widget = widget -> Some (`Written (written.question, written.source, written.previous))
+        | Question_widget_undone undone when undone.widget = widget -> Some `Undone
+        | _ -> None)
+      (List.rev (Log.since t.log 0))
+  in
+  match (choice, Widgets.Layer.Name.parsed name) with
+  | Some (`Written (asked, source, previous)), Some name when asked = question ->
+      let* result = Widgets.Layer.changed (layer_of t Personal) name ~before:(Some source) ~after:previous in
+      (match result with
+      | Error (`Layer report) -> refused report
+      | Ok () ->
+          (match previous with
+          | None -> append t (Widget_dropped { widget; config = Some (Widgets.Config_folder.id (Widgets.Config_folder.opened t.person)) })
+          | Some _ -> ());
+          append t (Question_widget_undone { question; widget });
+          Lwt.return_ok ())
+  | _ -> refused "That widget has already been undone or changed."
+
 type thread = { conversation : Protocol.conversation_id; turn : string; native : Native_session.next }
 
 type answered = {
@@ -3910,7 +3938,25 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   Switches.Offer.restarted t.hub;
                                   Ok (Value.V_string "Saved the toolchain. Later commands in this project will use it.")
                               | Fallen_back { error; _ } ->
-                                  refused ("Saved the toolchain, but it could not be used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error))))))
+                                  refused ("Saved the toolchain, but it could not be used: " ^ Toolchain.said error)))))
+      in
+      let declare name proposal =
+        let refused report = Error (Device.refused ~name report) in
+        match Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project with
+        | Ok (General _) | Error _ -> Lwt.return (refused "Open a project before declaring one of its commands.")
+        | Ok (Repository _ | Folder _) ->
+            let+ result = add_project_command t ~asker:For_teaide ~waiting:Fun.id proposal in
+            (match result with
+            | Error Denied -> refused "The person did not add the command."
+            | Error (Unwritten report) -> refused report
+            | Ok command ->
+                let name = Integration.Hub.function_name (Project_command.tool command).name in
+                Ok (Value.V_string ("Declared Commands." ^ name ^ "Once. Its typed answer carries stdout, stderr, exitCode, durationMs and timedOut.")))
+      in
+      let widgets =
+        match (transport, Build.code_edits) with
+        | Native, In_session -> Option.map (fun host -> Native_widget.started host (layer_of t Personal) t.studio) t.widget_host
+        | Native, Through_work | Hosted, _ -> None
       in
       let reading (inner : Handler.Overlay.t Handler.t) =
         {
@@ -4018,13 +4064,27 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                           (Self.Summoning.acting Speaker entry Show None)
                     | Ok (_, Speaker) -> refused "a chat's turn opens only a file or a diff on screen"
                   in
-                  match Integration.Hub.bound t.hub ~name argument with
-                  | None -> inner.perform tool sources state
-                  | Some bound when transport = Native && String.equal bound.integration toolchain_integration ->
+                  let arguments = match snd (Value.plain argument) with V_json json -> json | value -> Wire.json value in
+                  let native_call =
+                    Option.bind widgets (fun widgets ->
+                        match Session_tools.Widget.called name arguments with
+                        | Some call -> Some (Result.map (Native_widget.called widgets ~name) call)
+                        | None -> Option.map (Result.map (declare name)) (Session_tools.Declaration.called name arguments))
+                  in
+                  match (native_call, Integration.Hub.bound t.hub ~name argument) with
+                  | Some (Error refusal), _ -> Lwt.return (Handler.Performed (Error refusal, state))
+                  | Some (Ok call), _ ->
+                      let* result =
+                        Lwt.pick [ call; Lwt.map (fun _ -> Error (Device.refused ~name "The turn ended.")) (Lwt.protected (Job.ended job)) ]
+                      in
+                      append t (Question_acted { question; action = Acted.called name result });
+                      Lwt.return (Handler.Performed (result, state))
+                  | None, None -> inner.perform tool sources state
+                  | None, Some bound when transport = Native && String.equal bound.integration toolchain_integration ->
                       let+ result = set_toolchain sources bound in
                       append t (Question_acted { question; action = Acted.called name result });
                       Handler.Performed (result, state)
-                  | Some { integration = "node"; tool = "start_work"; arguments; _ } -> (
+                  | None, Some { integration = "node"; tool = "start_work"; arguments; _ } -> (
                       match (thread, t.chats, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"start_work" arguments) with
                       | None, _, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
                       | Some _, Unwired, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
@@ -4046,7 +4106,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                  kind;
                                  asked = { text = !latest; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) };
                                }))
-                  | Some { integration = "node"; tool = "move_chat"; arguments; _ } -> (
+                  | None, Some { integration = "node"; tool = "move_chat"; arguments; _ } -> (
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.discovery ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
@@ -4062,7 +4122,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                  handed = { text; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) };
                                  taken = Some thread.turn;
                                }))
-                  | Some { integration = "node"; tool = "chat_worktree"; arguments; _ } -> (
+                  | None, Some { integration = "node"; tool = "chat_worktree"; arguments; _ } -> (
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"chat_worktree" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to put in a worktree"))
@@ -4079,7 +4139,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   call Node.startWork now to go on with it there; otherwise end this turn with one short sentence \
                                   saying where the chat is now."
                                { thread = thread.conversation; worktree }))
-                  | Some { integration = "node"; tool = "remove_worktree"; arguments; _ } -> (
+                  | None, Some { integration = "node"; tool = "remove_worktree"; arguments; _ } -> (
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"remove_worktree" arguments) with
                       | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so TeaIDE cannot tell whose worktree to remove"), state))
                       | Some _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Worktree _)) ->
@@ -4091,7 +4151,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                               append t (Question_acted { question; action = Acted.called "Node.removeWorktree" result });
                               Handler.Performed (result, state))
                             (unbranched t { thread = thread.conversation; path }))
-                  | Some { integration = "design"; arguments; tool; _ }
+                  | None, Some { integration = "design"; arguments; tool; _ }
                     when Option.is_some (Option.bind (Called.said Called.Said.given_of_json arguments) (fun (given : Called.Said.given) -> given.url)) ->
                       Lwt.return
                         (Handler.Performed
@@ -4105,11 +4165,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                          with browsertools__open, or call Node.startWork for design work on it."
                                         tool)),
                              state ))
-                  | Some ({ integration; tool; arguments; _ } as bound) when String.equal integration self_map -> (
+                  | None, Some ({ integration; tool; arguments; _ } as bound) when String.equal integration self_map -> (
                       match Integration.Offer.read Self.Directory.offers ~tool arguments with
                       | Ok (Open opening) -> presented opening
                       | Ok (Read _) | Error _ -> general bound)
-                  | Some bound -> general bound)
+                  | None, Some bound -> general bound)
               | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
                   let began = Unix.gettimeofday () in
                   Lwt.map
@@ -4270,9 +4330,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   browsertools__open opens a page in TeaIDE's shared browser: a page of this computer (localhost, \
                                   127.0.0.1), such as the project's dev server, at once, any other after capabilities__request; \
                                   browsertools__screenshot, read and console tell you what it shows. Something to make for the \
-                                  person, such as a widget or an app for their Home: call Node.startWork with their words at \
-                                  once; TeaIDE's maker builds it and reads the design skills itself, so read no skill for it. \
-                                  Sharing this chat is the person's Share button: point them to it"
+                                  person: use the tools for whichever kind of work this is. Sharing this chat is the person's \
+                                  Share button: point them to it"
                                ~changing:
                                  (match Build.code_edits with
                                  | Through_work -> working
@@ -4287,8 +4346,23 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                       a build or a check fails, find the cause and fix it, or propose the fix and run it \
                                       once the person agrees; never stop at reporting the failure. Your edits land in the \
                                       project when this turn ends, and the person sees them as one diff: end with a short \
-                                      plain summary of what you changed. Call Node.startWork only to make a widget or an \
-                                      app, or to clone a repository.");
+                                      plain summary of what you changed. "
+                                     ^ (match widgets with
+                                        | None -> "Use Node.startWork to make a widget or an app, or to clone a repository."
+                                        | Some _ ->
+                                            "For a widget, build it yourself in this turn. A widget is Elm on the Widget and Live \
+                                             libraries. Teagent runs it in its sandbox and it reaches out through integrations only. \
+                                             Read the project-widgets and carbon-design skills with agents__skill, and consult \
+                                             the MCP resources teaide://widgets/llms.txt and teaide://widgets/lib/Widget.elm \
+                                             when you need their API. Run widget__build with \
+                                             the whole module, and fix Compile_failed or Stopped. Inspect the rendered frame; \
+                                             exercise the controls with widget__act and verify that what they show does what \
+                                             the person asked. For a project command, read the project to find its tool and \
+                                             use integration__declare. Call its Commands tool from the widget after an event. \
+                                             Use widget__look at 390 and 1440 to check the layout. A stub or \
+                                             an unresponsive control is unfinished; fix it before you say the widget is ready. \
+                                             Use no Debug or JavaScript. A widget that runs stays in this chat; the person can \
+                                             undo it. Use Node.startWork for an app or to clone a repository."));
                            ])
                     in
                     progressed "Waiting for the model";
@@ -4395,10 +4469,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                               (Result.map (fun hosted ->
                                    let command, args = Integration.Mcp_host.relay hosted in
                                    ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
-                              (Integration.Mcp_host.opened
-                                 ((match Build.code_edits with Through_work -> Fun.id | In_session -> Session_tools.surface)
-                                    (Integration.Hub.surface t.hub
-                                       ~skipped:(settings.skipped @ List.map (fun (double : Integration.Hub.unconnected) -> double.name) (doubles t.hub))))
+                              (Integration.Mcp_host.opened ~image:(Native_widget.image t.studio)
+                                 ?documents:(Option.map (fun _ -> Mcp_server.documents Widgets.Llms.resources) widgets)
+                                 (let surface = Integration.Hub.surface t.hub
+                                    ~skipped:(settings.skipped @ List.map (fun (double : Integration.Hub.unconnected) -> double.name) (doubles t.hub)) in
+                                  let surface = match Build.code_edits with Through_work -> surface | In_session -> Session_tools.surface surface in
+                                  match widgets with None -> surface | Some _ -> Session_tools.Declaration.surface (Session_tools.Widget.surface surface))
                                  (fun entry arguments -> !current entry arguments)));
                       } ))
                   thread
@@ -4427,7 +4503,16 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         in
         let+ result =
           Lwt.finalize
-            (fun () -> Lwt.pick [ worked; Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) ])
+            (fun () ->
+              let* result = Lwt.pick [ worked; Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) ] in
+              let+ kept =
+                Option.fold ~none:(Lwt.return []) ~some:(fun widgets ->
+                    Native_widget.finished widgets (Result.fold ~ok:(fun _ -> Native_widget.Keep) ~error:(fun _ -> Roll_back) result))
+                  widgets
+              in
+              List.iter (fun (kept : Native_widget.kept) ->
+                  append t (Question_widget { question; widget = kept.widget; source = kept.source; previous = kept.previous })) kept;
+              result)
             (fun () ->
               Option.iter (fun update -> update None) control;
               Hashtbl.remove t.question_jobs question;

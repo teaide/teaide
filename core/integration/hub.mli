@@ -108,6 +108,7 @@ val reserved : string list
 
 (** The Elm module an integration is called through: its name in CamelCase, with [Tools] after a reserved name. *)
 val module_name : string -> string
+val function_name : string -> string
 
 val start : project:string -> path:string list -> t
 val near : string -> string list

@@ -328,6 +328,8 @@ type Turn msg
     | Read { path : String, looking : Ui.Editor.Looking, open : msg }
     | Changed { files : Int, added : Int, removed : Int, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
+    | WidgetRunning { widget : String, title : String, body : Maybe (Html msg), undo : Maybe msg, pin : Pin msg }
+    | WidgetUndone String
     | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
     | Capability { capability : Protocol.TurnCapability, agent : String, why : String, command : Maybe String, place : String, answer : Protocol.CapabilityReply -> msg }
     | Pointed { from : Voice, card : Html msg }
@@ -1168,6 +1170,36 @@ thread shown =
                             OffHome pin ->
                                 button "hs-secondary ch-pin" { label = "Pin to home", onPress = pin }
                         ]
+
+                WidgetRunning made ->
+                    Html.div [ class "ch-widget-result", placed, attribute "data-native-widget" made.widget ]
+                        (Html.div [ class "ch-widget-status" ]
+                            (Html.span [ attribute "role" "status" ] [ Html.text (made.title ++ " is running.") ]
+                                :: Maybe.withDefault [] (Maybe.map (\undo -> [ button "hs-ghost" { label = "Undo", onPress = undo } ]) made.undo)
+                            )
+                            :: Maybe.withDefault []
+                                (Maybe.map
+                                    (\body ->
+                                        [ Html.section [ class "ch-widget-live", attribute "aria-label" (made.title ++ ", a live widget") ]
+                                            [ Html.header [ class "ch-widget-header" ]
+                                                [ Html.span [] [ Html.strong [] [ Html.text made.title ], Html.text " · live widget" ]
+                                                , case made.pin of
+                                                    OnHome unpin ->
+                                                        button "hs-ghost" { label = "On Home", onPress = unpin }
+
+                                                    OffHome pin ->
+                                                        button "hs-ghost" { label = "Add to Home", onPress = pin }
+                                                ]
+                                            , body
+                                            ]
+                                        ]
+                                    )
+                                    made.body
+                                )
+                        )
+
+                WidgetUndone text ->
+                    Html.div [ class "ch-widget-status", placed, attribute "role" "status" ] [ Html.text text ]
 
                 Trust trust ->
                     let

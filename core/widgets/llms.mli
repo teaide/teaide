@@ -4,3 +4,5 @@
     and replays. The core serves it at [/llms.txt]; [docs/llms.txt] is the same page. *)
 
 val page : string
+
+val resources : Mcp_server.resource list

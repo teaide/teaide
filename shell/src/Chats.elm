@@ -227,6 +227,7 @@ type Event
     | OpenWorkspace String
     | Answered String String
     | OpenedWidget String
+    | UndidWidget Protocol.QuestionId Protocol.WidgetId
     | Pinned String
     | Unpinned String
     | StopQuestion Protocol.QuestionId
@@ -3094,6 +3095,31 @@ view event drawn =
                                   (Maybe.map (\_ -> Ui.Chat.OnHome (event (Unpinned tile))) (List.head (List.filter ((==) tile) drawn.home)))
                           }
                     ]
+
+                ChatWidgetRunning made ->
+                    let
+                        name =
+                            Protocol.widgetIdToString made.widget
+
+                        tile =
+                            "tab:doc:widget:" ++ name
+                    in
+                    [ Ui.Chat.WidgetRunning
+                        { widget = name
+                        , title = made.title
+                        , body = drawn.inChats.draw name
+                        , undo = starting (event (UndidWidget made.question made.widget))
+                        , pin =
+                            if List.member tile drawn.home then
+                                Ui.Chat.OnHome (event (Unpinned tile))
+
+                            else
+                                Ui.Chat.OffHome (event (Pinned tile))
+                        }
+                    ]
+
+                ChatWidgetUndone undone ->
+                    [ Ui.Chat.WidgetUndone undone.text ]
 
         stood project state =
             case state of

@@ -171,6 +171,32 @@ let () =
   let print (spoken, ops) = Printf.sprintf "%d threads, %d log events" (List.length spoken) (List.length ops) in
   Pbt.run
     [
+      Test.make ~name:"chats: only the turn's verified widget gets a running line and Undo" ~count
+        Gen.(pair (list (oneof_list [ `Drawn; `Failed ])) (oneof_list [ `Draft; `Kept; `Undone ]))
+        (fun (noise, ending) ->
+          let open Protocol in
+          let question = Question_id "qwidget" and widget = Widget_id "Counter" and conversation = thread 0 in
+          let asked = Question_asked { question; text = "why?"; items = []; conversation = Some conversation; turn = Some (Chat.Ulid.to_string (ulid 2)) } in
+          let noise =
+            List.map
+              (function `Drawn -> Widget_live { widget; shape = Card_shape; parts = [] } | `Failed -> Widget_failed { widget; failure = Budget_exhausted })
+              noise
+          in
+          let kept = Question_widget { question; widget; source = "module Counter exposing (main)"; previous = None } in
+          let ended = match ending with `Draft -> [] | `Kept -> [ kept ] | `Undone -> [ kept; Question_widget_undone { question; widget } ] in
+          let events =
+            List.mapi (fun at body -> { seq = at + 1; ts = 2_000. +. float_of_int at; session = Session_id "s"; body })
+              (asked :: noise @ ended)
+          in
+          Option.fold ~none:false ~some:(fun (view : chat_thread) ->
+              List.filter_map
+                (function
+                  | Chat_widget_running shown when shown.question = question && shown.widget = widget -> Some `Kept
+                  | Chat_widget_undone _ -> Some `Undone
+                  | _ -> None)
+                view.entries
+              = (match ending with `Draft -> [] | (`Kept | `Undone) as ending -> [ ending ]))
+            (Chats.shown (Chats.of_events events [ thread_of 0 [ Says ] ]) (Thread_session { conversation })));
       Test.make ~name:"chats: pending and dispatching messages stay in submission order until delivery settles" ~count
         Gen.(list_size (int_range 0 12) (oneof_list [ "One"; "Two"; "Three" ]))
         (fun texts ->
