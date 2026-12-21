@@ -50,6 +50,9 @@ type widget = { widget : Protocol.widget_id; title : string; provenance : proven
 (** How a question is put: from the call itself, or in words already written for it. *)
 type wording = From_call | Worded of string
 
+(** What a tool does, from its MCP name: ["pull_request_read"] is ["pull request read"]. *)
+val action : string -> string
+
 (** A tool's call in plain words: who asks, the app's title, the tool's MCP name and what MCP says of it. *)
 val tool_said : who:string -> app:string -> tool:string -> about:string -> string
 

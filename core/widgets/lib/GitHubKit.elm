@@ -302,6 +302,7 @@ type alias Filters =
     , method : String
     , verdict : String
     , base : String
+    , head : String
     }
 
 
@@ -326,6 +327,7 @@ type Filter
     | Method String
     | Verdict String
     | Base String
+    | Head String
 
 
 {-| A one-line text the person types before acting.
@@ -578,6 +580,7 @@ initial scope place =
         , method = "Squash and merge"
         , verdict = "Comment"
         , base = ""
+        , head = ""
         }
     , issueTitle = ""
     , pullTitle = ""
@@ -1325,6 +1328,9 @@ filtered filter f =
         Base v ->
             { f | base = v }
 
+        Head v ->
+            { f | head = v }
+
 
 perform : Calls -> Repository -> State -> Action -> Task String Decode.Value
 perform calls repo model action =
@@ -1533,7 +1539,7 @@ sources calls repo model =
                 _ ->
                     Nothing
     in
-    [ calls.gitWatch "git_status" (Encode.object []) (Got Status), watch "get_me" [] Me ]
+    (watch "get_me" [] Me :: Maybe.withDefault [] (Maybe.map (\_ -> [ calls.gitWatch "git_status" (Encode.object []) (Got Status) ]) model.remote))
         ++ (case model.place of
                 Home ->
                     [ watch "get_file_contents" [ ( "path", Encode.string "README.md" ), ( "ref", Encode.string ref ) ] Readme
@@ -2665,7 +2671,7 @@ pullPage model n =
             else
                 let
                     actions =
-                        (if pull.state == "open" then
+                        (if pull.state == "open" && model.remote /= Nothing then
                             [ Widget.button "Check out locally" (Act (Checkout n pull.head)) ]
 
                          else
@@ -3017,16 +3023,22 @@ newPullPage model repo =
 
         branches =
             List.map Tuple.first (Feed.withDefault [] model.data.branches)
+
+        head =
+            List.filter (\named -> named /= "") [ model.filters.head, model.branch ]
+                ++ List.filter (\named -> named /= base) branches
+                |> List.head
+                |> Maybe.withDefault base
     in
     { title = "Open a pull request"
-    , subtitle = "From your current branch " ++ model.branch
+    , subtitle = "Pick the branch with your changes and where it goes"
     , actions = []
     , body =
         Widget.column
             [ Widget.breadcrumb [ ( "Pull requests", Go PullList ), ( "New", Go PullNew ) ]
-            , Widget.line [ Widget.dropdown "Base" (if List.member base branches then branches else base :: branches) base (\v -> Filtered (Base v)), Widget.code ("← " ++ model.branch) ]
-            , if model.branch == "" || model.branch == base then
-                Widget.notification Widget.Warning "Nothing to compare" "Switch to the branch with your changes first."
+            , Widget.line [ Widget.dropdown "Base" (if List.member base branches then branches else base :: branches) base (\v -> Filtered (Base v)), Widget.dropdown "From" (if List.member head branches then branches else head :: branches) head (\v -> Filtered (Head v)) ]
+            , if head == base then
+                Widget.notification Widget.Warning "Nothing to compare" "Pick another branch: both sides are the same."
 
               else
                 Widget.column
@@ -3036,7 +3048,7 @@ newPullPage model repo =
                         Widget.muted "Type a title first."
 
                       else
-                        composer "Description (Ctrl+Enter creates the pull request)" (\body -> Act (CreatePull model.pullTitle body model.branch base model.drafting)) model.outcome
+                        composer "Description (Ctrl+Enter creates the pull request)" (\body -> Act (CreatePull model.pullTitle body head base model.drafting)) model.outcome
                     ]
             ]
     }

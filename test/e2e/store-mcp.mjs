@@ -137,7 +137,7 @@ const journey = async (width) => {
   );
   await shoot("mcp-page");
 
-  await page.locator('#store-page [data-store="install"]').click();
+  for (let press = 0; press < 3; press += 1) await page.locator('#store-page [data-store="install"]').click();
   const asked = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call[0] === "app_install" && event.payload.call[1].app === "playwright"));
   const wanted = [
     "Runs @playwright/mcp 0.0.86 from npm on this machine, as you: TeaIDE does not sandbox it yet",

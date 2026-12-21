@@ -1,4 +1,4 @@
-module Store exposing (Model, Msg, Order(..), Showing(..), answered, appView, empty, integrations, journaled, linked, opened, refreshed, said, skeleton, update, view, window)
+module Store exposing (Landing(..), Model, Msg, Order(..), Showing(..), answered, appView, empty, integrations, journaled, linked, opened, refreshed, said, skeleton, update, view, window)
 
 {-| The IDE Store (docs/store.md): the apps the stores in the person's settings list, an app's page, and the apps installed. It reads and asks through the core-hosted `store` integration; an install is only proposed here and lands on the person's consent card.
 -}
@@ -240,11 +240,20 @@ type Msg
     | Asking String
 
 
-{-| What the Store asks of the shell around it: to open an installed app's module, or to ask an agent in a new chat.
+{-| What the Store asks of the shell around it: to open an installed app's module, to put a new app on Home and open it when it has something to connect, to take a removed one off Home, or to ask an agent in a new chat.
 -}
 type Order
     = OpenApp String
+    | Arrived { opens : String, landing : Landing }
+    | Left String
     | AskAgent String
+
+
+{-| Where the person is taken when an app is installed: to the app, which has a service to connect, or nowhere.
+-}
+type Landing
+    = OnItsScreen
+    | InTheStore
 
 
 empty : Model
@@ -343,6 +352,16 @@ opened showing model =
     ( next, refreshed next )
 
 
+ownedApp : String -> Model -> Maybe Installed
+ownedApp name model =
+    case model.owned of
+        Loaded apps ->
+            List.head (List.filter (\app -> app.name == name) apps)
+
+        _ ->
+            Nothing
+
+
 update : Msg -> Model -> ( Model, List Command, Maybe Order )
 update msg model =
     let
@@ -363,15 +382,6 @@ update msg model =
 
                 _ ->
                     ( model, [] )
-
-        ownedApp : String -> Maybe Installed
-        ownedApp name =
-            case model.owned of
-                Loaded apps ->
-                    List.head (List.filter (\app -> app.name == name) apps)
-
-                _ ->
-                    Nothing
 
         variables : Joining -> List String
         variables joining =
@@ -464,7 +474,7 @@ update msg model =
             ( { model | drafts = Dict.insert key value model.drafts }, [], Nothing )
 
         Join name ->
-            case Maybe.andThen .connecting (ownedApp name) of
+            case Maybe.andThen .connecting (ownedApp name model) of
                 Just connecting ->
                     let
                         sent variable =
@@ -900,12 +910,19 @@ answered key outcome model =
                             asked { model | owned = Loaded owned }
 
                         fresh =
-                            Maybe.andThen (\name -> List.head (List.filter (\app -> app.name == name && app.connecting /= Nothing) owned)) model.installing
+                            Maybe.andThen (\name -> List.head (List.filter (\app -> app.name == name) owned)) model.installing
                     in
-                    ( Maybe.withDefault next (Maybe.map (\_ -> { next | installing = Nothing }) fresh), commands, Maybe.map (\app -> OpenApp app.opens) fresh )
+                    ( Maybe.withDefault next (Maybe.map (\_ -> { next | installing = Nothing }) fresh), commands, Maybe.map (\app -> Arrived { opens = app.opens, landing = Maybe.withDefault InTheStore (Maybe.map (\_ -> OnItsScreen) app.connecting) }) fresh )
 
                 Err problem ->
                     ( { model | notice = Just (Failed (Decode.errorToString problem)) }, [], Nothing )
+
+        ( [ "remove", name ], Ok _ ) ->
+            let
+                ( next, commands ) =
+                    answeredPlainly
+            in
+            ( next, commands, Maybe.map (\app -> Left app.opens) (ownedApp name model) )
 
         ( [ "first", name ], _ ) ->
             ( { model

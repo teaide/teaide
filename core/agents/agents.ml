@@ -810,20 +810,38 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
 
 let answering hub ~apis ~standing ~asked (question : Device.question) =
   let marker = " out with " in
-  let bound text =
+  let sending text =
     let called at =
       match String.sub text at (String.length marker) = marker with
       | false -> None
       | true -> (
           match Yojson.Safe.from_string (String.sub text (at + String.length marker) (String.length text - at - String.length marker)) with
           | exception Yojson.Json_error _ -> None
-          | json -> Result.to_option (Value.tool_of_json json))
+          | json -> Option.map (fun tool -> (String.sub text 0 at, tool)) (Result.to_option (Value.tool_of_json json)))
     in
     Option.bind
       (List.find_map called (List.init (max 0 (String.length text - String.length marker + 1)) Fun.id))
       (function
-        | Value.Call { name; argument } -> Integration.Hub.bound hub ~name argument
-        | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None)
+        | sent, Value.Call { name; argument } -> Option.map (fun bound -> (sent, bound)) (Integration.Hub.bound hub ~name argument)
+        | _, (Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _) -> None)
+  in
+  let bound text = Option.map snd (sending text) in
+  let asked question =
+    let plainly text =
+      Option.fold ~none:text
+        ~some:(fun (sent, (bound : Integration.Hub.bound)) ->
+          let app =
+            Result.fold ~ok:(fun (reach : Integration.Hub.reach) -> reach.title) ~error:(fun _ -> bound.integration)
+              (Integration.Hub.tool hub ~integration:bound.integration ~tool:bound.tool)
+          and given =
+            List.map
+              (fun (name, value) -> name ^ " " ^ Yojson.Safe.to_string value)
+              (Option.value ~default:[] (Derived.Object.fields bound.arguments))
+          in
+          sent ^ " to " ^ app ^ ": " ^ Consent.action bound.tool ^ match given with [] -> "" | _ :: _ -> ", with " ^ String.concat ", " given)
+        (sending text)
+    in
+    asked (match question with Device.Plain text -> Device.Plain (plainly text) | Steered { question; by } -> Steered { question = plainly question; by })
   in
   match question with
   | Steered { question = text; by } -> (

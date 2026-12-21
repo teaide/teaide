@@ -248,20 +248,21 @@ let ask ?question log ~session asker requested = asked ?question log ~session as
 
 let ask_worded log ~session asker ~said question = asked log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:(Worded said) question
 
+let action tool =
+  let rec after_last text =
+    match Str.bounded_split (Str.regexp_string "___") text 2 with [ _; rest ] -> after_last rest | _ -> text
+  in
+  String.lowercase_ascii (String.map (function '_' | '-' -> ' ' | c -> c) (after_last tool))
+
 let tool_said ~who ~app ~tool ~about =
-  let action =
-    let rec after_last text =
-      match Str.bounded_split (Str.regexp_string "___") text 2 with [ _; rest ] -> after_last rest | _ -> text
-    in
-    String.lowercase_ascii (String.map (function '_' | '-' -> ' ' | c -> c) (after_last tool))
-  and sentence =
+  let sentence =
     match String.split_on_char '\n' (String.trim about) with
     | first :: _ ->
         let first = String.trim first in
         Option.fold ~none:first ~some:(fun stop -> String.sub first 0 (stop + 1)) (String.index_opt first '.')
     | [] -> ""
   in
-  (if String.equal who app then app ^ " wants to " ^ action else who ^ " wants to " ^ action ^ " in " ^ app)
+  (if String.equal who app then app ^ " wants to " ^ action tool else who ^ " wants to " ^ action tool ^ " in " ^ app)
   ^ match sentence with "" -> "" | said -> ". " ^ (if String.length said > 160 then String.sub said 0 157 ^ "…" else said)
 
 let widget_ask ?question log ~session (widget : widget) ~wording requested =

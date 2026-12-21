@@ -178,7 +178,10 @@ let () =
           in
           let step = Lwt_main.run (layered.perform (tool call) (Value.Driver "api.Chat.searchMessages" :: carried) ()) in
           match (!asked, step) with
-          | [ Device.Steered { by; _ } ], Performed (Error _, ()) when List.mem "api.Chat.searchMessages" by -> true
+          | [ Device.Steered { question; by } ], Performed (Error _, ()) when List.mem "api.Chat.searchMessages" by ->
+              let told = match call with Served (_, given) -> [ " to Agents: "; Yojson.Safe.to_string (`String given) ] | Outside _ -> [ "api.Chat.searchMessages" ] in
+              let says part = List.exists (fun at -> String.starts_with ~prefix:part (String.sub question at (String.length question - at))) (List.init (String.length question) Fun.id) in
+              List.for_all says told || Test.fail_reportf "the question does not say what goes where: %s" question
           | [ Device.Steered _ ], _ -> Test.fail_report "the question does not name the call that steered it"
           | [ Device.Plain question ], _ -> Test.fail_reportf "a steered call was asked as a plain one: %s" question
           | [], _ -> Test.fail_report "a steered call went ahead without asking"

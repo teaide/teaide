@@ -2,6 +2,10 @@
 
 ## 0.1.2 · 2026-12-20
 
+- A project with a long log no longer stops the app for seconds each time an agent is asked: the log is read once.
+- Pressing an app's question for the agent opens its chat at once. Pressing Install again while its card waits adds no second card.
+- An agent's question about a call it wants to send says the app, the action and what goes with it, instead of the raw call.
+- The GitHub app opens and closes pull requests, and New pull request lets you pick the branch.
 - **Invite anyone, from any network.** Signed in to the cloud, your invite is an app.teaide.dev link that opens
   anywhere. The guest needs no account and signs in to nothing. The invite's secret stays in the link's fragment,
   which no server sees, and everything between the guest and your Mac is sealed end to end through TeaIDE's cloud,
@@ -40,7 +44,8 @@
 - **Sounds, pictures and videos from the network.** A widget can play or show what is at a URL. TeaIDE asks you about
   the site first, and "Always" covers its later reads too, also when the widget starts. It plays on the computer
   TeaIDE runs on, not yet on a phone or for a guest.
-- **Any app or widget on Home.** Edit home offers everything you have, your own first; before, only the first four.
+- **Any app or widget on Home.** Edit home offers everything you have, your own first; before, only the
+  first four. An app you install from the Store goes on Home by itself, and leaves it when you remove it.
 - **Store apps open on the real services.** GitHub connects to its full tool set, which its screens need. GitLab,
   Kubernetes, Sentry and Stripe read their first screen the way those servers answer today.
 - **More reliable shared chats.** Projects opened before Cloud sign-in can create internet invites. Separate

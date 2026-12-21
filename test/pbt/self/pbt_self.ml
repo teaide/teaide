@@ -556,4 +556,15 @@ let () =
           | Ok (Named { ops = [ Switch_layout { layout = "Diff" }; Place_view { view = "widget:SentryIssues"; dock = Right_dock; layout = Some "Diff" } ]; _ }) -> true
           | Ok _ -> Test.fail_reportf "other ops"
           | Error (`Slice refusal) -> Test.fail_reportf "%s" (Self.Slice.explained refusal));
+      Test.make ~name:"a log that installs a widget anew thousands of times maps as one that installed it once" ~count:1 Gen.unit (fun () ->
+          let installed at =
+            [
+              Protocol.Widget_installed { widget = Widget_id "SentryIssues"; title = "Sentry issues"; source = "git"; path = Some "SentryIssues.elm"; config = None };
+              Widget_live { widget = Widget_id ("Widget" ^ string_of_int (at mod 40)); shape = Card_shape; parts = [] };
+            ]
+          in
+          let entries times =
+            Self.Catalogue.entries (Self.Catalogue.of_live (logged (List.concat_map installed (List.init times Fun.id))) Self.Catalogue.unseen)
+          in
+          entries 40 = entries 30_000);
     ]

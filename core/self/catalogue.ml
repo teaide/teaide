@@ -258,20 +258,27 @@ let of_live events (seen : seen) =
          @ List.filter_map (fun (view : view) -> match String.starts_with ~prefix:"widget:" view.id with true -> None | false -> Some view.id) seen.views))
   in
   let widgets =
-    let packed name = List.exists (function Protocol.Pack_installed { widget = Widget_id packed; _ } -> packed = name | _ -> false) bodies in
+    let packed = Hashtbl.create 16 and titled = Hashtbl.create 64 and live = Hashtbl.create 64 in
+    let titles name = Option.value ~default:[] (Hashtbl.find_opt titled name) in
+    List.iter
+      (function
+        | Protocol.Pack_installed { widget = Widget_id name; _ } -> Hashtbl.replace packed name ()
+        | Widget_live { widget = Widget_id name; _ } -> Hashtbl.replace live name ()
+        | Widget_installed { widget = Widget_id name; title; _ } when not (List.mem title (titles name)) -> Hashtbl.replace titled name (titles name @ [ title ])
+        | _ -> ())
+      bodies;
     List.filter_map
       (fun name ->
         let derived, about = told name in
-        let installed = List.filter_map (function Protocol.Widget_installed { widget = Widget_id named; title; _ } when named = name -> Some title | _ -> None) bodies in
         Option.map
           (fun (draft : draft) -> { draft with messages = accepted name })
           (drafted Widget name
              ~title:(Option.value ~default:(String.capitalize_ascii (Names.of_module name)) (Option.bind (drawn name) (fun (shown : Drawn.t) -> shown.title)))
-             ~own:[] ~derived:((Sessions.Words.lowered name :: derived) @ installed)
+             ~own:[] ~derived:((Sessions.Words.lowered name :: derived) @ titles name)
              ~about:(joined [ "widget " ^ name; about ])
              ~state:(arranged ("widget:" ^ name))
              (Panel { view = "widget:" ^ name; dock = Right_dock })))
-      (List.sort_uniq compare (List.filter_map (function Protocol.Widget_live { widget = Widget_id name; _ } when not (packed name) -> Some name | _ -> None) bodies))
+      (List.filter (fun name -> not (Hashtbl.mem packed name)) (List.sort compare (List.of_seq (Hashtbl.to_seq_keys live))))
   in
   let layouts =
     List.filter_map
