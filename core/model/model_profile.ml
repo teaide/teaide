@@ -104,7 +104,7 @@ let write path content =
     Ok ()
   with Sys_error reason | Unix.Unix_error (_, _, reason) -> Error reason
 
-let configure ~project choice key =
+let configured ~project choice key =
   let missing selected = Option.to_result ~none:"Complete the model settings before saving." selected in
   let parsed =
     match choice with
@@ -155,23 +155,52 @@ let session_key = function
   | Goal_session { goal = Goal_id goal } -> "goal:" ^ goal
   | Thread_session { conversation = Conversation_id thread } -> "thread:" ^ thread
 
-let chosen ~project : Derived.Foreign.t Derived.Keyed.t =
+(** Which models are kept: the ones chats answer with, or those of them that came along as a project's default. *)
+type kept = Chats [@name "chats"] | Following [@name "following"] [@@deriving to_json] [@@compact_variants]
+
+let kept_file ~project kept = local_file ~project (Derived.Word.said kept_to_json kept ^ ".json")
+
+let chosen ~project kept : Derived.Foreign.t Derived.Keyed.t =
   Option.value ~default:(Derived.Keyed.Keyed [])
     (Option.bind
-       (today (local_file ~project "chats.json") ~convert:(Older.each (Variant "configured_model")) `Rewritten)
+       (today (kept_file ~project kept) ~convert:(Older.each (Variant "configured_model")) `Rewritten)
        (fun json -> Result.to_option (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)))
 
 let choice ~project session =
-  let (Keyed rows) = chosen ~project in
+  let (Keyed rows) = chosen ~project Chats in
   Option.bind (List.assoc_opt (session_key session) rows) (fun choice -> Result.to_option (Derived.Foreign.read configured_model_of_json choice))
 
-let record ~project session selected =
-  let (Keyed rows) = chosen ~project in
-  let others = List.remove_assoc (session_key session) rows in
-  let rows = Option.fold ~none:others ~some:(fun selected -> (session_key session, Derived.Foreign.Foreign (configured_model_to_json selected)) :: others) selected in
-  write
-    (local_file ~project "chats.json")
-    (Yojson.Basic.pretty_to_string (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed rows)) ^ "\n")
+type standing = Picked of configured_model | Followed of configured_model
+
+let standing ~project session =
+  let (Keyed following) = chosen ~project Following in
+  Option.map (fun model -> if List.mem_assoc (session_key session) following then Followed model else Picked model) (choice ~project session)
+
+let keep ~project kept rows = write (kept_file ~project kept) (Yojson.Basic.pretty_to_string (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed rows)) ^ "\n")
+
+let record ~project session standing =
+  let key = session_key session in
+  let set kept model =
+    let (Derived.Keyed.Keyed rows) = chosen ~project kept in
+    match (model, List.mem_assoc key rows) with
+    | None, false -> Ok ()
+    | _, _ ->
+        let others = List.remove_assoc key rows in
+        keep ~project kept (Option.fold ~none:others ~some:(fun model -> (key, Derived.Foreign.Foreign (configured_model_to_json model)) :: others) model)
+  in
+  let model, followed =
+    match standing with None -> (None, None) | Some (Picked model) -> (Some model, None) | Some (Followed model) -> (Some model, Some model)
+  in
+  Result.bind (set Chats model) (fun () -> set Following followed)
+
+let configure ~project choice key =
+  Result.bind (configured ~project choice key) (fun settings ->
+      let (Derived.Keyed.Keyed following) = chosen ~project Following and (Derived.Keyed.Keyed chats) = chosen ~project Chats in
+      match (following, settings.default_choice) with
+      | [], _ | _ :: _, None -> Ok settings
+      | _ :: _, Some default ->
+          let moved = List.map (fun (key, model) -> (key, if List.mem_assoc key following then Derived.Foreign.Foreign (configured_model_to_json default) else model)) in
+          Result.map (fun () -> settings) (Result.bind (keep ~project Chats (moved chats)) (fun () -> keep ~project Following (moved following))))
 
 let choose ~project session selection =
   match selection with
@@ -182,8 +211,9 @@ let choose ~project session selection =
             ~some:(fun configured ->
               record ~project session
                 (Some
-                   (match (configured, profile) with
-                   | Codex_model { effort; _ }, Codex_model { model; _ } -> Codex_model { model; effort }
-                   | (Replay_model _, Replay_model _) | (Command_model _, Command_model _) -> configured
-                   | _ -> profile)))
+                   (Picked
+                      (match (configured, profile) with
+                      | Codex_model { effort; _ }, Codex_model { model; _ } -> Codex_model { model; effort }
+                      | (Replay_model _, Replay_model _) | (Command_model _, Command_model _) -> configured
+                      | _ -> profile))))
             (List.find_opt (fun configured -> Model_file.equal_source (Model_file.source configured) (Model_file.source profile)) (settings ~project).profiles))

@@ -29,6 +29,32 @@ let monotone =
       let holds role = Result.is_ok (Team.Permit.grant (Team.Member.seated (profile "ada") role) right) in
       (not (holds low)) || holds high)
 
+let settled =
+  let body =
+    Gen.map2
+      (fun at widget ->
+        let widget = Protocol.Widget_id widget in
+        match at with
+        | 0 -> Protocol.Widget_installed { widget; title = "A"; source = ""; path = Some "a"; config = None }
+        | 1 -> Widget_live { widget; shape = Card_shape; parts = [] }
+        | 2 -> Widget_failed { widget; failure = Name_taken }
+        | _ -> Chat_vanished { widget })
+      (Gen.int_range 0 3) (Gen.oneof_list [ "A"; "B"; "C" ])
+  in
+  Test.make ~name:"a settled log keeps each widget's first and last standing, everything else, and their order" ~count:(Pbt.count 400) Gen.(list_size (int_range 0 60) body)
+    (fun bodies ->
+      let events = List.mapi (fun at body -> { Protocol.seq = at + 1; ts = 0.; session = Protocol.Session_id "s"; body }) bodies in
+      let kept = Log.settled events in
+      let ends events body = List.filter (fun (event : Protocol.event) -> event.body = body) events in
+      let edges found = (List.nth_opt found 0, List.nth_opt (List.rev found) 0) in
+      List.for_all (fun body -> edges (ends events body) = edges (ends kept body)) bodies
+      && List.for_all
+           (fun (event : Protocol.event) ->
+             match event.body with Widget_installed _ | Widget_live _ -> List.length (ends kept event.body) <= 2 | _ -> List.mem event kept)
+           events
+      && List.filter (fun event -> List.mem event kept) events = kept
+      && Log.settled kept = kept)
+
 let seats =
   Test.make ~name:"a seat bounds the roles it holds, and a role's seat is the cheapest that holds it" ~count:(Pbt.count 200) (Gen.pair (Gen.oneof_list Team.Seat.all) role)
     (fun (seat, role) ->
@@ -437,4 +463,4 @@ let sight =
       shown Owner = events
       && shown (Guest whose) = List.filteri (fun at _ -> match fst (List.nth tagged at) with `Owners -> false | `Anyones -> true) events)
 
-let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight ]
+let () = Pbt.run [ matrix_total; monotone; settled; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight ]

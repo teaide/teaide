@@ -167,7 +167,10 @@ module Core = struct
           socket;
           server =
             Lwt.catch
-              (fun () -> Attach.served t.root ~socket)
+              (fun () ->
+                let serving = Attach.served t.root ~socket in
+                Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
+                serving)
               (function
                 | Lwt.Canceled -> Lwt.return_unit
                 | error -> Lwt.return (prerr_endline ("teaide: nothing can attach to the core at " ^ socket ^ ": " ^ Printexc.to_string error)));

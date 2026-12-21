@@ -2587,15 +2587,22 @@ update msg model =
 
         FromSocket (Received (Replied (Protocol.ModelConfigured configured))) ->
             ( { model | models = Ui.ModelSettings.saved configured model.models, chats = Chats.modelReady model.chats }
-            , case Ui.ModelSettings.closed model.models of
-                Just Ui.ModelSettings.FromHome ->
-                    focus "ms-home-top"
+            , Cmd.batch
+                [ case Ui.ModelSettings.closed model.models of
+                    Just Ui.ModelSettings.FromHome ->
+                        focus "ms-home-top"
 
-                Just Ui.ModelSettings.FromCommands ->
-                    browser (Encode.object [ ( "action", Encode.string "return-to-command-origin" ) ])
+                    Just Ui.ModelSettings.FromCommands ->
+                        browser (Encode.object [ ( "action", Encode.string "return-to-command-origin" ) ])
 
-                _ ->
-                    focus "ms-chat"
+                    _ ->
+                        focus "ms-chat"
+                , Maybe.withDefault Cmd.none
+                    (Maybe.map
+                        (\chat -> send (Chats.routed model.chats (Protocol.ModelSettings { session = Just chat.session })))
+                        (Chats.selectedChat model.chats)
+                    )
+                ]
             )
 
         FromSocket (Received (Replied (Protocol.ModelSettingsRefused refused))) ->

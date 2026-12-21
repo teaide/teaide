@@ -3,6 +3,10 @@
 ## 0.1.2 · 2026-12-20
 
 - An agent on your own Claude Code or Codex reads the widget guide through TeaIDE, shows a first running version early, and the chat says what runs while you wait. Claude Code's updates show in the chat as they come.
+- A command whose output is cut short, such as a build piped into `head`, ends as it does in a terminal instead of hanging the chat.
+- A chat stopped by a model's usage limit goes on by itself once you pick another model for it.
+- A chat that moved into a project follows that project's model when you change it.
+- Chats open at once in a project with a long log: a page is sent each widget's state once, not every repeat.
 - A project with a long log no longer stops the app for seconds each time an agent is asked: the log is read once.
 - Pressing an app's question for the agent opens its chat at once. Pressing Install again while its card waits adds no second card.
 - An agent's question about a call it wants to send says the app, the action and what goes with it, instead of the raw call.

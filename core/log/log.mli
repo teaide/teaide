@@ -22,4 +22,9 @@ val append : t -> session:Protocol.session_id -> Protocol.body -> Protocol.event
 val last : t -> int
 val since : t -> int -> Protocol.event list
 val after : t -> int -> Protocol.event list Lwt.t
+
+(** These events without the repeats of a widget's standing: of its installs, and of its first screens, only the first
+    and the last stay. A page that folds them ends as it would on them all. *)
+val settled : Protocol.event list -> Protocol.event list
+
 val awaited : t -> from:int -> (Protocol.body -> 'a option) -> 'a Lwt.t

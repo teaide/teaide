@@ -4,7 +4,7 @@
 // (3) In the same chat an edit to 3 files ends with Changed 3 files, which opens the diff, with one answer, no Not
 // answered and no spinner after it. (4) A failing program opens to real lines and says No changes kept. (5) Share,
 // signed out and signed in against the local fake cloud, with a guest that has no LAN route: guest-cloud.mjs. (6) A
-// model at its usage limit says so, with Choose another model. (7) At 390, steps 1, 3 and 5 again.
+// model at its usage limit says so, with Choose another model, and the one chosen answers the same message. (7) At 390, steps 1, 3 and 5 again.
 // Steps 2 and 3 are marked pending on branch chat-move: a failure there is reported as PEND and fails the suite only
 // with PERSON_PATH_STRICT=1, until that branch lands. The usage limit comes from a fake Claude Code on the chat's
 // command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
@@ -183,7 +183,13 @@ printf '%s\\n' '${JSON.stringify({ type: "result", subtype: "success", is_error:
 cat > /dev/null
 `);
 chmodSync(fakeClaude, 0o755);
-writeFileSync(join(limited, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: fakeClaude }));
+const readmeSays = "The README has one word: limited.";
+const spare = join(scratch, "spare.json");
+writeFileSync(spare, JSON.stringify({ goals: [], questions: [{ question: "What does the README say?", turns: [{ reply: [readmeSays] }, { reply: [readmeSays] }] }] }));
+writeFileSync(
+  join(limited, ".teaide", "model.json"),
+  JSON.stringify({ provider: "command", command: fakeClaude, profiles: [["command_model", { command: fakeClaude, args: [] }], ["replay_model", { script: spare }]] }),
+);
 
 const owned = clone("owned", { "lib/tables.ml": "let store = ref []\n", "lib/sql.ml": "let unique_keys schema = schema\n", "lib/main.ml": "let () = ()\n", "README.md": "# owned\n" });
 const ownReadme = { "README.md": "# owned\n\nReads a schema and prints its tables.\n" };
@@ -329,6 +335,10 @@ try {
     check("6", "it says Claude Code's usage limit is reached", true);
     check("6", "with Choose another model", (await own.getByRole("button", { name: "Choose another model" }).count()) > 0);
     check("6", "and never the subtype success", !(await own.locator(".ch-thread").innerText()).includes("success"));
+    await own.getByRole("button", { name: "Choose another model" }).first().click();
+    await own.locator(".ms-option", { hasText: "Replay" }).first().click();
+    await own.locator(".ch-thread").getByText(readmeSays, { exact: false }).first().waitFor({ timeout: 40000 });
+    check("6", "the other model answers the same message, with nothing to send again", (await own.locator(".ch-thread").getByText("What does the README say?", { exact: true }).count()) === 1);
     await own.close();
   });
 

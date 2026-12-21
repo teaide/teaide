@@ -102,7 +102,7 @@ let () =
           Printf.eprintf "teaide: log line %d is corrupt: seq %d is out of order\n" line seq;
           exit 1
       | Ok log ->
-          Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+          Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
           Option.iter (fun owner -> Lwt.async (fun () -> Lwt.map (fun () -> exit 0) (Node.Lifetime.ended owner))) (Node.Lifetime.given ());
           Result.iter_error
             (fun (`Local_state report) -> prerr_endline ("teaide: .teaide/.gitignore is not written: " ^ report))
@@ -1129,7 +1129,18 @@ let () =
                             | exception Sys_error _ -> None))
                       (Converse.folders converse))
                   ~clips:{ capture = Widgets.Host.captured host; play = Clips.Shelf.served ~config:(Layers.Stack.config ()); remote = Clips.Remote.opened }
-                  ~models:(Model.settings_command ~project:root_dir)
+                  ~models:(fun command ->
+                    let changed = Model.settings_command ~project:root_dir command in
+                    (match changed with
+                    | Some (Protocol.Chat_model_changed { session = Thread_session { conversation } as session; _ }) when Rooms.found rooms conversation = None ->
+                        let person = (Team.Door.owner door).profile in
+                        Option.iter
+                          (fun held ->
+                            Lwt.async (fun () ->
+                                released ~by:{ Protocol.person = Team.Handle.to_string person.handle; name = person.name } ~reply:(fun _ -> Lwt.return_unit) session held))
+                          (Converse.stalled converse conversation)
+                    | Some _ | None -> ());
+                    changed)
                   {
                     handle = Commands.handle kernel elsewhere;
                     watch = Widgets.Host.watch host;

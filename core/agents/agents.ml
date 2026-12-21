@@ -4532,7 +4532,10 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 in
                 let told description work =
                   let call = work () in
-                  let telling = Lwt.bind (Duration.sleep (Duration.of_seconds 1.)) (fun () -> during description (fun () -> Lwt.protected call)) in
+                  let telling =
+                    Lwt.bind (Duration.sleep (Duration.of_seconds 1.)) (fun () ->
+                        match !under_way with [] -> Lwt.map ignore (during description (fun () -> Lwt.protected call)) | _ :: _ -> Lwt.return_unit)
+                  in
                   Lwt.finalize (fun () -> call) (fun () ->
                       Lwt.cancel telling;
                       Lwt.return_unit)

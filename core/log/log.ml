@@ -178,6 +178,28 @@ let last t = Dynarray.length t.events
 let since t seq =
   List.init (max 0 (last t - seq)) (fun at -> Dynarray.get t.events (seq + at))
 
+(** What a widget's event restates each time the widget starts. *)
+type standing = Installed of Protocol.widget_id | Live of Protocol.widget_id
+
+let settled events =
+  let standing (event : Protocol.event) =
+    match event.body with
+    | Widget_installed { widget; _ } -> Some (Installed widget)
+    | Widget_live { widget; _ } -> Some (Live widget)
+    | _ -> None
+  in
+  let ends = Hashtbl.create 64 in
+  List.iter
+    (fun (event : Protocol.event) ->
+      Option.iter
+        (fun standing -> Hashtbl.replace ends standing (Option.fold ~none:event.seq ~some:fst (Hashtbl.find_opt ends standing), event.seq))
+        (standing event))
+    events;
+  List.filter
+    (fun (event : Protocol.event) ->
+      match Option.bind (standing event) (Hashtbl.find_opt ends) with Some (first, last) -> event.seq = first || event.seq = last | None -> true)
+    events
+
 let rec after t seq =
   if last t > seq then Lwt.return (since t seq)
   else Lwt.bind (Lwt_condition.wait t.grown) (fun () -> after t seq)

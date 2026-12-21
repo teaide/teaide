@@ -753,6 +753,19 @@ let resumed t ~author conversation (held : Projects.Places.held) said =
     ~ok:(fun found -> posted t ~author ~context:(attached [] held.message.attachments) ~words:(Said_before said) (Following found) held.message.text)
     (found t conversation)
 
+let stalled t conversation =
+  match (chat_state t (Thread_session { conversation }), Option.map (fun (c : Chat.Conversation.t) -> List.rev c.turns) (Result.to_option (found t conversation))) with
+  | ( Some (Chat_done | Chat_failed | Chat_idle),
+      Some ({ turn = Unanswered { reply_to; fault = Ask_unreachable { fault = Usage_limit _ | Signed_out _ } }; _ } :: before) ) ->
+      List.find_map
+        (fun (turn : Chat.Conversation.turn) ->
+          match turn.turn with
+          | Said { text; context } when turn.id = reply_to ->
+              Some { Projects.Places.message = { text; attachments = Assist.Context.attachments context }; said = Some (Chat.Ulid.to_string reply_to) }
+          | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> None)
+        before
+  | _, _ -> None
+
 let worked t ~by ({ thread; kind; asked } : Agents.working) =
   let fresh () = Lwt.map (Result.map ignore) (started t ~by ~attachments:asked.attachments thread asked.text) in
   let followed goal =

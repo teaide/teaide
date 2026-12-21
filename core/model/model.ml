@@ -229,14 +229,18 @@ let chat_agent ~project session =
     (agent_of ~project)
 
 let carry ~from ~into session =
+  let anchored : Protocol.configured_model -> Protocol.configured_model = function
+    | Replay_model { script } when Filename.is_relative script -> Replay_model { script = Filename.concat from script }
+    | (Replay_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ | Brand_model _ | Openai_model _ | Command_model _) as model -> model
+  in
   Option.fold ~none:(Ok ())
-    ~some:(fun (carried : Protocol.configured_model) ->
+    ~some:(fun (standing : Model_profile.standing) ->
       Model_profile.record ~project:into session
-        (Some
-           (match carried with
-           | Replay_model { script } when Filename.is_relative script -> Replay_model { script = Filename.concat from script }
-           | Replay_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ | Brand_model _ | Openai_model _ | Command_model _ -> carried)))
-    (Option.fold ~none:(Model_profile.settings ~project:from).default_choice ~some:Option.some (Model_profile.choice ~project:from session))
+        (Some (match standing with Picked model -> Picked (anchored model) | Followed model -> Followed (anchored model))))
+    (Option.fold
+       ~none:(Option.map (fun model -> Model_profile.Followed model) (Model_profile.settings ~project:from).default_choice)
+       ~some:Option.some
+       (Model_profile.standing ~project:from session))
 
 let key_state ~project =
   match Model_profile.anthropic_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required

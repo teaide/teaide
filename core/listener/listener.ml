@@ -1058,7 +1058,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                     (reader, Option.fold ~none:shown ~some:(fun event -> event :: shown) seen))
                   (reader, []) events
               in
-              Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) (List.rev shown)) (fun () -> feed reader (seq + List.length events)))
+              Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) (Log.settled (List.rev shown))) (fun () -> feed reader (seq + List.length events)))
         in
         let reader seq =
           match (principal, chat) with

@@ -68,6 +68,33 @@ let () =
           let before = chosen from in
           set_up && before <> "refused" && Model.carry ~from ~into session = Ok () && chosen into = before
           && (match Trust.standing ~project:into with Untrusted _ -> true | Trusted -> false));
+      Test.make ~name:"a chat moved on its project's default follows the new project's when it changes, and one with its own model keeps it"
+        ~count:(Pbt.count 40)
+        Gen.(quad (int_range 0 1) (int_range 0 1) (option (int_range 0 1)) (int_range 1 3))
+        (fun (default, later, own, moves) ->
+          let models = [| Claude_model { model = "claude-opus-5-5" }; Codex_model { model = "gpt-6.2-astra"; effort = "high" } |] in
+          let session = Thread_session { conversation = Conversation_id "c1" } in
+          let folder () = Filename.temp_dir "teaide-pbt-follow-" "" in
+          let configured project choice = ignore (Model.settings_command ~project (Model_configure { choice; key = None })) in
+          let kept project =
+            match Model.settings_command ~project (Model_settings { session = Some session }) with Some (Model_settings_read { choice; _ }) -> choice | _ -> None
+          in
+          let from = folder () in
+          Array.iter (configured from) models;
+          configured from models.(default);
+          Option.iter (fun pick -> ignore (Model.settings_command ~project:from (Chat_model { session; choice = Some models.(pick) }))) own;
+          let last =
+            List.fold_left
+              (fun from _ ->
+                let into = folder () in
+                Result.get_ok (Model.carry ~from ~into session);
+                into)
+              from (List.init moves Fun.id)
+          in
+          let expected = Option.fold ~none:models.(default) ~some:(Array.get models) own in
+          let arrived = kept last = Some expected in
+          configured last models.(later);
+          arrived && kept last = Some (Option.fold ~none:models.(later) ~some:(Array.get models) own));
       Test.make ~name:"saving the model settings keeps a trusted project trusted, so the next turn asks nothing" ~count:(Pbt.count 20)
         Gen.(oneof_list [ Claude_model { model = "claude-sonnet-5-5" }; Codex_model { model = "gpt-6.2-astra"; effort = "medium" } ])
         (fun choice ->

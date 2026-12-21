@@ -810,7 +810,7 @@ let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.S
                   (fun () -> Client.close client))))
 
 let start ~project ~path =
-  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
   Lwt_preemptive.set_bounds (0, 32);
   let file = List.fold_left Filename.concat project [ ".teaide"; "integrations.json" ] in
   if not (Sys.file_exists file) then
