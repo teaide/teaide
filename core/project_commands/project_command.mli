@@ -13,6 +13,21 @@ val declared : project:string -> (t list, string) result
 
 val name : t -> string
 
+(** A command an agent proposes to declare, read from its answer: evidence that it parses as the project's own
+    declarations do (D112, amended 2026-12-21). *)
+type proposal
+
+(** The schema of the answer [proposed] reads. *)
+val declaration_jsonschema : Yojson.Basic.t
+
+val proposed : Yojson.Safe.t -> (proposal, string) result
+val proposed_command : proposal -> t
+
+(** Adds the proposal to [.teaide/commands.json] once the person allowed it, keeping every command there, and answers
+    the command as the file reads back; a name already declared is refused, and nothing is written when the result would
+    not read. *)
+val written : project:string -> proposal -> (t, string) result
+
 (** The tool the [Commands] module calls it through, such as [sqlgg_generate] for [sqlgg.generate]. *)
 val tool : t -> Integration.Client.tool
 
