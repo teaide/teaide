@@ -220,20 +220,81 @@ type t = {
   listening : string Lwt.u;
 }
 
+let said (error : error) =
+  match error with
+  | `Config (Config.Unset_variables variables) -> "set " ^ String.concat ", " variables ^ " first, in the environment or the Keychain."
+  | `Config (Config.Unknown_transport transport) -> Printf.sprintf "TeaIDE does not know the transport %s." transport
+  | `Config (Config.Unknown_auth auth) -> Printf.sprintf "TeaIDE does not know the sign-in kind %s." auth
+  | `Config Config.No_transport -> "its entry says no way to run it."
+  | `Config Config.No_list -> "the integrations file has no list of integrations."
+  | `Config (Config.Unknown_integration name) | `Hub (Unknown_integration name) -> Printf.sprintf "there is no integration %s." name
+  | `Config (Config.Unknown_use side) -> Printf.sprintf "TeaIDE does not know the side %s." side
+  | `Client (Client.Missing_program program) -> Printf.sprintf "the program %s is neither on the PATH nor next to TeaIDE." program
+  | `Client Client.Closed -> "its server stopped."
+  | `Client Client.Silent -> "its server did not answer in time."
+  | `Client (Client.Unauthorized _) -> "its server asks you to sign in again: open Integrations and press Connect."
+  | `Client Client.Forbidden -> "its server refused access."
+  | `Client (Client.Status status) -> Printf.sprintf "its server answered HTTP %d." status
+  | `Client Client.Malformed -> "its server answered something TeaIDE cannot read."
+  | `Client (Client.Server { code; message }) -> Printf.sprintf "its server said: %s (error %d)." message code
+  | `Client Client.No_endpoint -> "its server never said where to send calls."
+  | `Client (Client.Tool_failed { text; _ }) -> Option.fold ~none:"the tool failed." ~some:(Printf.sprintf "the tool said: %s") (Derived.Words.spoken (Some text))
+  | `Client (Client.Exited { code; said }) ->
+      Option.fold
+        ~none:(Printf.sprintf "its server's program ended with code %d." code)
+        ~some:(Printf.sprintf "its server's program ended with code %d: %s" code)
+        (Derived.Words.spoken (Some said))
+  | `Http (Http.Unreachable reason) -> Printf.sprintf "the network request failed: %s" reason
+  | `Oauth (Oauth.No_server issuer) -> Printf.sprintf "%s names no sign-in server." issuer
+  | `Oauth (Oauth.No_pkce issuer) -> Printf.sprintf "%s offers no secure sign-in (PKCE with S256)." issuer
+  | `Oauth (Oauth.No_client issuer) -> Printf.sprintf "%s registers no apps on the fly, and none is set up for it." issuer
+  | `Oauth (Oauth.Refused { endpoint; status; code }) ->
+      Printf.sprintf "%s refused the sign-in (HTTP %d%s)." endpoint status (Option.fold ~none:"" ~some:(fun code -> ", " ^ code) code)
+  | `Oauth (Oauth.Malformed url) -> Printf.sprintf "%s answered something TeaIDE cannot read." url
+  | `Oauth (Oauth.Denied code) -> Printf.sprintf "the sign-in was denied (%s)." code
+  | `Oauth (Oauth.Wrong_issuer issuer) -> Printf.sprintf "the sign-in came back from %s, not from the server asked." issuer
+  | `Keychain (Keychain.Unavailable reason) -> Printf.sprintf "the Keychain tool did not start: %s" reason
+  | `Keychain (Keychain.Missing place) -> Printf.sprintf "there is no login Keychain at %s." place
+  | `Keychain Keychain.Turned_off -> "the Keychain is turned off on this machine (TEAIDE_KEYCHAIN=off)."
+  | `Keychain (Keychain.Refused code) -> Printf.sprintf "the Keychain refused it (security exited with %d)." code
+  | `Keychain (Keychain.Unsafe_account account) -> Printf.sprintf "the account name %s cannot be given to the Keychain." account
+  | `Vault (Vault.Unreadable { path; report }) -> Printf.sprintf "%s could not be read: %s" path report
+  | `Vault (Vault.Unwritable { path; report }) -> Printf.sprintf "%s could not be written: %s" path report
+  | `Openapi (Openapi.Unreadable path) -> Printf.sprintf "the API description %s could not be read." path
+  | `Openapi (Openapi.Not_fetched { url; status }) -> Printf.sprintf "%s answered HTTP %d." url status
+  | `Openapi (Openapi.Unsupported version) -> Printf.sprintf "the API description is neither OpenAPI 3 nor Swagger 2.0 (it says %s)." version
+  | `Openapi (Openapi.Rejected reason) -> Printf.sprintf "teagent refused the API description: %s" reason
+  | `Yaml (Yaml.Unclosed line) -> Printf.sprintf "the YAML on line %d never closes." line
+  | `Yaml (Yaml.Unexpected line) -> Printf.sprintf "the YAML on line %d does not fit where it stands." line
+  | `Yaml (Yaml.Unknown_alias alias) -> Printf.sprintf "the YAML alias %s names no anchor before it." alias
+  | `Hub (Unavailable integration) -> Printf.sprintf "%s is not connected." integration
+  | `Hub (Needs_login { integration; _ }) -> Printf.sprintf "%s needs you to sign in: open Integrations and press Connect." integration
+  | `Hub (Needs_secrets { integration; variables }) -> Printf.sprintf "%s needs %s: set them in Integrations." integration (String.concat ", " variables)
+  | `Hub (Not_waiting integration) -> Printf.sprintf "%s is not waiting for a sign-in." integration
+  | `Hub (Unknown_call call) -> Printf.sprintf "there is no call %s." call
+  | `Hub (Bad_argument reason) -> Printf.sprintf "the call got an argument of another shape: %s" reason
+  | `Hub (Not_built reason) -> Printf.sprintf "teagent refused the generated module: %s" reason
+  | `Hub Not_listening -> "TeaIDE does not know where it listens, so the sign-in cannot come back."
+  | `Hub (Not_opened code) -> Printf.sprintf "the browser did not open (open exited with %d)." code
+  | `Hub (Unwritable reason) -> Printf.sprintf "the integrations file could not be read or written: %s" reason
+  | `Hub (Crashed reason) -> Printf.sprintf "TeaIDE failed: %s" reason
+  | `Hub (Not_needed { integration; variable }) -> Printf.sprintf "%s does not need %s." integration variable
+
 let problem ~integration ~tool (error : error) : Protocol.problem =
+  let told text = Option.value (Derived.Words.spoken (Some text)) ~default:(said error) in
   match error with
   | `Hub (Unknown_integration integration) -> Integration_unknown { integration }
   | `Hub (Unavailable integration) -> Integration_unavailable { integration }
   | `Hub (Needs_login { integration; url }) -> Integration_needs_login { integration; url }
   | `Hub (Needs_secrets { integration; variables }) -> Integration_needs_secrets { integration; variables }
-  | `Client (Client.Tool_failed { error = `Null; text }) -> Tool_failed { integration; tool; report = text }
-  | `Client (Client.Tool_failed { error; text }) -> (
-      match (Derived.read Failure.conflict_of_json error, Derived.read Failure.problem_of_json error) with
+  | `Client (Client.Tool_failed { error = `Null; text }) -> Tool_failed { integration; tool; report = told text }
+  | `Client (Client.Tool_failed { error = detail; text }) -> (
+      match (Derived.read Failure.conflict_of_json detail, Derived.read Failure.problem_of_json detail) with
       | Ok { code = Version_conflict; id = { path; version } }, _ -> Version_conflict { path; version }
       | Error _, Ok { problem } ->
-          Result.value ~default:(Protocol.Tool_failed { integration; tool; report = text }) (Protocol.problem_parsed (Derived.Foreign.given problem))
-      | Error _, Error _ -> Tool_failed { integration; tool; report = Yojson.Safe.to_string error })
-  | other -> Tool_failed { integration; tool; report = Yojson.Basic.to_string (error_to_json other) }
+          Result.value ~default:(Protocol.Tool_failed { integration; tool; report = told text }) (Protocol.problem_parsed (Derived.Foreign.given problem))
+      | Error _, Error _ -> Tool_failed { integration; tool; report = told text })
+  | other -> Tool_failed { integration; tool; report = said other }
 
 let near executable =
   let rec build dir =
@@ -887,7 +948,7 @@ let callback t query =
               page (entry.config.title ^ " is connected to TeaIDE. You can close this tab.")
           | Error error ->
               relinked t entry (Failed error);
-              page (entry.config.title ^ " was not connected: " ^ Yojson.Basic.to_string (error_to_json error)))
+              page (entry.config.title ^ " was not connected: " ^ said error))
         (Lwt_result.bind (Oauth.finish answer) (fun grant ->
              Vault.store (vault entry) ("oauth:" ^ server) (Yojson.Safe.to_string (Oauth.json_of_grant grant))))
 
@@ -903,7 +964,7 @@ let absent t ~module_name:imported =
       | Ready _ -> None
       | Starting | Restarting _ | Needs_secrets _ | Needs_auth _ | Authorizing _ -> Some (Connecting title)
       | Off -> Some (Switched_off title)
-      | Failed error -> Some (Unlinked { title; report = Yojson.Basic.to_string (error_to_json error) }))
+      | Failed error -> Some (Unlinked { title; report = said error }))
 
 let generation t = !(t.generation)
 

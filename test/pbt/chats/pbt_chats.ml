@@ -483,6 +483,97 @@ let () =
           match Chats.shown (Chats.of_events (asked :: acted) [ said ]) (Thread_session { conversation = thread 0 }) with
           | Some { entries = Chat_said _ :: rest; _ } -> acted_entries rest = actions
           | Some _ | None -> false);
+      Test.make ~name:"chats: a moved thread's ended work tells words the thread holds as the turn that said them, so its answers reply to a turn"
+        ~count
+        Gen.(pair (list_size (int_range 0 4) (oneof_list [ Says; Answers; Fails ])) (list_size (int_range 0 4) (oneof_list [ "why?"; "open sqlgg project" ])))
+        (fun (spoken, goals) ->
+          let said = thread_of 0 spoken in
+          let log =
+            List.concat
+              (List.mapi
+                 (fun g words ->
+                   let at seq body : Protocol.event = { seq = (g * 3) + seq; ts = 2000. +. float_of_int ((g * 3) + seq); session = Session_id "s"; body } in
+                   [
+                     at 0 (Protocol.Goal_created { goal = goal g; text = words });
+                     at 1 (Goal_contexted { goal = goal g; items = [ { source = Of_conversation { conversation = thread 0 }; fit = Whole; bytes = 1 } ] });
+                     at 2 (Goal_ended { goal = goal g; ending = No_work { reason = "done" } });
+                   ])
+                 goals)
+          in
+          let holds text = List.exists (fun (turn : Chat.Conversation.turn) -> match turn.turn with Said { text = held; _ } -> held = text | _ -> false) said.turns in
+          let told = Chats.told (Chats.of_events log [ said ]) (thread 0) in
+          List.length told = List.length goals
+          && List.for_all2
+               (fun words (told : Chats.told) ->
+                 match told with
+                 | Told_said id -> List.exists (fun (turn : Chat.Conversation.turn) -> match turn.turn with Said { text; _ } -> turn.id = id && text = words | _ -> false) said.turns
+                 | Told_words text -> text = words && not (holds words)
+                 | Told_acted _ | Told_answer _ -> false)
+               goals told);
+      Test.make ~name:"chats: a moved thread written the old way, answers replying to the conversation and not a turn, shows every word and answer once, in order"
+        ~count
+        Gen.(list_size (int_range 0 10) (oneof_weighted [ (1, return `Said); (2, return `Answer); (2, return `Old_answer) ]))
+        (fun lines ->
+          let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
+          let event ?(author = author) at change : Chat.Event.t =
+            { id = ulid (at + 1); conversation = ulid 0; stamp = Chat.Stamp.next Chat.Stamp.zero ~now:(1_000_000 + (at * 10)); author; change }
+          in
+          let assistant = Chat.Author.assistant ~model:"TeaIDE" in
+          let _, turns, written =
+            List.fold_left
+              (fun (asked, turns, written) (at, line) ->
+                let text = Printf.sprintf "line %d" at in
+                match line with
+                | `Said -> (ulid (at + 1), turns @ [ event at (Turn { turn = Said { text; context = [] }; quoted = None }) ], written @ [ `Said text ])
+                | `Answer -> (asked, turns @ [ event ~author:assistant at (Turn { turn = Answered { reply_to = asked; text; sources = []; tokens = 0 }; quoted = None }) ], written @ [ `Answered text ])
+                | `Old_answer ->
+                    (asked, turns @ [ event ~author:assistant at (Turn { turn = Answered { reply_to = ulid 0; text; sources = []; tokens = 0 }; quoted = None }) ], written @ [ `Answered text ]))
+              (ulid 1, [], [])
+              (List.mapi (fun at line -> (at + 1, line)) (`Said :: lines))
+          in
+          let moved = event (List.length lines + 2) (Turn { turn = Moved { into = "sqlgg"; kind = General_project; by = Moved_by_model }; quoted = None }) in
+          let journal = Chat.Conversation.of_events (event 0 (Titled "Open sqlgg")) (turns @ [ moved ]) in
+          Option.fold ~none:false
+            ~some:(fun (shown : Protocol.chat_thread) ->
+              (List.filter_map (function Protocol.Chat_said { text; _ } -> Some (`Said text) | Chat_answered { text } -> Some (`Answered text) | _ -> None) shown.entries = written
+              && List.exists (function Protocol.Chat_moved_line _ -> true | _ -> false) shown.entries)
+              || Test.fail_reportf "shown %s" (String.concat " | " (List.map (fun entry -> Yojson.Basic.to_string (Protocol.chat_entry_to_json entry)) shown.entries)))
+            (Chats.shown (Chats.of_events [] [ journal ]) (Thread_session { conversation = thread 0 })));
+      Test.make ~name:"chats: a journal a 0.1.1 move wrote, its answers replying to the conversation, still shows every line, in order" ~count:1 Gen.unit (fun () ->
+          let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "pbt-moved-%d" (Unix.getpid ())) in
+          let folder = Filename.concat (Filename.concat home ".teaide") "chat" in
+          List.iter (fun dir -> if not (Sys.file_exists dir) then Sys.mkdir dir 0o700) [ home; Filename.concat home ".teaide"; folder ];
+          Out_channel.with_open_bin (Filename.concat folder "journal.jsonl") (fun channel -> output_string channel (In_channel.with_open_bin "moved-0.1.1.jsonl" In_channel.input_all));
+          let rec removed path =
+            if Sys.is_directory path then begin
+              Array.iter (fun name -> removed (Filename.concat path name)) (Sys.readdir path);
+              Sys.rmdir path
+            end
+            else Sys.remove path
+          in
+          Fun.protect ~finally:(fun () -> removed home) @@ fun () ->
+          match Chat.Store.open_ ~home with
+          | Error _ -> Test.fail_reportf "the journal does not open"
+          | Ok store -> (
+              let conversations = Chat.Ledger.conversations (Chat.Store.ledger store) in
+              let shown =
+                Option.bind (List.nth_opt conversations 0) (fun (c : Chat.Conversation.t) ->
+                    Chats.shown (Chats.of_events [] conversations) (Thread_session { conversation = Protocol.Conversation_id (Chat.Ulid.to_string c.id) }))
+              in
+              let lines =
+                Option.fold ~none:[]
+                  ~some:(fun (shown : Protocol.chat_thread) ->
+                    List.filter_map
+                      (function
+                        | Protocol.Chat_said { text; _ } | Chat_answered { text } -> Some text
+                        | Chat_acted { action = Action_opened { folder } } -> Some ("opened " ^ folder)
+                        | Chat_moved_line { into; _ } -> Some ("moved to " ^ into)
+                        | _ -> None)
+                      shown.entries)
+                  shown
+              in
+              lines = [ "open sqlgg project"; "On it."; "Looking for sqlgg."; "opened /w/Work/sqlgg"; "sqlgg is open."; "moved to sqlgg" ]
+              || Test.fail_reportf "shown: %s" (String.concat " | " lines)));
       Test.make ~name:"chats: a thread's later words go to its work while it runs, else to one model turn, whatever they say; the same work goes on unless the person stopped it"
         ~count
         Gen.(

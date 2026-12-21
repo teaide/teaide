@@ -665,7 +665,15 @@ let shown t session =
               (List.find_map Fun.id
                  [ List.find_opt (fun (_, _, replied) -> moment <= Option.value ~default:moment replied) before; List.nth_opt before 0; List.nth_opt turns 0 ])
           in
-          let owner = function Opens id | Answers id -> Some id | During moment -> under_way moment in
+          let owner at = function
+            | Opens id -> Some id
+            | Answers id ->
+                Option.fold
+                  ~none:(List.fold_left (fun last (turn, stamp, _) -> if stamp <= at then Some turn else last) (Option.map (fun (turn, _, _) -> turn) (List.nth_opt turns 0)) turns)
+                  ~some:(fun _ -> Some id)
+                  (List.find_opt (fun (turn, _, _) -> turn = id) turns)
+            | During moment -> under_way moment
+          in
           let goal_placed (g : goal) =
             let began turn = List.fold_left (fun began (item : item) -> Float.min began item.at) g.touched (List.filter (fun (item : item) -> item.turn = turn) g.items) in
             List.map (fun ((item : item), entry) -> (item.at, During (began item.turn), entry)) (goal_entries g)
@@ -680,7 +688,7 @@ let shown t session =
           let ordered =
             List.concat_map
               (fun (id, _, _) ->
-                let mine = List.filter (fun (_, place, _) -> owner place = Some id) placed in
+                let mine = List.filter (fun (at, place, _) -> owner at place = Some id) placed in
                 List.filter_map (function _, Opens _, entry -> Some entry | _, (Answers _ | During _), _ -> None) mine
                 @ timed
                     (List.filter_map
@@ -694,7 +702,7 @@ let shown t session =
                             | _, During _, (Protocol.Chat_acted _ | Chat_moved_line _) -> None | at, During _, entry -> Some (at, entry) | _, (Opens _ | Answers _), _ -> None)
                           mine)))
               turns
-            @ gathered (timed (List.filter_map (fun (at, place, entry) -> match owner place with Some _ -> None | None -> Some (at, entry)) placed))
+            @ gathered (timed (List.filter_map (fun (at, place, entry) -> match owner at place with Some _ -> None | None -> Some (at, entry)) placed))
           in
           ({
              session;
@@ -733,10 +741,10 @@ let shown t session =
             : Protocol.chat_thread))
         (List.find_opt (fun (g : goal) -> g.id = id) (own t))
 
-type told = Told_words of string | Told_acted of Protocol.chat_action | Told_answer of string
+type told = Told_words of string | Told_said of Chat.Ulid.t | Told_acted of Protocol.chat_action | Told_answer of string
 
 let told t thread =
-  let spoken = Option.fold ~none:[] ~some:said (List.find_opt (fun c -> conversation c = thread) t.threads) in
+  let turns = Option.fold ~none:[] ~some:(fun (c : Chat.Conversation.t) -> List.rev c.turns) (List.find_opt (fun c -> conversation c = thread) t.threads) in
   List.concat_map
     (fun (g : goal) ->
       match (g.owner = Some thread, g.course) with
@@ -744,8 +752,16 @@ let told t thread =
           List.filter_map
             (fun (item : item) ->
               match item.said with
-              | Words { text; _ } when List.mem text spoken -> None
-              | Words { text; _ } -> Some (Told_words text)
+              | Words { text; _ } ->
+                  Some
+                    (Option.fold ~none:(Told_words text)
+                       ~some:(fun said -> Told_said said)
+                       (List.find_map
+                          (fun (turn : Chat.Conversation.turn) ->
+                            match turn.turn with
+                            | Said { text = spoken; _ } when spoken = text -> Some turn.id
+                            | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> None)
+                          turns))
               | Acted action -> Some (Told_acted action)
               | Workspaces { direct = Some folder; _ } -> Some (Told_acted (Action_opened { folder }))
               | Message { text; _ } | Summary text | Asked { question = text; _ } -> Some (Told_answer text)

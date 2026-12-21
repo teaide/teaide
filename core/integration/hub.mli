@@ -198,3 +198,4 @@ val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Sa
 val call_as : t -> integration:string -> secret:string * string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t
 val problem : integration:string -> tool:string -> error -> Protocol.problem
 val error_to_json : error -> Yojson.Basic.t
+val said : error -> string

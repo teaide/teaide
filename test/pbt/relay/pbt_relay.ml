@@ -149,4 +149,45 @@ let answered =
       in
       List.rev_map (function Protocol.Source_changed { source; _ } -> source | _ -> "") !replies = expected)
 
-let () = Pbt.run [ routed; answered ]
+let rewatched =
+  Test.make ~name:"a command and a watch for a project whose core refuses the first links, as one taken over does while it restarts, reach it once it answers, with no problem said"
+    ~count:(Pbt.count 4)
+    Gen.(pair (oneof_list others) (int_range 0 2))
+    (fun (project, refusals) ->
+      let tried = ref 0 and watches = ref 0 and stops = ref 0 and replies = ref [] in
+      let connect (_ : Projects.Core.t) ~heard =
+        incr tried;
+        match !tried > refusals with
+        | false -> Lwt.return_error (Node.Wire.Unreachable "Connection refused")
+        | true ->
+            let closed, _ = Lwt.wait () in
+            Lwt.return_ok
+              {
+                Relay.post =
+                  (fun json ->
+                    (match Yojson.Safe.Util.(member "kind" json, member "call" (member "payload" json)) with
+                    | `String "tool.call", `String call -> heard (Protocol.Tool_answered { call; result = `Assoc [] })
+                    | `String "source.watch", _ -> incr watches
+                    | `String "goal.stop", _ -> incr stops
+                    | _ -> ());
+                    Lwt.return_unit);
+                closed;
+                close = (fun () -> Lwt.return_unit);
+              }
+      in
+      let relay =
+        Relay.opened ~ready:(fun _ -> Lwt.return_unit)
+          ~reach:(fun project -> Lwt.return_ok (Projects.Core.There (core project)))
+          ~connect
+          ~here:(fun _ -> Lwt.return_unit)
+          ~reply:(fun reply ->
+            replies := reply :: !replies;
+            Lwt.return_unit)
+      in
+      Lwt_main.run
+        (let open Lwt.Syntax in
+         let* () = Option.fold ~none:Lwt.return_unit ~some:(Relay.send relay ~project) (Relay.Command.of_protocol (Goal_stop { goal = Goal_id "g1" })) in
+         Relay.watch relay [ Relay.Source.make ~project "mcp:agents/chat?a" ]);
+      !tried = refusals + 1 && !stops = 1 && !watches = 1 && !replies = [])
+
+let () = Pbt.run [ routed; answered; rewatched ]

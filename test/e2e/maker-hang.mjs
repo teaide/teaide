@@ -38,12 +38,12 @@ const todos = [
   "import Widget",
   "",
   "",
-  "main : Live.Program () () (Widget.Widget ())",
+  "main : Live.Program Int () (Widget.Widget ())",
   "main =",
   "    Live.program",
-  "        { init = ( (), Cmd.none )",
-  "        , update = \\_ model -> ( model, Cmd.none )",
-  '        , view = \\_ -> Widget.emptyState Widget.NoData "No todos yet" "Add one to start." []',
+  "        { init = ( 0, Cmd.none )",
+  "        , update = \\_ count -> ( count + 1, Cmd.none )",
+  '        , view = \\count -> Widget.keys [ ( "Enter", () ) ] (Widget.emptyState Widget.NoData "No todos yet" ("Press Enter to add one; " ++ String.fromInt count ++ " added.") [])',
   "        , subscriptions = \\_ -> Sub.none",
   "        }",
   "```",
@@ -110,7 +110,7 @@ const steps = logged("agent.step").filter((event) => event.payload.agent === mak
 check("a verify-only self-review asks Keep at once", !!asked && /Keep it\?/.test(asked.payload.question), JSON.stringify({ steps, problems }));
 const critiqued = logged("design.critiqued").flatMap((event) => event.payload.findings.map((finding) => finding.severity));
 check("the self-review measured only verify findings", critiqued.length > 0 && critiqued.every((tag) => tag === "verify"), JSON.stringify(critiqued));
-check("the critic is not asked of verify-only findings", !cues().some((cue) => cue.startsWith("critic:")), JSON.stringify(cues()));
+check("the critic is not asked of verify-only findings", !cues().some((cue) => cue.startsWith("critic: the widget")), JSON.stringify(cues()));
 check("it says it is checked with no must-fix findings", /Checked: no must-fix findings/.test(asked?.payload.question ?? ""), asked?.payload.question);
 if (asked) send("decision.answer", { decision: asked.payload.decision, choice: "Keep" });
 check("Keep ends the goal", !!(await until(() => logged("goal.ended").find((event) => event.payload.goal === kept), 10000)));

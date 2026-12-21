@@ -54,3 +54,4 @@ val environment_of_sexp : string -> ((string * string) list, [> `Toolchain of er
 val holds : t -> string -> string option
 val source_to_json : source -> Yojson.Basic.t
 val json_of_error : error -> Yojson.Safe.t
+val said : error -> string

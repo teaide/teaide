@@ -66,9 +66,9 @@ const repeated = (server, name, args, times) =>
 const widget = process.env.FAKE_WIDGET ?? "Dictaphone";
 const made = [
   "```elm", `module ${widget} exposing (main)`, "", "import Live", "import Widget", "", "",
-  "main : Live.Program () () (Widget.Widget ())", "main =", "    Live.program",
-  "        { init = ( (), Cmd.none )", "        , update = \\_ model -> ( model, Cmd.none )",
-  `        , view = \\_ -> Widget.emptyState Widget.NoData "Ready to record" "Press record to start." []`,
+  "main : Live.Program Int () (Widget.Widget ())", "main =", "    Live.program",
+  "        { init = ( 0, Cmd.none )", "        , update = \\_ count -> ( count + 1, Cmd.none )",
+  `        , view = \\count -> Widget.column [ Widget.emptyState Widget.NoData "Ready to record" ("Recorded " ++ String.fromInt count) [], Widget.button "Record" () ]`,
   "        , subscriptions = \\_ -> Sub.none", "        }", "```",
 ].join("\n");
 

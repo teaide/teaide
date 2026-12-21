@@ -51,7 +51,7 @@ end
 
 let read (t : t) ~tool arguments =
   Lwt.map
-    (Result.map_error (fun error -> `Pulls (Unreachable { tool = "github." ^ tool; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })))
+    (Result.map_error (fun error -> `Pulls (Unreachable { tool = "github." ^ tool; report = Integration.Hub.said error })))
     (Integration.Hub.call t.hub ~integration:"github" ~tool arguments)
 
 let ( let** ) = Lwt_result.bind
@@ -93,7 +93,7 @@ let refresh (t : t) =
              (fun remotes ->
                Result.bind
                  (Result.map_error
-                    (fun error -> `Pulls (Unreachable { tool = "git.git_remotes"; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) }))
+                    (fun error -> `Pulls (Unreachable { tool = "git.git_remotes"; report = Integration.Hub.said error }))
                     remotes)
                  (fun answer ->
                    Option.to_result ~none:(`Pulls No_repository)
@@ -242,7 +242,7 @@ let rule (t : t) ~by ~name ~identity pull ruling =
                 | Token token -> Integration.Hub.call_as t.hub ~integration:"github" ~secret:("GITHUB_PERSONAL_ACCESS_TOKEN", token) ~tool:Write.tool arguments
               in
               match written with
-              | Error error -> Lwt.return_error (Protocol.Pull_unwritten { pull; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })
+              | Error error -> Lwt.return_error (Protocol.Pull_unwritten { pull; report = Integration.Hub.said error })
               | Ok answer ->
                   let review =
                     match Derived.read Wire.Read.review_of_json answer with

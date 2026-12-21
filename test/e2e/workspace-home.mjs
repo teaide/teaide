@@ -917,10 +917,10 @@ await page.locator(".ch-thread .ch-decision .hs-primary").click();
 await newChatHere();
 await page.locator("textarea.ch-wide").fill(forecastRequest);
 await page.locator("textarea.ch-wide").press("Enter");
-await page.locator(".ch-thread").getByText(/This widget needs an integration first.*A live forecast source is required/).waitFor();
+await page.locator(".ch-thread").getByText(/This widget can.t do what you asked yet: it needs.*A live forecast source is required/).waitFor();
 await page.locator("textarea.ch-wide").fill(forecastFollowup);
 await page.locator("textarea.ch-wide").press("Enter");
-await page.locator(".ch-thread").getByText(/This widget needs an integration first.*The live forecast source is still required/).waitFor();
+await page.locator(".ch-thread").getByText(/This widget can.t do what you asked yet: it needs.*The live forecast source is still required/).waitFor();
 check("a short retry preserves the requested widget and the missing data source", usedHistory().some(turn =>
   turn.cue === "widget: " + forecastFollowup && turn.last.includes(forecastRequest) && turn.last.includes("A live forecast source is required.")));
 check("the blocked retry stays in the same chat and makes no substitute widget", await page.locator(".ch-thread .ch-made").count() === 0 &&
