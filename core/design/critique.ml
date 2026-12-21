@@ -707,6 +707,14 @@ let judge (scale : Scale.t) measured =
   in
   List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility; hand_made; repeated; carbon ]
 
+let widget_findings findings =
+  List.filter_map
+    (fun (finding : finding) ->
+      match finding.check with
+      | Spacing | Type_scale | Hierarchy | Accessibility -> None
+      | Contrast | Overflow | States | Density | Inset | Alignment | Word_breaks | Clipped_text | Gaps | Field_icons | Hand_made | Repeated | Behaviour | Carbon -> Some finding)
+    findings
+
 let plain (finding : finding) =
   let named selector =
     let last = Option.value ~default:"" (List.nth_opt (List.rev (List.filter (fun part -> part <> "" && part <> ">") (String.split_on_char ' ' selector))) 0) in

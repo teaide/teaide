@@ -102,7 +102,7 @@ export const answered = async ({ system, asked, server, heard = () => {} }) => {
       if (step.press && !path) return "Fixture could not find a widget button.";
       const argument = path ? { name: step.args.name, event: { path } } : step.args;
       const answer = step.uri ? await called(server, null, null, step.uri) : await call(server, step.tool, argument);
-      if (answer.failed || answer.refused || !step.expect.every((part) => answer.answered.includes(part))) {
+      if (answer.failed || Boolean(answer.refused) !== (step.refused ?? false) || !step.expect.every((part) => answer.answered.includes(part))) {
         return "Fixture expected " + step.expect.join(", ") + " from " + (step.tool ?? step.uri) + ": " + (answer.failed ?? answer.answered);
       }
       if (step.image && (answer.image?.mimeType !== "image/png" || !answer.image?.data)) {

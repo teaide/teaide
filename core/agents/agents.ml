@@ -3829,11 +3829,17 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         in
         match attached with [] -> history | _ :: _ -> placed history
       in
-      let progressed description =
+      let waiting_for_command = ref 0 in
+      let widget_checks = ref [] in
+      let progress description =
         if !step <> Some description then (
           step := Some description;
           incr steps;
           append t (Question_step { question; step = !steps; description }))
+      in
+      let progressed description =
+        if !waiting_for_command = 0 then
+          progress (match !widget_checks with (_, current) :: _ -> current | [] -> description)
       in
       let transport =
         match thread with
@@ -3945,7 +3951,17 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         match Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project with
         | Ok (General _) | Error _ -> Lwt.return (refused "Open a project before declaring one of its commands.")
         | Ok (Repository _ | Folder _) ->
-            let+ result = add_project_command t ~asker:For_teaide ~waiting:Fun.id proposal in
+            let waiting answer =
+              incr waiting_for_command;
+              progress "Waiting for you to review the project command";
+              Lwt.finalize
+                (fun () -> answer)
+                (fun () ->
+                  decr waiting_for_command;
+                  progressed "Waiting for the model";
+                  Lwt.return_unit)
+            in
+            let+ result = add_project_command t ~asker:For_teaide ~waiting proposal in
             (match result with
             | Error Denied -> refused "The person did not add the command."
             | Error (Unwritten report) -> refused report
@@ -3955,7 +3971,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
       in
       let widgets =
         match (transport, Build.code_edits) with
-        | Native, In_session -> Option.map (fun host -> Native_widget.started host (layer_of t Personal) t.studio) t.widget_host
+        | Native, In_session -> Option.map (fun host -> Native_widget.started host (layer_of t Personal) t.studio settings.tuning.effort) t.widget_host
         | Native, Through_work | Hosted, _ -> None
       in
       let reading (inner : Handler.Overlay.t Handler.t) =
@@ -4068,7 +4084,26 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   let native_call =
                     Option.bind widgets (fun widgets ->
                         match Session_tools.Widget.called name arguments with
-                        | Some call -> Some (Result.map (Native_widget.called widgets ~name) call)
+                        | Some call ->
+                            Some
+                              (Result.map
+                                 (fun request ->
+                                   let description =
+                                     (match request with
+                                     | Session_tools.Widget.Build _ -> "Building the widget"
+                                     | Look _ -> "Checking the widget layout"
+                                     | Act _ -> "Testing the widget controls")
+                                   in
+                                   let check = ref () in
+                                   widget_checks := !widget_checks @ [ (check, description) ];
+                                   progressed description;
+                                   Lwt.finalize
+                                     (fun () -> Native_widget.called widgets ~name request)
+                                     (fun () ->
+                                       widget_checks := List.filter (fun (active, _) -> active != check) !widget_checks;
+                                       progressed "Waiting for the model";
+                                       Lwt.return_unit))
+                                 call)
                         | None -> Option.map (Result.map (declare name)) (Session_tools.Declaration.called name arguments))
                   in
                   match (native_call, Integration.Hub.bound t.hub ~name argument) with
@@ -4356,10 +4391,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                              the MCP resources teaide://widgets/llms.txt and teaide://widgets/lib/Widget.elm \
                                              when you need their API. Run widget__build with \
                                              the whole module, and fix Compile_failed or Stopped. Inspect the rendered frame; \
-                                             exercise the controls with widget__act and verify that what they show does what \
-                                             the person asked. For a project command, read the project to find its tool and \
+                                             exercise the controls that can run in the check with widget__act and verify that \
+                                             they do what the person asked. If a control needs the person's device or presence, tell them \
+                                             what to try in the widget. For a project command, find how the tool runs and \
                                              use integration__declare. Call its Commands tool from the widget after an event. \
-                                             Use widget__look at 390 and 1440 to check the layout. A stub or \
+                                             Use widget__look at 390 and 1440 to check the layout. Fix what matters and check \
+                                             the revised layout once. Report any remaining findings. A stub or \
                                              an unresponsive control is unfinished; fix it before you say the widget is ready. \
                                              Use no Debug or JavaScript. A widget that runs stays in this chat; the person can \
                                              undo it. Use Node.startWork for an app or to clone a repository."));
@@ -4505,14 +4542,28 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           Lwt.finalize
             (fun () ->
               let* result = Lwt.pick [ worked; Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) ] in
-              let+ kept =
+              let+ outcomes =
                 Option.fold ~none:(Lwt.return []) ~some:(fun widgets ->
                     Native_widget.finished widgets (Result.fold ~ok:(fun _ -> Native_widget.Keep) ~error:(fun _ -> Roll_back) result))
                   widgets
               in
-              List.iter (fun (kept : Native_widget.kept) ->
-                  append t (Question_widget { question; widget = kept.widget; source = kept.source; previous = kept.previous })) kept;
-              result)
+              let rejected =
+                List.filter_map
+                  (function
+                    | Native_widget.Kept { widget; source; previous } ->
+                        append t (Question_widget { question; widget; source; previous });
+                        None
+                    | Not_kept (Widget_id name) -> Some name)
+                  outcomes
+              in
+              Result.map
+                (fun answer ->
+                  match rejected with
+                  | [] -> answer
+                  | names ->
+                      let said = "TeaIDE rolled back " ^ String.concat ", " names ^ " because the widget checks did not pass." in
+                      if List.length names = List.length outcomes then said else answer ^ "\n\n" ^ said)
+                result)
             (fun () ->
               Option.iter (fun update -> update None) control;
               Hashtbl.remove t.question_jobs question;

@@ -47,6 +47,7 @@ val judge : Scale.t -> measured -> finding list
 val checks : check list
 val check_name : check -> string
 val check_of_json : Yojson.Basic.t -> check
+val widget_findings : finding list -> finding list
 
 (** A finding as the person reads it: its check and summary, with each CSS selector said as the part it points at
     ("the heading", "a button", "a block"). The selectors stay in [places] and the journal. *)

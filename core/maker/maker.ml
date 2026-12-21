@@ -769,9 +769,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
           let carbon, measured =
             List.partition
               (fun (finding : Design.Critique.finding) -> finding.check = Carbon)
-              (List.filter
-                 (fun (finding : Design.Critique.finding) -> match finding.check with Spacing | Type_scale | Hierarchy | Accessibility -> false | _ -> true)
-                 (List.concat_map (fun (shot : Studio.shot) -> Option.value ~default:[] shot.findings) shots))
+              (Design.Critique.widget_findings (List.concat_map (fun (shot : Studio.shot) -> Option.value ~default:[] shot.findings) shots))
           in
           let judgement (finding : Design.Critique.finding) =
             match finding.check with

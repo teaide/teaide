@@ -12,11 +12,15 @@ type t = {
   studio : Studio.t;
   lock : Lwt_mutex.t;
   attempts : (Widgets.Layer.Name.t, attempt) Hashtbl.t;
+  revisions : int;
+  captures : (Widgets.Layer.Name.t * Design.Shot.Viewport.t, int) Hashtbl.t;
 }
 
 type ending = Keep | Roll_back
+type outcome = Kept of kept | Not_kept of Protocol.widget_id
 
-let started host layer studio = { host; layer; studio; lock = Lwt_mutex.create (); attempts = Hashtbl.create 2 }
+let started host layer studio (effort : Tuning.Effort.t) =
+  { host; layer; studio; lock = Lwt_mutex.create (); attempts = Hashtbl.create 2; revisions = effort.fixes; captures = Hashtbl.create 4 }
 
 let changed t widget ~before ~after = Widgets.Layer.changed t.layer widget ~before ~after
 
@@ -84,19 +88,28 @@ let called t ~name request =
       match request with
       | Build { name; source } -> with_name name (fun widget -> built widget source)
       | Look { name; width = Number width } ->
-          with_name name (fun widget -> running widget (fun _ _ ->
+          with_name name (fun widget ->
               match (Design.Target.widget name, Design.Shot.Viewport.make ~width ~height:900) with
               | Some target, Some viewport ->
-                  let* shot = Studio.shoot t.studio Person target ~label:name Measured [ viewport ] in
-                  (match shot with
-                  | Ok (_, [ shot ]) ->
-                      answered (look_result_to_json
-                        { shot = Design.Shot.Id.to_string shot.id;
-                          findings = List.map Design.Critique.plain (Option.value ~default:[] shot.findings) })
-                  | Ok _ -> refused "The widget did not produce a screenshot."
-                  | Error (`Browser (Refused report | Exited report | Timed_out report)) -> refused report
-                  | Error (`Browser No_browser) -> refused "Chrome is unavailable for widget screenshots.")
-              | _ -> refused "Choose a viewport width from 200 to 4096."))
+                  let key = (widget, viewport) in
+                  let captured = Option.value ~default:0 (Hashtbl.find_opt t.captures key) in
+                  if captured > t.revisions then refused "The visual review at this width is complete. Use the earlier screenshots and findings."
+                  else
+                    running widget (fun _ _ ->
+                        Hashtbl.replace t.captures key (captured + 1);
+                        let* shot = Studio.shoot t.studio Person target ~label:name Measured [ viewport ] in
+                        match shot with
+                        | Ok (_, [ shot ]) ->
+                            let findings =
+                              Design.Critique.widget_findings (Option.value ~default:[] shot.findings)
+                              |> List.filter_map (fun (finding : Design.Critique.finding) ->
+                                     match finding.severity with Must_fix | Should_fix -> Some (Design.Critique.plain finding) | Consider | Verify -> None)
+                            in
+                            answered (look_result_to_json { shot = Design.Shot.Id.to_string shot.id; findings })
+                        | Ok _ -> refused "The widget did not produce a screenshot."
+                        | Error (`Browser (Refused report | Exited report | Timed_out report)) -> refused report
+                        | Error (`Browser No_browser) -> refused "Chrome is unavailable for widget screenshots.")
+              | _ -> refused "Choose a viewport width from 200 to 4096.")
       | Act { name; event = { path; text } } ->
           with_name name (fun widget -> running widget (fun attempt before ->
               let tested result = answered (act_result_to_json result) in
@@ -127,17 +140,19 @@ let finished t ending =
       Hashtbl.clear t.attempts;
       Lwt_list.filter_map_s
         (fun (widget, (attempt : attempt)) ->
-          let restore () =
-            Lwt.map (fun _ -> None) (changed t widget ~before:(Some attempt.source) ~after:attempt.previous)
+          let restore outcome =
+            Lwt.map (fun _ -> outcome) (changed t widget ~before:(Some attempt.source) ~after:attempt.previous)
           in
+          let widget_id = Widgets.Layer.Name.widget widget in
           match (ending, attempt.check) with
-          | Roll_back, _ | Keep, Unchanged -> restore ()
+          | Roll_back, _ -> restore None
+          | Keep, Unchanged -> restore (Some (Not_kept widget_id))
           | Keep, (New_frame | Responded) ->
               let* running = framed t widget attempt.source in
               (match running with
-              | Error _ -> restore ()
+              | Error _ -> restore (Some (Not_kept widget_id))
               | Ok _ when attempt.previous = Some attempt.source -> Lwt.return_none
-              | Ok _ -> Lwt.return_some { widget = Widgets.Layer.Name.widget widget; source = attempt.source; previous = attempt.previous }))
+              | Ok _ -> Lwt.return_some (Kept { widget = widget_id; source = attempt.source; previous = attempt.previous })))
         attempts)
 
 let image studio (entry : Integration.Surface.entry) value =

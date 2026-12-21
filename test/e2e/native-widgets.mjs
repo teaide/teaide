@@ -72,6 +72,14 @@ const cases = [
       built("RuntimeCounter", fixture("RuntimeCounter")),
       press("RuntimeCounter", ['"changed"', "count: 1"]),
       look("RuntimeCounter", 390),
+      look("RuntimeCounter", 390),
+      look("RuntimeCounter", 390),
+      {
+        tool: "widget__look",
+        args: { name: "RuntimeCounter", width: 390 },
+        refused: true,
+        expect: ["The visual review at this width is complete"],
+      },
       look("RuntimeCounter", 1440),
     ],
     done: "The click counter runs and I checked its button.",
@@ -88,6 +96,17 @@ const cases = [
       press("ProbeCounter", ['"changed"', "count: 1"]),
     ],
     done: "The counter advances when pressed.",
+  },
+  {
+    provider: "codex",
+    name: "StillCounter",
+    words: "Build a counter for the rejected widget fixture",
+    steps: [
+      built("StillCounter", fixture("StillCounter").replace("count + 1", "count")),
+      press("StillCounter", ['"unchanged"', "count: 0"]),
+    ],
+    done: "The click counter is ready.",
+    rejected: "TeaIDE rolled back StillCounter because the widget checks did not pass.",
   },
   {
     provider: "codex",
@@ -170,6 +189,7 @@ try {
         assert.equal(proposal.command, "project.report");
         assert.equal(proposal.program, "./project-report");
         const manifest = join(project, ".teaide", "commands.json");
+        await page.getByText("Waiting for you to review the project command", { exact: false }).first().waitFor();
         const card = page.locator('.hs-banner[data-held="consent:' + declaration.payload.consent + '"]');
         await card.locator('[data-answer="Review"]').click();
         const sheet = page.locator(".hs-sheet");
@@ -184,8 +204,14 @@ try {
       }
       const outcome = await until(() => events().find((event) => event.kind === "question.answered" || event.kind === "question.failed"),
         "The native widget turn did not finish.");
-      assert.equal(outcome.payload.answer, test.done, JSON.stringify(outcome));
+      assert.equal(outcome.payload.answer, test.rejected ?? test.done, JSON.stringify(outcome));
       const ready = events().filter((event) => event.kind === "question.widget");
+      if (test.rejected) {
+        assert.equal(ready.length, 0);
+        assert.equal(existsSync(join(config, "widgets", test.name + ".elm")), false);
+        await page.getByText(test.rejected, { exact: true }).waitFor();
+        continue;
+      }
       assert.equal(ready.length, 1, JSON.stringify(events().slice(-10)));
       assert.equal(ready[0].payload.widget, test.name);
       assert.equal(events().filter((event) => event.kind === "goal.created").length, 0);
@@ -194,6 +220,7 @@ try {
       const undo = widget.getByRole("button", { name: "Undo", exact: true });
       await undo.waitFor({ timeout: 30000 });
       if (test.visual) {
+        assert.equal(events().filter((event) => event.kind === "design.shot" && event.payload.width === 390).length, 3);
         await page.screenshot({ path: join(shots, "native-widget-1440.png") });
         await page.setViewportSize({ width: 390, height: 844 });
         await undo.waitFor({ timeout: 30000 });
