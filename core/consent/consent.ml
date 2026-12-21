@@ -42,12 +42,12 @@ let reach = function
       | Some Reads -> Protocol.Call_reads
       | Some (Changes _) | None -> Call_changes)
   | Command_call { reach; _ } -> reach
-  | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ | Microphone_call _ -> Call_changes
+  | Integration_call _ | Command_proposal _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ | Microphone_call _ -> Call_changes
 
 let binding = function
   | Protocol.Integration_call { integration = "terminal"; arguments = given; _ } ->
       Option.bind (arguments given).command (fun command -> if String.trim command <> "" then Some (Shell_grant.of_command command) else None)
-  | Integration_call _ | Command_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ | Microphone_call _ -> None
+  | Integration_call _ | Command_call _ | Command_proposal _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ | Microphone_call _ -> None
 
 type provenance = Shipped | Made | Foreign | Serving of string
 type hand = Steers | Looks
@@ -131,6 +131,7 @@ let offered log ~session asker ~who ~control ~wording call steered =
         ^ (match choices with [] -> "" | _ :: _ -> " (" ^ String.concat ", " choices ^ ")")
         ^ Option.fold ~none:"" ~some:(fun noun -> " on " ^ noun) input
         ^ (match reach with Call_reads -> ", read only" | Call_changes -> "; what it changes waits for your review")
+    | Command_proposal { title; _ } -> who ^ " wants to add the command " ^ title ^ " to this project"
     | Teagent_question { question } -> who ^ " asks: " ^ question
     | App_rights { title; rights; _ } -> who ^ " wants the rights of " ^ title ^ ": " ^ String.concat ", " rights
     | Toolchain_switch { switch; _ } -> who ^ " wants to use the opam switch " ^ switch
@@ -175,7 +176,7 @@ let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question 
         | None, App_rights { app; rights; _ } -> Some (`Scoped (scope, `Rights (app, rights)))
         | None, Toolchain_switch { switch; _ } -> Some (`Scoped (scope, `Switch switch))
         | None, App_install { app; version; rights; _ } -> Some (`Scoped (scope, `Install (app, version, rights)))
-        | None, Microphone_call _ -> None)
+        | None, (Microphone_call _ | Command_proposal _) -> None)
   in
   let revoked = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_answered { consent; grant = Grant_revoked; _ } -> Some consent | _ -> None) events in
   let granted =

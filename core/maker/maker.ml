@@ -224,7 +224,13 @@ module Purpose = struct
           (asked ())
 end
 
-type made = Made of { running : Running.t; trial : Trial.t; checked : checked; purpose : Purpose.t } | Needs of string
+type declared = Declared of Project_command.t | Refused of undeclared
+and undeclared = Denied | Unwritten of string
+
+type made =
+  | Made of { running : Running.t; trial : Trial.t; checked : checked; purpose : Purpose.t }
+  | Needs of string
+  | Undeclared of { title : string; reason : undeclared }
 
 type progress =
   | Asked of { attempt : int }
@@ -263,6 +269,8 @@ type bench = {
   preferred :
     Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> Design.Rounds.preference Lwt.t;
   again : unit -> unit Lwt.t;
+  look : string -> string;
+  declare : Project_command.proposal -> declared Lwt.t;
 }
 
 type session = { on : progress -> unit Lwt.t; journal : Session.event -> unit Lwt.t; cancelled : unit Lwt.t; instructions : unit -> string list }
@@ -285,7 +293,7 @@ type emptiness = Unasked | Asked_once
 
 (** What the model has been told so far: whether an empty state on first data went back once, the tools its brief
     showed, how many times it asked to see more, and the last module it has, which blocks of changes apply to. *)
-type told = { emptiness : emptiness; shown : Brief.Choice.t; looked : int; draft : string option }
+type told = { emptiness : emptiness; shown : Brief.Choice.t; looked : int; peeked : int; draft : string option }
 
 (** A made widget driven the way the person's words ask, with no model: nothing to drive, it responds, or what it
     does not do, in a line for the model and the person. *)
@@ -429,7 +437,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
         "HttpTools.httpRequest only reaches loopback HTTP servers. Public HTTPS via Fetch requires an app with the destination in its declared network rights. For a single-module widget, use a configured integration that explicitly supports the destination. If none does, return Needs and explain the missing public API access. Do not route around the restriction through the terminal.";
         "A whole widget at its smallest:";
         "```elm\n" ^ skeleton ^ "```";
-        "Data on this machine is in reach through a command-line tool: a program the project builds, or one installed on this machine. Prefer a command the project declares: each is a typed call of the Commands module, `Commands.<name>Once (Encode.object [ ... ]) ToMsg`, whose arguments are fixed choices and words and whose input goes on stdin; it runs sealed and answers stdout, stderr, exitCode and durationMs, and its consent card says it in words. When a tool is needed and Commands has none for it, declare one: write no module and answer with one line `Needs: a project command <name> running <program and arguments, {parameter} for each choice> with <what goes on stdin>, reads or changes`; the person adds it to .teaide/commands.json. Only when neither works, for a one-off read no command fits, fall back to Terminal's runCommand with one plain command; never build a shell script out of here-documents, temp files and redirects. The integrations under \"What this ask needs\" and in the index are yours to use. Never ask for an integration for what a command or an integration here already reaches.";
+        "Data on this machine is in reach through a command-line tool: a program the project builds, or one installed on this machine. Prefer a command the project declares: each is a typed call of the Commands module, `Commands.<name>Once (Encode.object [ ... ]) ToMsg`, whose arguments are fixed choices and words and whose input goes on stdin; it runs sealed and answers stdout, stderr, exitCode and durationMs, and its consent card says it in words. When a tool is needed and Commands has none for it, propose one and write no module. First look at the project, read only: answer with lines `Look: <path>`, where `.` is its root, a folder lists what it holds and a file shows its text; you see the answers next turn. Find the program that does what the person asks and how it is called, from the project's own build files, docs and sources. Then answer with one ```json block and nothing else that fits this JSON schema: " ^ Yojson.Basic.to_string Project_command.declaration_jsonschema ^ " A program the project builds is named by the path its build gives it; what the person picks is a choice or a word, and the text the person types goes on stdin as the input. The person reads it in words and decides; TeaIDE writes it to .teaide/commands.json, never you, and then asks you for the widget again with the command in Commands. Only when neither works, for a one-off read no command fits, fall back to Terminal's runCommand with one plain command; never build a shell script out of here-documents, temp files and redirects. The integrations under \"What this ask needs\" and in the index are yours to use. Never ask for an integration for what a command or an integration here already reaches.";
         "Only when nothing here reaches the data, neither an integration nor a command on this machine nor one the project could declare, write no module: answer with one line `Needs: <the integration and what it must read>`.";
         "Integration answers are typed: a tool with a typed answer has `nameLive arguments ToMsg` (a Sub, for a tool that only reads) and `nameOnce arguments ToMsg` (a Cmd), and both hand your update a `Feed T` of the record type T its module declares. Use them, keep the Feed in your model and draw each of its states; never write a decoder for an integration's answer. A tool without a typed answer (most vendors' MCP servers, Grafana's among them) hands you a `Decode.Value`: draw it whole with `Auto.view` or `Auto.tool`, or decode only the fields you draw with `Feed.decode`, as its doc's example answer or the pattern \"A figure from an untyped answer\" shows them, and draw each state of that Feed.";
         "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design and project-widgets skills below (Carbon components before anything drawn by hand, each part one Carbon pattern by \"Carbon's rules for widgets\", density, the colour budget, every state with its copy, readable in a 17 rem dock, a live tile face).";
@@ -836,6 +844,36 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
         | Ok source -> (
             let source = fresh source in
             let told = { told with draft = Option.fold ~none:told.draft ~some:(fun _ -> Some source) (named source) } in
+            let looks =
+              List.filter_map
+                (fun line -> Option.map String.trim (Scanf.sscanf_opt (String.trim line) "Look: %s@\n" Fun.id))
+                (String.split_on_char '\n' answer)
+            in
+            let proposal =
+              Option.map (fun json -> Project_command.proposed (Derived.Foreign.given json)) (Result.to_option (Derived.parsed Derived.Foreign.of_json (code answer)))
+            in
+            match (named source, looks, proposal) with
+            | None, (_ :: _ as paths), _ when told.peeked < 6 ->
+                attempt number
+                  (again
+                     (String.concat "\n\n" (List.map (fun path -> "Look: " ^ path ^ "\n" ^ bench.look path) paths)
+                     ^ "\n\nLook further, or answer with the proposal as one ```json block."))
+                  { told with peeked = told.peeked + 1 }
+            | None, _, Some (Ok proposal) -> (
+                let command = Project_command.proposed_command proposal in
+                let title = Project_command.title command in
+                let* declared = bench.declare proposal in
+                match declared with
+                | Refused reason -> Lwt.return (Finished (Ok (Undeclared { title; reason })))
+                | Declared command ->
+                    attempt (number + 1)
+                      (again
+                         ("The person allowed it: TeaIDE declared " ^ Project_command.name command ^ ". Call it as the Commands module's "
+                         ^ (Project_command.tool command).name ^ " in camel case with Once, `Commands.<name>Once (Encode.object [ ... ]) ToMsg`, whose Feed carries stdout, stderr, exitCode and durationMs. Now write the widget: send the whole module."))
+                      told)
+            | None, _, Some (Error why) when number < attempts ->
+                attempt (number + 1) (again ("The command you proposed does not fit: " ^ why ^ ". Send the whole proposal again as one ```json block.")) told
+            | _ ->
             match (named source, needed answer, Brief.requested answer, basis) with
             | None, _, (_ :: _ as names), _ when told.looked < 2 ->
                 let shown, text = reference names in
@@ -915,7 +953,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                                             ({ check = Behaviour; severity = Must_fix; summary = missing; places = [] }
                                             :: (match made.checked with Left findings -> findings | Clean | Unchecked _ -> []));
                                       }
-                                | Made _, (Undriven | Responds) | Needs _, _ -> made)
+                                | Made _, (Undriven | Responds) | (Needs _ | Undeclared _), _ -> made)
                               made))
                     in
                     let purposed () =
@@ -1005,7 +1043,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                context ^ "\n\nContinue the original widget request with the latest instruction below. Keep its purpose and constraints unless the person changes them.\n\n" ^ request)
              previous);
       ]
-      { emptiness = Unasked; shown = chosen; looked = 0; draft = (match basis with New_widget -> None | Changing { source; _ } -> Some source) }
+      { emptiness = Unasked; shown = chosen; looked = 0; peeked = 0; draft = (match basis with New_widget -> None | Changing { source; _ } -> Some source) }
   in
   let program name source =
     let open Elm_source in
@@ -1031,6 +1069,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
   let summary : (made, Protocol.problem) result -> string = function
     | Ok (Made { running; _ }) -> "Made " ^ Widgets.Layer.Name.to_string (Running.widget running) ^ "."
     | Ok (Needs integration) -> "Needs: " ^ integration
+    | Ok (Undeclared { title; _ }) -> "The command " ^ title ^ " was not declared."
     | Error _ -> "The widget could not be made."
   in
   Result.fold

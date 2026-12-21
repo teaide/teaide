@@ -116,6 +116,7 @@ let shown events notices =
           (match call with
           | Integration_call { integration; tool; _ } -> Called { integration; tool }
           | Command_call { title; _ } -> Said ("Run " ^ title)
+          | Command_proposal { title; _ } -> Said ("Add the command " ^ title)
           | Teagent_question { question } -> Said question
           | App_rights { title; _ } -> Said ("Rights for " ^ title)
           | Toolchain_switch { switch; _ } -> Said ("Use opam switch " ^ switch)

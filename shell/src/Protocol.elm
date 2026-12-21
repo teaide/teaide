@@ -2380,6 +2380,7 @@ askerDecoder =
 type ConsentCall
     = IntegrationCall { integration : String, tool : String, arguments : Decode.Value }
     | CommandCall { command : String, title : String, choices : List String, input : Maybe String, reach : CallReach, shape : String, arguments : Decode.Value }
+    | CommandProposal { command : String, title : String, program : String, arguments : List String, parameters : List ProposedParameter, reach : CallReach, seconds : Int, entry : String }
     | TeagentQuestion { question : String }
     | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, reach : Maybe BarReach, rights : List String }
     | ToolchainSwitch { switch : String, ocaml : String, server : String }
@@ -2412,6 +2413,20 @@ consentCallDecoder =
                                 (Decode.field "reach" callReachDecoder)
                                 (Decode.field "shape" Decode.string)
                                 (Decode.field "arguments" Decode.value)
+                            )
+
+                    "command_proposal" ->
+                        Decode.index 1
+                            (Decode.map8
+                                (\command title program arguments parameters reach seconds entry -> CommandProposal { command = command, title = title, program = program, arguments = arguments, parameters = parameters, reach = reach, seconds = seconds, entry = entry })
+                                (Decode.field "command" Decode.string)
+                                (Decode.field "title" Decode.string)
+                                (Decode.field "program" Decode.string)
+                                (Decode.field "arguments" (Decode.list Decode.string))
+                                (Decode.field "parameters" (Decode.list proposedParameterDecoder))
+                                (Decode.field "reach" callReachDecoder)
+                                (Decode.field "seconds" Decode.int)
+                                (Decode.field "entry" Decode.string)
                             )
 
                     "teagent_question" ->
@@ -2690,6 +2705,45 @@ evidenceScopeDecoder =
 
                     _ ->
                         Decode.fail ("unknown evidence_scope " ++ constructor)
+            )
+
+type ProposedParameter
+    = ProposedChoice { name : String, words : List String }
+    | ProposedWord { name : String, about : String }
+    | ProposedInput { name : String, noun : String }
+
+proposedParameterDecoder : Decode.Decoder ProposedParameter
+proposedParameterDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "choice" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\name words -> ProposedChoice { name = name, words = words })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "words" (Decode.list Decode.string))
+                            )
+
+                    "word" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\name about -> ProposedWord { name = name, about = about })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "about" Decode.string)
+                            )
+
+                    "input" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\name noun -> ProposedInput { name = name, noun = noun })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "noun" Decode.string)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown proposed_parameter " ++ constructor)
             )
 
 type CallReach

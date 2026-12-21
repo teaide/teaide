@@ -202,6 +202,8 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
                   }));
       preferred = (fun _ ~subject:_ ~first:_ ~second:_ -> answered Design.Rounds.Neither);
       again = (fun () -> fst (Lwt.wait ()));
+      look = (fun _ -> "");
+      declare = (fun _ -> Lwt.return (Maker.Refused Denied));
     }
   in
   let session : Maker.session =
@@ -712,6 +714,7 @@ let () =
             | Ended (Ok (Made { checked = Left findings; _ })) -> List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Must_fix && finding.check = Behaviour) findings
             | Ended (Ok (Made { checked = Clean | Unchecked _; _ })) -> []
             | Ended (Ok (Needs what)) -> Test.fail_reportf "it asked for %s" what
+            | Ended (Ok (Undeclared _)) -> Test.fail_report "its command was not declared"
             | Ended (Error problem) -> Test.fail_reportf "the making failed: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem))
             | Stopped | Cut _ -> Test.fail_report "the making was cut"
           in
@@ -763,6 +766,7 @@ let () =
           match observed.ended with
           | Ended (Ok (Made _)) -> true
           | Ended (Ok (Needs what)) -> Test.fail_reportf "it asked for %s" what
+          | Ended (Ok (Undeclared _)) -> Test.fail_report "its command was not declared"
           | Ended (Error _) | Stopped | Cut _ -> Test.fail_report "no widget was made");
       Test.make ~name:"maker: the brief for a game shows Canvas (draw, gl, onPointer) beside the Carbon constructors" ~count:1
         Gen.(pure ())

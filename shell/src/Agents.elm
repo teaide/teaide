@@ -167,6 +167,9 @@ canvas goals agents diffs decisions consents conflicts order =
 
                                 MicrophoneCall _ ->
                                     "Use your microphone?"
+
+                                CommandProposal proposal ->
+                                    "Wants to add the command " ++ proposal.title
                             )
                         , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
                             [ button "tertiary" "Allow once" (Consented consent.id Once)

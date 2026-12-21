@@ -122,6 +122,9 @@ grants consent =
             ToolchainSwitch _ ->
                 "Use it"
 
+            CommandProposal _ ->
+                "Add command"
+
             _ ->
                 "Allow once"
     , always =
@@ -137,6 +140,9 @@ grants consent =
                     Nothing
 
                 ( MicrophoneCall _, _, _ ) ->
+                    Nothing
+
+                ( CommandProposal _, _, _ ) ->
                     Nothing
 
                 ( _, Just _, _ ) ->
@@ -556,6 +562,53 @@ view actions at drawn board =
                             , [ Html.p [ class "cds--type-body-01" ] [ Html.text "Start one recording on this device. Stop recording to save it locally." ] ]
                             )
 
+                        CommandProposal proposal ->
+                            let
+                                listed words =
+                                    case List.reverse words of
+                                        last :: (_ :: _ as before) ->
+                                            String.join ", " (List.reverse before) ++ " or " ++ last
+
+                                        _ ->
+                                            String.join "" words
+                            in
+                            ( "Add " ++ proposal.title ++ " to this project's commands?"
+                            , [ Ui.Os.lede "The agent read the project and proposes this command for the widget you asked for. TeaIDE writes it; the agent cannot."
+                              , Ui.Os.listing
+                                    (Ui.Os.Coded
+                                        { title =
+                                            if String.contains "/" proposal.program then
+                                                "Runs a program in this project"
+
+                                            else
+                                                "Runs a program installed on this computer"
+                                        , code = String.join " " (proposal.program :: proposal.arguments)
+                                        }
+                                        :: List.map
+                                            (\parameter ->
+                                                case parameter of
+                                                    Protocol.ProposedChoice choice ->
+                                                        Ui.Os.Lined { leader = Ui.Os.Unled, title = choice.name ++ ": " ++ listed choice.words, detail = "The caller picks one on each run.", presses = [] }
+
+                                                    Protocol.ProposedWord word ->
+                                                        Ui.Os.Lined { leader = Ui.Os.Unled, title = word.name ++ ": one word, " ++ word.about, detail = "The caller gives it on each run; it can never be a flag.", presses = [] }
+
+                                                    Protocol.ProposedInput input ->
+                                                        Ui.Os.Lined { leader = Ui.Os.Unled, title = "Takes " ++ input.noun ++ " as its input", detail = "On its standard input, never as an argument.", presses = [] }
+                                            )
+                                            proposal.parameters
+                                        ++ [ case proposal.reach of
+                                                Protocol.CallReads ->
+                                                    Ui.Os.Lined { leader = Ui.Os.Unled, title = "Only reads", detail = "Runs sealed in a copy of the project with no network; what it writes stays in the copy. Stops after " ++ String.fromInt proposal.seconds ++ " seconds.", presses = [] }
+
+                                                Protocol.CallChanges ->
+                                                    Ui.Os.Lined { leader = Ui.Os.Unled, title = "Changes files", detail = "Runs sealed in a copy of the project with no network; what it changes waits for your review as a diff. Stops after " ++ String.fromInt proposal.seconds ++ " seconds.", presses = [] }
+                                           ]
+                                    )
+                              , Ui.Os.disclosed { shut = "Show what TeaIDE writes to .teaide/commands.json", open = "Hide the entry" } proposal.entry
+                              ]
+                            )
+
                 watchers =
                     Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
 
@@ -574,6 +627,9 @@ view actions at drawn board =
 
                                 ( ToolchainSwitch _, _ ) ->
                                     ( "info", "It can be undone.", "Delete .teaide/toolchain.json to go back to the environment TeaIDE started in." )
+
+                                ( CommandProposal _, _ ) ->
+                                    ( "info", "Nothing runs now. Every run asks you first.", "TeaIDE writes the entry to .teaide/commands.json. Nothing runs until a widget or an agent asks you." )
 
                                 ( _, Just Protocol.CallReads ) ->
                                     ( "info", "It only reads.", "This command reads and changes nothing outside TeaIDE. Nothing runs until you allow it." )

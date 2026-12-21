@@ -2395,6 +2395,53 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
         criticise = (fun critic ~subject target viewport ~shots findings -> Studio.criticise t.studio caller critic ~subject target viewport ~shots findings);
         preferred = (fun critic ~subject ~first ~second -> Studio.preferred critic ~subject ~first ~second);
         again = (fun () -> Lwt_condition.wait retried);
+        look =
+          (fun path ->
+            let parts = List.filter (fun part -> not (List.exists (String.equal part) [ String.empty; Filename.current_dir_name ])) (String.split_on_char '/' (String.trim path)) in
+            let wanted = String.concat Filename.dir_sep parts in
+            Result.fold
+              ~error:(fun (`Chat_files (Chat_files.Gone why)) -> "The project is not there: " ^ why)
+              ~ok:(fun files ->
+                Result.fold
+                  ~ok:(fun (file : Protocol.chat_file) ->
+                    match String.length file.text > 12_000 with
+                    | true -> String.sub file.text 0 12_000 ^ "\n… (the rest is cut)"
+                    | false -> file.text)
+                  ~error:(fun _ ->
+                    let inside =
+                      List.filter
+                        (fun (entry : Protocol.chat_tree_entry) ->
+                          entry.depth >= List.length parts
+                          && entry.depth <= List.length parts + 1
+                          && (List.is_empty parts || String.starts_with ~prefix:(Filename.concat wanted String.empty) entry.path))
+                        (Chat_files.tree files).entries
+                    in
+                    match inside with
+                    | [] -> "Nothing is at " ^ path ^ " in the project."
+                    | entries ->
+                        String.concat "\n"
+                          (List.filteri (fun index _ -> index < 400)
+                             (List.map
+                                (fun (entry : Protocol.chat_tree_entry) ->
+                                  match entry.kind with Tree_folder -> Filename.concat entry.path String.empty | Tree_file -> entry.path)
+                                entries)))
+                  (Chat_files.read files wanted))
+              (Chat_files.opened t.project []));
+        declare =
+          (fun proposal ->
+            let* answer =
+              waited_on_person t goal agent (Consent.ask t.log ~session:t.session (For_agent agent) (Plain (Project_command.proposal_call proposal)))
+            in
+            Lwt.return
+              (match answer with
+              | Declines -> Maker.Refused Denied
+              | Agrees ->
+                  Result.fold
+                    ~ok:(fun command ->
+                      ignore (Project_command.hosted t.hub ~project:t.project Unhosted);
+                      Maker.Declared command)
+                    ~error:(fun why -> Maker.Refused (Unwritten why))
+                    (Project_command.written ~project:t.project proposal)));
       }
     in
     let announced running =
@@ -2559,6 +2606,14 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                    "This widget can't do what you asked yet: it needs " ^ integration
                    ^ ". Once TeaIDE reaches it, through an integration connected from the Store or a command the project declares in .teaide/commands.json, ask for the widget again; nothing was written to the project.";
                });
+          Lwt.return_unit
+      | Ended (Ok (Undeclared { title; reason = Denied })) ->
+          append t
+            (Agent_finished
+               { agent; summary = "This widget needs the command " ^ title ^ " to do what you asked, and it was not added; nothing was written to the project." });
+          Lwt.return_unit
+      | Ended (Ok (Undeclared { title; reason = Unwritten why })) ->
+          append t (Agent_failed { agent; reason = "The command " ^ title ^ " could not be added: " ^ why; report = None });
           Lwt.return_unit
       | Ended (Ok (Made { running; purpose = Falls_short { lacks; needs }; _ })) ->
           let name = Maker.Running.widget running in

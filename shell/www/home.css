@@ -271,6 +271,9 @@
 .hs-row:last-child { border-block-end: 1px solid #393939; }
 .hs-row-text, .hs-fact-text { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: 2px; }
 .hs-row-text small, .hs-fact-text small { font-size: 12px; line-height: 16px; color: #c6c6c6; overflow-wrap: anywhere; }
+.hs-row-text code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; line-height: 16px; color: #c6c6c6; overflow-wrap: anywhere; }
+.hs-disclosed { display: flex; flex-direction: column-reverse; gap: 8px; }
+.hs-disclosed[open] > .hs-command { margin-block-end: 0; }
 .hs-row-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .hs-row-confirm { flex-wrap: wrap; padding: 12px; background: #393939; }
 .hs-row-ruled { flex-wrap: wrap; }

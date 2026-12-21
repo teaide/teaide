@@ -266,6 +266,26 @@ let proposed json =
 
 let proposed_command (Proposed { command; _ }) = command
 
+let proposal_call (Proposed { declaration; command }) =
+  Protocol.Command_proposal
+    {
+      command = command.name;
+      title = command.title;
+      program = command.program;
+      arguments = List.map (function Literal text -> text | Slot key -> "{" ^ key ^ "}") command.pieces;
+      parameters =
+        List.map
+          (fun (name, kind) ->
+            match kind with
+            | Choice words -> Protocol.Proposed_choice { name; words }
+            | Word about -> Proposed_word { name; about }
+            | Input noun -> Proposed_input { name; noun })
+          command.parameters;
+      reach = command.reach;
+      seconds = command.seconds;
+      entry = Yojson.Basic.pretty_to_string (Derived.Keyed.to_json entry_to_json (Derived.Keyed.Keyed [ (declaration.name, declaration.entry) ]));
+    }
+
 type book = { commands : Derived.Foreign.t Derived.Keyed.t [@default Derived.Keyed.Keyed []] } [@@deriving json]
 
 let written ~project (Proposed { declaration; _ }) =
@@ -299,6 +319,7 @@ let written ~project (Proposed { declaration; _ }) =
   | exception Sys_error why -> Error ("could not write .teaide/commands.json: " ^ why)
 
 let name (t : t) = t.name
+let title (t : t) = t.title
 let seconds (t : t) = t.seconds
 let reach (t : t) = t.reach
 let command call = call.command

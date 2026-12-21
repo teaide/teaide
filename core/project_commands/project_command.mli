@@ -13,6 +13,9 @@ val declared : project:string -> (t list, string) result
 
 val name : t -> string
 
+(** What its consent card calls it. *)
+val title : t -> string
+
 (** A command an agent proposes to declare, read from its answer: evidence that it parses as the project's own
     declarations do (D112, amended 2026-12-21). *)
 type proposal
@@ -22,6 +25,9 @@ val declaration_jsonschema : Yojson.Basic.t
 
 val proposed : Yojson.Safe.t -> (proposal, string) result
 val proposed_command : proposal -> t
+
+(** What the consent card shows of a proposal: the command in words, and the entry the core writes. *)
+val proposal_call : proposal -> Protocol.consent_call
 
 (** Adds the proposal to [.teaide/commands.json] once the person allowed it, keeping every command there, and answers
     the command as the file reads back; a name already declared is refused, and nothing is written when the result would

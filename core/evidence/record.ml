@@ -313,6 +313,7 @@ let of_events (events : Protocol.event list) =
                                   ~some:(fun command -> integration ^ "." ^ tool ^ ": " ^ command)
                                   (Option.bind (Result.to_option (Derived.read issued_of_json arguments)) (fun (issued : issued) -> issued.command))
                             | Command_call { title; choices; _ } -> String.concat " " (title :: choices)
+                            | Command_proposal { title; _ } -> "add the command " ^ title
                             | Teagent_question { question } -> question
                             | App_rights { title; rights; _ } -> title ^ " asks for " ^ String.concat ", " rights
                             | Toolchain_switch { switch; _ } -> "use opam switch " ^ switch

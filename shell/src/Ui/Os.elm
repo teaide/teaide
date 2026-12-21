@@ -73,6 +73,7 @@ module Ui.Os exposing
     , Where(..)
     , account
     , adder
+    , disclosed
     , agent
     , agents
     , app
@@ -489,6 +490,7 @@ type Line msg
     | Confirm { question : String, detail : String, presses : List (Press msg) }
     | Switched { title : String, detail : String, label : String, before : List (Choice msg), picked : { label : String, onPick : msg }, after : List (Choice msg) }
     | Entered { title : String, detail : String, label : String, value : String, placeholder : String, onInput : String -> msg }
+    | Coded { title : String, code : String }
 
 
 {-| One of several a sheet offers, with a line under it: its label, that line, and what picking it does.
@@ -2114,6 +2116,10 @@ listing lines =
                     Confirm asked ->
                         Html.div [ class "hs-row hs-row-confirm", attribute "data-row" asked.question ] (texts asked.question asked.detail :: acts asked.presses)
 
+                    Coded row ->
+                        Html.div [ class "hs-row", attribute "data-row" row.title ]
+                            [ Html.span [ class "hs-row-text" ] [ Html.span [] [ Html.text row.title ], Html.code [] [ Html.text row.code ] ] ]
+
                     Switched row ->
                         Html.div [ class "hs-row hs-row-ruled", attribute "data-row" row.title ]
                             [ texts row.title row.detail
@@ -2573,6 +2579,19 @@ command text =
 
         _ ->
             Html.pre [ class "hs-command" ] [ Html.text (String.trim text) ]
+
+
+disclosed : { shut : String, open : String } -> String -> Html msg
+disclosed labels text =
+    Html.node "details"
+        [ class "hs-command-more hs-disclosed" ]
+        [ Html.node "summary"
+            []
+            [ Html.span [ class "hs-when-shut" ] [ Html.text labels.shut ]
+            , Html.span [ class "hs-when-open" ] [ Html.text labels.open ]
+            ]
+        , Html.pre [ class "hs-command" ] [ Html.text (String.trim text) ]
+        ]
 
 
 lede : String -> Html msg
