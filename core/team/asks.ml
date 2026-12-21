@@ -110,7 +110,11 @@ let narrowed held call json =
           let touched (hit : Protocol.chat_hit) = Option.map (fun _ -> hit) (Sight.touched held hit.file) in
           (Protocol.chat_hits_to_json { hits = List.filter_map touched hits.hits; more = 0 } :> Yojson.Safe.t))
         (Protocol.chat_hits_parsed json)
-  | Chat_thread | Chat_changes | Chat_file _ | Room_act -> json
+  | Chat_thread ->
+      Result.fold ~error:(fun _ -> Derived.no_fields)
+        ~ok:(fun (thread : Protocol.chat_thread) -> (Protocol.chat_thread_to_json { thread with consent = None } :> Yojson.Safe.t))
+        (Protocol.chat_thread_parsed json)
+  | Chat_changes | Chat_file _ | Room_act -> json
 
 let command held (command : Protocol.command) =
   let kind () = beyond (Beyond_kind { kind = Protocol.command_kind command }) in

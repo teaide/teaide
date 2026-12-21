@@ -33,6 +33,7 @@ module Board exposing
     , Wheel
     , agentsOf
     , apply
+    , offerConsent
     , awaited
     , overdue
     , placed
@@ -422,6 +423,34 @@ unshownText file =
         ++ "."
 
 
+offerConsent : Float -> { a | consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, binds : Maybe Protocol.ShellGrant } -> Board -> Board
+offerConsent ts asked board =
+    let
+        consent =
+            { id = asked.consent, asker = asked.asker, call = asked.call, steered = asked.steered, reach = asked.reach, said = asked.said, control = asked.control, binds = asked.binds, since = ts, resolution = Open }
+    in
+    { board
+        | consents = Dict.insert (consentIdToString asked.consent) consent board.consents
+        , order =
+            case asked.call of
+                Protocol.MicrophoneCall _ ->
+                    board.order
+
+                _ ->
+                    board.order ++ [ Permission consent ]
+        , hosted =
+            case ( asked.asker, asked.call ) of
+                ( _, Protocol.MicrophoneCall _ ) ->
+                    board.hosted
+
+                ( ForWidget widget, _ ) ->
+                    Dict.update (widgetIdToString widget) (Maybe.map (\hosted -> { hosted | asking = hosted.asking ++ [ askingOf consent ] })) board.hosted
+
+                _ ->
+                    board.hosted
+    }
+
+
 apply : Event -> Board -> Board
 apply event board =
     if event.seq <= board.last then
@@ -786,30 +815,7 @@ settle ts body board =
             agent faulted.agent (\a -> { a | phase = Faulted faulted.fault })
 
         ConsentAsked asked ->
-            let
-                consent =
-                    { id = asked.consent, asker = asked.asker, call = asked.call, steered = asked.steered, reach = asked.reach, said = asked.said, control = asked.control, binds = asked.binds, since = ts, resolution = Open }
-            in
-            { board
-                | consents = Dict.insert (consentIdToString asked.consent) consent board.consents
-                , order =
-                    case asked.call of
-                        Protocol.MicrophoneCall _ ->
-                            board.order
-
-                        _ ->
-                            board.order ++ [ Permission consent ]
-                , hosted =
-                    case ( asked.asker, asked.call ) of
-                        ( _, Protocol.MicrophoneCall _ ) ->
-                            board.hosted
-
-                        ( ForWidget widget, _ ) ->
-                            Dict.update (widgetIdToString widget) (Maybe.map (\hosted -> { hosted | asking = hosted.asking ++ [ askingOf consent ] })) board.hosted
-
-                        _ ->
-                            board.hosted
-            }
+            offerConsent ts asked board
 
         ConsentAnswered answered ->
             { board

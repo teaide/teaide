@@ -246,6 +246,7 @@ type Raise
 type Overlay
     = Bare
     | Reviewing Int
+    | ReviewingChat String ConsentId
     | Searching Palette.Model
     | Viewing Portal
     | Conversing Conversation.Talk
@@ -1452,6 +1453,17 @@ update msg model =
                 Chats.CapabilityAnswered ask answer ->
                     ( model, send (Chats.routed model.chats (Protocol.CapabilityAnswer { ask = ask, answer = answer })) )
 
+                Chats.ReviewConsent ->
+                    Maybe.withDefault ( model, Cmd.none )
+                        (Maybe.map
+                            (\{ project, consent } ->
+                                ( { model | overlay = ReviewingChat project consent.consent, note = "", queueFilter = External.Everything, focusing = Just { id = "hs-sheet", frames = 6 } }
+                                , Cmd.none
+                                )
+                            )
+                            (Chats.projectConsent model.chats)
+                        )
+
                 Chats.ChangeOpened ->
                     ( { model | chats = Chats.changeShown event model.chats }, Cmd.none )
 
@@ -1683,12 +1695,20 @@ update msg model =
                             && Chats.shownKey model.chats /= Nothing
                             && Chats.route chats /= Chats.route model.chats
 
+                    overlay =
+                        case model.overlay of
+                            ReviewingChat project id ->
+                                Maybe.withDefault Bare (Maybe.map (\_ -> model.overlay) (Chats.consentFor project id chats))
+
+                            other ->
+                                other
+
                     next =
                         if moved then
-                            { model | chats = chats, start = { start | share = Start.Unshared } }
+                            { model | chats = chats, overlay = overlay, start = { start | share = Start.Unshared } }
 
                         else
-                            { model | chats = chats }
+                            { model | chats = chats, overlay = overlay }
 
                     ( opened, opening ) =
                         Maybe.withDefault ( next, Cmd.none ) (Maybe.map (\folder -> update (FromChats (Chats.OpenWorkspace folder)) next) workspace)
@@ -3768,26 +3788,37 @@ update msg model =
                     ( model, answered )
 
         Consent consent grant ->
-            ( model
-            , send
-                (ConsentAnswer
-                    { consent = consent
-                    , grant =
-                        case grant of
-                            Once ->
-                                "once"
+            let
+                command =
+                    ConsentAnswer
+                        { consent = consent
+                        , grant =
+                            case grant of
+                                Once ->
+                                    "once"
 
-                            Always ->
-                                "always"
+                                Always ->
+                                    "always"
 
-                            Deny ->
-                                "deny"
+                                Deny ->
+                                    "deny"
 
-                            GrantRevoked ->
-                                "revoked"
-                    }
-                )
-            )
+                                GrantRevoked ->
+                                    "revoked"
+                        }
+            in
+            case model.overlay of
+                ReviewingChat project known ->
+                    ( { model | overlay = Bare }
+                    , if consent == known then
+                        ownersOnly model (send (Protocol.ChatRelay { project = project, command = Protocol.encodeCommand command }))
+
+                      else
+                        Cmd.none
+                    )
+
+                _ ->
+                    ( model, send command )
 
         AcceptLayer proposal ->
             ( model, send (LayerAccept { proposal = proposal }) )
@@ -8824,6 +8855,9 @@ hotkey keyboard overlay bound =
                     ( Bare, " ", ( Plain, _ ) ) ->
                         plain (Summon "")
 
+                    ( ReviewingChat _ _, "escape", ( Plain, _ ) ) ->
+                        unhandled (Bound CloseQueue)
+
                     ( Reviewing _, "escape", ( Plain, _ ) ) ->
                         unhandled (Bound CloseQueue)
 
@@ -9199,41 +9233,49 @@ workbench model =
                         )
                 )
 
+        queueSheet position board =
+            Html.Split.view (Queue.skeleton CloseQueue)
+            (\( openReview, ( at, drawn ), board ) ->
+                Queue.view
+                    { close = CloseQueue
+                    , browse = Browse
+                    , accept = Accept
+                    , return = Return
+                    , reject = Reject
+                    , answer = Answer
+                    , consent = Consent
+                    , resolve = Resolve
+                    , acceptLayer = AcceptLayer
+                    , declineLayer = DeclineLayer
+                    , answerAccess = AnswerAccess
+                    , acceptPull = AcceptPull
+                    , tokened = GithubTyped
+                    , connect = ConnectGithub
+                    , askPull = AskPull
+                    , filtered = FilterQueue
+                    , openReview = openReview
+                    , ignored = Focused
+                    , noted = Noted
+                    }
+                    at
+                    drawn
+                    board
+            )
+            ( Just ReviewPull
+            , ( { frame = Maybe.withDefault Queue.InModal (Maybe.map (\_ -> Queue.InSheet) (homeShown model)), position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }, model.arguments )
+            , board
+            )
+
         overlays =
             (case model.overlay of
                     Reviewing position ->
-                        [ Html.Split.view (Queue.skeleton CloseQueue)
-                            (\( openReview, ( at, drawn ), board ) ->
-                                Queue.view
-                                    { close = CloseQueue
-                                    , browse = Browse
-                                    , accept = Accept
-                                    , return = Return
-                                    , reject = Reject
-                                    , answer = Answer
-                                    , consent = Consent
-                                    , resolve = Resolve
-                                    , acceptLayer = AcceptLayer
-                                    , declineLayer = DeclineLayer
-                                    , answerAccess = AnswerAccess
-                                    , acceptPull = AcceptPull
-                                    , tokened = GithubTyped
-                                    , connect = ConnectGithub
-                                    , askPull = AskPull
-                                    , filtered = FilterQueue
-                                    , openReview = openReview
-                                    , ignored = Focused
-                                    , noted = Noted
-                                    }
-                                    at
-                                    drawn
-                                    board
+                        [ queueSheet position model.board ]
+
+                    ReviewingChat project id ->
+                        Maybe.withDefault []
+                            (Maybe.map (\consent -> [ queueSheet 0 (Board.offerConsent consent.since consent Board.empty) ])
+                                (Chats.consentFor project id model.chats)
                             )
-                            ( Just ReviewPull
-                            , ( { frame = Maybe.withDefault Queue.InModal (Maybe.map (\_ -> Queue.InSheet) (homeShown model)), position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }, model.arguments )
-                            , model.board
-                            )
-                        ]
 
                     Searching palette ->
                         [ Html.Split.view (Palette.skeleton { close = Pressing Leave, placement = Palette.Dropped })

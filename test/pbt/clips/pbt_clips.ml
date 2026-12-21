@@ -104,7 +104,7 @@ let () =
           let refused = function Error (Protocol.Clip_refused _) -> true | Ok () | Error _ -> false in
           ignore
             (Log.append log ~session
-               (Consent_asked { consent = Consent_id "c"; asker = For_widget widget; call = Microphone_call { clip }; steered = None; reach = None; said = None; control = None; binds = None }));
+               (Consent_asked { consent = Consent_id "c"; asker = For_widget widget; call = Microphone_call { clip }; steered = None; reach = None; said = None; control = None; binds = None; question = None }));
           let early = refused (captured Take_start) in
           ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c"; grant = (match answer with `Allowed -> Once | `Denied -> Deny); by = None }));
           early
@@ -139,7 +139,7 @@ let () =
           let allowed id consent =
             ignore
               (Log.append log ~session
-                 (Consent_asked { consent; asker = For_widget widget; call = Microphone_call { clip = Clips.Clip.Id.to_protocol id }; steered = None; reach = None; said = None; control = None; binds = None }));
+                 (Consent_asked { consent; asker = For_widget widget; call = Microphone_call { clip = Clips.Clip.Id.to_protocol id }; steered = None; reach = None; said = None; control = None; binds = None; question = None }));
             ignore (Log.append log ~session (Consent_answered { consent; grant = Once; by = None }))
           in
           allowed lost (Consent_id "lost");

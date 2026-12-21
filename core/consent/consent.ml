@@ -89,7 +89,7 @@ let named events = function
 (** What a card says: worded here from the call, or the caller's own plain words. *)
 type wording = From_call | Worded of string
 
-let offered log ~session asker ~who ~control ~wording call steered =
+let offered ?question log ~session asker ~who ~control ~wording call steered =
   let said =
     match wording with
     | Worded said -> said
@@ -147,12 +147,12 @@ let offered log ~session asker ~who ~control ~wording call steered =
         | Exact command -> Shell_command { command })
       (binding call)
   in
-  ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call); said = Some said; control; binds }));
+  ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call); said = Some said; control; binds; question }));
   consent
 
 let offer log ~session asker call = ignore (offered log ~session asker ~who:(named (Log.since log 0) asker) ~control:None ~wording:From_call call None)
 
-let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question =
+let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording requested =
   let events = Log.since log 0 in
   let scope = function
     | Protocol.For_widget (Widget_id widget) -> Some ("widget " ^ widget)
@@ -194,7 +194,7 @@ let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question 
       events
   in
   let call, steered, remembered =
-    match question with
+    match requested with
     | Plain call ->
         ( call,
           None,
@@ -210,7 +210,7 @@ let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question 
         List.find_map
           (fun (event : Protocol.event) ->
             match event.body with
-            | Consent_asked { consent; asker = known; call = same; steered = alike; _ } when known = asker && same = call && alike = steered && not (List.mem consent answered) ->
+            | Consent_asked { consent; asker = known; call = same; steered = alike; question = related; _ } when related = question && known = asker && same = call && alike = steered && not (List.mem consent answered) ->
                 Some consent
             | _ -> None)
           events
@@ -220,13 +220,13 @@ let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question 
   | Some _ -> Lwt.return Device.Agrees
   | None ->
       let from = Log.last log in
-      let consent = match waiting with Some consent -> consent | None -> offered log ~session asker ~who:(who events) ~control ~wording call steered in
+      let consent = match waiting with Some consent -> consent | None -> offered ?question log ~session asker ~who:(who events) ~control ~wording call steered in
       Log.awaited log ~from (function
         | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Device.Agrees
         | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Device.Declines
         | _ -> None)
 
-let ask log ~session asker question = asked log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:From_call question
+let ask ?question log ~session asker requested = asked ?question log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:From_call requested
 
 let ask_worded log ~session asker ~said question = asked log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:(Worded said) question
 
@@ -246,10 +246,10 @@ let tool_said ~who ~app ~tool ~about =
   (if String.equal who app then app ^ " wants to " ^ action else who ^ " wants to " ^ action ^ " in " ^ app)
   ^ match sentence with "" -> "" | said -> ". " ^ (if String.length said > 160 then String.sub said 0 157 ^ "…" else said)
 
-let widget_ask log ~session (widget : widget) ~wording question =
-  asked log ~session (For_widget widget.widget) ~who:(fun _ -> widget.title)
+let widget_ask ?question log ~session (widget : widget) ~wording requested =
+  asked ?question log ~session (For_widget widget.widget) ~who:(fun _ -> widget.title)
     ~control:(match widget.cause with Input { control; _ } -> Some control | Unattended -> None)
-    ~wording question
+    ~wording requested
 
 let performed log ~session asker by question run =
   let call = match question with Plain call | Steered { call; _ } -> call in
@@ -261,13 +261,13 @@ let gated log ~session asker question run =
     | Device.Declines -> Lwt.return_error `Declined
     | Agrees -> performed log ~session asker None question run)
 
-let widget_gated log ~session (widget : widget) ~wording question run =
-  match answerer widget.provenance widget.cause question with
-  | Person by -> performed log ~session (For_widget widget.widget) (Some by) question run
+let widget_gated ?question log ~session (widget : widget) ~wording requested run =
+  match answerer widget.provenance widget.cause requested with
+  | Person by -> performed log ~session (For_widget widget.widget) (Some by) requested run
   | Card ->
-      Lwt.bind (widget_ask log ~session widget ~wording question) (function
+      Lwt.bind (widget_ask ?question log ~session widget ~wording requested) (function
         | Device.Declines -> Lwt.return_error `Declined
-        | Agrees -> performed log ~session (For_widget widget.widget) None question run)
+        | Agrees -> performed log ~session (For_widget widget.widget) None requested run)
 
 let granted log ~session asker ~said call =
   let from = Log.last log in

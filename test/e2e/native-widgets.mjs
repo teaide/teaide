@@ -1,11 +1,13 @@
 import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createInterface } from "node:readline";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { start, stop } from "./harness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const build = resolve(process.argv[2] ?? "../../_build/default");
@@ -59,6 +61,41 @@ const commandWidget = [
   "        , subscriptions = \\_ -> Sub.none",
   "        }",
 ].join("\n");
+const deviceWidget = [
+  "module ProbeRecorder exposing (main)",
+  "import Audio",
+  "import Live",
+  "import Widget",
+  "type Msg = Record | Done (Result Audio.Problem ())",
+  "main =",
+  "    Live.program",
+  "        { init = ( (), Cmd.none )",
+  "        , update = \\msg model -> case msg of",
+  "              Record -> ( model, Live.attempt Done Audio.record )",
+  "              Done _ -> ( model, Cmd.none )",
+  '        , view = \\_ -> Widget.button "Record" Record',
+  "        , subscriptions = \\_ -> Sub.none",
+  "        }",
+].join("\n");
+const fileWidget = [
+  "module FilePreview exposing (main)",
+  "import Json.Decode as Decode",
+  "import Json.Encode as Encode",
+  "import Live",
+  "import Widget",
+  "import Workspace",
+  "type Msg = Read | Got (Result String Decode.Value)",
+  "main =",
+  "    Live.program",
+  '        { init = ( "No file read yet", Cmd.none )',
+  "        , update = \\msg model -> case msg of",
+  '              Read -> ( model, Live.attempt Got (Workspace.readFile (Encode.object [ ( "path", Encode.string "sample.txt" ) ])) )',
+  '              Got (Ok value) -> ( Result.withDefault "Could not read the file" (Decode.decodeValue (Decode.field "text" Decode.string) value), Cmd.none )',
+  "              Got (Err why) -> ( why, Cmd.none )",
+  '        , view = \\model -> Widget.column [ Widget.button "Read file" Read, Widget.text model ]',
+  "        , subscriptions = \\_ -> Sub.none",
+  "        }",
+].join("\n");
 const cases = [
   {
     provider: "claude",
@@ -96,6 +133,27 @@ const cases = [
       press("ProbeCounter", ['"changed"', "count: 1"]),
     ],
     done: "The counter advances when pressed.",
+  },
+  {
+    provider: "codex",
+    name: "ProbeRecorder",
+    words: "Build a widget that needs my device",
+    steps: [
+      built("ProbeRecorder", deviceWidget),
+      press("ProbeRecorder", ['"needs_person"']),
+    ],
+    done: "Press Record in the widget to test it with your microphone.",
+  },
+  {
+    provider: "codex",
+    name: "FilePreview",
+    words: "Build a widget that reads a project file",
+    steps: [
+      built("FilePreview", fileWidget),
+      press("FilePreview", ['"changed"', "words-from-the-project-file"]),
+    ],
+    done: "The widget reads the project file.",
+    file: "words-from-the-project-file",
   },
   {
     provider: "codex",
@@ -153,6 +211,7 @@ const until = async (find, description) => {
 };
 
 let browser;
+let launcher;
 try {
   browser = await chromium.launch({ channel: "chrome", headless: true });
   for (const test of cases) {
@@ -162,6 +221,7 @@ try {
     writeFileSync(join(project, ".teaide/model.json"), JSON.stringify(test.provider === "claude" ? command : { provider: "codex", model: "gpt-fake" }));
     writeFileSync(join(project, ".gitignore"), ".teaide/\n");
     writeFileSync(join(project, "project-report"), "#!/bin/sh\nIFS= read -r query || test -n \"$query\"\nprintf 'result-from-project: %s\\n' \"$query\"\n", { mode: 0o755 });
+    if (test.file) writeFileSync(join(project, "sample.txt"), test.file + "\n");
     const git = (...args) => execFileSync("git", ["-C", project, ...args], { env, stdio: "ignore" });
     git("init", "-q", "-b", "main");
     git("add", ".");
@@ -169,14 +229,25 @@ try {
     const log = join(project, ".teaide/log/events.jsonl");
     const events = () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
     const url = new URL(JSON.parse(invoke(["open", project, "--json"])).project.url);
-    const ws = new WebSocket("ws://" + url.host + "/ws?token=" + url.searchParams.get("token"), { headers: { origin: url.origin } });
-    await new Promise((opened, rejected) => { ws.onopen = opened; ws.onerror = rejected; });
-    const send = (kind, payload) => ws.send(JSON.stringify({ kind, payload }));
+    const address = test.consent
+      ? await new Promise((ready, failed) => {
+          launcher = start(core, ["core"], { env, cwd: scratch });
+          const lines = createInterface({ input: launcher.stdout });
+          const timeout = setTimeout(() => failed(new Error("Launcher did not announce its address.")), 30000);
+          lines.on("line", (line) => {
+            if (!line.startsWith("TeaIDE: ")) return;
+            clearTimeout(timeout);
+            ready(line.slice("TeaIDE: ".length));
+          });
+          launcher.on("error", (error) => { clearTimeout(timeout); failed(error); });
+          launcher.on("exit", (code) => { clearTimeout(timeout); failed(new Error("Launcher exited with " + code)); });
+        })
+      : url.href;
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     try {
-      await page.goto(url.href);
+      await page.goto(address);
       await page.locator('.hs-dock [data-dock="view:threads"]').click();
       await page.getByRole("button", { name: "New chat in " + test.name, exact: true }).click();
       const say = page.locator("#ch-say");
@@ -189,9 +260,8 @@ try {
         assert.equal(proposal.command, "project.report");
         assert.equal(proposal.program, "./project-report");
         const manifest = join(project, ".teaide", "commands.json");
-        await page.getByText("Waiting for you to review the project command", { exact: false }).first().waitFor();
-        const card = page.locator('.hs-banner[data-held="consent:' + declaration.payload.consent + '"]');
-        await card.locator('[data-answer="Review"]').click();
+        const review = page.locator(".ch-thread").getByRole("button", { name: "Review", exact: true });
+        await review.click();
         const sheet = page.locator(".hs-sheet");
         assert.equal(await sheet.locator(".hs-sheet-heading").innerText(), "Add Project report to this project's commands?");
         assert.equal(existsSync(manifest), false);
@@ -200,7 +270,8 @@ try {
           event.payload.call[0] === "command_call"), "The widget's project command did not ask for permission.");
         assert.equal(call.payload.call[1].command, "project.report");
         assert.equal(JSON.parse(readFileSync(manifest, "utf8")).commands["project.report"].program, "./project-report");
-        send("consent.answer", { consent: call.payload.consent, grant: "once" });
+        await review.click();
+        await sheet.locator('[data-press="Allow once"]').click();
       }
       const outcome = await until(() => events().find((event) => event.kind === "question.answered" || event.kind === "question.failed"),
         "The native widget turn did not finish.");
@@ -215,6 +286,7 @@ try {
       assert.equal(ready.length, 1, JSON.stringify(events().slice(-10)));
       assert.equal(ready[0].payload.widget, test.name);
       assert.equal(events().filter((event) => event.kind === "goal.created").length, 0);
+      assert.equal(events().filter((event) => event.kind === "consent.asked" && event.payload.call[0] === "microphone_call").length, 0);
       if (test.consent) assert.equal(events().filter((event) => event.kind === "consent.asked" && event.payload.call[0] === "command_call").length, 1);
       const widget = page.locator("[data-native-widget=" + test.name + "]");
       const undo = widget.getByRole("button", { name: "Undo", exact: true });
@@ -233,7 +305,6 @@ try {
       assert.deepEqual(errors, []);
       console.log(test.provider + ": " + test.done);
     } finally {
-      ws.close();
       await page.close();
     }
   }
@@ -241,5 +312,6 @@ try {
   console.log("Screenshots: " + shots);
 } finally {
   await browser?.close();
+  if (launcher) stop(launcher);
   try { invoke(["daemon", "stop"]); } catch {}
 }

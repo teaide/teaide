@@ -281,6 +281,7 @@ type t = {
     nobody when its init, a source or a timer set them going. *)
 type audience =
   | Nobody
+  | Probe of { needs_person : unit -> unit; question : Protocol.question_id }
   | Person of {
       by : Protocol.steerer;
       control : Yojson.Safe.t;
@@ -997,15 +998,16 @@ let tool_wording hub (widget : Consent.widget) (bound : Integration.Hub.bound) =
       Consent.Worded (Consent.tool_said ~who:widget.title ~app:reach.title ~tool:bound.tool ~about:reach.tool.about))
     (Integration.Hub.tool hub ~integration:bound.integration ~tool:bound.tool)
 
-let called log ~session widget ~wording ~asked (bound : Integration.Hub.bound) =
+let called ?question log ~session widget ~wording ~asked (bound : Integration.Hub.bound) =
   match bound.access with
   | Reads -> bound.run ()
   | Changes ->
       Lwt.map
         (function Ok result -> result | Error `Declined -> Error (Device.refused ~name:(bound.integration ^ "." ^ bound.tool) "declined"))
-        (Consent.widget_gated log ~session widget ~wording (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
+        (Consent.widget_gated ?question log ~session widget ~wording (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
 
 let ran bus program task =
+  let question = match bus.audience with Probe { question; _ } -> Some question | Nobody | Person _ -> None in
   let devices = devices bus.host and untrusted = List.map (fun call -> Handler.Answers call) (Integration.Hub.untrusted bus.host.hub) in
   let commanded ~name argument =
     let json = match snd (Value.plain argument) with Value.V_json json -> json | plain -> Wire.json plain in
@@ -1042,7 +1044,7 @@ let ran bus program task =
       provenance = Option.value ~default:Consent.Foreign (Hashtbl.find_opt bus.host.provenances name);
       cause =
         (match bus.audience with
-        | Nobody -> Unattended
+        | Nobody | Probe _ -> Unattended
         | Person { by; control; _ } ->
             Input
               {
@@ -1057,11 +1059,15 @@ let ran bus program task =
   in
   let answered ~name argument sources =
     let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
+    let unattended () =
+      (match bus.audience with Probe { needs_person; _ } -> needs_person () | Nobody | Person _ -> ());
+      Lwt.return_error (Value.V_string "unattended")
+    in
     let asked = Consent.steering ~untrusted sources in
     match commanded ~name argument with
     | `Command command -> (
         match bus.audience with
-        | Nobody -> Lwt.return_error (Value.V_string "unattended")
+        | Nobody | Probe _ -> unattended ()
         | Person { runs; _ } ->
             Lwt.map
               (Result.fold
@@ -1091,7 +1097,7 @@ let ran bus program task =
         ~none:(Lwt.return_error (Value.V_string "malformed"))
         ~some:(fun ((opening : Fed.opening), changes) ->
           match bus.audience with
-          | Nobody -> Lwt.return_error (Value.V_string "unattended")
+          | Nobody | Probe _ -> unattended ()
           | Person { reply; _ } ->
               Lwt.map
                 (fun () -> Ok (Value.V_json (Fed.opened_to_json { path = opening.path } :> Yojson.Safe.t)))
@@ -1129,13 +1135,14 @@ let ran bus program task =
       let host = bus.host in
       let recorder () = Clips.Recorder.of_log bus.widget (Log.since host.log 0) in
       match (List.assoc name audio_calls, bus.audience, recorder ()) with
-      | _, Nobody, _ -> Lwt.return_error (Value.V_string "unattended")
+      | _, Nobody, _ -> unattended ()
       | _, _, _ when Manifest.audio bus.manifest = No_audio -> Lwt.return_error (Value.V_string "the manifest does not grant audio")
+      | _, Probe _, _ -> unattended ()
       | `Record, Person _, state -> (
           let ask () =
             Lwt.map
               (function Device.Agrees -> Ok Value.V_unit | Device.Declines -> Error (Value.V_string "declined"))
-              (Consent.widget_ask host.log ~session:host.session asking ~wording:From_call
+              (Consent.widget_ask ?question host.log ~session:host.session asking ~wording:From_call
                  (Plain (Microphone_call { clip = Clips.Clip.Id.to_protocol (Clips.Clip.Id.fresh ()) })))
           in
           match state with
@@ -1188,18 +1195,18 @@ let ran bus program task =
               order
           in
           match Terminal_call.of_bound ~project:bus.host.project bound with
-          | Passed -> called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked bound
+          | Passed -> called ?question bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked bound
           | Typed call ->
               let command = Project_command.command call in
               Lwt.map
                 (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
-                (Consent.widget_gated bus.host.log ~session:bus.host.session asking ~wording:From_call (asked (Project_command.consent call)) (fun () ->
+                (Consent.widget_gated ?question bus.host.log ~session:bus.host.session asking ~wording:From_call (asked (Project_command.consent call)) (fun () ->
                      Terminal_call.run bus.host.log ~session:bus.host.session ~widget:bus.widget ~project:bus.host.project (Project_command.reach command)
                        { command = Project_command.script call; seconds = Project_command.seconds command; answer = Typed call }))
           | Refused why -> Lwt.return_error (Device.refused ~name why)
-          | Contained order -> called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked { bound with run = contained order }
+          | Contained order -> called ?question bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked { bound with run = contained order }
           | Task { name = task; seconds } ->
-              called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked
+              called ?question bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked
                 {
                   bound with
                   run =
@@ -1215,7 +1222,7 @@ let ran bus program task =
       | None, [ "integration"; ("set" | "connect") as tool ] ->
           Lwt.map
             (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
-            (Consent.widget_gated bus.host.log ~session:bus.host.session asking ~wording:From_call
+            (Consent.widget_gated ?question bus.host.log ~session:bus.host.session asking ~wording:From_call
                (asked (Integration_call { integration = "integration"; tool; arguments = Wire.json (snd (Value.plain argument)) }))
                (fun () -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
       | None, _ -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)
@@ -1277,8 +1284,8 @@ let ran bus program task =
                                 ~some:(fun (agent : Protocol.room_agent) ->
                                   match (agent.host, bus.audience) with
                                   | Some _, Person { by; _ } when by.person = agent.owner.person -> "your " ^ agent.name
-                                  | Some _, (Person _ | Nobody) -> agent.owner.name ^ "’s " ^ agent.name
-                                  | None, (Person _ | Nobody) -> agent.name)
+                                  | Some _, (Person _ | Nobody | Probe _) -> agent.owner.name ^ "’s " ^ agent.name
+                                  | None, (Person _ | Nobody | Probe _) -> agent.name)
                                 (List.find_map
                                    (fun (event : Protocol.event) ->
                                      match event.body with
@@ -1294,13 +1301,13 @@ let ran bus program task =
                | `Malformed | `Other -> Handler.class_of devices tool)
            | _ -> Handler.class_of devices tool)
          ~rules:(fun _ _ -> Handler.Allow)
-         ~person:(fun question ->
-           match question with
+         ~person:(fun requested ->
+           match requested with
            | Plain text when String.starts_with ~prefix:"teaide:" text -> Lwt.return Device.Agrees
            | Plain _ | Steered _ -> (
-               match Consent.answerer asking.provenance asking.cause (Consent.teagent question) with
+               match Consent.answerer asking.provenance asking.cause (Consent.teagent requested) with
                | Person _ -> Lwt.return Device.Agrees
-               | Card -> Consent.widget_ask bus.host.log ~session:bus.host.session asking ~wording:From_call (Consent.teagent question)))
+               | Card -> Consent.widget_ask ?question bus.host.log ~session:bus.host.session asking ~wording:From_call (Consent.teagent requested)))
          ~journal:Fun.id
          {
            perform =
@@ -2640,14 +2647,17 @@ let framed t (Protocol.Widget_id name) ~path ~source =
   in
   Duration.timeout (Duration.of_seconds 15.) ~late:(Error (Protocol.Crashed { report = "The widget did not draw a frame." })) (awaited ())
 
-let acted t ~widget ~version ~path ~text =
+type probe = Delivered | Needs_person
+
+let acted t ~widget ~version ~path ~text ~question =
   let problem = ref None in
+  let outcome = ref Delivered in
   let reply = function
     | Protocol.Problem { problem = failed } -> problem := Some failed; Lwt.return_unit
     | _ -> Lwt.return_unit
   in
-  Lwt.map (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !problem)
-    (delivered ~drawing:Always t ~audience:Nobody ~widget ~version:(Some version) ~path
+  Lwt.map (fun () -> Option.fold ~none:(Ok !outcome) ~some:Result.error !problem)
+    (delivered ~drawing:Always t ~audience:(Probe { needs_person = (fun () -> outcome := Needs_person); question }) ~widget ~version:(Some version) ~path
        ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply)
 
 let reaches t (Protocol.Widget_id name) = Option.value ~default:Display.Sent (Hashtbl.find_opt t.reach name)

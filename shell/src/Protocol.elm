@@ -645,18 +645,37 @@ waitingItemDecoder =
         |> Decode.map2 (|>) (Decode.field "detail" (Decode.list Decode.string))
     )
 
+type alias ChatConsent =
+    { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, binds : Maybe ShellGrant, since : Float }
+
+chatConsentDecoder : Decode.Decoder ChatConsent
+chatConsentDecoder =
+    (Decode.succeed
+        (\consent asker call steered reach said control binds since ->  { consent = consent, asker = asker, call = call, steered = steered, reach = reach, said = said, control = control, binds = binds, since = since })
+        |> Decode.map2 (|>) (Decode.field "consent" (Decode.map ConsentId Decode.string))
+        |> Decode.map2 (|>) (Decode.field "asker" askerDecoder)
+        |> Decode.map2 (|>) (Decode.field "call" consentCallDecoder)
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "steered" (Decode.nullable steeringDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "reach" (Decode.nullable callReachDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "said" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "control" (Decode.nullable Decode.value), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "binds" (Decode.nullable shellGrantDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.field "since" Decode.float)
+    )
+
 type alias ChatThread =
-    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatLocation, filing : Maybe ChatFiling, history : ChatHistory, room : Maybe Room }
+    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), consent : Maybe ChatConsent, place : Maybe ChatLocation, filing : Maybe ChatFiling, history : ChatHistory, room : Maybe Room }
 
 chatThreadDecoder : Decode.Decoder ChatThread
 chatThreadDecoder =
     (Decode.succeed
-        (\session title state entries queued place filing history room ->  { session = session, title = title, state = state, entries = entries, queued = queued, place = place, filing = filing, history = history, room = room })
+        (\session title state entries queued consent place filing history room ->  { session = session, title = title, state = state, entries = entries, queued = queued, consent = consent, place = place, filing = filing, history = history, room = room })
         |> Decode.map2 (|>) (Decode.field "session" sessionRefDecoder)
         |> Decode.map2 (|>) (Decode.field "title" Decode.string)
         |> Decode.map2 (|>) (Decode.field "state" chatStateDecoder)
         |> Decode.map2 (|>) (Decode.field "entries" (Decode.list chatEntryDecoder))
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "queued" (Decode.nullable (Decode.list queuedChatMessageDecoder)), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "consent" (Decode.nullable chatConsentDecoder), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.field "history" chatHistoryDecoder)
@@ -9913,7 +9932,7 @@ type Body
     | AgentThought { agent : AgentId, thinking : String, seconds : Float }
     | GoalRouted { goal : GoalId, target : GoalTarget, by : Routing }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
-    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, binds : Maybe ShellGrant }
+    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, binds : Maybe ShellGrant, question : Maybe QuestionId }
     | ConsentAnswered { consent : ConsentId, grant : Grant, by : Maybe Steerer }
     | IntegrationCalled { asker : Asker, call : ConsentCall, by : Maybe Steerer }
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
@@ -10536,16 +10555,18 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "fault" agentFaultDecoder)
         "consent.asked" ->
-            Decode.map8
-                (\consent asker call steered reach said control binds -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered, reach = reach, said = said, control = control, binds = binds })
-                (Decode.field "consent" (Decode.map ConsentId Decode.string))
-                (Decode.field "asker" askerDecoder)
-                (Decode.field "call" consentCallDecoder)
-                (Decode.oneOf [ Decode.field "steered" (Decode.nullable steeringDecoder), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.field "reach" (Decode.nullable callReachDecoder), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.field "said" (Decode.nullable Decode.string), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.field "control" (Decode.nullable Decode.value), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.field "binds" (Decode.nullable shellGrantDecoder), Decode.succeed Nothing ])
+            (Decode.succeed
+                (\consent asker call steered reach said control binds question -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered, reach = reach, said = said, control = control, binds = binds, question = question })
+                |> Decode.map2 (|>) (Decode.field "consent" (Decode.map ConsentId Decode.string))
+                |> Decode.map2 (|>) (Decode.field "asker" askerDecoder)
+                |> Decode.map2 (|>) (Decode.field "call" consentCallDecoder)
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "steered" (Decode.nullable steeringDecoder), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "reach" (Decode.nullable callReachDecoder), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "said" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "control" (Decode.nullable Decode.value), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "binds" (Decode.nullable shellGrantDecoder), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "question" (Decode.nullable (Decode.map QuestionId Decode.string)), Decode.succeed Nothing ])
+            )
         "consent.answered" ->
             Decode.map3
                 (\consent grant by -> ConsentAnswered { consent = consent, grant = grant, by = by })

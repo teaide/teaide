@@ -82,6 +82,7 @@ let render goals =
                        said = None;
                        control = None;
                        binds = None;
+                       question = None;
                      }
                    :: (match answer with Unanswered -> [] | Answer grant -> [ Protocol.Consent_answered { consent; grant; by = Option.map steerer by } ]))
                  story.consents)

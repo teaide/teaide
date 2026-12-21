@@ -102,6 +102,7 @@ val create :
 val run : t -> unit Lwt.t
 
 val called :
+  ?question:Protocol.question_id ->
   Log.t ->
   session:Protocol.session_id ->
   Consent.widget ->
@@ -207,13 +208,16 @@ val sighted : t -> Protocol.widget_id -> patience:float -> sighting option Lwt.t
 type frame = private { tree : Yojson.Safe.t; parts : Protocol.widget_part list; version : int }
 
 val framed : t -> Protocol.widget_id -> path:string -> source:string -> (frame, Protocol.widget_failure) result Lwt.t
+type probe = Delivered | Needs_person
+
 val acted :
   t ->
   widget:Protocol.widget_id ->
   version:int ->
   path:Yojson.Safe.t ->
   text:string option ->
-  (unit, Protocol.problem) result Lwt.t
+  question:Protocol.question_id ->
+  (probe, Protocol.problem) result Lwt.t
 
 (** How the app in this folder stands: its rights and its entry checked as the host loads them, then whether the host
     runs it now. A compiler's report comes back as data. *)

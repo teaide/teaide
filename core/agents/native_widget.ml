@@ -2,7 +2,7 @@ open Lwt.Syntax
 
 type kept = { widget : Protocol.widget_id; source : string; previous : string option }
 
-type check = New_frame | Unchanged | Responded
+type check = New_frame | Unchanged | Responded | Awaits_person
 
 type attempt = { source : string; previous : string option; check : check }
 
@@ -14,13 +14,14 @@ type t = {
   attempts : (Widgets.Layer.Name.t, attempt) Hashtbl.t;
   revisions : int;
   captures : (Widgets.Layer.Name.t * Design.Shot.Viewport.t, int) Hashtbl.t;
+  question : Protocol.question_id;
 }
 
 type ending = Keep | Roll_back
 type outcome = Kept of kept | Not_kept of Protocol.widget_id
 
-let started host layer studio (effort : Tuning.Effort.t) =
-  { host; layer; studio; lock = Lwt_mutex.create (); attempts = Hashtbl.create 2; revisions = effort.fixes; captures = Hashtbl.create 4 }
+let started host layer studio (effort : Tuning.Effort.t) ~question =
+  { host; layer; studio; lock = Lwt_mutex.create (); attempts = Hashtbl.create 2; revisions = effort.fixes; captures = Hashtbl.create 4; question }
 
 let changed t widget ~before ~after = Widgets.Layer.changed t.layer widget ~before ~after
 
@@ -115,22 +116,25 @@ let called t ~name request =
               let tested result = answered (act_result_to_json result) in
               let unverified () = Hashtbl.replace t.attempts widget { attempt with check = Unchanged } in
               let* acted =
-                Widgets.Host.acted t.host ~widget:(Widgets.Layer.Name.widget widget) ~version:before.version ~path:(Derived.Foreign.given path) ~text
+                Widgets.Host.acted t.host ~widget:(Widgets.Layer.Name.widget widget) ~version:before.version ~path:(Derived.Foreign.given path) ~text ~question:t.question
               in
               match acted with
               | Error problem ->
                   unverified ();
                   tested (Failed { report = Protocol.problem_name problem })
-              | Ok () ->
+              | Ok probe ->
                   let* after = framed t widget attempt.source in
-                  (match after with
-                  | Ok after when after.tree <> before.tree ->
+                  (match (probe, after) with
+                  | Needs_person, Ok after ->
+                      Hashtbl.replace t.attempts widget { attempt with check = Awaits_person };
+                      tested (Needs_person (frame after))
+                  | Delivered, Ok after when after.tree <> before.tree ->
                       Hashtbl.replace t.attempts widget { attempt with check = Responded };
                       tested (Changed (frame after))
-                  | Ok after ->
-                      (match attempt.check with New_frame | Unchanged -> unverified () | Responded -> ());
+                  | Delivered, Ok after ->
+                      (match attempt.check with New_frame | Unchanged -> unverified () | Responded | Awaits_person -> ());
                       tested (Unchanged (frame after))
-                  | Error failure ->
+                  | _, Error failure ->
                       unverified ();
                       tested (Failed { report = Widgets.Host.failure_code failure })))))
 
@@ -147,7 +151,7 @@ let finished t ending =
           match (ending, attempt.check) with
           | Roll_back, _ -> restore None
           | Keep, Unchanged -> restore (Some (Not_kept widget_id))
-          | Keep, (New_frame | Responded) ->
+          | Keep, (New_frame | Responded | Awaits_person) ->
               let* running = framed t widget attempt.source in
               (match running with
               | Error _ -> restore (Some (Not_kept widget_id))

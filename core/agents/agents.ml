@@ -2074,8 +2074,8 @@ let suggest_workspace t ~goal ~text ~project ~(destination : Plan.navigation) =
   in
   append t (Workspace_suggested { goal; project; choices; direct })
 
-let add_project_command t ~asker ~waiting proposal : (Project_command.t, Maker.undeclared) result Lwt.t =
-  let+ answer = waiting (Consent.ask t.log ~session:t.session asker (Plain (Project_command.proposal_call proposal))) in
+let add_project_command ?question t ~asker ~waiting proposal : (Project_command.t, Maker.undeclared) result Lwt.t =
+  let+ answer = waiting (Consent.ask ?question t.log ~session:t.session asker (Plain (Project_command.proposal_call proposal))) in
   match (answer : Device.consent) with
   | Declines -> Error Maker.Denied
   | Agrees ->
@@ -3961,7 +3961,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   progressed "Waiting for the model";
                   Lwt.return_unit)
             in
-            let+ result = add_project_command t ~asker:For_teaide ~waiting proposal in
+            let+ result =
+              add_project_command t ~asker:For_teaide ~waiting ~question proposal
+            in
             (match result with
             | Error Denied -> refused "The person did not add the command."
             | Error (Unwritten report) -> refused report
@@ -3971,7 +3973,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
       in
       let widgets =
         match (transport, Build.code_edits) with
-        | Native, In_session -> Option.map (fun host -> Native_widget.started host (layer_of t Personal) t.studio settings.tuning.effort) t.widget_host
+        | Native, In_session ->
+            Option.map (fun host -> Native_widget.started host (layer_of t Personal) t.studio settings.tuning.effort ~question) t.widget_host
         | Native, Through_work | Hosted, _ -> None
       in
       let reading (inner : Handler.Overlay.t Handler.t) =

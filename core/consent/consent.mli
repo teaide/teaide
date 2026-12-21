@@ -53,13 +53,13 @@ type wording = From_call | Worded of string
 (** A tool's call in plain words: who asks, the app's title, the tool's MCP name and what MCP says of it. *)
 val tool_said : who:string -> app:string -> tool:string -> about:string -> string
 
-val widget_gated : Log.t -> session:Protocol.session_id -> widget -> wording:wording -> question -> (unit -> 'a Lwt.t) -> ('a, [> `Declined ]) result Lwt.t
+val widget_gated : ?question:Protocol.question_id -> Log.t -> session:Protocol.session_id -> widget -> wording:wording -> question -> (unit -> 'a Lwt.t) -> ('a, [> `Declined ]) result Lwt.t
 
-val widget_ask : Log.t -> session:Protocol.session_id -> widget -> wording:wording -> question -> Device.consent Lwt.t
+val widget_ask : ?question:Protocol.question_id -> Log.t -> session:Protocol.session_id -> widget -> wording:wording -> question -> Device.consent Lwt.t
 
 val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> unit
 
-val ask : Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> Device.consent Lwt.t
+val ask : ?question:Protocol.question_id -> Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> Device.consent Lwt.t
 
 (** As [ask], the card saying [said]: the caller's own plain words, its first line what the call does and the rest the
     details behind a disclosure. *)

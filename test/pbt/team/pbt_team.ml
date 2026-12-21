@@ -413,6 +413,7 @@ let sight =
           said = None;
           control = None;
           binds = None;
+          question = None;
         };
     ]
   in

@@ -97,7 +97,12 @@ module Widget = struct
     | Running of frame [@name "running"]
   [@@deriving json, jsonschema]
 
-  type act_result = Changed of frame [@name "changed"] | Unchanged of frame [@name "unchanged"] | Failed of { report : string } [@name "failed"] [@@deriving json, jsonschema]
+  type act_result =
+    | Changed of frame [@name "changed"]
+    | Unchanged of frame [@name "unchanged"]
+    | Needs_person of frame [@name "needs_person"]
+    | Failed of { report : string } [@name "failed"]
+  [@@deriving json, jsonschema]
 
   type look_result = { shot : string; findings : string list } [@@deriving json, jsonschema]
 
@@ -119,7 +124,8 @@ module Widget = struct
         { schema = build_jsonschema; of_json = build_of_json } build_result_jsonschema (fun build -> Build build);
       offered "look" "Takes a screenshot of the widget at the given width and reports findings from the design checks." Reads
         { schema = look_jsonschema; of_json = look_of_json } look_result_jsonschema (fun look -> Look look);
-      offered "act" "Sends an event to the widget in its sandbox and returns the frame it shows after its commands settle." Changes
+      offered "act"
+        "Sends an event to the widget in its sandbox. If it returns needs_person, the person's action is required to finish the check in the chat." Changes
         { schema = act_jsonschema; of_json = act_of_json } act_result_jsonschema (fun act -> Act act);
     ]
 

@@ -21,7 +21,7 @@ module Widget : sig
     | Stopped of { failure : Derived.Foreign.t }
     | Running of frame
 
-  type act_result = Changed of frame | Unchanged of frame | Failed of { report : string }
+  type act_result = Changed of frame | Unchanged of frame | Needs_person of frame | Failed of { report : string }
   type look_result = { shot : string; findings : string list }
 
   val build_result_of_json : Yojson.Basic.t -> build_result

@@ -176,10 +176,18 @@ let protocol =
             ];
         };
         {
+          name = "chat_consent";
+          fields =
+            [ field "consent" (Id "consent"); field "asker" (Variant "asker"); field "call" (Variant "consent_call");
+              field "steered" (Option (Record "steering")); field "reach" (Option (Variant "call_reach")); field "said" (Option String);
+              field "control" (Option Json); field "binds" (Option (Variant "shell_grant")); field "since" Float ];
+        };
+        {
           name = "chat_thread";
           fields =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "entries" (List (Variant "chat_entry"));
               field "queued" (Option (List (Record "queued_chat_message")));
+              field "consent" (Option (Record "chat_consent"));
               field "place" (Option (Record "chat_location"));
               field "filing" (Option (Variant "chat_filing"));
               field "history" (Variant "chat_history");
@@ -1928,6 +1936,7 @@ let protocol =
               field "said" (Option String);
               field "control" (Option Json);
               field "binds" (Option (Variant "shell_grant"));
+              field "question" (Option (Id "question"));
             ];
         };
         { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant"); field "by" (Option (Record "steerer")) ] };

@@ -170,7 +170,7 @@ let () =
             | "lane" -> Protocol.Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String command); ("agent", `String "Asya's Codex") ] }
             | _ -> Integration_call { integration = "terminal"; tool = "run_command"; arguments = `Assoc [ ("command", `String command) ] }
           in
-          ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = who granter; call = call granted granter; steered = None; reach = None; said = None; control = None; binds = None }));
+          ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = who granter; call = call granted granter; steered = None; reach = None; said = None; control = None; binds = None; question = None }));
           ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always; by = None }));
           (match revoked with `Revoked -> ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Grant_revoked; by = None })) | `Kept -> ());
           let question = match steered with `Plain -> Consent.Plain (call asked asker) | `Steered -> Steered { call = call asked asker; by = ("fetch", []) } in
@@ -199,7 +199,7 @@ let () =
       Test.make ~name:"Always lets a call through for the same goal or widget and the same call only" ~count
         ~print:(fun (_, past, asker, call) ->
           let shown asker call =
-            let asked = Protocol.event_to_json { seq = 0; ts = 0.; session; body = Consent_asked { consent = Consent_id ""; asker; call; steered = None; reach = None; said = None; control = None; binds = None } } in
+            let asked = Protocol.event_to_json { seq = 0; ts = 0.; session; body = Consent_asked { consent = Consent_id ""; asker; call; steered = None; reach = None; said = None; control = None; binds = None; question = None } } in
             Yojson.Safe.to_string (Yojson.Safe.Util.member "payload" asked)
           in
           String.concat "\n"
@@ -227,7 +227,7 @@ let () =
           List.iter
             (fun (before, granted, grant) ->
               let consent = Protocol.Consent_id (Printf.sprintf "past%d" (Log.last log)) in
-              ignore (Log.append log ~session (Consent_asked { consent; asker = before; call = granted; steered = None; reach = None; said = None; control = None; binds = None }));
+              ignore (Log.append log ~session (Consent_asked { consent; asker = before; call = granted; steered = None; reach = None; said = None; control = None; binds = None; question = None }));
               Option.iter (fun grant -> ignore (Log.append log ~session (Consent_answered { consent; grant; by = None }))) grant)
             past;
           match (Lwt.state (Consent.ask log ~session asker (Plain call)), always) with
