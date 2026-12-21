@@ -11,8 +11,8 @@
 // the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code itself through TeaIDE's Session tools,
 // with no start_work: Changed 2 files opens the diff, and
 // no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "show me lib/main.ml" opens it on the person's screen (ui__open); "make a
-// widget: …" on the same Claude Code makes the widget; a question there that may ask for work is answered in words with
-// Do it, and Do it goes on in that chat's own session, with no goal; a command it runs on this computer outside the
+// widget: …" on the same Claude Code makes the widget; a question there that may ask for work is answered in words with no
+// Do it button, and the person's yes in words goes on in that chat's own session, with no goal; a command it runs on this computer outside the
 // project waits for Run it. (9) The same edit in a chat on the person's own Codex
 // (fake-codex-work.mjs, a fake `codex app-server` first on PATH) whose planner thinks for seconds a turn: the live line
 // counts them, two planner turns and a part end in Changed 2 files, and it opens the diff; on a Codex in code mode
@@ -192,7 +192,8 @@ const ownThird = { "lib/main.ml": "(* Reads a schema and prints its tables. *)\n
 const ownWork = [
   { words: "add comments to 2 files", work: "new", brief: "Comment the two files", files: ownComments, done: "Both files have their comments." },
   { words: "now also add a comment to a third file", work: "same", brief: "Comment the third file", files: ownThird, done: "The third file has its comment." },
-  { words: "a short readme for the project", work: "new", brief: "Write a short readme", files: ownReadme, done: "The project has a short readme.", answer: "I can write one." },
+  { words: "a short readme for the project", work: "new", brief: "Answer about a readme", files: {}, done: "", answer: "I can write one. Shall I?" },
+  { words: "yes, write the readme", work: "new", brief: "Write a short readme", files: ownReadme, done: "The project has a short readme." },
   { words: "set up what the project lacks", work: "new", brief: "Set up the project", files: {}, done: "It is set up.", runs: "printf set > lacks.txt" },
 ];
 const ownClaude = join(scratch, "own", "claude");
@@ -388,7 +389,7 @@ try {
     await own.close();
   });
 
-  await attempt("8", "Do it on the person's own Claude Code goes on in the chat's own session", async () => {
+  await attempt("8", "a question on the person's own Claude Code is answered in words, with no Do it", async () => {
     const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     await own.goto(opened(owned));
     await own.locator('.hs-dock [data-dock="view:threads"]').click();
@@ -396,34 +397,35 @@ try {
     await own.locator("#ch-say").fill("And a short readme for the project?");
     await own.locator("#ch-say").press("Enter");
     const main = own.locator(".ch-main");
-    const doIt = main.getByRole("button", { name: "Do it", exact: true });
-    await doIt.waitFor({ timeout: 90000 }).catch(async (error) => {
+    await main.getByText("I can write one. Shall I?").waitFor({ timeout: 90000 }).catch(async (error) => {
       throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
     });
-    check("8", "a question that may ask for work is answered in words and offers Do it", (await main.innerText()).includes("I can write one."));
+    const doIt = () => main.getByRole("button", { name: "Do it", exact: true }).count();
+    check("8", "a question that may ask for work is answered in words, with no Do it button", (await doIt()) === 0);
     const goals = () => readFileSync(join(owned, ".teaide", "log", "events.jsonl"), "utf8").split("\n").filter((line) => line.includes('"goal.created"')).length;
     const goalsBefore = goals();
     const callsBefore = readFileSync(ownCalls, "utf8").split("\n").filter(Boolean).length;
-    await doIt.click();
+    await own.locator("#ch-say").fill(ownWork[3].words);
+    await own.locator("#ch-say").press("Enter");
     const changed = own.locator(".ch-thread .ch-changed");
     await changed.waitFor({ timeout: 90000 }).catch(async (error) => {
-      throw new Error(error.message.split("\n")[0] + " — after Do it the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+      throw new Error(error.message.split("\n")[0] + " — after the yes the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
     });
-    check("8", "Do it runs a turn of the chat's own session: Changed 1 file", /^Changed 1 file/.test(await changed.innerText()), await changed.innerText());
+    check("8", "the person's yes in words runs a turn of the chat's own session: Changed 1 file", /^Changed 1 file/.test(await changed.innerText()), await changed.innerText());
     check("8", "and writes the readme in the clone", readFileSync(join(owned, "README.md"), "utf8") === ownReadme["README.md"]);
     const doneCalls = readFileSync(ownCalls, "utf8").split("\n").filter(Boolean).slice(callsBefore);
     check("8", "through the Session tools, with no start_work", doneCalls.includes("session__write") && !doneCalls.includes("node__start_work"), doneCalls.join(" "));
     check("8", "and no goal is created", goals() === goalsBefore, `${goals() - goalsBefore} new goals`);
-    check("8", "it offers Do it no more", (await main.getByRole("button", { name: "Do it", exact: true }).count()) === 0);
-    await own.locator("#ch-say").fill(ownWork[3].words);
+    check("8", "and still no Do it button", (await doIt()) === 0);
+    await own.locator("#ch-say").fill(ownWork[4].words);
     await own.locator("#ch-say").press("Enter");
     const run = main.getByRole("button", { name: "Run it", exact: true });
     await run.waitFor({ timeout: 90000 }).catch(async (error) => {
       throw new Error(error.message.split("\n")[0] + " — asked to change the computer the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
     });
-    check("8", "a command that changes this computer asks the person first, showing the command", (await main.innerText()).includes(ownWork[3].runs) && !existsSync(join(owned, "lacks.txt")));
+    check("8", "a command that changes this computer asks the person first, showing the command", (await main.innerText()).includes(ownWork[4].runs) && !existsSync(join(owned, "lacks.txt")));
     await run.click();
-    await main.getByText(ownWork[3].done).waitFor({ timeout: 60000 }).catch(async (error) => {
+    await main.getByText(ownWork[4].done).waitFor({ timeout: 60000 }).catch(async (error) => {
       throw new Error(error.message.split("\n")[0] + " — after Run it the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
     });
     check("8", "and runs it once they say Run it", existsSync(join(owned, "lacks.txt")));

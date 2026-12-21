@@ -594,8 +594,9 @@ let shown t session =
             in
             (at, Answers reply_to, Protocol.Chat_answered { text })
             ::
-            (match List.rev c.turns with
-            | last :: _ when last.id = turn.id && not (List.exists (fun (g : goal) -> List.exists (fun (item : item) -> item.at >= at) g.items) (owned t c)) ->
+            (match (List.rev c.turns, c.native) with
+            | _, (Continuing _ | Branching _) -> []
+            | last :: _, Opening when last.id = turn.id && not (List.exists (fun (g : goal) -> List.exists (fun (item : item) -> item.at >= at) g.items) (owned t c)) ->
                 Option.to_list (Option.map (fun asked -> (at, Answers reply_to, Protocol.Chat_offered { text = asked })) (List.find_map doubtful c.turns))
             | _ -> [])
         | Unanswered { fault; reply_to } -> [ (at, Answers reply_to, Chat_unanswered { fault }) ]
