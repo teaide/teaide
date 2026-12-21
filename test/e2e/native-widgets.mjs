@@ -195,7 +195,11 @@ const cases = [
     done: "The click counter is ready.",
     rejected: "TeaIDE rolled back StillCounter because the widget checks did not pass.",
   },
-  ...[["NetworkDenied", "Deny", "Request refused"], ["NetworkAllowed", "Allow once", "words-from-the-api"]]
+  ...[
+    ["NetworkDenied", "Deny", "Request refused"],
+    ["NetworkAllowed", "Allow once", "words-from-the-api"],
+    ["NetworkStopped", "Stop", "Request refused"],
+  ]
     .map(([name, network, words]) => ({
       provider: "codex",
       name,
@@ -203,6 +207,7 @@ const cases = [
       steps: [built(name, networkWidget(name)), press(name, ['"changed"', words])],
       done: words,
       network,
+      phone: network === "Allow once",
     })),
   {
     provider: "codex",
@@ -250,6 +255,7 @@ const until = async (find, description) => {
 
 let browser;
 let launcher;
+let launcherAddress;
 try {
   browser = await chromium.launch({ channel: "chrome", headless: true });
   for (const test of cases) {
@@ -267,8 +273,8 @@ try {
     const log = join(project, ".teaide/log/events.jsonl");
     const events = () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
     const url = new URL(JSON.parse(invoke(["open", project, "--json"])).project.url);
-    const address = test.consent
-      ? await new Promise((ready, failed) => {
+    if ((test.consent || test.phone) && !launcherAddress) {
+      launcherAddress = await new Promise((ready, failed) => {
           launcher = start(core, ["core"], { env, cwd: scratch });
           const lines = createInterface({ input: launcher.stdout });
           const timeout = setTimeout(() => failed(new Error("Launcher did not announce its address.")), 30000);
@@ -279,16 +285,18 @@ try {
           });
           launcher.on("error", (error) => { clearTimeout(timeout); failed(error); });
           launcher.on("exit", (code) => { clearTimeout(timeout); failed(new Error("Launcher exited with " + code)); });
-        })
-      : url.href;
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+      });
+    }
+    const address = test.consent || test.phone ? launcherAddress : url.href;
+    const viewport = test.phone ? { width: 390, height: 844 } : { width: 1440, height: 900 };
+    const page = await browser.newPage({ viewport, reducedMotion: "reduce", isMobile: test.phone, hasTouch: test.phone });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     try {
       await page.goto(address);
-      await page.locator('.hs-dock [data-dock="view:threads"]').click();
+      await page.locator((test.phone ? ".hs-tray" : ".hs-dock") + ' [data-dock="view:threads"]').click();
       await page.getByRole("button", { name: "New chat in " + test.name, exact: true }).click();
-      const say = page.locator("#ch-say");
+      const say = page.locator(test.phone ? "#ch-say-phone" : "#ch-say");
       await say.fill(test.words);
       await say.press("Enter");
       if (test.consent) {
@@ -315,9 +323,28 @@ try {
         const consent = await until(() => events().find((event) =>
           event.kind === "consent.asked" && event.payload.said?.includes("fetch data from 127.0.0.1")), "Fetch did not ask for the host.");
         const card = page.locator('.hs-banner[data-held="consent:' + consent.payload.consent + '"]');
-        await page.locator(".ch-thread").getByText("Waiting for your approval", { exact: false }).waitFor();
         assert.equal(requested.includes("/" + test.name), false);
-        await card.locator('[data-answer="' + test.network + '"]').click();
+        if (!test.phone) await page.locator(".ch-thread").getByText("Waiting for your approval", { exact: false }).waitFor();
+        if (test.phone) {
+          await page.locator(".ch-thread").getByRole("button", { name: "Review", exact: true }).click();
+          const sheet = page.locator(".hs-sheet");
+          assert.match(await sheet.innerText(), /127\.0\.0\.1/);
+          await sheet.locator('[data-press="Allow once"]').click();
+        } else if (test.network === "Stop") {
+          await page.getByRole("button", { name: "Stop", exact: true }).click();
+          const stopped = await until(() => events().find((event) => event.kind === "question.failed"), "Stop did not end the turn waiting for consent.");
+          assert.equal(stopped.payload.fault[0], "stopped");
+          assert.equal(requested.includes("/" + test.name), false);
+          await card.waitFor({ state: "hidden", timeout: 10000 });
+          const answer = events().find((event) => event.kind === "consent.answered" && event.payload.consent === consent.payload.consent);
+          assert.equal(answer?.payload.grant, "revoked");
+          assert.equal(answer.payload.by ?? null, null);
+          assert.equal(events().filter((event) => event.kind === "question.widget").length, 0);
+          console.log("Stopping a turn clears the permission without reaching the host.");
+          continue;
+        } else {
+          await card.locator('[data-answer="' + test.network + '"]').click();
+        }
       }
       const outcome = await until(() => events().find((event) => event.kind === "question.answered" || event.kind === "question.failed"),
         "The native widget turn did not finish.");

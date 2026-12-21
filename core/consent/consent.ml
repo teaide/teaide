@@ -152,6 +152,22 @@ let offered ?question log ~session asker ~who ~control ~wording call steered =
 
 let offer log ~session asker call = ignore (offered log ~session asker ~who:(named (Log.since log 0) asker) ~control:None ~wording:From_call call None)
 
+let unsettled events =
+  let answered = Hashtbl.create 16 in
+  List.iter (fun (event : Protocol.event) -> match event.body with Consent_answered { consent; _ } -> Hashtbl.replace answered consent () | _ -> ()) events;
+  List.filter
+    (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> not (Hashtbl.mem answered consent) | _ -> false)
+    events
+
+let withdraw_question log ~session question =
+  List.iter
+    (fun (event : Protocol.event) ->
+      match event.body with
+      | Consent_asked { consent; question = Some known; _ } when known = question ->
+          ignore (Log.append log ~session (Consent_answered { consent; grant = Grant_revoked; by = None }))
+      | _ -> ())
+    (unsettled (Log.since log 0))
+
 let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording requested =
   let events = Log.since log 0 in
   let scope = function
@@ -206,14 +222,13 @@ let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording
   let waiting =
     match asker with
     | For_widget _ ->
-        let answered = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_answered { consent; _ } -> Some consent | _ -> None) events in
         List.find_map
           (fun (event : Protocol.event) ->
             match event.body with
-            | Consent_asked { consent; asker = known; call = same; steered = alike; question = related; _ } when related = question && known = asker && same = call && alike = steered && not (List.mem consent answered) ->
+            | Consent_asked { consent; asker = known; call = same; steered = alike; question = related; _ } when related = question && known = asker && same = call && alike = steered ->
                 Some consent
             | _ -> None)
-          events
+          (unsettled events)
     | For_agent _ | For_review _ | For_teaide -> None
   in
   match remembered with
@@ -223,7 +238,7 @@ let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording
       let consent = match waiting with Some consent -> consent | None -> offered ?question log ~session asker ~who:(who events) ~control ~wording call steered in
       Log.awaited log ~from (function
         | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Device.Agrees
-        | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Device.Declines
+        | Consent_answered { consent = answered; grant = Deny | Grant_revoked; _ } when answered = consent -> Some Device.Declines
         | _ -> None)
 
 let ask ?question log ~session asker requested = asked ?question log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:From_call requested

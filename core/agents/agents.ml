@@ -4558,6 +4558,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           Lwt.finalize
             (fun () ->
               let* result = Lwt.pick [ worked; Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) ] in
+              Consent.withdraw_question t.log ~session:t.session question;
               let+ outcomes =
                 Option.fold ~none:(Lwt.return []) ~some:(fun widgets ->
                     Native_widget.finished widgets (Result.fold ~ok:(fun _ -> Native_widget.Keep) ~error:(fun _ -> Roll_back) result))

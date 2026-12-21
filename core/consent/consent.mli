@@ -59,6 +59,8 @@ val widget_ask : ?question:Protocol.question_id -> Log.t -> session:Protocol.ses
 
 val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> unit
 
+val withdraw_question : Log.t -> session:Protocol.session_id -> Protocol.question_id -> unit
+
 val ask : ?question:Protocol.question_id -> Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> Device.consent Lwt.t
 
 (** As [ask], the card saying [said]: the caller's own plain words, its first line what the call does and the rest the
