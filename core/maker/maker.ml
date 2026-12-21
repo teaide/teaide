@@ -178,7 +178,53 @@ module Running = struct
   let widget (Ran name) = name
 end
 
-type made = Made of { running : Running.t; trial : Trial.t; checked : checked } | Needs of string
+module Purpose = struct
+  open Jsonkit.Primitives
+
+  type serves = Served
+  type t = Serves of serves | Falls_short of { lacks : string; needs : string } | Unjudged of string
+  type motion = Still | Stirs
+
+  type verdict =
+    | Does [@name "does"]
+    | Short of {
+        lacks : string; [@description "What the person cannot do with the widget that their words ask for, in one sentence in their language."]
+        needs : string;
+            [@description "What would make it possible, in one sentence in their language: what to build in the widget, or what TeaIDE must reach first."]
+      } [@name "falls_short"]
+  [@@deriving json, jsonschema] [@@compact_variants]
+
+  let motion ~(sources : (string * Widgets.Host.answer) list) tree =
+    let rec seen json =
+      let first motion next = match motion with Stirs -> Stirs | Still -> next () in
+      let handler field = Option.bind (Scanf.sscanf_opt field "on%c" Fun.id) (fun letter -> match Char.lowercase_ascii letter <> letter with true -> Some () | false -> None) in
+      Result.fold
+        ~ok:(List.fold_left (fun motion item -> first motion (fun () -> seen (Derived.Foreign.given item))) Still)
+        ~error:(fun _ ->
+          List.fold_left
+            (fun motion (field, child) -> first motion (fun () -> Option.fold ~none:(seen (Derived.Foreign.given child)) ~some:(fun () -> Stirs) (handler field)))
+            Still (Tree.members json))
+        (Derived.read (Derived.Lenient.list_of_json Derived.Foreign.of_json) json)
+    in
+    match sources with _ :: _ -> Stirs | [] -> seen tree
+
+  let judged motion asked =
+    match motion with
+    | None -> Lwt.return (Unjudged "its first screen could not be seen")
+    | Some Still ->
+        Lwt.return
+          (Falls_short
+             {
+               lacks = "nothing in it ever changes what it shows: it listens to no source and has no control, key or clock";
+               needs = "controls whose messages carry out what the words ask, with the integration or command that gives the result";
+             })
+    | Some Stirs ->
+        Lwt.map
+          (function Ok Does -> Serves Served | Ok (Short { lacks; needs }) -> Falls_short { lacks; needs } | Error why -> Unjudged why)
+          (asked ())
+end
+
+type made = Made of { running : Running.t; trial : Trial.t; checked : checked; purpose : Purpose.t } | Needs of string
 
 type progress =
   | Asked of { attempt : int }
@@ -196,6 +242,7 @@ type progress =
   | Kept of { round : int; widget : Protocol.widget_id }
   | Seen_running of { running : Running.t }
   | Stopped_running of { round : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
+  | Fell_short of { attempt : int; widget : Protocol.widget_id; lacks : string }
 
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
 
@@ -372,6 +419,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
         "After the module declaration and before imports, include an Elm doc comment of the form `{-| Display title: <title> -}`. Write the human-facing title and widget copy in the language of the request. Use the original script for the title and preserve an explicit title from the person.";
         "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules; invent nothing.";
         "For an interactive widget, implement the basic action people expect to complete and show its result. Check the complete interaction from input to result before returning the source.";
+        "A widget that says its function is unavailable, or draws a placeholder where the result belongs, is not done: a judge apart from you compares it with the person's words and sends it back. Build the function, or write no module and answer `Needs:`.";
         "A game, an animation or a free drawing can use `Widget.drawing` with a `Canvas`; data uses the Carbon constructors of `Widget`.";
         "There is no Debug module: widgets run optimised, as `elm make --optimize` builds them, so never call Debug.toString, Debug.log or Debug.todo.";
         "Every widget exposes `main`, built with `Live.program`. The Live module is all of this; there is no `Live.element`, `Live.sandbox` or `Browser`:";
@@ -381,8 +429,8 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
         "HttpTools.httpRequest only reaches loopback HTTP servers. Public HTTPS via Fetch requires an app with the destination in its declared network rights. For a single-module widget, use a configured integration that explicitly supports the destination. If none does, return Needs and explain the missing public API access. Do not route around the restriction through the terminal.";
         "A whole widget at its smallest:";
         "```elm\n" ^ skeleton ^ "```";
-        "Data on this machine is in reach through a command-line tool (`sqlite3 -readonly`, `jq`, `csvlook`, a binary the project builds). Prefer a command the project declares: each is a typed call of the Commands module, `Commands.<name>Once (Encode.object [ ... ]) ToMsg`, whose arguments are fixed choices and words and whose input goes on stdin; it runs sealed and answers stdout, stderr, exitCode and durationMs, and its consent card says it in words. When a tool is needed and Commands has none for it, declare one: write no module and answer with one line `Needs: a project command <name> running <program and arguments, {parameter} for each choice> with <what goes on stdin>, reads or changes`, such as `Needs: a project command sqlite.query running sqlite3 -readonly shop.db with your query on stdin, reads`; the person adds it to .teaide/commands.json. Only when neither works, for a one-off read no command fits, fall back to Terminal's runCommand with one plain command; never build a shell script out of here-documents, temp files and redirects. The integrations under \"What this ask needs\" and in the index are yours to use. Never ask for an integration for what a command or an integration here already reaches.";
-        "Only when nothing here reaches the data, neither an integration nor a command on this machine nor one the project could declare, write no module: answer with one line `Needs: <the integration and what it must read>`, such as `Needs: a bank integration signed in to the person's account that reads its balance`.";
+        "Data on this machine is in reach through a command-line tool: a program the project builds, or one installed on this machine. Prefer a command the project declares: each is a typed call of the Commands module, `Commands.<name>Once (Encode.object [ ... ]) ToMsg`, whose arguments are fixed choices and words and whose input goes on stdin; it runs sealed and answers stdout, stderr, exitCode and durationMs, and its consent card says it in words. When a tool is needed and Commands has none for it, declare one: write no module and answer with one line `Needs: a project command <name> running <program and arguments, {parameter} for each choice> with <what goes on stdin>, reads or changes`; the person adds it to .teaide/commands.json. Only when neither works, for a one-off read no command fits, fall back to Terminal's runCommand with one plain command; never build a shell script out of here-documents, temp files and redirects. The integrations under \"What this ask needs\" and in the index are yours to use. Never ask for an integration for what a command or an integration here already reaches.";
+        "Only when nothing here reaches the data, neither an integration nor a command on this machine nor one the project could declare, write no module: answer with one line `Needs: <the integration and what it must read>`.";
         "Integration answers are typed: a tool with a typed answer has `nameLive arguments ToMsg` (a Sub, for a tool that only reads) and `nameOnce arguments ToMsg` (a Cmd), and both hand your update a `Feed T` of the record type T its module declares. Use them, keep the Feed in your model and draw each of its states; never write a decoder for an integration's answer. A tool without a typed answer (most vendors' MCP servers, Grafana's among them) hands you a `Decode.Value`: draw it whole with `Auto.view` or `Auto.tool`, or decode only the fields you draw with `Feed.decode`, as its doc's example answer or the pattern \"A figure from an untyped answer\" shows them, and draw each state of that Feed.";
         "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design and project-widgets skills below (Carbon components before anything drawn by hand, each part one Carbon pattern by \"Carbon's rules for widgets\", density, the colour budget, every state with its copy, readable in a 17 rem dock, a live tile face).";
         "After it builds, the core runs it once against the live integrations and then shoots it at a dock's and a tab's size and measures the shots, Carbon's layout rules among the measures (nothing overlapping, past the widget's edge or squeezed instead of stacked, text on the pane's inset): what goes wrong comes back to you to fix.";
@@ -566,7 +614,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
     let rec checking check =
       match check with
       | Check.Seen seen -> Lwt.return seen
-      | Overdue { limit } -> Lwt.return (Trial.Overdue (Float.to_int limit), Undriven)
+      | Overdue { limit } -> Lwt.return (Trial.Overdue (Float.to_int limit), Undriven, None)
       | Checking { waited } ->
           Lwt.bind
             (Lwt.pick
@@ -575,10 +623,10 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                    (fun sighting ->
                      Check.Saw
                        (Option.fold
-                          ~none:(Option.fold ~none:Trial.Unseen ~some:(fun failure -> Trial.Failing (explained failure)) (watch.failure ()), Undriven)
+                          ~none:(Option.fold ~none:Trial.Unseen ~some:(fun failure -> Trial.Failing (explained failure)) (watch.failure ()), Undriven, None)
                           ~some:(fun (sighting : Widgets.Host.sighting) ->
                             let hands, drive = driven sighting in
-                            (Trial.judged ~sources:sighting.sources ~hands sighting.tree, drive))
+                            (Trial.judged ~sources:sighting.sources ~hands sighting.tree, drive, Some sighting))
                           sighting))
                    (bench.sight widget);
                  Lwt.map (fun () -> Check.Waited (limit -. waited)) (Lwt_unix.sleep (limit -. waited));
@@ -587,7 +635,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
     in
     anew (fun () -> checking Check.begun)
   in
-  let reviewed name ~attempt ~trial ~watch ~source ~history =
+  let reviewed name ~attempt ~trial ~purpose ~watch ~source ~history =
     let widget = Widgets.Layer.Name.widget name and (Protocol.Widget_id shown) = Widgets.Layer.Name.widget name in
     let fix_note findings shots =
       String.concat "\n"
@@ -633,7 +681,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
       in
       let best, tally = Design.Rounds.best ~prefer (first, rest) in
       let made running =
-        Made { running; trial; checked = (match (tally.must_fix, tally.should_fix) with 0, 0 -> Clean | _ -> Left (List.filter weighty best.findings)) }
+        Made { running; trial; purpose; checked = (match (tally.must_fix, tally.should_fix) with 0, 0 -> Clean | _ -> Left (List.filter weighty best.findings)) }
       in
       let others problem =
         match List.filter (fun ((version : version), _) -> version.round <> best.round) (first :: rest) with
@@ -699,6 +747,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                      {
                        running;
                        trial;
+                       purpose;
                        checked =
                          Unchecked
                            (match error with
@@ -842,16 +891,16 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                 | Built (Breaks failure) -> Lwt.return (Finished (Error (Protocol.Widget_build_failed { widget; attempts = number; failure })))
                 | Built Runs -> (
                     let* () = on (Trying { attempt = number; widget }) in
-                    let* trial, drive = tried widget watch in
+                    let* trial, drive, sighting = tried widget watch in
                     let* () = on (Tried { attempt = number; widget; trial }) in
-                    let* () =
-                      match (trial, Running.confirmed name Runs watch) with
-                      | (Fine | Rendered | Awaits_person | Unfed | Silent _), Ok running -> on (Seen_running { running })
-                      | (Garbled _ | Failing _ | Empty _ | Unseen | Overdue _), _ | _, Error _ -> Lwt.return_unit
-                    in
                     let kept = history @ [ Servers.Turn.model answer ] in
-                    let review () =
-                      let** made = reviewed name ~attempt:number ~trial ~watch ~source ~history:kept in
+                    let review purpose =
+                      let* () =
+                        match (trial, Running.confirmed name Runs watch) with
+                        | (Fine | Rendered | Awaits_person | Unfed | Silent _), Ok running -> on (Seen_running { running })
+                        | (Garbled _ | Failing _ | Empty _ | Unseen | Overdue _), _ | _, Error _ -> Lwt.return_unit
+                      in
+                      let** made = reviewed name ~attempt:number ~trial ~purpose ~watch ~source ~history:kept in
                       Lwt.return
                         (Finished
                            (Result.map
@@ -869,8 +918,68 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                                 | Made _, (Undriven | Responds) | Needs _, _ -> made)
                               made))
                     in
+                    let purposed () =
+                      let* purpose =
+                        Purpose.judged
+                          (Option.map (fun (sighting : Widgets.Host.sighting) -> Purpose.motion ~sources:sighting.sources sighting.tree) sighting)
+                          (fun () ->
+                            let shown =
+                              Option.fold ~none:"(not seen)"
+                                ~some:(fun (sighting : Widgets.Host.sighting) ->
+                                  let tree = Yojson.Safe.to_string sighting.tree in
+                                  match String.length tree > 8000 with true -> String.sub tree 0 8000 ^ "…" | false -> tree)
+                                sighting
+                            in
+                            let* answer =
+                              anew (fun () ->
+                                  Lwt.pick
+                                    [
+                                      Servers.Turn.asked (Option.value ~default:model critic)
+                                        ~cue:(Critiquing { subject = Printf.sprintf "whether the widget %s does what the person asked" (Widgets.Layer.Name.to_string name) })
+                                        ~system:
+                                          (String.concat "\n"
+                                            [
+                                              "You check whether a widget does what a person asked for, apart from the author who wrote it.";
+                                              "A widget does it when a person can do with it what their words ask: give it what the ask needs from them, act, and see the result the words name, drawn from real data or a real call of an integration or a command.";
+                                              "It falls short when what the words ask for is missing: it says the function is unavailable or needs something first, draws placeholders or invented results where the result belongs, has controls whose messages change nothing, or does a smaller thing than the words ask.";
+                                              "Layout and looks are not your question.";
+                                              "Answer with one ```json block and nothing else. It fits this JSON schema: " ^ Yojson.Basic.to_string Purpose.verdict_jsonschema;
+                                            ])
+                                        [
+                                          Servers.Turn.person
+                                            ("The person asked for a widget: " ^ wish ^ "\n\nThe widget's whole source:\n\n```elm\n" ^ source
+                                           ^ "\n```\n\nWhat its first screen shows, as the tree of Widget constructors it drew:\n\n" ^ shown
+                                           ^ "\n\nDoes it do what the person asked?");
+                                        ];
+                                      Lwt.map (fun () -> Error `Late) (Lwt_unix.sleep critic_patience);
+                                    ])
+                            in
+                            match answer with
+                            | Error (`Killed _) -> Lwt.fail Lwt.Canceled
+                            | Error (`Model _) -> Lwt.return_error "the judge did not answer"
+                            | Error `Late -> Lwt.return_error "the judge did not answer in time"
+                            | Ok answer ->
+                                Lwt.return (Result.map_error (fun (`Derived _) -> "the judge's answer did not read") (Derived.parsed Purpose.verdict_of_json (code answer))))
+                      in
+                      match purpose with
+                      | Falls_short { lacks; needs } when number < attempts ->
+                          let* () = on (Fell_short { attempt = number; widget; lacks }) in
+                          attempt (number + 1)
+                            (again
+                               ("A judge apart from you compared the widget with the person's words: it does not do what they asked. " ^ lacks ^ ". What would make it possible: " ^ needs
+                              ^ ".\n\nBuild the whole function the words ask for, from what the person gives it to the result they see, through the integrations and commands in your brief. Never send a widget that says its function is unavailable or draws a placeholder where the result belongs. When nothing in your brief reaches what it needs, write no module and answer with one `Needs:` line that says what is missing.\n\nSend the whole module, or the blocks of changes."))
+                            told
+                      | Falls_short _ ->
+                          Lwt.return
+                            (Finished
+                               (Result.fold
+                                  ~ok:(fun running -> Ok (Made { running; trial; purpose; checked = Unchecked "it does not do what was asked" }))
+                                  ~error:(fun failure -> Error (Protocol.Widget_build_failed { widget; attempts = number; failure }))
+                                  (Running.confirmed name Runs watch)))
+                      | Serves _ | Unjudged _ -> review purpose
+                    in
                     match (trial, Trial.retry trial, told.emptiness, drive) with
-                    | Trial.Empty _, Some _, Asked_once, _ -> review ()
+                    | Trial.Empty _, Some _, Asked_once, _ -> purposed ()
                     | _, Some note, _, _ when number < attempts ->
                         attempt (number + 1) (again (note ^ "\n\nFix it: send the blocks of changes, or the whole module.")) (match trial with Empty _ -> { told with emptiness = Asked_once } | _ -> told)
                     | _, None, _, Missing missing when number < attempts ->
@@ -879,7 +988,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                              ("The core drove the widget the way the person's words ask, as a person would play it: " ^ missing
                             ^ ". Wrap what is played in Widget.keys with a message for each key, and make every press change the model.\n\nFix it: send the blocks of changes, or the whole module."))
                           told
-                    | _, (Some _ | None), _, _ -> review ()))))
+                    | _, (Some _ | None), _, _ -> purposed ()))))
   in
   let begun () =
     let request =

@@ -1,5 +1,5 @@
 (library
  (name relay)
  (public_name teaide.relay)
- (libraries derived jsonkit protocol projects node yojson lwt lwt.unix)
+ (libraries derived duration jsonkit protocol projects node yojson lwt lwt.unix)
  (preprocess (pps jsonkit.ppx)))

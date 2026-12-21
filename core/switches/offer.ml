@@ -40,7 +40,7 @@ let used ~project hub name =
       | () ->
           Integration.Hub.noted hub ~integration:"lsp"
             (match (Toolchain.adopt project, switch.servers) with
-            | Fallen_back { error; _ }, _ -> [ "The toolchain is not used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error) ]
+            | Fallen_back { error; _ }, _ -> [ "The toolchain is not used: " ^ Toolchain.said error ]
             | Adopted _, [] -> [ Printf.sprintf "Opam switch %s has no %s. Install it with: opam install --switch=%s ocaml-lsp-server" name server name ]
             | Adopted _, _ :: _ -> []);
           Integration.Hub.restarted hub [ "lsp"; "ocaml"; "tests"; "debug"; "terminal" ];
@@ -99,7 +99,7 @@ let told ~project =
             (Switch.chosen ~server (Wanted.read project) (Switch.found ~servers:[ server ]))
   in
   match Toolchain.detect project with
-  | Error (`Toolchain error) -> "The project's toolchain is not used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error)
+  | Error (`Toolchain error) -> "The project's toolchain is not used: " ^ Toolchain.said error
   | Ok found ->
       (match found.source with
       | Configured switch -> "This project builds with opam switch " ^ switch ^ ", as .teaide/toolchain.json says."

@@ -298,6 +298,18 @@ module Fault = struct
   type environment = { code : string; part : string } [@@deriving to_json]
 end
 
+let said error =
+  match error with
+  | Unreadable_config { path; report } -> Printf.sprintf "%s could not be read: %s" path report
+  | Malformed_config { path; reason } -> Printf.sprintf "%s is not a toolchain TeaIDE reads: %s" path reason
+  | Opam_missing -> "the project asks for an opam switch, but opam is not on the PATH."
+  | Opam_refused { switch; status; output } ->
+      Option.fold
+        ~none:(Printf.sprintf "opam env failed for switch %s (exit %d)." switch status)
+        ~some:(Printf.sprintf "opam env failed for switch %s (exit %d): %s" switch status)
+        (Derived.Words.spoken (Some output))
+  | Environment_malformed part -> Printf.sprintf "opam env printed something TeaIDE cannot read: %s" part
+
 let json_of_error error =
   ((match error with
     | Unreadable_config { path; report } -> Fault.unreadable_to_json { code = "toolchain_unreadable"; path; report }

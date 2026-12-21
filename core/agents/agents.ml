@@ -2453,6 +2453,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                   | Overdue seconds -> Printf.sprintf "The widget runs; its first screen did not come within %d seconds" seconds
                   | Garbled _ | Failing _ | Empty _ -> "Live data check: " ^ Maker.Trial.describe trial)
           | Stopped_running { failure; _ } -> step ("Must fix: the widget stopped running: " ^ Maker.broken failure)
+          | Fell_short { lacks; _ } -> step ("Must fix: it does not do what you asked: " ^ lacks)
           | Seen_running { running } ->
               ignore (announced running);
               Lwt.return_unit
@@ -2568,16 +2569,40 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                {
                  agent;
                  summary =
-                   "This widget needs an integration first: " ^ integration
-                   ^ ". Install it from the Store and connect it, then ask for the widget again; nothing was written to the project.";
+                   "This widget can't do what you asked yet: it needs " ^ integration
+                   ^ ". Once TeaIDE reaches it, through an integration connected from the Store or a command the project declares in .teaide/commands.json, ask for the widget again; nothing was written to the project.";
                });
           Lwt.return_unit
-      | Ended (Ok (Made { running; checked; trial })) -> (
+      | Ended (Ok (Made { running; purpose = Falls_short { lacks; needs }; _ })) ->
+          let name = Maker.Running.widget running in
+          let previous = List.assoc_opt name before in
+          let shown =
+            Option.value ~default:(Widgets.Layer.Name.to_string name)
+              (Option.bind
+                 (match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> Some source | exception Sys_error _ -> None)
+                 Widgets.Layer.display_title)
+          in
+          let+ restored = Widgets.Layer.restored layer name previous in
+          (match (previous, restored) with
+          | None, Ok () -> append t (Widget_dropped { widget = Widgets.Layer.Name.widget name; config = None })
+          | Some _, _ | None, Error _ -> ());
+          append t
+            (Agent_failed
+               {
+                 agent;
+                 reason =
+                   shown ^ " does not do what you asked: " ^ lacks ^ ". What would make it possible: " ^ needs ^ ". "
+                   ^ (match previous with None -> "Nothing of it was kept." | Some _ -> shown ^ " is back to how it was.");
+                 report = None;
+               })
+      | Ended (Ok (Made { running; checked; trial; purpose })) -> (
           let name = Maker.Running.widget running in
           let made = Widgets.Layer.Name.widget name in
           let report =
             String.concat " "
-              ((match trial with Fine | Rendered | Awaits_person | Unfed | Silent _ | Unseen | Overdue _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
+              ((match trial with Fine | Rendered | Awaits_person | Unfed | Silent _ | Unseen | Overdue _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ])
+              @ [ Maker.checked_line checked ^ "." ]
+              @ match purpose with Serves _ | Falls_short _ -> [] | Unjudged why -> [ "Not checked whether it does what you asked: " ^ why ^ "." ])
           in
           let where =
             match place with

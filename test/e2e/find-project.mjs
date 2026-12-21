@@ -203,7 +203,7 @@ try {
   let text = await plain("sqlgg");
   assert.match(text, /Searched .* for sqlgg — found .*Work\/sqlgg/);
   assert.match(text, /Opened sqlgg/);
-  assert.match(text, /sqlgg is open\./);
+  assert.match(text, /Moved to sqlgg[^]*\nsqlgg is open\.$/);
   assert.match(text, /Moved to sqlgg/);
   await page.locator(".ch-list section h2 strong").filter({ hasText: /^sqlgg$/ }).waitFor({ timeout: 20000 });
   await page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: /^sqlgg$/ }) }).locator("[data-chat]").filter({ hasText: cases.one }).waitFor();

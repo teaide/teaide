@@ -847,7 +847,7 @@ let started_core t ~name folder =
   let classified error =
     let detail = match error with `Client (Integration.Client.Tool_failed { error; _ }) -> Some error | _ -> None in
     let fault = Option.bind detail Node.Fault.read in
-    let report = Option.value (Option.bind fault (fun (fault : Node.Fault.t) -> fault.report)) ~default:(Yojson.Basic.pretty_to_string (Integration.Hub.error_to_json error)) in
+    let report = Option.value (Option.bind fault (fun (fault : Node.Fault.t) -> fault.report)) ~default:(Integration.Hub.said error) in
     match Option.bind fault (fun (fault : Node.Fault.t) -> Derived.Word.read Node.Fault.Code.of_json fault.code) with
     | Some Core_late -> unopened Protocol.Core_late report
     | Some Core_failed -> unopened Protocol.Core_stopped report
@@ -923,22 +923,30 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
             | Brought { by; _ } ->
                 let assistant = Chat.Author.assistant ~model:"TeaIDE" in
                 let turned author turn = event t ~author c.id (Turn { turn; quoted = None }) in
-                let _, lines =
+                let tell start told =
                   List.fold_left
                     (fun (asked, lines) (told : Chats.told) ->
                       match told with
                       | Told_words text ->
                           let said = turned c.starter (Said { text; context = [] }) in
                           (said.Chat.Event.id, said :: lines)
+                      | Told_said said -> (said, lines)
                       | Told_acted action -> (asked, turned assistant (Acted action) :: lines)
                       | Told_answer text -> (asked, turned assistant (Answered { reply_to = asked; text; sources = []; tokens = 0 }) :: lines))
-                    (c.id, []) (Chats.told (chats t) conversation)
+                    start told
                 in
-                List.rev lines
-                @ [
-                    event t ~author:c.starter c.id
-                      (Turn { turn = Moved { into = Projects.Project.name destination; kind = Projects.Project.kind destination; by }; quoted = None });
-                  ]
+                let before, closing =
+                  List.fold_left
+                    (fun (before, closing) (told : Chats.told) ->
+                      match (before, told) with
+                      | [], Told_answer _ -> ([], told :: closing)
+                      | _, (Told_words _ | Told_said _ | Told_acted _ | Told_answer _) -> (told :: before, closing))
+                    ([], [])
+                    (List.rev (Chats.told (chats t) conversation))
+                in
+                let asked, lines = tell (c.id, []) before in
+                let moved = event t ~author:c.starter c.id (Turn { turn = Moved { into = Projects.Project.name destination; kind = Projects.Project.kind destination; by }; quoted = None }) in
+                List.rev (snd (tell (asked, moved :: lines) closing))
           in
           let carried =
             List.fold_left

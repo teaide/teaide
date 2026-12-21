@@ -1,3 +1,3 @@
 (test
  (name pbt_relay)
- (libraries pbt relay projects protocol yojson lwt lwt.unix qcheck-core))
+ (libraries pbt relay node projects protocol yojson lwt lwt.unix qcheck-core))
