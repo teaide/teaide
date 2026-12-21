@@ -6,6 +6,9 @@ module Config : sig
     | Opam_switch of string  (** [{"opam_switch": "<name or folder>"}]. *)
     | Command of { program : string; arguments : string list }  (** [{"command": ["nix", "develop", "-c"]}]: every OCaml command and shell command runs after it. *)
 
+  val path : string
+  val arguments : t Derived.arguments
+  val saved : project:string -> t -> (unit, string) result
   val of_string : string -> (t, string) result
   val to_string : t -> string
 end
@@ -45,6 +48,7 @@ val apply : t -> unit
 val adopt : string -> adoption
 val readiness : t -> string -> readiness
 val remedy : switch:string -> string list -> string
+val shell : root:string -> string -> string
 val wrapped : root:string -> string -> string list -> string * string list
 val environment_of_sexp : string -> ((string * string) list, [> `Toolchain of error ]) result
 val holds : t -> string -> string option

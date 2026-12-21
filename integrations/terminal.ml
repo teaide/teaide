@@ -295,7 +295,7 @@ end = struct
       (Session.start ~id ~title:order.name
          ~cwd:(Option.fold ~none:root ~some:(fun cwd -> if Filename.is_relative cwd then Filename.concat root cwd else cwd) order.cwd)
          ~env:(terminal_env @ Option.fold ~none:[] ~some:(fun port -> [ ("PORT", string_of_int port) ]) order.port)
-         device Size.default (Session.Command order.command))
+         device Size.default (Session.Command (Toolchain.shell ~root order.command)))
 
   let stop t =
     ignore (Session.finish t.session ~signal:Sys.sigterm ~grace:3.);
@@ -539,7 +539,8 @@ let terminal () =
       (fun session ->
         Mutex.protect lock (fun () -> sessions := !sessions @ [ (id, session) ]);
         session)
-      (Session.start ~id ~cwd ~env:terminal_env Session.Terminal size program)
+      (Session.start ~id ~cwd ~env:terminal_env Session.Terminal size
+         (match program with Session.Shell -> Session.Shell | Command command -> Command (Toolchain.shell ~root command)))
   in
   let forgotten session = Mutex.protect lock (fun () -> sessions := List.filter (fun (_, other) -> other != session) !sessions) in
   [
