@@ -8,7 +8,7 @@ type link = int
 (** What a link does for its device. *)
 type role = Dialing | Serving of { origin : Cloud_wire.Origin.t; candidates : Cloud_wire.Candidate.t list; doors : Cloud_wire.Door.t list }
 
-type party = Device of Member.t | Guest of { host : Member.t; visit : Cloud_wire.Door.visit }
+type party = Device of Member.t | Guest of { host : Member.t; visit : Cloud_wire.Door.visit; expires : float }
 type joined = { party : party; role : role }
 type stream = { id : Cloud_wire.Stream.Id.t; opener : link; answerer : link }
 type action = Send of { link : link; message : Cloud_wire.Link.Down.t } | Drop of link
@@ -21,7 +21,7 @@ type t = {
   buckets : Limit.t Budgets.t;
   visits : Limit.t Links.t;  (** Each guest's own bucket: a guest's streams never spend its host's account. *)
   held : int Links.t;  (** How many streams each guest has opened and not yet closed. *)
-  servers : link Servers.t;  (** The link each device serves its core on, by device id. *)
+  servers : link list Servers.t;  (** Each device's serving links, most recent first. *)
 }
 
 (** How many guests share a door, and how many streams each holds at once. *)
@@ -61,23 +61,19 @@ let join t member =
   let t = { t with next = link + 1; links = Links.add link { party = Device member; role = Dialing } t.links } in
   (t, link, List.filter (function Send { link = told; _ } -> told = link | Drop _ -> false) (presence t member))
 
-let serving t host =
-  Option.bind (Servers.find_opt (Cloud_wire.Device.Id.to_string host) t.servers) (fun link ->
-      Option.bind (Links.find_opt link t.links) (fun joined ->
-          match (joined.role, device joined) with
-          | Serving { doors; _ }, Some member -> Some (link, member, doors)
-          | Serving _, None | Dialing, (Some _ | None) -> None))
+let offered t (visit : Cloud_wire.Door.visit) =
+  Option.fold ~none:[]
+    ~some:(List.filter_map (fun link ->
+         Option.bind (Links.find_opt link t.links) (fun joined ->
+             match (joined.role, device joined) with
+             | Serving { doors; _ }, Some host ->
+                 Option.map (fun door -> (link, host, door)) (List.find_opt (fun (door : Cloud_wire.Door.t) -> door.id = visit.door) doors)
+             | Serving _, None | Dialing, (Some _ | None) -> None)))
+    (Servers.find_opt (Cloud_wire.Device.Id.to_string visit.host) t.servers)
 
-let served t ~now (visit : Cloud_wire.Door.visit) =
-  Option.bind (serving t visit.host) (fun (link, host, doors) ->
-      Option.map
-        (fun door -> (link, host, door))
-        (List.find_map
-           (fun (door : Cloud_wire.Door.t) ->
-             match String.equal (door.id :> string) (visit.door :> string) with
-             | true -> Option.bind (Cloud_wire.Door.live ~now door) (fun live -> Cloud_seal.Invited.unlocks live visit.key)
-             | false -> None)
-           doors))
+let served ~now (visit : Cloud_wire.Door.visit) =
+  List.find_map (fun (link, host, door) ->
+      Option.map (fun live -> (link, host, live)) (Option.bind (Cloud_wire.Door.live ~now door) (fun live -> Cloud_seal.Invited.unlocks live visit.key)))
 
 let visit t ~now visit =
   let through =
@@ -93,10 +89,10 @@ let visit t ~now visit =
   match through < bounds.at_a_door with
   | true ->
       Option.map
-        (fun (_, host, _) ->
-          let link = t.next and party = Guest { host; visit } in
+        (fun (_, host, (door : Cloud_wire.Door.t)) ->
+          let link = t.next and party = Guest { host; visit; expires = door.expires } in
           ({ t with next = link + 1; links = Links.add link { party; role = Dialing } t.links }, link, party))
-        (served t ~now visit)
+        (served ~now visit (offered t visit))
   | false -> None
 
 let other stream link = match stream.opener = link with true -> stream.answerer | false -> stream.opener
@@ -114,7 +110,7 @@ let depart t leaving =
       links = Links.filter (fun link _ -> not (gone link)) t.links;
       visits = Links.filter (fun link _ -> not (gone link)) t.visits;
       held = Links.filter (fun link _ -> not (gone link)) t.held;
-      servers = Servers.filter (fun _ link -> not (gone link)) t.servers;
+      servers = Servers.filter_map (fun _ links -> match List.filter (fun link -> not (gone link)) links with [] -> None | live -> Some live) t.servers;
     }
   in
   let t, closed =
@@ -155,10 +151,10 @@ let revoked t device =
 let closed t ~now link =
   Option.bind (Links.find_opt link t.links) (fun joined ->
       match joined.party with
-      | Guest { visit; _ } -> (
-          match (serving t visit.host, served t ~now visit) with
-          | Some _, None -> Some (link, joined)
-          | Some _, Some _ | None, (Some _ | None) -> None)
+      | Guest { visit; expires; _ } -> (
+          match offered t visit with
+          | [] -> if now >= expires then Some (link, joined) else None
+          | advertised -> if Option.is_none (served ~now visit advertised) then Some (link, joined) else None)
       | Device _ -> None)
 
 let hear t ~now link message =
@@ -215,11 +211,15 @@ let hear t ~now link message =
           in
           match (message, joined.party) with
           | Serve { origin; candidates; doors }, Device member ->
+              let previous = match joined.role with Serving { doors; _ } -> doors | Dialing -> [] in
               let t =
                 {
                   t with
                   links = Links.add link { joined with role = Serving { origin; candidates; doors } } t.links;
-                  servers = Servers.add (Cloud_wire.Device.Id.to_string member.device.id) link t.servers;
+                  servers =
+                    Servers.update (Cloud_wire.Device.Id.to_string member.device.id)
+                      (fun links -> Some (link :: List.filter (( <> ) link) (Option.value ~default:[] links)))
+                      t.servers;
                 }
               in
               let closing =
@@ -227,7 +227,9 @@ let hear t ~now link message =
                   (Links.filter
                      (fun _ other ->
                        match other.party with
-                       | Guest { visit; _ } when Cloud_wire.Device.Id.equal visit.host member.device.id -> Option.is_none (served t ~now visit)
+                       | Guest { visit; _ } when Cloud_wire.Device.Id.equal visit.host member.device.id ->
+                           List.exists (fun (door : Cloud_wire.Door.t) -> door.id = visit.door && Option.is_some (Cloud_seal.Invited.unlocks door visit.key)) previous
+                           && Option.is_none (served ~now visit (offered t visit))
                        | Guest _ | Device _ -> false)
                      t.links)
               in
@@ -250,7 +252,7 @@ let hear t ~now link message =
               | true ->
                   let serving =
                     match Cloud_wire.Device.Id.equal peer visit.host with
-                    | true -> Option.map (fun (answerer, _, (door : Cloud_wire.Door.t)) -> (answerer, Cloud_wire.Link.Down.Visited { stream; door = door.id })) (served t ~now visit)
+                    | true -> Option.map (fun (answerer, _, (door : Cloud_wire.Door.t)) -> (answerer, Cloud_wire.Link.Down.Visited { stream; door = door.id })) (served ~now visit (offered t visit))
                     | false -> None
                   in
                   opened stream serving peer

@@ -60,6 +60,7 @@ let serve t ~core ~phones ~doors ~say =
 let announce t = match t.serving with Served { link = Some link; _ } -> Link.announce link | Served { link = None; _ } | Unserved -> Lwt.return_unit
 
 let here t =
+  linked t;
   match (t.serving, standing t) with
   | Served { link = Some _; _ }, Signed_in credentials -> Some credentials.device
   | Served _, (Signed_in _ | Unconfigured | Signed_out _) | Unserved, _ -> None
@@ -174,9 +175,12 @@ let revoke t device =
 let rec watch t ~every =
   let* () =
     match standing t with
-    | Signed_in credentials -> read t credentials
-    | Unconfigured -> Lwt.return_unit
+    | Signed_in credentials ->
+        linked t;
+        read t credentials
+    | Unconfigured -> unlinked t
     | Signed_out server ->
+        let* () = unlinked t in
         let+ offered = Client.offer server in
         Result.iter
           (fun offered ->

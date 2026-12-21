@@ -8,7 +8,7 @@ type t
 type link = private int
 
 (** Who holds a link: a device of an account, or a guest through a door of a device's core, which spends a bucket of its own. *)
-type party = Device of Member.t | Guest of { host : Member.t; visit : Cloud_wire.Door.visit }
+type party = Device of Member.t | Guest of { host : Member.t; visit : Cloud_wire.Door.visit; expires : float }
 
 (** What the server should do. *)
 type action = Send of { link : link; message : Cloud_wire.Link.Down.t } | Drop of link  (** Close the socket. *)

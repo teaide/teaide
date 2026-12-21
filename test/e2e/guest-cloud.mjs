@@ -86,10 +86,12 @@ const config = join(scratch, "config");
 const home = join(scratch, "home");
 mkdirSync(config);
 mkdirSync(home);
-const core = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
+const coreEnv = { ...process.env, CODEX_HOME: codexHome, OPENAI_API_KEY: "", TEAIDE_CONFIG: config, TEAIDE_HOME: home, TEAIDE_CLOUD: cloud, TEAIDE_BROWSER: fakes.browser, TEAIDE_FAKE_BROWSER_LOG: fakes.log, TEAIDE_APP_ORIGIN: origin };
+const runCore = (target) => start(join(build, "core/bin/main.exe"), [target, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, CODEX_HOME: codexHome, OPENAI_API_KEY: "", TEAIDE_CONFIG: config, TEAIDE_HOME: home, TEAIDE_CLOUD: cloud, TEAIDE_BROWSER: fakes.browser, TEAIDE_FAKE_BROWSER_LOG: fakes.log, TEAIDE_APP_ORIGIN: origin },
+  env: coreEnv,
 });
+const core = runCore(project);
 const coreErr = { text: "" };
 core.stderr.on("data", (chunk) => (coreErr.text += chunk));
 const url = await new Promise((r) => createInterface({ input: core.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
@@ -146,12 +148,17 @@ const signedOutWords = "Sign in and the link opens anywhere. Or use Tailscale, o
 const noCloudWords = "Links work over Tailscale, or on this Wi-Fi once you allow it in Your devices.";
 const macHome = `${url}&workspace=home`;
 await shareSays(mac, macHome, "signed-out", { wanted: ["People can’t open a link yet.", signedOutWords], once: ["Sign in to invite from anywhere"], unwanted: ["Create link", noCloudWords] });
-await mac.locator("[data-account]").click();
-await mac.locator('.hs-sheet-blocks [data-press="Continue with GitHub"]').first().click();
-check("the Mac signs in with GitHub", await onMac(() => document.querySelector("[data-account]")?.textContent.trim() === "GGleb", null, 30000));
-for (let tries = 0; tries < 100 && !/cloud: linked to/.test(coreErr.text); tries++) await sleep(200);
-check("the Mac's core links to the cloud", /cloud: linked to/.test(coreErr.text), coreErr.text.slice(-400));
-await mac.locator('.hs-sheet-blocks button[aria-label="Close"]').first().click();
+const launcher = runCore("core");
+const launchErr = { text: "" };
+launcher.stderr.on("data", (chunk) => (launchErr.text += chunk));
+const launchUrl = await new Promise((r) => createInterface({ input: launcher.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
+const login = await browser.newPage();
+await login.goto(launchUrl + "&workspace=home");
+await login.locator("[data-account]").click();
+await login.locator('.hs-sheet-blocks [data-press="Continue with GitHub"]').first().click();
+check("the Mac signs in with GitHub in the launcher", await login.waitForFunction(() => document.querySelector("[data-account]")?.textContent.trim() === "GGleb", null, { timeout: 30000 }).then(() => true, () => false), launchErr.text.slice(-400));
+await login.close();
+await mac.reload();
 
 await shareSays(mac, macHome, "signed-in", { wanted: ["The link opens anywhere."], once: ["Create link"], unwanted: ["can’t open a link", "Sign in to invite from anywhere"] });
 const consent = mac.locator(".hs-sheet[role=dialog]:not(.hs-sheet-blocks)");

@@ -162,4 +162,23 @@ let digests =
       Option.is_some (Cloud_seal.Invited.of_digest text)
       = (String.length text = 64 && String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) text))
 
-let () = Pbt.run [ gate; routed; bounded; keys; digests ]
+let projects =
+  Test.make ~name:"each project on the same device serves and revokes only its own door" ~count:(Pbt.count 30) Gen.(oneof_list [ (0, 1); (1, 0) ])
+    (fun (first, second) ->
+      let module Hub = Cloud_server.Hub in
+      let hub, project = served [ door first ~expires:100. ] in
+      let invite n = { Door.host = mac.device.id; door = List.nth ids n; key = key n } in
+      let hub, guest, _ = Option.get (Hub.visit hub ~now:0. (invite first)) in
+      let hub, other, _ = Hub.join hub mac in
+      let hub, added = Hub.hear hub ~now:0. other (Serve { origin; candidates = []; doors = [ door second ~expires:100. ] }) in
+      let hub, open_first = Hub.hear hub ~now:0. guest (Open { stream = stream (); peer = mac.device.id }) in
+      let hub, next, _ = Option.get (Hub.visit hub ~now:0. (invite second)) in
+      let hub, open_second = Hub.hear hub ~now:0. next (Open { stream = stream (); peer = mac.device.id }) in
+      let hub, revoked = Hub.hear hub ~now:0. project (Serve { origin; candidates = []; doors = [] }) in
+      let opens at = List.exists (function Hub.Send { link; message = Visited _ } -> link = at | Send _ | Drop _ -> false) in
+      not (List.mem (Hub.Drop guest) added)
+      && opens project open_first && opens other open_second
+      && List.mem (Hub.Drop guest) revoked && not (List.mem (Hub.Drop next) revoked)
+      && Option.is_none (Hub.visit hub ~now:0. (invite first)) && Option.is_some (Hub.visit hub ~now:0. (invite second)))
+
+let () = Pbt.run [ gate; routed; bounded; keys; digests; projects ]
