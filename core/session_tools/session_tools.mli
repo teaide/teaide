@@ -12,7 +12,11 @@ module Widget : sig
   type look = { name : string; width : Derived.Number.t }
   type event = { path : Derived.Foreign.t list; text : string option }
   type act = { name : string; event : event }
-  type request = Build of build | Look of look | Act of act
+  type library = { page : string option }
+  type request = Build of build | Look of look | Act of act | Library of library
+
+  (** What a call of one of these tools does. *)
+  type step = Building | Looking | Testing | Reading
 
   type frame = { tree : Derived.Foreign.t; parts : Derived.Foreign.t list }
 
@@ -23,6 +27,8 @@ module Widget : sig
 
   type act_result = Changed of frame | Unchanged of frame | Needs_person of frame | Failed of { report : string }
   type look_result = { shot : string; findings : string list }
+  type page = { name : string; about : string }
+  type library_result = Pages of { pages : page list } | Page of { name : string; text : string }
 
   val build_result_of_json : Yojson.Basic.t -> build_result
   val build_result_to_json : build_result -> Yojson.Basic.t
@@ -30,9 +36,14 @@ module Widget : sig
   val act_result_to_json : act_result -> Yojson.Basic.t
   val look_result_of_json : Yojson.Basic.t -> look_result
   val look_result_to_json : look_result -> Yojson.Basic.t
+  val library_result_of_json : Yojson.Basic.t -> library_result
+  val library_result_to_json : library_result -> Yojson.Basic.t
 
   val surface : Integration.Surface.t -> Integration.Surface.t
-  val called : string -> Yojson.Safe.t -> (request, Value.t) result option
+  val called : string -> Yojson.Safe.t -> (step * request, Value.t) result option
+
+  (** What a call the model has begun to write will do, by the tool's MCP name. *)
+  val step_of : string -> step option
 end
 
 module Declaration : sig

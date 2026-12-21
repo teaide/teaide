@@ -123,6 +123,16 @@ let called t ~name request =
         | Fail _ | Sleep ->
         match request with
         | Build { name; source } -> with_name name (fun widget -> built widget source)
+        | Library { page } ->
+            let pages = List.map (fun (chapter : Widgets.Llms.chapter) -> { name = chapter.name; about = chapter.about }) Widgets.Llms.chapters in
+            Option.fold
+              ~none:(answered (library_result_to_json (Pages { pages })))
+              ~some:(fun page ->
+                Option.fold
+                  ~none:(refused ("No page has this name. The pages are " ^ String.concat ", " (List.map (fun (page : page) -> page.name) pages) ^ "."))
+                  ~some:(fun (chapter : Widgets.Llms.chapter) -> answered (library_result_to_json (Page { name = chapter.name; text = chapter.about ^ "\n\n" ^ chapter.text })))
+                  (List.find_opt (fun (chapter : Widgets.Llms.chapter) -> String.equal (String.lowercase_ascii chapter.name) (String.lowercase_ascii page)) Widgets.Llms.chapters))
+              page
         | Look { name; width = Number width } ->
             with_name name (fun widget ->
                 match (Design.Target.widget name, Design.Shot.Viewport.make ~width ~height:900) with

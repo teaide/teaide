@@ -1,6 +1,6 @@
 (** The reply of [claude -p --output-format stream-json --include-partial-messages --verbose], one JSON line at a time:
-    the API's own events under [stream_event], whole [assistant] messages (whose tool calls count; their text came as
-    deltas already), and the final [result] with the session's usage. *)
+    the API's own events under [stream_event], whole [assistant] messages (their tool calls, and their text,
+    which came as deltas already, as one message), and the final [result] with the session's usage. *)
 
 (** The flags that make [claude -p] stream this way. *)
 val flags : string list

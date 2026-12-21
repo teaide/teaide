@@ -146,11 +146,12 @@ const cases = [
     name: "RuntimeCounter",
     words: "Build a click counter for the runtime fixture",
     steps: [
-      { uri: "teaide://widgets/llms.txt", expect: ["## The modules an app imports"] },
-      { uri: "teaide://widgets/lib/Widget.elm", expect: ["module Widget exposing"] },
-      { uri: "teaide://widgets/lib/Canvas.elm", expect: ["module Canvas exposing"] },
-      { uri: "teaide://widgets/lib/Audio.elm", expect: ["module Audio exposing"] },
-      { uri: "teaide://widgets/lib/Fetch.elm", expect: ["module Fetch exposing"] },
+      { tool: "widget__library", args: {}, expect: ['"pages"', "Guide", "Widget", "Media"] },
+      { tool: "widget__library", args: { page: "guide" }, expect: ["## The rules"] },
+      { tool: "widget__library", args: { page: "Widget" }, expect: ["module Widget exposing"] },
+      { tool: "widget__library", args: { page: "Canvas" }, expect: ["module Canvas exposing"] },
+      { tool: "widget__library", args: { page: "Audio" }, expect: ["module Audio exposing"] },
+      { tool: "widget__library", args: { page: "Fetch" }, expect: ["module Fetch exposing"] },
       {
         ...built("PackagedCounter", fixture("PackagedCounter"), ["An app already provides this widget"], false),
         refused: true,
@@ -284,10 +285,11 @@ writeFileSync(join(packaged, "app.json"), JSON.stringify({
   entries: ["PackagedCounter"],
 }));
 writeFileSync(join(packaged, "PackagedCounter.elm"), fixture("PackagedCounter"));
+const interim = "The first version comes next.";
 const scenario = JSON.stringify(cases).replaceAll("'", "'\\''");
 for (const provider of ["claude", "codex"]) {
   writeFileSync(join(bin, provider),
-    "#!/bin/sh\nFAKE_NATIVE_WIDGETS='" + scenario + "' FAKE_CODE_MODE=1 FAKE_CALLS=" + JSON.stringify(env.FAKE_CALLS) +
+    "#!/bin/sh\nFAKE_NATIVE_WIDGETS='" + scenario + "' FAKE_INTERIM='" + interim + "' FAKE_CODE_MODE=1 FAKE_CALLS=" + JSON.stringify(env.FAKE_CALLS) +
     " exec " + JSON.stringify(process.execPath) + " " + JSON.stringify(join(here, "fake-" + provider + "-work.mjs")) + ' "$@"\n',
     { mode: 0o755 });
 }
@@ -424,6 +426,10 @@ try {
       const building = statuses.indexOf("Building the widget");
       assert.ok(building >= 0, statuses.join("\n"));
       assert.ok(statuses.indexOf("Widget preview is running · Waiting for the model") > building, statuses.join("\n"));
+      if (test.steps.some((step) => step.tool === "widget__library"))
+        assert.ok(statuses.indexOf("Reading the widget guide") >= 0, statuses.join("\n"));
+      if (test.provider === "claude")
+        assert.equal(await page.locator(".ch-thread").getByText(interim).count(), 1);
       if (test.provider === "codex")
         assert.ok(statuses.indexOf("Codex is calling widget__build") >= 0, statuses.join("\n"));
       const ready = events().filter((event) => event.kind === "question.widget");

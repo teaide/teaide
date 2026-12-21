@@ -92,7 +92,7 @@ try {
 
   await page.waitForTimeout(3000);
   const shown = await thread.innerText();
-  check("the words stay first, above the move, and are answered once", shown.indexOf(open) >= 0 && shown.indexOf(open) < shown.indexOf("Moved to sqlgg") && shown.split(opened).length === 2, shown);
+  check("the words stay first, above the move, and are answered once", shown.indexOf(open) >= 0 && shown.indexOf(open) < shown.indexOf("Moved 1 chat") && shown.split(opened).length === 2, shown);
   check("nothing says Not answered", !/Not answered|did not start this message|another TeaIDE/.test(shown), shown);
   let alive = true;
   try { process.kill(old.pid, 0); } catch { alive = false; }

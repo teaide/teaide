@@ -10,7 +10,7 @@ globs:
 # Carbon in TeaIDE
 
 TeaIDE is an IDE drawn only with IBM Carbon v11, theme g100 (g10 for comparison). A widget is data: a tree of
-`Widget` constructors (`core/widgets/lib/Widget.elm`) that the shell draws with Carbon components, so a widget that
+constructors of the `Widget` library module that the shell draws with Carbon components, so a widget that
 uses the library gets Carbon's tokens, sizes, density and both themes without knowing them. You never write CSS,
 hex colours, pixel sizes or HTML in a widget. Good TeaIDE UI reads like a tool (Zed, VS Code Modern, JetBrains new
 UI), not like a dashboard of cards.

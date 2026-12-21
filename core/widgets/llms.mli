@@ -5,4 +5,10 @@
 
 val page : string
 
+(** One part of the page, short enough for one tool answer. *)
+type chapter = { name : string; about : string; text : string }
+
+(** The page's parts: its guide, then each library module's outline, then each example. *)
+val chapters : chapter list
+
 val resources : Mcp_server.resource list

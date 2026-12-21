@@ -537,7 +537,7 @@ try {
     await thread.getByText(hurriedAnswer, { exact: true }).waitFor({ timeout: 30000 });
     await hurry.waitForTimeout(1500);
     const read = await thread.innerText();
-    const order = [hurriedOpening, "Moved to hurried", hurriedAsk, "Changed 2 files"].map((words) => read.indexOf(words));
+    const order = [hurriedOpening, "Moved 1 chat", hurriedAsk, "Changed 2 files"].map((words) => read.indexOf(words));
     check("10", "the thread reads: the first message, the move, the second message, its work", order.every((place, index) => place >= 0 && (index === 0 || place > order[index - 1])), JSON.stringify(order) + " " + read.slice(0, 400).replace(/\s+/g, " "));
     check("10", "each message is said once", read.split(hurriedOpening).length === 2 && read.split(hurriedAsk).length === 2, read.slice(0, 400).replace(/\s+/g, " "));
     check("10", "each message has one answer", read.split("This chat is in hurried now.").length === 2 && read.split(hurriedAnswer).length === 2, read.slice(0, 600).replace(/\s+/g, " "));

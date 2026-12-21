@@ -9,12 +9,12 @@ type kind =
   | Error_event [@name "error"]
 [@@deriving of_json] [@@compact_variants]
 
-(** A piece of content: a delta of thinking or of text, or a block that starts with some. *)
-type part = Thinking_delta [@name "thinking_delta"] | Text_delta [@name "text_delta"] | Thinking [@name "thinking"] | Text [@name "text"]
+(** A piece of content: a delta of thinking or of text, a block that starts with some, or a tool call that begins. *)
+type part = Thinking_delta [@name "thinking_delta"] | Text_delta [@name "text_delta"] | Thinking [@name "thinking"] | Text [@name "text"] | Tool_use [@name "tool_use"]
 [@@deriving of_json] [@@compact_variants]
 
 type event = { type_ : kind [@key "type"] } [@@deriving of_json]
-type piece = { type_ : part; [@key "type"] thinking : string option; [@option] text : string option [@option] } [@@deriving of_json]
+type piece = { type_ : part; [@key "type"] thinking : string option; [@option] text : string option; [@option] name : string option [@option] } [@@deriving of_json]
 type block_delta = { delta : piece } [@@deriving of_json]
 type block_start = { content_block : piece } [@@deriving of_json]
 type message = { usage : Event.counts } [@@deriving of_json]
@@ -36,6 +36,7 @@ let events_of event =
         carried block_start_of_json (function
           | { content_block = { type_ = Thinking; thinking = Some piece; _ } } when piece <> "" -> [ Event.Thinking piece ]
           | { content_block = { type_ = Text; text = Some piece; _ } } when piece <> "" -> [ Event.Text piece ]
+          | { content_block = { type_ = Tool_use; name = Some name; _ } } -> [ Event.Composing name ]
           | _ -> other)
     | { type_ = Message_start } -> carried message_start_of_json (fun { message = { usage } } -> [ Usage (Event.usage usage) ])
     | { type_ = Message_delta } ->

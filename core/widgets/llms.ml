@@ -25,7 +25,12 @@ let modules =
     ("Auto", "Build a Carbon widget from data without writing a view.", Library.auto);
   ]
 
-let page =
+(** One part of the page, short enough for one tool answer. *)
+type chapter = { name : string; about : string; text : string }
+
+let fenced language text = "```" ^ language ^ "\n" ^ String.trim text ^ "\n```"
+
+let library =
   let outline source =
     let lines = String.split_on_char '\n' source in
     let top line = line <> "" && line.[0] <> ' ' && not (String.starts_with ~prefix:"--" line) in
@@ -92,23 +97,27 @@ let page =
           | None -> kept None rest)
     in
     String.concat "\n\n" (String.concat "\n" (Option.value ~default:[] header) :: kept None found)
-
   in
-  let fenced language text = "```" ^ language ^ "\n" ^ String.trim text ^ "\n```" in
+  List.map (fun (name, about, source) -> { name; about; text = fenced "elm" (outline source) }) modules
+
+let examples =
   let example (example : Examples.t) =
+    { name = example.heading; about = "A complete app, examples/apps/" ^ example.folder ^ "."; text =
     String.concat "\n\n"
       [
-        "### " ^ example.heading ^ " (examples/apps/" ^ example.folder ^ ")";
         "`app.json`:";
         fenced "json" example.app;
         "`" ^ example.module_name ^ ".elm`:";
         fenced "elm" example.source;
         "`tests/replay.json`:";
         fenced "json" example.replay;
-      ]
+      ] }
   in
+  List.map example Examples.all
+
+let guide =
   String.concat "\n\n"
-    ([
+    [
        "# TeaIDE apps";
        "> How to write software for TeaIDE: an app is a folder of Elm (Dartea) programs that teagent interprets, with an `app.json` that names it and the rights it asks for. Read this page whole before you write one. Every example below builds and passes its replay test in TeaIDE's CI.";
        "## A widget in a chat";
@@ -252,12 +261,17 @@ let page =
            "";
            "Two tools of the `agents` integration help write and test one, for any model and over MCP (`agents__chat_subjects`, `agents__chat_sample`): `agents.chat_subjects` lists the subjects and their fields, and `agents.chat_sample` (`{ \"subject\": \"file.changed\" }`) gives a real one from the person's chats, for a replay step. In a replay test, feed `chat` or `chat.opened` like any source: `{ \"feed\": { \"source\": \"chat.opened\", \"data\": [\"file.changed\", { ... }] } }`. Eye Break and Tiny Editor below are complete examples.";
          ];
-       "## The modules an app imports";
      ]
-    @ List.concat_map (fun (name, about, source) -> [ "### " ^ name; about; fenced "elm" (outline source) ]) modules
+
+let page =
+  String.concat "\n\n"
+    ([ guide; "## The modules an app imports" ]
+    @ List.concat_map (fun chapter -> [ "### " ^ chapter.name; chapter.about; chapter.text ]) library
     @ [ "## Complete examples" ]
-    @ List.map example Examples.all)
+    @ List.concat_map (fun ((example : Examples.t), chapter) -> [ "### " ^ chapter.name ^ " (examples/apps/" ^ example.folder ^ ")"; chapter.text ]) (List.combine Examples.all examples))
   ^ "\n"
+
+let chapters = ({ name = "Guide"; about = "What a widget and an app are, the rules, app.json, replay tests and the Chat API."; text = guide } :: library) @ examples
 
 let resources =
   { Mcp_server.uri = "teaide://widgets/llms.txt"; name = "Writing a TeaIDE app"; about = "The widget library, app.json and the examples: read it before writing a widget."; mime = "text/markdown"; text = page }

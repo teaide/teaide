@@ -83,7 +83,12 @@ module Widget = struct
 
   type act = { name : string; event : event } [@@deriving json, jsonschema]
 
-  type request = Build of build | Look of look | Act of act
+  type library = { page : string option [@option] [@description "The page to read, by its name in the list. Omit it for the list of pages."] }
+  [@@deriving json, jsonschema]
+
+  type request = Build of build | Look of look | Act of act | Library of library
+
+  type step = Building | Looking | Testing | Reading
 
   type frame = {
     tree : Derived.Foreign.t; [@description "The rendered widget tree."]
@@ -106,11 +111,19 @@ module Widget = struct
 
   type look_result = { shot : string; findings : string list } [@@deriving json, jsonschema]
 
+  type page = { name : string; about : string } [@@deriving json, jsonschema]
+
+  type library_result =
+    | Pages of { pages : page list } [@name "pages"]
+    | Page of { name : string; text : string } [@name "page"]
+  [@@deriving json, jsonschema]
+
   let module_name = "Widget"
 
   let tools =
-    let offered name about access (arguments : _ Derived.arguments) answer request =
-      ( {
+    let offered step name about access (arguments : _ Derived.arguments) answer request =
+      ( step,
+        {
           Integration.Client.name;
           about;
           access;
@@ -120,21 +133,32 @@ module Widget = struct
         fun given -> Result.map request (Integration.Refusal.given name arguments given) )
     in
     [
-      offered "build" "Builds the Elm widget in TeaIDE and runs it. Use the returned frame to check what it shows." Changes
+      offered Reading "library"
+        "Reads TeaIDE's documentation for writing a widget: the guide, the API of each library module and complete examples. Call it without a page for the list. It is the only place these are kept: they are no files on this computer."
+        Reads { schema = library_jsonschema; of_json = library_of_json } library_result_jsonschema (fun library -> Library library);
+      offered Building "build" "Builds the Elm widget in TeaIDE and runs it. Use the returned frame to check what it shows." Changes
         { schema = build_jsonschema; of_json = build_of_json } build_result_jsonschema (fun build -> Build build);
-      offered "look" "Takes a screenshot of the widget at the given width and reports findings from the design checks." Reads
+      offered Looking "look" "Takes a screenshot of the widget at the given width and reports findings from the design checks." Reads
         { schema = look_jsonschema; of_json = look_of_json } look_result_jsonschema (fun look -> Look look);
-      offered "act"
+      offered Testing "act"
         "Sends an event to the widget in its sandbox. If it returns needs_person, the person's action is required to finish the check in the chat." Changes
         { schema = act_jsonschema; of_json = act_of_json } act_result_jsonschema (fun act -> Act act);
     ]
 
-  let surface hub = Integration.Surface.beside (module_name, List.map fst tools) hub
+  let surface hub = Integration.Surface.beside (module_name, List.map (fun (_, tool, _) -> tool) tools) hub
+
+  let step_of name =
+    List.find_map
+      (fun (step, tool, _) ->
+        List.find_map
+          (fun (entry : Integration.Surface.entry) -> if String.equal name entry.mcp then Some step else None)
+          (Integration.Surface.entries (Integration.Surface.of_integrations [ (module_name, [ tool ]) ])))
+      tools
 
   let called name arguments =
     Option.map
-      (fun (_, read) -> Result.map_error (fun refusal -> Value.V_string (Yojson.Safe.to_string refusal)) (read arguments))
-      (List.find_opt (fun ((tool : Integration.Client.tool), _) -> String.equal name (Integration.Surface.call_name ~module_name tool.name)) tools)
+      (fun (step, _, read) -> Result.map (fun request -> (step, request)) @@ Result.map_error (fun refusal -> Value.V_string (Yojson.Safe.to_string refusal)) (read arguments))
+      (List.find_opt (fun (_, (tool : Integration.Client.tool), _) -> String.equal name (Integration.Surface.call_name ~module_name tool.name)) tools)
 end
 
 module Declaration = struct

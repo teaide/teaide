@@ -7,6 +7,7 @@ type t =
   | Thinking of string  (** A piece of the model's thinking, as it arrives. *)
   | Text of string  (** A piece of the reply, as it arrives. *)
   | Message of { item : string option; text : string }  (** The text received so far for a visible assistant message. *)
+  | Composing of string  (** The model began to write a call of this tool. *)
   | Tool of { name : string; input : Derived.Foreign.t }  (** A tool the model called, its input whole. *)
   | Native_activity of native_activity option
   | Usage of Llm.usage  (** The tokens one model call took so far, as the provider counts them. *)

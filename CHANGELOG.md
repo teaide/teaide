@@ -2,6 +2,7 @@
 
 ## 0.1.2 · 2026-12-20
 
+- An agent on your own Claude Code or Codex reads the widget guide through TeaIDE, shows a first running version early, and the chat says what runs while you wait. Claude Code's updates show in the chat as they come.
 - A project with a long log no longer stops the app for seconds each time an agent is asked: the log is read once.
 - Pressing an app's question for the agent opens its chat at once. Pressing Install again while its card waits adds no second card.
 - An agent's question about a call it wants to send says the app, the action and what goes with it, instead of the raw call.

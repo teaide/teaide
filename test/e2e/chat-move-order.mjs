@@ -95,8 +95,8 @@ try {
   await page.waitForTimeout(3000);
   const shown = await thread.innerText();
   const at = (words) => shown.indexOf(words);
-  check("the first words stay first, above the move", at(open) >= 0 && at(open) < at("Moved to sqlgg"), shown);
-  check("their answer comes after the move and before the edit ask", at("Moved to sqlgg") < at(opened) && at(opened) < at(edit), shown);
+  check("the first words stay first, above the move", at(open) >= 0 && at(open) < at("Moved 1 chat"), shown);
+  check("their answer comes after the move and before the edit ask", at("Moved 1 chat") < at(opened) && at(opened) < at(edit), shown);
   check("the edit ask is answered below it", at(edit) < at(planned), shown);
   check("the first words are shown once", shown.split(open).length === 2, shown);
   check("nothing says Not answered", !/Not answered|did not start this message/.test(shown), shown);

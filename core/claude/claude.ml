@@ -176,4 +176,8 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
     prefix;
   }
 
+let own_tool name =
+  let prefix = "mcp__teaide__" in
+  if String.starts_with ~prefix name then String.sub name (String.length prefix) (String.length name - String.length prefix) else name
+
 let said history = line (List.concat_map content history)

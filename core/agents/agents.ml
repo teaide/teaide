@@ -3854,7 +3854,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         match attached with [] -> history | _ :: _ -> placed history
       in
       let waiting_for_command = ref 0 in
-      let widget_checks = ref [] in
+      let under_way = ref [] in
       let widget_preview = ref Native_widget.No_preview in
       let awaiting_model () =
         match !widget_preview with
@@ -3869,7 +3869,16 @@ let ask t ~where ~thread ~recalled ~context ?action text =
       in
       let progressed description =
         if !waiting_for_command = 0 then
-          progress (match !widget_checks with (_, current) :: _ -> current | [] -> description)
+          progress (match !under_way with (_, current) :: _ -> current | [] -> description)
+      in
+      let during description work =
+        let check = ref () in
+        under_way := !under_way @ [ (check, description) ];
+        progressed description;
+        Lwt.finalize work (fun () ->
+            under_way := List.filter (fun (active, _) -> active != check) !under_way;
+            progressed (awaiting_model ());
+            Lwt.return_unit)
       in
       let transport =
         match thread with
@@ -3928,6 +3937,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 progressed (Option.fold ~none:"Codex is using an integration" ~some:(fun name -> "Codex is calling " ^ name) tool)
             | Streamed (Native_activity (Some Searching_web)) -> progressed "Codex is searching the web"
             | Streamed (Native_activity None) -> progressed (awaiting_model ())
+            | Streamed (Composing name) ->
+                Option.iter
+                  (fun (step : Session_tools.Widget.step) ->
+                    match step with Building -> progressed "Writing the widget" | Looking | Testing | Reading -> progressed (awaiting_model ()))
+                  (Session_tools.Widget.step_of name)
             | Streamed (Other item) -> Option.iter (fun action -> append t (Question_acted { question; action })) (Acted.of_codex item)
             | Began | Over | Streamed _ -> ())
       in
@@ -4130,25 +4144,17 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                         | Some call ->
                             Some
                               (Result.map
-                                 (fun request ->
-                                   let description =
-                                     (match request with
-                                     | Session_tools.Widget.Build _ -> "Building the widget"
-                                     | Look _ -> "Checking the widget layout"
-                                     | Act _ -> "Testing the widget controls")
-                                   in
-                                   let check = ref () in
-                                   widget_checks := !widget_checks @ [ (check, description) ];
-                                   progressed description;
-                                   Lwt.finalize
+                                 (fun ((step : Session_tools.Widget.step), request) ->
+                                   during
+                                     (match step with
+                                     | Building -> "Building the widget"
+                                     | Looking -> "Checking the widget layout"
+                                     | Testing -> "Testing the widget controls"
+                                     | Reading -> "Reading the widget guide")
                                      (fun () ->
                                        let+ preview, result, failure = Native_widget.called widgets ~name request in
                                        widget_preview := preview;
-                                       (result, failure))
-                                     (fun () ->
-                                       widget_checks := List.filter (fun (active, _) -> active != check) !widget_checks;
-                                       progressed (awaiting_model ());
-                                       Lwt.return_unit))
+                                       (result, failure)))
                                  call)
                         | None ->
                             Option.map (Result.map (fun proposal -> Lwt.map (fun result -> (result, None)) (declare name proposal)))
@@ -4440,10 +4446,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                         | Some _ ->
                                             "For a widget, build it yourself in this turn. A widget is Elm on the Widget and Live \
                                              libraries. Teagent runs it in its sandbox and it reaches out through integrations only. \
-                                             Read the project-widgets and carbon-design skills with agents__skill, and consult \
-                                             the MCP resources teaide://widgets/llms.txt and teaide://widgets/lib/Widget.elm \
-                                             when you need their API. Run widget__build with \
-                                             the whole module, and fix Compile_failed or Stopped. On the first running frame, \
+                                             Read the project-widgets and carbon-design skills with agents__skill, and \
+                                             widget__library for the guide and the API of the modules you use, such as Widget and \
+                                             Live. Build early: run widget__build with \
+                                             the whole module as soon as its main screen is written, then improve it in further \
+                                             builds, since the person sees each build that runs at once. Fix Compile_failed or Stopped. On the first running frame, \
                                              send a short public update on what is visible and what remains untested. If there \
                                              is a meaningful choice, ask it while the person can still steer this turn. \
                                              Inspect the rendered frame; \
@@ -4513,7 +4520,20 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | Blocked | Exhausted -> (Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"), state))
                     (handler.perform tool [] state)
                 in
-                Lwt_result.bind (paced entry) (fun () ->
+                let told description work =
+                  let call = work () in
+                  let telling = Lwt.bind (Duration.sleep (Duration.of_seconds 1.)) (fun () -> during description (fun () -> Lwt.protected call)) in
+                  Lwt.finalize (fun () -> call) (fun () ->
+                      Lwt.cancel telling;
+                      Lwt.return_unit)
+                in
+                let session_call = match Build.code_edits with Through_work -> None | In_session -> Session_tools.called entry arguments in
+                Lwt_result.bind (paced entry) @@ fun () ->
+                told
+                  (match session_call with
+                  | Some (Ok (Value.Shell command)) -> "Running " ^ Integration.Hub.clipped (String.concat " " (String.split_on_char '\n' (String.trim command))) 80
+                  | Some (Ok _ | Error _) | None -> "Using " ^ entry.call)
+                @@ fun () ->
                     Option.fold
                       ~none:(Lwt.map fst (performed (Call { name = entry.call; argument = V_json arguments }) Handler.Overlay.empty))
                       ~some:
@@ -4524,7 +4544,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                      overlay := after;
                                      result)
                                    (performed tool !overlay))))
-                      (match Build.code_edits with Through_work -> None | In_session -> Session_tools.called entry arguments))
+                      session_call
               in
               let landed () =
                 let* changes = Staging.trackable ~root:folder (Handler.Overlay.changes !overlay) in

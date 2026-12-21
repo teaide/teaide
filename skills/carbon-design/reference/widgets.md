@@ -1,6 +1,6 @@
 # The Widget library by purpose
 
-`core/widgets/lib/Widget.elm` is the catalog; every constructor draws a Carbon component or pattern. A widget is a
+The `Widget` library module is the catalog; every constructor draws a Carbon component or pattern. A widget is a
 `Live.program` whose view returns `Widget msg`; data comes from `Bus` sources and integration modules (`Jira`,
 `Git`, `Tests`…), and actions are `Action` values or the widget's own messages. Reach for a pattern first; drop to a
 component only when no pattern fits.

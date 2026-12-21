@@ -7,6 +7,7 @@ type t =
   | Thinking of string
   | Text of string
   | Message of { item : string option; text : string }
+  | Composing of string
   | Tool of { name : string; input : Derived.Foreign.t }
   | Native_activity of native_activity option
   | Usage of Llm.usage

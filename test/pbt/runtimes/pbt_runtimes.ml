@@ -101,8 +101,13 @@ let codex_tools () =
 let claude_start () =
   let wire = tape "claude-start.jsonl" in
   let process = Runtimes.Claude_live.opened wire in
-  let tools = ref [] in
-  let heard = function Streaming.Event.Tool { name; _ } -> tools := name :: !tools | _ -> () in
+  let tools = ref [] and composing = ref [] and messages = ref [] in
+  let heard = function
+    | Streaming.Event.Tool { name; _ } -> tools := name :: !tools
+    | Composing name -> composing := name :: !composing
+    | Message { text; _ } -> messages := text :: !messages
+    | _ -> ()
+  in
   Lwt_main.run
     (Lwt.bind (Runtimes.Claude_live.turn process (said "please use tool") ~heard ~control:ignore) (fun one ->
          Lwt.map
@@ -113,6 +118,8 @@ let claude_start () =
                  && (one.session = "aaaaaaaa-2222-4333-8444-555555555555" || Test.fail_report "the session")
                  && (one.mark = "19179bd2-a995-42e9-8b56-bc450953ec06" || Test.fail_reportf "the mark %s" one.mark)
                  && (List.mem "mcp__teaide__node__find_project" !tools || Test.fail_report "the MCP call was not heard")
+                 && (List.mem "node__find_project" !composing || Test.fail_report "the call was not heard while Claude Code wrote it")
+                 && (List.mem "Fake reply 2." !messages || Test.fail_report "Claude Code's message was not heard")
                  && (Streaming.Reply.usage one.reply = { Llm.input = 42; output = 14; cached = 3; written = 4 } || Test.fail_report "the first turn's usage")
                  && (Option.fold ~none:false ~some:(fun cost -> Float.abs (cost -. 0.0004686) < 1e-9) one.cost || Test.fail_report "the first turn's cost")
                  && (Option.fold ~none:false ~some:(fun cost -> Float.abs (cost -. 0.0001686) < 1e-9) two.cost || Test.fail_report "the second turn's cost is not its own")

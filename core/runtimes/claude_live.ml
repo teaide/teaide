@@ -119,7 +119,7 @@ let turn t history ~heard ~control =
                   List.iter
                     (fun event ->
                       answer := Streaming.Reply.heard !answer event;
-                      heard event)
+                      heard (match event with Composing name -> Composing (Claude.own_tool name) | event -> event))
                     said)
             (Derived.Foreign.read line_of_json json));
       Lwt.on_cancel finished (fun () ->
