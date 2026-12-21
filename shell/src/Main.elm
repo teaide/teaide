@@ -1862,44 +1862,51 @@ update msg model =
                         ( next, commands )
                         (case ( event.body, event.seq > model.board.last ) of
                             ( Protocol.GoalArranged arranged, True ) ->
-                                Object.reaching
-                                    (case model.me of
-                                        Just { person, role } ->
-                                            case role of
-                                                Protocol.RoleGuest ->
-                                                    Object.GuestOf person
+                                reached arranged
 
-                                                _ ->
-                                                    Object.MemberOf person
-
-                                        Nothing ->
-                                            Object.MemberOf ""
-                                    )
-                                    (case arranged.audience of
-                                        Just (Protocol.ToSpeaker speaker) ->
-                                            Object.OnlyFor speaker.by.person
-
-                                        Just (Protocol.ToEveryone _) ->
-                                            Object.ForEveryone
-
-                                        Nothing ->
-                                            Object.Unsaid
-                                    )
-                                    (List.filterMap
-                                        (\op ->
-                                            case op of
-                                                Protocol.OpenObject open ->
-                                                    Just open.ref
-
-                                                _ ->
-                                                    Nothing
-                                        )
-                                        arranged.ops
-                                    )
+                            ( Protocol.QuestionArranged arranged, True ) ->
+                                reached arranged
 
                             _ ->
                                 []
                         )
+
+                reached arranged =
+                    Object.reaching
+                        (case model.me of
+                            Just { person, role } ->
+                                case role of
+                                    Protocol.RoleGuest ->
+                                        Object.GuestOf person
+
+                                    _ ->
+                                        Object.MemberOf person
+
+                            Nothing ->
+                                Object.MemberOf ""
+                        )
+                        (case arranged.audience of
+                            Just (Protocol.ToSpeaker speaker) ->
+                                Object.OnlyFor speaker.by.person
+
+                            Just (Protocol.ToEveryone _) ->
+                                Object.ForEveryone
+
+                            Nothing ->
+                                Object.Unsaid
+                        )
+                        (List.filterMap
+                            (\op ->
+                                case op of
+                                    Protocol.OpenObject open ->
+                                        Just open.ref
+
+                                    _ ->
+                                        Nothing
+                            )
+                            arranged.ops
+                        )
+
                 setAside next =
                     case event.body of
                         Protocol.LogSetAside aside ->
@@ -8888,7 +8895,7 @@ frame =
                     "frames" ->
                         Decode.map Displayed
                             (Decode.index 1
-                                (Decode.list (Decode.map3 Board.Frame (Decode.field "surface" (Decode.map Protocol.WidgetId Decode.string)) (Decode.field "version" Decode.int) (Decode.field "tree" Decode.value)))
+                                (Decode.list (Decode.map3 Board.Frame (Decode.field "surface" (Decode.map Protocol.WidgetId Decode.string)) (Decode.maybe (Decode.field "version" Decode.int)) (Decode.field "tree" Decode.value)))
                             )
 
                     _ ->
@@ -9945,7 +9952,9 @@ typedOut model sent =
 
 paintedVersion : Model -> WidgetId -> Maybe Int
 paintedVersion model widget =
-    Maybe.map .version (Maybe.andThen .painted (Dict.get (widgetIdToString widget) model.board.hosted))
+    Dict.get (widgetIdToString widget) model.board.hosted
+        |> Maybe.andThen .painted
+        |> Maybe.andThen .version
 
 
 {-| What every widget tree is drawn with: the person's folds and typed texts, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, the hooks of its density, and the integrations (a widget whose integration gives it nothing says so above its drawing).

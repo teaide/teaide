@@ -1228,6 +1228,9 @@ thread shown =
                                     }
                                 )
 
+                        Protocol.CapabilityCalls calls ->
+                            drawn ( at, Filed { text = "Paused: used its " ++ String.fromInt calls.used ++ " calls. Continue?", keep = Just { label = "Continue", onPress = asked.answer Protocol.CapabilityOnce } } )
+
                         Protocol.CapabilityProjects projects ->
                             Html.section [ class "ch-trust", placed, attribute "aria-label" "Find projects in a folder" ]
                                 [ Html.h3 [] [ Html.text "Let TeaIDE find projects in this folder?" ]

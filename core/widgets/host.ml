@@ -938,7 +938,7 @@ let data bus source =
               { chat = Chat_api.Presence.chat host.presence; minutes = Chat_api.Presence.minutes host.presence ~at ~minute:host.minute; turn = snd !(host.turned) }
         | In_chats { section = { listening = Deaf; _ }; _ } | Not_in_chats ->
             refusal "no access to chats: the person has not let this widget into their chats (app.json chat.listens, then their Allow)")
-  | _ when List.mem source [ "browser.pinned"; "browser.pin_resolved"; "browser.driven"; "bar.placed"; "device.asked"; "device.declined" ] ->
+  | _ when List.mem source [ "browser.pinned"; "browser.pin_resolved"; "browser.driven"; "bar.placed"; "device.asked"; "device.declined"; "question.arranged" ] ->
       Some (`List (List.filter_map (fun event -> if Protocol.event_kind event = source then Some (Protocol.event_to_json event) else None) (Log.since bus.host.log 0)))
   | _ when String.starts_with ~prefix:"room." source ->
       Some

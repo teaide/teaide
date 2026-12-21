@@ -103,6 +103,11 @@ let step held (body : Protocol.body) =
         (reading
            (List.map (fun (hunk : Protocol.hunk) -> hunk.file) hunks @ List.map (fun (file : Protocol.unshown_file) -> file.file) (Option.value ~default:[] unshown))
            { held with ids = Diff diff :: held.ids })
+  | Diff_staged { diff; author = By_question question; hunks; unshown; _ } ->
+      within [ Question question ]
+        (reading
+           (List.map (fun (hunk : Protocol.hunk) -> hunk.file) hunks @ List.map (fun (file : Protocol.unshown_file) -> file.file) (Option.value ~default:[] unshown))
+           { held with ids = Diff diff :: held.ids })
   | Diff_staged { author = By_person | By_widget _; _ } -> out
   | Diff_accepted { diff } | Diff_returned { diff; _ } | Diff_rejected { diff } | Diff_file_ruled { diff; _ } | Merge_resolved { diff; _ } -> within [ Diff diff ] held
   | Diff_applied { diff; files; _ } -> within [ Diff diff ] (reading (List.map (fun (file : Protocol.applied_file) -> file.file) files) held)
@@ -124,7 +129,7 @@ let step held (body : Protocol.body) =
       | Thread_session { conversation = room }, Some asked when room = asked ->
           ({ held with ids = (Question question :: attached items) @ held.ids; title = Some (Option.value held.title ~default:text) }, In)
       | (Thread_session _ | Goal_session _), (Some _ | None) -> out)
-  | Question_step { question; _ } | Question_message { question; _ } | Question_answered { question; _ } | Question_failed { question; _ } ->
+  | Question_step { question; _ } | Question_message { question; _ } | Question_answered { question; _ } | Question_failed { question; _ } | Question_arranged { question; _ } ->
       within [ Question question ] held
   | Question_touched { question; read } -> within [ Question question ] (reading read held)
   | Question_acted { question; action } -> within [ Question question ] (reading (acted action) held)

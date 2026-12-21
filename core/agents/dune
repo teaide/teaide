@@ -49,6 +49,7 @@
   servers
   runtimes
   native_session
+  session_tools
   machines
   staging
   code

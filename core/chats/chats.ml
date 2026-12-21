@@ -59,6 +59,7 @@ type question = {
   read : (float * string) list;  (** The files it read, newest first. *)
   message : (float * string) option;
   acted : (float * Protocol.chat_action) list;  (** Newest first. *)
+  edited : (float * Protocol.diff_id) list;  (** The diffs its own session wrote into the checkout, newest first. *)
   wants : wanting option;  (** A capability it asked the person for, not answered yet. *)
   answering : answering;
 }
@@ -344,6 +345,7 @@ let of_events events threads =
     | Workspace_suggested { goal; project; choices; direct } -> said goal (Workspaces { project; choices; direct }) t
     | Diff_staged { diff; author = By_agent id; hunks = _ :: _; _ } ->
         Option.fold ~none:t ~some:(fun within -> said within (Edited diff) t) (goal_of id)
+    | Diff_staged { diff; author = By_question id; hunks = _ :: _; _ } -> question id (fun q -> { q with edited = (event.ts, diff) :: q.edited })
     | Widget_made { goal = id; widget; source; _ } ->
         let made = Made { widget; title = Option.bind source Widgets.Layer.display_title } in
         goal id
@@ -364,7 +366,7 @@ let of_events events threads =
               t.goals;
         }
     | Question_asked { question = asked; conversation; turn; _ } ->
-        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; read = []; message = None; acted = []; wants = None; answering = Pending } ] }
+        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; read = []; message = None; acted = []; edited = []; wants = None; answering = Pending } ] }
     | Question_step { question = id; description; _ } -> question id (fun q -> { q with step = Some (event.ts, description) })
     | Question_touched { question = id; read } -> question id (fun q -> { q with read = List.rev_map (fun path -> (event.ts, path)) read @ q.read })
     | Question_message { question = id; text } -> question id (fun q -> { q with message = Some (event.ts, text) })
@@ -568,6 +570,7 @@ let shown t session =
                  (Option.fold ~none:[]
                     ~some:(fun (q : question) ->
                       List.rev_map (fun (at, action) -> (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action })) q.acted
+                      @ List.rev_map (fun (at, diff) -> (Float.max at (seconds turn.stamp), Protocol.Chat_edited { diff })) q.edited
                       @ List.rev
                           (List.filter_map
                              (fun (at, path) ->
@@ -591,8 +594,9 @@ let shown t session =
             in
             (at, Answers reply_to, Protocol.Chat_answered { text })
             ::
-            (match List.rev c.turns with
-            | last :: _ when last.id = turn.id && not (List.exists (fun (g : goal) -> List.exists (fun (item : item) -> item.at >= at) g.items) (owned t c)) ->
+            (match (List.rev c.turns, c.native) with
+            | _, (Continuing _ | Branching _) -> []
+            | last :: _, Opening when last.id = turn.id && not (List.exists (fun (g : goal) -> List.exists (fun (item : item) -> item.at >= at) g.items) (owned t c)) ->
                 Option.to_list (Option.map (fun asked -> (at, Answers reply_to, Protocol.Chat_offered { text = asked })) (List.find_map doubtful c.turns))
             | _ -> [])
         | Unanswered { fault; reply_to } -> [ (at, Answers reply_to, Chat_unanswered { fault }) ]

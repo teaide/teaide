@@ -9,3 +9,10 @@ type t =
   | Development of development  (** Our own builds, the playground and the tests. *)
 
 val current : t
+
+(** Who makes a code edit asked of a chat on the person's own Claude Code or Codex. *)
+type code_edits =
+  | Through_work  (** The chat starts work with [start_work]: planner, parts and judge. *)
+  | In_session  (** The chat's own session, through TeaIDE's file and command tools, each a teagent call. *)
+
+val code_edits : code_edits

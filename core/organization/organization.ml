@@ -82,7 +82,7 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
         let asker goal = List.find_map (fun (event : Protocol.event) -> match event.body with Goal_asked asked when asked.goal = goal -> Result.to_option (Team.Handle.of_string asked.by) | _ -> None) events in
         {
           paths = Option.fold ~none:[] ~some:(fun (_, hunks) -> List.sort_uniq String.compare (List.map (fun (hunk : Protocol.hunk) -> hunk.file) hunks)) staged;
-          asker = Option.bind staged (fun (author, _) -> match author with Protocol.By_agent agent -> Option.bind (goal agent) asker | By_person | By_widget _ -> None);
+          asker = Option.bind staged (fun (author, _) -> match author with Protocol.By_agent agent -> Option.bind (goal agent) asker | By_person | By_widget _ | By_question _ -> None);
         }
     | Pull { pull; _ } ->
         let item = Inbox.Queue.find (Inbox.Queue.of_events events) pull in

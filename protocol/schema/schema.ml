@@ -388,6 +388,7 @@ let protocol =
               { tag = "agent"; constructor = "by_agent"; carries = Value (Id "agent") };
               { tag = "person"; constructor = "by_person"; carries = Bare };
               { tag = "widget"; constructor = "by_widget"; carries = Value (Id "widget") };
+              { tag = "question"; constructor = "by_question"; carries = Value (Id "question") };
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
@@ -918,6 +919,7 @@ let protocol =
               named "browser" "capability_browser" [ field "origin" String ];
               named "projects" "capability_projects" [ field "folder" String ];
               named "reading" "capability_reading" [ field "reading" (Variant "private_reading") ];
+              named "calls" "capability_calls" [ field "used" Int; field "next" Int ];
             ];
         };
         {
@@ -2170,6 +2172,11 @@ let protocol =
             ];
         };
         { kind = "goal.unarranged"; fields = [ field "goal" (Id "goal") ] };
+        {
+          kind = "question.arranged";
+          fields =
+            [ field "question" (Id "question"); field "ops" (List (Variant "arrangement_op")); field "said" String; field "audience" (Option (Variant "audience")) ];
+        };
         { kind = "agent.unresponsive"; fields = [ field "agent" (Id "agent"); field "minutes" Int; field "waiting" (Variant "agent_wait") ] };
         { kind = "agent.responding"; fields = [ field "agent" (Id "agent") ] };
         { kind = "agent.retried"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };

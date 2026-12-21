@@ -1,0 +1,3 @@
+(test
+ (name pbt_toolchain)
+ (libraries pbt toolchain derived qcheck-core))

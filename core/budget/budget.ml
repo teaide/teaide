@@ -2,18 +2,22 @@ type call = Search of string | Reads of string | Changes
 type 'answer earlier = Running | Answered of 'answer
 type 'answer verdict = Run | Repeated of 'answer earlier | Searches_spent | Spent
 type standing = Going | Ended
+type pace = Program | Session
 
 type 'answer t =
   | Going_on of { made : int; searched : int; refused : int; calls : (call * 'answer earlier) list }
+  | Unrefused
   | Over
 
 let cap = 100
 let searches = 3
-let start = Going_on { made = 0; searched = 0; refused = 0; calls = [] }
+let session_calls = 200
+let start = function Program -> Going_on { made = 0; searched = 0; refused = 0; calls = [] } | Session -> Unrefused
 
 let asked t call =
   match t with
   | Over -> (Over, Spent)
+  | Unrefused -> (Unrefused, Run)
   | Going_on budget when budget.made >= cap -> (Over, Spent)
   | Going_on budget -> (
       let made = budget.made + 1 in
@@ -27,7 +31,7 @@ let asked t call =
 
 let answered t call answer =
   match t with
-  | Over -> Over
+  | (Over | Unrefused) as unchanged -> unchanged
   | Going_on budget ->
       Going_on
         {
@@ -35,4 +39,4 @@ let answered t call answer =
           calls = List.map (fun (made, earlier) -> match made = call with true -> (made, Answered answer) | false -> (made, earlier)) budget.calls;
         }
 
-let standing = function Over -> Ended | Going_on _ -> Going
+let standing = function Over -> Ended | Going_on _ | Unrefused -> Going

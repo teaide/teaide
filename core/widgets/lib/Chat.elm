@@ -1,4 +1,4 @@
-module Chat exposing (Activity, Appearance(..), Minutes(..), Phase(..), Subject(..), Turn, activeFor, appear, listen, opened)
+module Chat exposing (Activity, Appearance(..), Minutes(..), Phase(..), Subject(..), Turn, activeFor, appear, listen, opened, shown)
 
 {-| The person's chats, for a widget they let in (board K, level 2). It needs a `chat` section in app.json and the
 person's Allow on the app's consent card; nothing gets it by default.
@@ -13,6 +13,8 @@ person's Allow on the app's consent card; nothing gets it by default.
 chats, and the newest turn of any chat as it started or finished; a turn's `words` come only with `"reads": "words"`.
 `Chat.opened` gives what the person opened with this widget from a chat line (Open with ▾ on an Edited line, for
 `"opens": [ { "subject": "file.changed" } ]`), or `Nothing` before they do.
+`Chat.shown` gives the refs a chat's own turn opened on the person's screen (`teaide:file/…`, `teaide:diff/…`),
+newest last.
 `Chat.appear` is the root of the view: `Inline` draws the view as a card in the chat thread, `Banner` over the
 composer, `Cover { seconds, skipped }` over the whole screen for at most the seconds app.json grants, always with a
 Skip that sends `skipped`. The agents keep working underneath. A view without `Chat.appear` does not show in chats.
@@ -155,3 +157,26 @@ appear appearance body =
 
         Cover cover ->
             Widget.covering cover body
+
+
+{-| The refs chats' own turns opened on the person's screen, newest last.
+-}
+shown : (List String -> msg) -> Sub msg
+shown toMsg =
+    let
+        opening =
+            Decode.index 0 Decode.string
+                |> Decode.andThen
+                    (\constructor ->
+                        case constructor of
+                            "open" ->
+                                Decode.map Just (Decode.index 1 (Decode.field "ref" Decode.string))
+
+                            _ ->
+                                Decode.succeed Nothing
+                    )
+
+        refs =
+            Decode.map (List.filterMap identity) (Decode.at [ "payload", "ops" ] (Decode.list opening))
+    in
+    Live.listen "question.arranged" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.map List.concat (Decode.list refs)) value)))

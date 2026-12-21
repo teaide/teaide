@@ -1128,6 +1128,7 @@ type Author
     = ByAgent AgentId
     | ByPerson
     | ByWidget WidgetId
+    | ByQuestion QuestionId
 
 authorDecoder : Decode.Decoder Author
 authorDecoder =
@@ -1143,6 +1144,9 @@ authorDecoder =
 
                     "widget" ->
                         Decode.map ByWidget (Decode.index 1 (Decode.map WidgetId Decode.string))
+
+                    "question" ->
+                        Decode.map ByQuestion (Decode.index 1 (Decode.map QuestionId Decode.string))
 
                     _ ->
                         Decode.fail ("unknown author " ++ constructor)
@@ -3948,6 +3952,7 @@ type TurnCapability
     | CapabilityBrowser { origin : String }
     | CapabilityProjects { folder : String }
     | CapabilityReading { reading : PrivateReading }
+    | CapabilityCalls { used : Int, next : Int }
 
 turnCapabilityDecoder : Decode.Decoder TurnCapability
 turnCapabilityDecoder =
@@ -3977,6 +3982,14 @@ turnCapabilityDecoder =
                             (Decode.map
                                 (\reading -> CapabilityReading { reading = reading })
                                 (Decode.field "reading" privateReadingDecoder)
+                            )
+
+                    "calls" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\used next -> CapabilityCalls { used = used, next = next })
+                                (Decode.field "used" Decode.int)
+                                (Decode.field "next" Decode.int)
                             )
 
                     _ ->
@@ -9965,6 +9978,7 @@ type Body
     | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String, source : Maybe String, config : Maybe String }
     | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : List LayoutSheet, audience : Maybe Audience }
     | GoalUnarranged { goal : GoalId }
+    | QuestionArranged { question : QuestionId, ops : List ArrangementOp, said : String, audience : Maybe Audience }
     | AgentUnresponsive { agent : AgentId, minutes : Int, waiting : AgentWait }
     | AgentResponding { agent : AgentId }
     | AgentRetried { agent : AgentId, replayed : Int }
@@ -11001,6 +11015,13 @@ bodyDecoder kind =
             Decode.map
                 (\goal -> GoalUnarranged { goal = goal })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
+        "question.arranged" ->
+            Decode.map4
+                (\question ops said audience -> QuestionArranged { question = question, ops = ops, said = said, audience = audience })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "ops" (Decode.list arrangementOpDecoder))
+                (Decode.field "said" Decode.string)
+                (Decode.oneOf [ Decode.field "audience" (Decode.nullable audienceDecoder), Decode.succeed Nothing ])
         "agent.unresponsive" ->
             Decode.map3
                 (\agent minutes waiting -> AgentUnresponsive { agent = agent, minutes = minutes, waiting = waiting })

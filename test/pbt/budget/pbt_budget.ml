@@ -28,7 +28,7 @@ let () =
             | Run, Reads _ -> Ok (Budget.answered budget call (), ran + 1, searched, call :: since)
             | (Repeated _ | Searches_spent | Spent), _ -> Ok (budget, ran, searched, since)
           in
-          match List.fold_left (fun state call -> Result.bind state (fun state -> step state call)) (Ok (Budget.start, 0, 0, [])) calls with
+          match List.fold_left (fun state call -> Result.bind state (fun state -> step state call)) (Ok (Budget.start Program, 0, 0, [])) calls with
           | Error report -> Test.fail_report report
           | Ok (_, ran, searched, _) ->
               (ran <= Budget.cap || Test.fail_reportf "%d calls ran" ran) && (searched <= Budget.searches || Test.fail_reportf "%d searches ran" searched));
@@ -40,11 +40,27 @@ let () =
               (fun (budget, verdicts) key ->
                 let budget, verdict = Budget.asked budget (Budget.Reads (string_of_int key)) in
                 (budget, verdict :: verdicts))
-              (Budget.start, [])
+              (Budget.start Program, [])
               (List.init (Budget.cap + extra) Fun.id)
           in
           let ran, spent = List.partition (function Budget.Run -> true | Repeated _ | Searches_spent | Spent -> false) verdicts in
           List.length ran = Budget.cap
           && List.for_all (function Budget.Spent -> true | Run | Repeated _ | Searches_spent -> false) spent
           && match Budget.standing budget with Ended -> true | Going -> false);
+      Test.make ~name:"a session's turn runs every call, repeated or not" ~count:(Pbt.count 200)
+        ~print:(fun calls -> String.concat ", " (List.map shown calls))
+        Gen.(
+          list_size (int_range 0 400)
+            (oneof_weighted
+               [ (3, map (fun key -> Budget.Reads (string_of_int key)) (int_range 0 3)); (1, map (fun key -> Budget.Search (string_of_int key)) (int_range 0 2)); (1, return Budget.Changes) ]))
+        (fun calls ->
+          let budget, ran =
+            List.fold_left
+              (fun (budget, ran) call ->
+                match Budget.asked budget call with
+                | budget, Budget.Run -> (Budget.answered budget call (), ran + 1)
+                | budget, (Repeated _ | Searches_spent | Spent) -> (budget, ran))
+              (Budget.start Session, 0) calls
+          in
+          ran = List.length calls && match Budget.standing budget with Going -> true | Ended -> false);
     ]

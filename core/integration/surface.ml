@@ -4,14 +4,16 @@ type error = No_name | Unknown of string | Not_an_object of string
 
 let call_name ~module_name tool = String.lowercase_ascii module_name ^ "." ^ tool
 
-let of_integrations integrations =
+let of_integrations ?(beside = []) integrations =
   let safe = String.map (fun c -> match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' -> c | _ -> '_') in
   List.fold_left
     (fun kept (module_name, (tool : Client.tool)) ->
       let entry = { call = call_name ~module_name tool.name; mcp = safe (String.lowercase_ascii module_name) ^ "__" ^ safe tool.name; tool } in
       match List.exists (fun known -> known.mcp = entry.mcp) kept with true -> kept | false -> kept @ [ entry ])
-    []
+    beside
     (List.concat_map (fun (module_name, tools) -> List.map (fun tool -> (module_name, tool)) tools) integrations)
+
+let beside integration t = of_integrations ~beside:t [ integration ]
 
 let entries t = t
 

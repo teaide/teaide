@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 // A stand-in for Codex on the person's own login: `codex app-server`'s JSON-RPC around fake-work.mjs. A thread it
-// resumes, or one whose prompt offers node__start_work, is the chat's own; any other is a goal's. A goal's turn waits
+// resumes, or one whose prompt once offered node__start_work, is the chat's own; any other is a goal's. A goal's turn waits
 // FAKE_THINKING_MS before it answers, as a model thinks. In a folder named FAKE_CODE_MODE_IN it acts as Codex's
 // code-mode models do: a goal's planner first answers with a plan it has not looked for, and the first program the
 // planner writes goes to Codex's own JavaScript `exec`, fails there with a SyntaxError no app-server item shows, and the turn
-// ends in words alone. Any other command prints a version and ends.
+// ends in words alone. With FAKE_CODE_MODE=1 the chat's own turn reads every prompt its thread was given (kept in a temporary file by thread, since a
+// resumed thread starts a new app-server), as a code-mode chat session
+// does whose only native tool is exec: the MCP tools it calls show as mcpToolCall items. Any other command prints a
+// version and ends.
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
+import { appendFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { answered } from "./fake-work.mjs";
 
 if (process.argv[2] !== "app-server") {
@@ -14,6 +20,7 @@ if (process.argv[2] !== "app-server") {
   process.exit(0);
 }
 const thinking = Number(process.env.FAKE_THINKING_MS ?? "0");
+const nativeCodeMode = process.env.FAKE_CODE_MODE === "1";
 const say = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const threads = new Map();
 const codeMode = process.env.FAKE_CODE_MODE_IN !== undefined && process.cwd().split("/").includes(process.env.FAKE_CODE_MODE_IN);
@@ -36,11 +43,19 @@ const turned = async (params) => {
   const thread = threads.get(params.threadId) ?? { chat: false };
   const asked = params.input.map((part) => part.text ?? "").join("\n");
   const chat = thread.chat || asked.includes("node__start_work");
+  thread.chat = chat;
   setTimeout(async () => {
     const told = { threadId: params.threadId, turnId: turn };
     say({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turn } } });
     if (!chat) await new Promise((done) => setTimeout(done, thinking));
-    const reply = () => answered({ system: chat ? "node__start_work" : "", asked, server: thread.server });
+    const heard = (tool) =>
+      say({ method: "item/completed", params: { ...told, item: { type: "mcpToolCall", id: randomUUID(), server: "teaide", tool, status: "completed" } } });
+    const remembered = () => {
+      const kept = join(tmpdir(), `fake-codex-${params.threadId}`);
+      appendFileSync(kept, asked + "\n");
+      return readFileSync(kept, "utf8");
+    };
+    const reply = () => answered({ system: chat ? (nativeCodeMode ? remembered() : "node__start_work") : "", asked, server: thread.server, heard });
     const text = chat ? await reply() : await coded(reply, asked, thread.server);
     say({ method: "item/completed", params: { ...told, item: { type: "agentMessage", id: randomUUID(), text } } });
     say({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turn, status: "completed" } } });

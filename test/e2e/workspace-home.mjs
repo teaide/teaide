@@ -137,6 +137,18 @@ const shownPage = () => page.evaluate(() => [...document.querySelectorAll(".hs-d
 const fresh = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 await fresh.goto(url);
 check("a new person's first load is the home screen: the default workspace is Home", await fresh.waitForFunction(() => !!document.querySelector(".wb-home .hs-dock [data-dock]"), null, { timeout: 60000 }).then(() => true, () => false));
+await fresh.route("**/connect.js", async (route) => {
+  const response = await route.fetch();
+  const script = await response.text();
+  const delivery = 'tell(["frames", frames])';
+  if (!script.includes(delivery)) throw new Error("display-frame delivery was not found");
+  await route.fulfill({
+    response,
+    body: script.replace(delivery, 'tell(["frames", frames.map(({ surface, tree }) => ({ surface, tree }))])'),
+  });
+});
+await fresh.reload();
+check("Home draws with frames from a host that omits the version", await fresh.locator(".wb-home .hs-dock [data-dock]").first().waitFor({ timeout: 30000 }).then(() => true, () => false));
 await fresh.context().close();
 
 await page.goto(`${url}&workspace=home`);

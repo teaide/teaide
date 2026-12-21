@@ -328,13 +328,13 @@ type alias Asking =
 {-| A surface's tree as the display channel delivered it, with the version the core drew it as.
 -}
 type alias Frame =
-    { surface : WidgetId, version : Int, tree : Decode.Value }
+    { surface : WidgetId, version : Maybe Int, tree : Decode.Value }
 
 
 {-| A widget's tree as the shell draws it, with the version the core drew it as, which its events name.
 -}
 type alias Painted =
-    { version : Int, tree : Decode.Value }
+    { version : Maybe Int, tree : Decode.Value }
 
 
 {-| A screenshot an agent or the person took, at one viewport, with its critique once there is one.
@@ -654,6 +654,9 @@ settle ts body board =
 
                                 ByWidget id ->
                                     asked (ForWidget id) d
+
+                                ByQuestion _ ->
+                                    d
                         )
                         closed.diffs
                 , conflicts =
@@ -751,6 +754,9 @@ settle ts body board =
                         ByWidget _ ->
                             record
 
+                        ByQuestion _ ->
+                            record
+
                 byAsker asker record =
                     case asker of
                         ForAgent id ->
@@ -834,6 +840,9 @@ settle ts body board =
                                         Nothing
 
                                     ByWidget _ ->
+                                        Nothing
+
+                                    ByQuestion _ ->
                                         Nothing
                             )
                             (Dict.get (diffIdToString conflicted.diff) board.diffs)
@@ -1168,6 +1177,9 @@ settle ts body board =
 
         GoalUnarranged taken ->
             goalOf taken.goal (\g -> { g | arranged = TakenBack })
+
+        QuestionArranged _ ->
+            board
 
         AgentUnresponsive quiet ->
             agent quiet.agent (\a -> { a | silence = Unheard quiet.waiting })
@@ -1838,6 +1850,9 @@ pendingFor id board =
                             False
 
                         ByWidget _ ->
+                            False
+
+                        ByQuestion _ ->
                             False
 
                 Permission consent ->

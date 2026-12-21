@@ -8,11 +8,16 @@
 // Steps 2 and 3 are marked pending on branch chat-move: a failure there is reported as PEND and fails the suite only
 // with PERSON_PATH_STRICT=1, until that branch lands. The usage limit comes from a fake Claude Code on the chat's
 // command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
-// the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code: Changed 2 files opens the diff, and
-// no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "make a
-// widget: …" on the same Claude Code makes the widget. (9) The same edit in a chat on the person's own Codex
+// the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code itself through TeaIDE's Session tools,
+// with no start_work: Changed 2 files opens the diff, and
+// no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "show me lib/main.ml" opens it on the person's screen (ui__open); "make a
+// widget: …" on the same Claude Code makes the widget; a question there that may ask for work is answered in words with no
+// Do it button, and the person's yes in words goes on in that chat's own session, with no goal; a command it runs on this computer outside the
+// project waits for Run it. (9) The same edit in a chat on the person's own Codex
 // (fake-codex-work.mjs, a fake `codex app-server` first on PATH) whose planner thinks for seconds a turn: the live line
-// counts them, two planner turns and a part end in Changed 2 files, and it opens the diff. (10) A second message sent at once after "open project …",
+// counts them, two planner turns and a part end in Changed 2 files, and it opens the diff; on a Codex in code mode
+// (FAKE_CODE_MODE, its only native tool exec) the same edit is made by its own MCP calls, with no start_work, and when it reads one file 201
+// times each read runs, the turn pauses at 200 calls with Continue, and it ends once the person continues. (10) A second message sent at once after "open project …",
 // before the move is done: the thread reads first message, the move, the second message, its work; each message is
 // said and answered once, and the work carries the second message's words. (11) The same edit on a Codex in code mode
 // (fake-codex-work.mjs in a folder named execd): its planner guesses a plan, its first program goes to Codex's own
@@ -20,7 +25,7 @@
 // Usage: node person-path.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -180,17 +185,22 @@ cat > /dev/null
 chmodSync(fakeClaude, 0o755);
 writeFileSync(join(limited, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: fakeClaude }));
 
-const owned = clone("owned", { "lib/tables.ml": "let store = ref []\n", "lib/sql.ml": "let unique_keys schema = schema\n", "lib/main.ml": "let () = ()\n" });
+const owned = clone("owned", { "lib/tables.ml": "let store = ref []\n", "lib/sql.ml": "let unique_keys schema = schema\n", "lib/main.ml": "let () = ()\n", "README.md": "# owned\n" });
+const ownReadme = { "README.md": "# owned\n\nReads a schema and prints its tables.\n" };
 const ownComments = { "lib/tables.ml": "(* Tables known so far. *)\nlet store = ref []\n", "lib/sql.ml": "(* Every set of unique columns. *)\nlet unique_keys schema = schema\n" };
 const ownThird = { "lib/main.ml": "(* Reads a schema and prints its tables. *)\nlet () = ()\n" };
 const ownWork = [
   { words: "add comments to 2 files", work: "new", brief: "Comment the two files", files: ownComments, done: "Both files have their comments." },
   { words: "now also add a comment to a third file", work: "same", brief: "Comment the third file", files: ownThird, done: "The third file has its comment." },
+  { words: "a short readme for the project", work: "new", brief: "Answer about a readme", files: {}, done: "", answer: "I can write one. Shall I?" },
+  { words: "yes, write the readme", work: "new", brief: "Write a short readme", files: ownReadme, done: "The project has a short readme." },
+  { words: "set up what the project lacks", work: "new", brief: "Set up the project", files: {}, done: "It is set up.", runs: "printf set > lacks.txt" },
 ];
 const ownClaude = join(scratch, "own", "claude");
+const ownCalls = join(scratch, "own", "calls");
 mkdirSync(dirname(ownClaude), { recursive: true });
 writeFileSync(ownClaude, `#!/bin/sh
-FAKE_WORK='${JSON.stringify(ownWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
+FAKE_CALLS=${JSON.stringify(ownCalls)} FAKE_WORK='${JSON.stringify(ownWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
 `);
 chmodSync(ownClaude, 0o755);
 writeFileSync(join(owned, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: ownClaude }));
@@ -198,9 +208,13 @@ writeFileSync(join(owned, ".teaide", "model.json"), JSON.stringify({ provider: "
 const coded = clone("coded", { "lib/lexer.ml": "let token = ()\n", "lib/parser.ml": "let parse tokens = tokens\n" });
 const codedComments = { "lib/lexer.ml": "(* One token of the input. *)\nlet token = ()\n", "lib/parser.ml": "(* Builds the tree from the tokens. *)\nlet parse tokens = tokens\n" };
 const codedWork = [{ words: "add comments to 2 files", work: "new", brief: "Comment the lexer and the parser", files: codedComments, done: "Both files have their comments." }];
+const codeMode = clone("codemode", { "lib/lexer.ml": "let token = ()\n", "lib/parser.ml": "let parse tokens = tokens\n" });
+writeFileSync(join(codeMode, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-fake", effort: "xhigh" }));
+const codeModeCalls = join(scratch, "codemode-calls");
 const ownCodex = join(scratch, "codex-bin", "codex");
 mkdirSync(dirname(ownCodex), { recursive: true });
 writeFileSync(ownCodex, `#!/bin/sh
+case "$(pwd -P)" in */codemode*) export FAKE_CODE_MODE=1 FAKE_CALLS=${JSON.stringify(codeModeCalls)} ;; esac
 FAKE_CODE_MODE_IN=execd FAKE_THINKING_MS=4000 FAKE_WORK='${JSON.stringify(codedWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-codex-work.mjs"))} "$@"
 `);
 chmodSync(ownCodex, 0o755);
@@ -332,6 +346,8 @@ try {
     });
     check("8", "the turn ends with Changed 2 files", /^Changed 2 files/.test(await changed.innerText()), await changed.innerText());
     check("8", "both files are changed in the clone", Object.entries(ownComments).every(([path, text]) => readFileSync(join(owned, path), "utf8") === text));
+    const madeCalls = readFileSync(ownCalls, "utf8").split("\n").filter(Boolean);
+    check("8", "the chat's own session edited them itself, with no start_work", madeCalls.includes("session__write") && !madeCalls.includes("node__start_work"), madeCalls.join(" "));
     const said = await own.locator(".ch-main").innerText();
     check("8", "no code word and no talk of a key", !/model_not_configured|helpers_need_key|API key/.test(said), said.slice(-300));
     await changed.click();
@@ -346,6 +362,13 @@ try {
     });
     check("8", "a follow-up in the same chat goes on with the work: Changed counts its 3 files", /^Changed 3 files/.test(await further.innerText()), await further.innerText());
     check("8", "and changes the third file", Object.entries(ownThird).every(([path, text]) => readFileSync(join(owned, path), "utf8") === text));
+    await own.locator("#ch-say").fill("show me lib/main.ml");
+    await own.locator("#ch-say").press("Enter");
+    const shownAt = Date.now();
+    const arranged = () =>
+      readFileSync(join(owned, ".teaide", "log", "events.jsonl"), "utf8").split("\n").filter((line) => line.includes('"question.arranged"') && line.includes("teaide:file/lib/main.ml"));
+    while (Date.now() - shownAt < 60000 && arranged().length === 0) await own.waitForTimeout(250);
+    check("8", "asked to show a file, the chat's own session opens it on the person's screen", arranged().length === 1, (await own.locator(".ch-main").innerText()).slice(-200));
     await own.close();
   });
 
@@ -363,6 +386,49 @@ try {
     check("8", "a widget asked for in a chat on the same Claude Code is made", /Dictaphone is ready/.test(await widget.innerText()));
     const widgetSaid = await own.locator(".ch-main").innerText();
     check("8", "and no code word or talk of a key there either", !/model_not_configured|helpers_need_key|helper_on_plan|API key/.test(widgetSaid), widgetSaid.slice(-300));
+    await own.close();
+  });
+
+  await attempt("8", "a question on the person's own Claude Code is answered in words, with no Do it", async () => {
+    const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await own.goto(opened(owned));
+    await own.locator('.hs-dock [data-dock="view:threads"]').click();
+    await own.getByRole("button", { name: "New chat in owned", exact: true }).click();
+    await own.locator("#ch-say").fill("And a short readme for the project?");
+    await own.locator("#ch-say").press("Enter");
+    const main = own.locator(".ch-main");
+    await main.getByText("I can write one. Shall I?").waitFor({ timeout: 90000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    const doIt = () => main.getByRole("button", { name: "Do it", exact: true }).count();
+    check("8", "a question that may ask for work is answered in words, with no Do it button", (await doIt()) === 0);
+    const goals = () => readFileSync(join(owned, ".teaide", "log", "events.jsonl"), "utf8").split("\n").filter((line) => line.includes('"goal.created"')).length;
+    const goalsBefore = goals();
+    const callsBefore = readFileSync(ownCalls, "utf8").split("\n").filter(Boolean).length;
+    await own.locator("#ch-say").fill(ownWork[3].words);
+    await own.locator("#ch-say").press("Enter");
+    const changed = own.locator(".ch-thread .ch-changed");
+    await changed.waitFor({ timeout: 90000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — after the yes the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("8", "the person's yes in words runs a turn of the chat's own session: Changed 1 file", /^Changed 1 file/.test(await changed.innerText()), await changed.innerText());
+    check("8", "and writes the readme in the clone", readFileSync(join(owned, "README.md"), "utf8") === ownReadme["README.md"]);
+    const doneCalls = readFileSync(ownCalls, "utf8").split("\n").filter(Boolean).slice(callsBefore);
+    check("8", "through the Session tools, with no start_work", doneCalls.includes("session__write") && !doneCalls.includes("node__start_work"), doneCalls.join(" "));
+    check("8", "and no goal is created", goals() === goalsBefore, `${goals() - goalsBefore} new goals`);
+    check("8", "and still no Do it button", (await doIt()) === 0);
+    await own.locator("#ch-say").fill(ownWork[4].words);
+    await own.locator("#ch-say").press("Enter");
+    const run = main.getByRole("button", { name: "Run it", exact: true });
+    await run.waitFor({ timeout: 90000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — asked to change the computer the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("8", "a command that changes this computer asks the person first, showing the command", (await main.innerText()).includes(ownWork[4].runs) && !existsSync(join(owned, "lacks.txt")));
+    await run.click();
+    await main.getByText(ownWork[4].done).waitFor({ timeout: 60000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — after Run it the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("8", "and runs it once they say Run it", existsSync(join(owned, "lacks.txt")));
     await own.close();
   });
 
@@ -399,6 +465,36 @@ try {
     await own.locator('.ed-body[aria-label^="Diff of "]').waitFor({ timeout: 30000 });
     check("9", "Changed opens the diff", true);
     await shot(own, "person-own-codex-edit-1440.png");
+    await own.close();
+  });
+
+  await attempt("9", "an edit on the person's own Codex in code mode, by its own session", async () => {
+    const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await own.goto(opened(codeMode));
+    await own.locator('.hs-dock [data-dock="view:threads"]').click();
+    await own.getByRole("button", { name: "New chat in codemode", exact: true }).click();
+    await own.locator("#ch-say").fill(codedWork[0].words);
+    await own.locator("#ch-say").press("Enter");
+    const changed = own.locator(".ch-thread .ch-changed");
+    await changed.waitFor({ timeout: 120000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("9", "code mode: the turn ends in Changed 2 files", /^Changed 2 files/.test(await changed.innerText()), await changed.innerText());
+    check("9", "code mode: both files are changed in the clone", Object.entries(codedComments).every(([path, text]) => readFileSync(join(codeMode, path), "utf8") === text));
+    const madeCalls = readFileSync(codeModeCalls, "utf8").split("\n").filter(Boolean);
+    check("9", "code mode: its MCP calls did it, with no start_work", madeCalls.includes("session__write") && !madeCalls.includes("node__start_work"), madeCalls.join(" "));
+    await own.locator("#ch-say").fill("read lib/lexer.ml 201 times");
+    await own.locator("#ch-say").press("Enter");
+    const main = own.locator(".ch-main");
+    await main.getByText("Paused: used its 200 calls. Continue?").waitFor({ timeout: 120000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("9", "code mode: the same read again and again runs, and at 200 calls the turn pauses and asks to go on", true);
+    await main.getByRole("button", { name: "Continue", exact: true }).click();
+    await main.getByText("Read it 201 times.").waitFor({ timeout: 60000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — after Continue the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("9", "code mode: Continue lets the turn go on to its end", !(await main.innerText()).includes("Paused: used its"));
     await own.close();
   });
 

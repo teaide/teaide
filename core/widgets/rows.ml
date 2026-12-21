@@ -315,7 +315,7 @@ let fold events =
     | Agent_responding { agent = id } -> agent id (fun a -> { a with silence = Heard })
     | Agent_retried { agent = id; _ } -> agent id (fun a -> { a with silence = Heard; since = event.ts })
     | Diff_staged { diff = Diff_id key; author; claim; hunks; _ } ->
-        let agent = match author with By_agent (Agent_id id) -> id | By_person | By_widget _ -> "" in
+        let agent = match author with By_agent (Agent_id id) -> id | By_person | By_widget _ | By_question _ -> "" in
         {
           folded with
           waiting = folded.waiting @ [ { key; agent; title = claim; kind = `Review } ];
@@ -367,7 +367,7 @@ let fold events =
     | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
     | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
     | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Agent_message _ | Question_step _ | Question_touched _ | Question_message _
-    | Session_set _ | Session_undone _ | Goal_arranged _ | Goal_unarranged _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_asked _ | Device_declined _ | Device_revoked _
+    | Session_set _ | Session_undone _ | Goal_arranged _ | Goal_unarranged _ | Question_arranged _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_asked _ | Device_declined _ | Device_revoked _
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
     | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _
     | Review_ruled _ | Review_stood _ | Goal_asked _ | Invite_issued _ | Invite_revoked _ | Member_signed_in _ | Member_departed _ | Github_connected _
