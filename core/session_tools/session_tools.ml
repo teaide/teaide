@@ -58,3 +58,95 @@ let called (entry : Integration.Surface.entry) arguments =
   Option.map
     (fun (_, read) -> Result.map_error (fun refusal -> Value.V_string (Yojson.Safe.to_string refusal)) (read arguments))
     (List.find_opt (fun ((offered : Integration.Client.tool), _) -> String.equal entry.call (Integration.Surface.call_name ~module_name offered.name)) tools)
+
+module Widget = struct
+  open Jsonkit.Primitives
+
+  type build = {
+    name : string; [@description "The Elm module name of the widget."]
+    source : string; [@description "The whole Elm module, exporting main."]
+  }
+  [@@deriving json, jsonschema]
+
+  type look = {
+    name : string; [@description "The name of the widget you built."]
+    width : Derived.Number.t; [@description "The viewport width in CSS pixels, for example 390 or 1440."]
+  }
+  [@@deriving json, jsonschema]
+
+  type event = {
+    path : Derived.Foreign.t; [@description "The control's path in the last frame, as a list of field names and zero-based indices."]
+    text : string option; [@option] [@description "The new text for a field. Omit it for a press."]
+  }
+  [@@deriving json, jsonschema]
+
+  type act = { name : string; event : event } [@@deriving json, jsonschema]
+
+  type request = Build of build | Look of look | Act of act
+
+  type frame = {
+    tree : Derived.Foreign.t; [@description "The rendered widget tree."]
+    parts : Derived.Foreign.t list; [@description "The special surfaces in the frame."]
+  }
+  [@@deriving json, jsonschema]
+
+  type build_result =
+    | Compile_failed of { report : string } [@name "compile_failed"]
+    | Stopped of { failure : Derived.Foreign.t } [@name "stopped"]
+    | Running of frame [@name "running"]
+  [@@deriving json, jsonschema]
+
+  type act_result = Changed of frame [@name "changed"] | Unchanged of frame [@name "unchanged"] | Failed of { report : string } [@name "failed"] [@@deriving json, jsonschema]
+
+  type look_result = { shot : string; findings : string list } [@@deriving json, jsonschema]
+
+  let module_name = "Widget"
+
+  let tools =
+    let offered name about access (arguments : _ Derived.arguments) answer request =
+      ( {
+          Integration.Client.name;
+          about;
+          access;
+          schema = Derived.declared arguments.schema;
+          answer = Some (Integration.Schema.of_json (Derived.declared answer));
+        },
+        fun given -> Result.map request (Integration.Refusal.given name arguments given) )
+    in
+    [
+      offered "build" "Builds the Elm widget in TeaIDE and runs it. Use the returned frame to check what it shows." Changes
+        { schema = build_jsonschema; of_json = build_of_json } build_result_jsonschema (fun build -> Build build);
+      offered "look" "Takes a screenshot of the widget at the given width and reports findings from the design checks." Reads
+        { schema = look_jsonschema; of_json = look_of_json } look_result_jsonschema (fun look -> Look look);
+      offered "act" "Sends an event to the widget in its sandbox and returns the frame it shows after its commands settle." Changes
+        { schema = act_jsonschema; of_json = act_of_json } act_result_jsonschema (fun act -> Act act);
+    ]
+
+  let surface hub = Integration.Surface.beside (module_name, List.map fst tools) hub
+
+  let called name arguments =
+    Option.map
+      (fun (_, read) -> Result.map_error (fun refusal -> Value.V_string (Yojson.Safe.to_string refusal)) (read arguments))
+      (List.find_opt (fun ((tool : Integration.Client.tool), _) -> String.equal name (Integration.Surface.call_name ~module_name tool.name)) tools)
+end
+
+module Declaration = struct
+  let module_name = "Integration"
+
+  let tool : Integration.Client.tool =
+    {
+      name = "declare";
+      about =
+        "Declare a typed tool of the project for a widget. The command runs in a sealed copy after consent and returns stdout, stderr, exitCode, durationMs and timedOut. Call it on demand from the widget's update with the generated Commands tool.";
+      access = Changes;
+      schema = Derived.declared Project_command.declaration.schema;
+      answer = None;
+    }
+
+  let surface surface = Integration.Surface.beside (module_name, [ tool ]) surface
+
+  let called name arguments =
+    if String.equal name (Integration.Surface.call_name ~module_name tool.name) then
+      Some (Result.map_error (fun refusal -> Value.V_string (Yojson.Safe.to_string refusal)) (Integration.Refusal.given tool.name Project_command.declaration arguments))
+    else None
+end

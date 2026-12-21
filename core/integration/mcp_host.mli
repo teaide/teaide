@@ -8,10 +8,10 @@ type t
 type perform = Surface.entry -> Yojson.Safe.t -> (Value.t, Value.t) result Lwt.t
 
 (** The answer to one JSON-RPC message: [None] for a notification. *)
-val answer : Surface.t -> perform -> Json_rpc.t -> Json_rpc.t option Lwt.t
+val answer : ?documents:(Json_rpc.t -> Json_rpc.t option) -> ?image:(Surface.entry -> Value.t -> (string * string) option) -> Surface.t -> perform -> Json_rpc.t -> Json_rpc.t option Lwt.t
 
 (** A server listening on a new socket of the temporary folder, only for this user. *)
-val opened : Surface.t -> perform -> (t, string) result Lwt.t
+val opened : ?documents:(Json_rpc.t -> Json_rpc.t option) -> ?image:(Surface.entry -> Value.t -> (string * string) option) -> Surface.t -> perform -> (t, string) result Lwt.t
 
 (** A server listening on a new socket, only for this user, that answers each JSON-RPC message as [answering] does:
     a remote room's core, through a room link, for an agent brought from this device. *)

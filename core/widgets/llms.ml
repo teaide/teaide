@@ -252,3 +252,25 @@ let page =
     @ [ "## Complete examples" ]
     @ List.map example Examples.all)
   ^ "\n"
+
+let resources =
+  { Mcp_server.uri = "teaide://widgets/llms.txt"; name = "Writing a TeaIDE app"; about = "The widget library, app.json and the examples: read it before writing a widget."; mime = "text/markdown"; text = page }
+  :: List.map
+       (fun (name, text) -> { Mcp_server.uri = "teaide://widgets/lib/" ^ name ^ ".elm"; name = name ^ ".elm"; about = "The widget library's " ^ name ^ " module, whole."; mime = "text/x-elm"; text })
+       [
+         ("Widget", Library.widget);
+         ("Live", Agent.live);
+         ("Room", Library.room);
+         ("Brought", Library.brought);
+         ("Browse", Library.browse);
+         ("Chat", Library.chat);
+         ("Bar", Library.bar);
+         ("Bars", Library.bars);
+         ("People", Library.people);
+         ("Presence", Library.presence);
+         ("Queue", Library.queue);
+         ("Spend", Library.spend);
+         ("Plan", Library.plan);
+         ("Bus", Library.bus);
+         ("Auto", Library.auto);
+       ]

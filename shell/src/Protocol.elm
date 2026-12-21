@@ -4417,6 +4417,8 @@ type ChatEntry
     | ChatWorkspaces { project : String, choices : List WorkspaceChoice, direct : Maybe String }
     | ChatEdited { diff : DiffId }
     | ChatMade { widget : WidgetId, title : Maybe String }
+    | ChatWidgetRunning { question : QuestionId, widget : WidgetId, title : String }
+    | ChatWidgetUndone { text : String }
     | ChatOffered { text : String }
     | ChatMovedLine { into : String, kind : ProjectKind, by : ChatMover }
     | ChatAgentSaid { agent : String, answering : Maybe RoomParty, text : String }
@@ -4517,6 +4519,22 @@ chatEntryDecoder =
                                 (\widget title -> ChatMade { widget = widget, title = title })
                                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                                 (Decode.oneOf [ Decode.field "title" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
+
+                    "widget_running" ->
+                        Decode.index 1
+                            (Decode.map3
+                                (\question widget title -> ChatWidgetRunning { question = question, widget = widget, title = title })
+                                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                                (Decode.field "title" Decode.string)
+                            )
+
+                    "widget_undone" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\text -> ChatWidgetUndone { text = text })
+                                (Decode.field "text" Decode.string)
                             )
 
                     "offered" ->
@@ -9859,6 +9877,8 @@ type Body
     | QuestionTouched { question : QuestionId, read : List String }
     | QuestionMessage { question : QuestionId, text : String }
     | QuestionActed { question : QuestionId, action : ChatAction }
+    | QuestionWidget { question : QuestionId, widget : WidgetId, source : String, previous : Maybe String }
+    | QuestionWidgetUndone { question : QuestionId, widget : WidgetId }
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int, costUsd : Maybe Float }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
     | ViewerSet { viewer : String, setting : ViewerSetting }
@@ -9973,6 +9993,7 @@ type Command
     | ToolCall { call : String, integration : String, tool : String, arguments : Decode.Value }
     | WidgetCreate { name : Maybe String, integration : String, tool : String, arguments : Decode.Value }
     | WidgetCreateFromBus { name : Maybe String, source : String }
+    | WidgetUndo { question : QuestionId, widget : WidgetId }
     | CommentOnFile { room : String, anchor : String, head : String, quote : String, text : String }
     | CommentOnWidget { widget : WidgetId, text : String }
     | CommentOnNode { node : String, text : String }
@@ -10563,6 +10584,18 @@ bodyDecoder kind =
                 (\question action -> QuestionActed { question = question, action = action })
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "action" chatActionDecoder)
+        "question.widget" ->
+            Decode.map4
+                (\question widget source previous -> QuestionWidget { question = question, widget = widget, source = source, previous = previous })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "source" Decode.string)
+                (Decode.oneOf [ Decode.field "previous" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        "question.widget_undone" ->
+            Decode.map2
+                (\question widget -> QuestionWidgetUndone { question = question, widget = widget })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
         "question.answered" ->
             Decode.map5
                 (\question answer sources tokens costUsd -> QuestionAnswered { question = question, answer = answer, sources = sources, tokens = tokens, costUsd = costUsd })
@@ -11488,6 +11521,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "widget.create_from_bus" )
                 , ( "payload", Encode.object [ ( "name", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.name)) ), ( "source", Encode.string payload.source ) ] )
+                ]
+        WidgetUndo payload ->
+            Encode.object
+                [ ( "kind", Encode.string "widget.undo" )
+                , ( "payload", Encode.object [ ( "question", Encode.string (questionIdToString payload.question) ), ( "widget", Encode.string (widgetIdToString payload.widget) ) ] )
                 ]
         CommentOnFile payload ->
             Encode.object

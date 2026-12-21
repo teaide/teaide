@@ -52,3 +52,9 @@ type stamp = Unhosted | Hosted of float option
 
 (** Hosts the declarations as the [Commands] integration again when [.teaide/commands.json] changed since [stamp]. *)
 val hosted : Integration.Hub.t -> project:string -> stamp -> stamp
+
+type declaring
+val declaration : declaring Derived.arguments
+
+type proposal = private { path : string; before : string option; after : string; preview : string; tool : Integration.Client.tool }
+val proposed : project:string -> declaring -> (proposal, string) result

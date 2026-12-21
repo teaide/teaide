@@ -1,4 +1,4 @@
-module Brought exposing (Answer(..), Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, answer, ask, bring, offers, pause, remove, rule)
+module Brought exposing (Answer(..), Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, answer, ask, bring, offers, pause, remove, rule, undoWidget)
 
 {-| Agents people bring into a room (board L), as the person running the widget, with that person's rights:
 `Brought.rule` sets whether people may bring their own agent and the rules for those agents (the room's owner only),
@@ -8,7 +8,8 @@ person's own terms, `Brought.pause` and `Brought.remove` pause, resume or take b
 `Brought.ask` says something in the room's chat to one of its agents (`@Codex …`), as the person. Every
 one of them asks the person first. A brought agent's rights are the narrowest of the room's rules, the person's role
 and their terms. The room's events (`room.agents_set`, `room.agent_paused`, `room.agent_left`, `room.spent`) come
-through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules.
+through `Room.listen`. `Brought.undoWidget` undoes a native turn's widget change as the person who pressed.
+It needs `"brought": "acts"` in app.json's rights.modules.
 
     update msg model =
         case msg of
@@ -355,6 +356,18 @@ remove : String -> String -> Task Problem ()
 remove conversation agent =
     Elm.Kernel.Agent.call "brought.remove"
         (Encode.object [ ( "kind", Encode.string "room.agent_remove" ), ( "payload", Encode.object [ ( "conversation", Encode.string conversation ), ( "agent", Encode.string agent ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+undoWidget : { question : String, widget : String } -> Task Problem ()
+undoWidget change =
+    Elm.Kernel.Agent.call "brought.undo_widget"
+        (Encode.object
+            [ ( "kind", Encode.string "widget.undo" )
+            , ( "payload", Encode.object [ ( "question", Encode.string change.question ), ( "widget", Encode.string change.widget ) ] )
+            ]
+        )
         |> Agent.mapErr problem
         |> Agent.map (\_ -> ())
 

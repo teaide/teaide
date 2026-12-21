@@ -30,3 +30,5 @@ val written : t -> Name.t -> string -> (unit, [> `Layer of string ]) result Lwt.
 
 (** Puts a widget back as it was: its earlier source, or no file. *)
 val restored : t -> Name.t -> string option -> (unit, [> `Layer of string ]) result Lwt.t
+
+val changed : t -> Name.t -> before:string option -> after:string option -> (unit, [> `Layer of string ]) result Lwt.t

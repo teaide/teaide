@@ -22,6 +22,8 @@ type resource = { uri : string; name : string; about : string; mime : string; te
 (** The URI of the person's event feed, which [resources/subscribe] follows. *)
 val events : string
 
+val documents : ?feed:(unit -> string) -> resource list -> Json_rpc.t -> Json_rpc.t option
+
 (** One client's session: what it subscribed to, and where its notifications go. *)
 type session
 

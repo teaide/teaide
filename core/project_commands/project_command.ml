@@ -110,7 +110,7 @@ end
 
 let file ~project = List.fold_left Filename.concat project [ ".teaide"; "commands.json" ]
 
-let declared ~project =
+let parsed text =
   let all items = List.fold_left (fun all item -> Result.bind all (fun done_ -> Result.map (fun item -> done_ @ [ item ]) item)) (Ok []) items in
   let lower first rest word =
     match String.length word > 0 && (match word.[0] with 'a' .. 'z' -> true | _ -> false) && String.for_all rest word with
@@ -205,10 +205,7 @@ let declared ~project =
         seconds;
       }
   in
-  match In_channel.with_open_bin (file ~project) In_channel.input_all with
-  | exception Sys_error _ -> Ok []
-  | text -> (
-      match Yojson.Safe.from_string text with
+  match Yojson.Safe.from_string text with
       | exception Yojson.Json_error report -> Error (".teaide/commands.json is not JSON: " ^ report)
       | json -> (
           match Derived.read Wire.manifest_of_json json with
@@ -222,7 +219,12 @@ let declared ~project =
                       let tools = List.map (fun command -> String.map (function '.' -> '_' | c -> c) command.name) commands in
                       match List.length (List.sort_uniq compare tools) = List.length tools with
                       | true -> Ok commands
-                      | false -> Error ".teaide/commands.json names two commands the same once dots are underscores"))))
+                      | false -> Error ".teaide/commands.json names two commands the same once dots are underscores")))
+
+let declared ~project =
+  match In_channel.with_open_bin (file ~project) In_channel.input_all with
+  | exception Sys_error _ -> Ok []
+  | text -> parsed text
 
 let name t = t.name
 let seconds (t : t) = t.seconds
@@ -363,3 +365,101 @@ let hosted hub ~project stamp =
           | Ok () -> Integration.Hub.noted hub ~integration:"commands" []
           | Error _ -> Integration.Hub.noted hub ~integration:"commands" [ ".teaide/commands.json does not make an Elm module" ]);
           Hosted now)
+
+type input =
+  | Choice of { name : string; choices : string list } [@name "choice"]
+  | Word of { name : string; about : string } [@name "word"]
+  | Stdin of { name : string; about : string } [@name "stdin"]
+[@@deriving json, jsonschema]
+
+type access = Reads [@name "reads"] | Changes [@name "changes"] [@@deriving json, jsonschema] [@@compact_variants]
+
+type declaring = {
+  name : string; [@description "A new name of lowercase words joined by dots."]
+  title : string; [@description "The tool's name as the person reads it."]
+  about : string; [@description "What this command does and what it prints."]
+  program : string; [@description "The executable to run in the project."]
+  arguments : string list; [@description "Arguments in order. An argument of the form {name} takes its value from the parameter of that name."]
+  parameters : input list; [@description "Named inputs. At most one Stdin input; each of the other inputs appears in arguments."]
+  reach : access; [@description "Reads keeps any writes in the copy. Changes stages writes for the person's review."]
+  seconds : Derived.Number.t; [@description "The maximum run time in seconds, from 1 to 600."]
+}
+[@@deriving json, jsonschema]
+
+let declaration = { Derived.schema = declaring_jsonschema; of_json = declaring_of_json }
+
+module Manifest = struct
+  type input = {
+    choice : string list option; [@option] [@drop_default]
+    word : string option; [@option] [@drop_default]
+    input : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type command = {
+    program : string;
+    title : string;
+    about : string;
+    arguments : string list;
+    parameters : input Derived.Keyed.t;
+    reach : access;
+    seconds : int;
+  }
+  [@@deriving to_json]
+
+  type t = { commands : Derived.Foreign.t Derived.Keyed.t } [@@deriving to_json]
+end
+
+type proposal = { path : string; before : string option; after : string; preview : string; tool : Integration.Client.tool }
+
+let proposed ~project given =
+  let open Result.Syntax in
+  let path = file ~project in
+  let* before =
+    try
+      if (Unix.lstat (Filename.dirname path)).st_kind <> Unix.S_DIR then
+        Error "The project's .teaide must be a directory."
+      else
+        match (Unix.lstat path).st_kind with
+        | S_REG -> Ok (Some (In_channel.with_open_bin path In_channel.input_all))
+        | _ -> Error "The project command file must be a regular file."
+    with
+    | Unix.Unix_error (ENOENT, _, _) -> Ok None
+    | Unix.Unix_error (error, _, _) -> Error (Unix.error_message error)
+    | Sys_error report -> Error report
+  in
+  let* original, existing =
+    match before with
+    | None -> Ok (Derived.no_fields, [])
+    | Some text ->
+        let* _ = parsed text in
+        let json = Yojson.Safe.from_string text in
+        let* manifest = Result.map_error (fun _ -> "Cannot read the project commands.") (Derived.read Wire.manifest_of_json json) in
+        (match manifest.commands with
+        | Wire.Field.Missing -> Ok (json, [])
+        | Given fields ->
+            Result.map_error (fun _ -> "Cannot read the project commands.")
+              (Result.map (fun (Derived.Keyed.Keyed existing) -> (json, existing)) (Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) fields)))
+  in
+  let parameters =
+    List.map (function
+      | Choice { name; choices } -> (name, { Manifest.choice = Some choices; word = None; input = None })
+      | Word { name; about } -> (name, { Manifest.choice = None; word = Some about; input = None })
+      | Stdin { name; about } -> (name, { Manifest.choice = None; word = None; input = Some about }))
+      given.parameters
+  in
+  let (Derived.Number.Number seconds) = given.seconds in
+  let parameter_names = List.map fst parameters in
+  match (List.mem_assoc given.name existing, List.length (List.sort_uniq String.compare parameter_names) = List.length parameter_names) with
+  | true, _ -> Error ("The project already declares " ^ given.name ^ ".")
+  | false, false -> Error "Each parameter needs a different name."
+  | false, true ->
+      let command =
+        Manifest.command_to_json
+          { program = given.program; title = given.title; about = given.about; arguments = given.arguments; parameters = Keyed parameters; reach = given.reach; seconds }
+      in
+      let manifest = Manifest.to_json { commands = Keyed (existing @ [ (given.name, Derived.Foreign.Foreign command) ]) } in
+      let after = Yojson.Basic.pretty_to_string (Derived.merged ~own:[ "commands" ] manifest original |> Yojson.Safe.to_basic) ^ "\n" in
+      let* commands = parsed after in
+      let* declared = Option.to_result ~none:"The command was not declared." (List.find_opt (fun (command : t) -> String.equal command.name given.name) commands) in
+      Ok { path; before; after; preview = Yojson.Basic.pretty_to_string command; tool = tool declared }

@@ -49,7 +49,10 @@ type goal = {
 (** Whether a read-only question is still being answered. *)
 type answering = Pending | Answered | Failed
 
-(** A read-only question of an Ask thread, as the log tells it. *)
+type widget_state = Drawn | Undone of string
+type made_widget = { widget : Protocol.widget_id; title : string; previous : string option; at : float; state : widget_state }
+
+(** A question of an Ask thread, as the log tells it. *)
 type question = {
   asked : Protocol.question_id;
   conversation : Protocol.conversation_id option;
@@ -60,6 +63,7 @@ type question = {
   message : (float * string) option;
   acted : (float * Protocol.chat_action) list;  (** Newest first. *)
   edited : (float * Protocol.diff_id) list;  (** The diffs its own session wrote into the checkout, newest first. *)
+  widgets : made_widget list;
   wants : wanting option;  (** A capability it asked the person for, not answered yet. *)
   answering : answering;
 }
@@ -366,11 +370,28 @@ let of_events events threads =
               t.goals;
         }
     | Question_asked { question = asked; conversation; turn; _ } ->
-        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; read = []; message = None; acted = []; edited = []; wants = None; answering = Pending } ] }
+        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; read = []; message = None; acted = []; edited = []; widgets = []; wants = None; answering = Pending } ] }
     | Question_step { question = id; description; _ } -> question id (fun q -> { q with step = Some (event.ts, description) })
     | Question_touched { question = id; read } -> question id (fun q -> { q with read = List.rev_map (fun path -> (event.ts, path)) read @ q.read })
     | Question_message { question = id; text } -> question id (fun q -> { q with message = Some (event.ts, text) })
     | Question_acted { question = id; action } -> question id (fun q -> { q with acted = (event.ts, action) :: q.acted })
+    | Question_widget { question = id; widget = (Widget_id name as widget); previous; source } ->
+        let title = Option.value ~default:name (Widgets.Layer.display_title source) in
+        { t with questions =
+            List.map (fun (q : question) ->
+                let widgets = List.filter (fun made -> made.widget <> widget) q.widgets in
+                { q with widgets = if q.asked = id then { widget; title; previous; at = event.ts; state = Drawn } :: widgets else widgets })
+              t.questions }
+    | Question_widget_undone { question = id; widget } ->
+        question id (fun q ->
+            { q with widgets =
+                List.map
+                  (fun made ->
+                    if made.widget <> widget then made
+                    else
+                      let text = made.title ^ Option.fold ~none:" removed." ~some:(fun _ -> " restored.") made.previous in
+                      { made with state = Undone text })
+                  q.widgets })
     | Question_answered { question = id; _ } -> question id (fun q -> { q with answering = Answered })
     | Question_failed { question = id; _ } -> question id (fun q -> { q with answering = Failed })
     | _ -> t
@@ -571,6 +592,11 @@ let shown t session =
                     ~some:(fun (q : question) ->
                       List.rev_map (fun (at, action) -> (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action })) q.acted
                       @ List.rev_map (fun (at, diff) -> (Float.max at (seconds turn.stamp), Protocol.Chat_edited { diff })) q.edited
+                      @ List.rev_map (fun (made : made_widget) ->
+                          (Float.max made.at (seconds turn.stamp),
+                           match made.state with
+                           | Drawn -> Protocol.Chat_widget_running { question = q.asked; widget = made.widget; title = made.title }
+                           | Undone text -> Protocol.Chat_widget_undone { text })) q.widgets
                       @ List.rev
                           (List.filter_map
                              (fun (at, path) ->

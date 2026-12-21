@@ -203,6 +203,18 @@ val seen : Live.t -> sources:(string * answer) list -> sighting option
 (** What the widget shows, in seconds of patience; nothing when it does not run or cannot draw. *)
 val sighted : t -> Protocol.widget_id -> patience:float -> sighting option Lwt.t
 
+(** A frame from the host's running version, with the exact version of its controls. *)
+type frame = private { tree : Yojson.Safe.t; parts : Protocol.widget_part list; version : int }
+
+val framed : t -> Protocol.widget_id -> path:string -> source:string -> (frame, Protocol.widget_failure) result Lwt.t
+val acted :
+  t ->
+  widget:Protocol.widget_id ->
+  version:int ->
+  path:Yojson.Safe.t ->
+  text:string option ->
+  (unit, Protocol.problem) result Lwt.t
+
 (** How the app in this folder stands: its rights and its entry checked as the host loads them, then whether the host
     runs it now. A compiler's report comes back as data. *)
 val checked : t -> folder:string -> Scaffold.state

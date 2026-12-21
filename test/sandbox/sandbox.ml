@@ -190,7 +190,7 @@ let () =
       in
       let studio = Studio.create log ~session ~project ~core ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:(fst (Lwt.wait ())) in
       ignore (Studio.host studio hub);
-      let agents = Agents.create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:(Filename.concat project ".teaide-person") ~arranged:(fst (Lwt.wait ())) ~machines:(Machines.Registry.create log ~session ~project:"." ~socket:None (Servers.Core.mounts core)) in
+      let agents = Agents.create ~widget_host:host log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:(Filename.concat project ".teaide-person") ~arranged:(fst (Lwt.wait ())) ~machines:(Machines.Registry.create log ~session ~project:"." ~socket:None (Servers.Core.mounts core)) in
       Result.iter
         (fun converse ->
           ignore
@@ -243,6 +243,9 @@ let () =
           editor_focused = Widgets.Host.focus host;
           ref_focused = (fun ~ref:_ -> Lwt.return_unit);
           evidence_export = (fun ~scope:_ ~reply:_ -> Lwt.return_unit);
+          widget_undo =
+            (fun ~question ~widget ~reply ->
+              Lwt.bind (Agents.undo_widget agents ~question ~widget) (function Ok () -> Lwt.return_unit | Error problem -> reply (Protocol.Problem { problem })));
           widget_drop =
             (fun ~widget ->
               Widgets.Host.drop host ~widget;

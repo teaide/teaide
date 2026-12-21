@@ -15,6 +15,7 @@ val widest : project:string -> Integration.Hub.t -> Servers.Mounts.t -> Os.t
 val listed : unlisted:string list -> Os.t -> string -> string
 
 val create :
+  ?widget_host:Widgets.Host.t ->
   Log.t ->
   session:Protocol.session_id ->
   project:string ->
@@ -38,6 +39,8 @@ val create :
     map as the [ui] integration too ([list], [resolve], [entry], [open]; docs/self.md step 5): an agent's call reads the
     map narrowed for its OS, and its [open] waits for the person's consent; a shell's [open] is refused. *)
 val host : t -> (unit, [> `Hub of Integration.Hub.problem ]) result
+
+val undo_widget : t -> question:Protocol.question_id -> widget:Protocol.widget_id -> (unit, Protocol.problem) result Lwt.t
 
 (** The thread a question belongs to, the turn that asks it, and how its turn meets a runtime that keeps sessions. *)
 type thread = { conversation : Protocol.conversation_id; turn : string; native : Native_session.next }

@@ -15,7 +15,7 @@ import { createInterface } from "node:readline";
 const works = JSON.parse(process.env.FAKE_WORK ?? "[]");
 const elm = (said, lines) => [said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "", "", "main : Task IoErr String", "main =", ...lines, "```"].join("\n");
 
-const called = (server, name, args) =>
+const called = (server, name, args, resource) =>
   new Promise((resolve) => {
     const child = spawn(server.command, server.args, { stdio: ["pipe", "pipe", "ignore"] });
     child.on("error", (error) => resolve({ failed: `TeaIDE's MCP server did not start: ${error.message}` }));
@@ -26,10 +26,15 @@ const called = (server, name, args) =>
       const message = JSON.parse(line);
       if (message.id === 1) {
         send({ method: "notifications/initialized" });
-        send({ id: 2, method: "tools/call", params: { name, arguments: args } });
+        send(resource
+          ? { id: 2, method: "resources/read", params: { uri: resource } }
+          : { id: 2, method: "tools/call", params: { name, arguments: args } });
       } else if (message.id === 2) {
         child.kill();
-        resolve(message.error ? { failed: JSON.stringify(message.error) } : { answered: message.result?.content?.[0]?.text ?? "" });
+        const content = message.result?.content ?? message.result?.contents ?? [];
+        resolve(message.error
+          ? { failed: JSON.stringify(message.error) }
+          : { answered: content[0]?.text ?? "", refused: message.result?.isError, image: content.find((part) => part.type === "image") });
       }
     });
     send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } } });
@@ -63,6 +68,18 @@ const repeated = (server, name, args, times) =>
     send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } } });
   });
 
+const widgetScenarios = JSON.parse(process.env.FAKE_NATIVE_WIDGETS ?? "[]");
+
+const press = (tree, path = []) => {
+  if (tree === null || typeof tree !== "object") return null;
+  if (Object.hasOwn(tree, "onPress")) return [...path, "onPress"];
+  for (const [key, child] of Object.entries(tree)) {
+    const found = press(child, [...path, Array.isArray(tree) ? Number(key) : key]);
+    if (found) return found;
+  }
+  return null;
+};
+
 const widget = process.env.FAKE_WIDGET ?? "Dictaphone";
 const made = [
   "```elm", `module ${widget} exposing (main)`, "", "import Live", "import Widget", "", "",
@@ -76,6 +93,28 @@ const noted = (name) => process.env.FAKE_CALLS && appendFileSync(process.env.FAK
 
 export const answered = async ({ system, asked, server, heard = () => {} }) => {
   const call = (server, name, args) => (noted(name), heard(name), called(server, name, args));
+  const widgetScenario = widgetScenarios.find((scenario) => asked.includes(scenario.words));
+  if (widgetScenario && server) {
+    let frame;
+    for (const step of widgetScenario.steps) {
+      const path = step.press ? press(frame) : null;
+      if (step.press && !path) return "Fixture could not find a widget button.";
+      const argument = path ? { name: step.args.name, event: { path } } : step.args;
+      const answer = step.uri ? await called(server, null, null, step.uri) : await call(server, step.tool, argument);
+      if (answer.failed || answer.refused || !step.expect.every((part) => answer.answered.includes(part))) {
+        return "Fixture expected " + step.expect.join(", ") + " from " + (step.tool ?? step.uri) + ": " + (answer.failed ?? answer.answered);
+      }
+      if (step.image && (answer.image?.mimeType !== "image/png" || !answer.image?.data)) {
+        return "Fixture did not receive the widget PNG.";
+      }
+      if (step.frame) {
+        const response = JSON.parse(answer.answered);
+        frame = response[1]?.tree;
+        if (!frame) return "Fixture did not receive a frame: " + answer.answered;
+      }
+    }
+    return widgetScenario.done;
+  }
   if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return made;
   const { words, work, brief, files, done } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
   const showing = asked.match(/show me ([\w./-]+)/);

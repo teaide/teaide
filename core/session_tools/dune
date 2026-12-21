@@ -1,5 +1,5 @@
 (library
  (name session_tools)
  (public_name teaide.session_tools)
- (libraries derived integration jsonkit yojson teagent.value)
+ (libraries derived integration jsonkit project_command yojson teagent.value)
  (preprocess (pps jsonkit.ppx)))
