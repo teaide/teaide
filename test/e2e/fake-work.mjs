@@ -24,7 +24,7 @@ const called = (server, name, args) =>
         send({ id: 2, method: "tools/call", params: { name, arguments: args } });
       } else if (message.id === 2) {
         child.kill();
-        resolve(message.error || message.result?.isError ? { failed: message.error ? JSON.stringify(message.error) : message.result.content[0].text } : { answered: message.result?.content?.[0]?.text ?? "" });
+        resolve(message.error ? { failed: JSON.stringify(message.error) } : { answered: message.result?.content?.[0]?.text ?? "" });
       }
     });
     send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } } });
@@ -41,17 +41,11 @@ const made = [
 
 export const answered = ({ system, asked, server }) => {
   if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return Promise.resolve(made);
-  const { words, work, brief, files, done, mcp, commands } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
-  if (system.includes("node__start_work") && mcp) return called(server, ...mcp).then((outcome) => outcome.failed ?? outcome.answered);
+  const { words, work, brief, files, done } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
   if (system.includes("node__start_work")) return called(server, "node__start_work", { work }).then((outcome) => outcome.failed ?? "Started the work on it.");
   const ran = (from) => asked.slice(asked.lastIndexOf(from)).includes("main finished with");
   if (asked.includes(brief)) {
     if (ran(brief)) return Promise.resolve(done);
-    if (commands) {
-      const [first, ...rest] = commands;
-      const shells = [`    shell ${JSON.stringify(first)}`, ...rest.map(command => `        |> andThen (\\_ -> shell ${JSON.stringify(command)})`)];
-      return Promise.resolve(elm("Checking the build.", [...shells, '        |> map (\\built -> built.out)']));
-    }
     const writes = Object.entries(files).map(([path, text], at) => `    ${at === 0 ? "" : "|> andThen (\\_ -> "}write ${JSON.stringify(path)} ${JSON.stringify(text)}${at === 0 ? "" : ")"}`);
     return Promise.resolve(elm("Writing the comments.", [...writes, '        |> map (\\_ -> "written")']));
   }

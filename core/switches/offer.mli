@@ -12,9 +12,9 @@ val run : Log.t -> session:Protocol.session_id -> project:string -> Integration.
     integrations again. *)
 val used : project:string -> Integration.Hub.t -> string -> (Switch.t, [> `Offer of error ]) result
 
-(** The project's toolchain and its OCaml language server, in a sentence or two. *)
 val restarted : Integration.Hub.t -> unit
 
+(** The project's toolchain and its OCaml language server, in a sentence or two. *)
 val told : project:string -> string
 
 val explained : error -> string
