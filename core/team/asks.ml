@@ -112,7 +112,7 @@ let narrowed held call json =
         (Protocol.chat_hits_parsed json)
   | Chat_thread ->
       Result.fold ~error:(fun _ -> Derived.no_fields)
-        ~ok:(fun (thread : Protocol.chat_thread) -> (Protocol.chat_thread_to_json { thread with consent = None } :> Yojson.Safe.t))
+        ~ok:(fun (thread : Protocol.chat_thread) -> (Protocol.chat_thread_to_json { thread with consent = None; preview = None } :> Yojson.Safe.t))
         (Protocol.chat_thread_parsed json)
   | Chat_changes | Chat_file _ | Room_act -> json
 
@@ -127,7 +127,8 @@ let command held (command : Protocol.command) =
   | Diff_accept { diff } | Diff_return { diff; _ } | Diff_reject { diff } | Diff_file_rule { diff; _ } | Merge_resolve { diff; _ } -> within (Diff diff)
   | Decision_answer { decision; _ } | Run_answer { ask = decision; _ } | Capability_answer { ask = decision; _ } -> within (Decision decision)
   | Goal_stop { goal } | Goal_continue { goal; _ } -> within (Goal goal)
-  | Question_stop { question } -> within (Question question)
+  | Question_stop { question; keep = None } -> within (Question question)
+  | Question_stop { keep = Some _; _ } -> Error (kind ())
   | Agent_stop { agent } | Agent_retry { agent } -> within (Agent agent)
   | Consent_answer { consent; _ } | Consent_revoke { consent } -> within (Consent consent)
   | Comment_reply { thread; _ } | Thread_resolve { thread } -> within (Thread thread)

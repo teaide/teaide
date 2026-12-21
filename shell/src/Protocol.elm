@@ -683,19 +683,41 @@ chatConsentDecoder =
         |> Decode.map2 (|>) (Decode.field "since" Decode.float)
     )
 
+type alias WidgetRevision =
+    { widget : WidgetId, version : Int }
+
+widgetRevisionDecoder : Decode.Decoder WidgetRevision
+widgetRevisionDecoder =
+    Decode.map2
+        (\widget version ->  { widget = widget, version = version })
+        (Decode.field "widget" (Decode.map WidgetId Decode.string))
+        (Decode.field "version" Decode.int)
+
+type alias ChatWidgetPreview =
+    { question : QuestionId, title : String, revision : WidgetRevision }
+
+chatWidgetPreviewDecoder : Decode.Decoder ChatWidgetPreview
+chatWidgetPreviewDecoder =
+    Decode.map3
+        (\question title revision ->  { question = question, title = title, revision = revision })
+        (Decode.field "question" (Decode.map QuestionId Decode.string))
+        (Decode.field "title" Decode.string)
+        (Decode.field "revision" widgetRevisionDecoder)
+
 type alias ChatThread =
-    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), consent : Maybe ChatConsent, place : Maybe ChatLocation, filing : Maybe ChatFiling, history : ChatHistory, room : Maybe Room }
+    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), consent : Maybe ChatConsent, preview : Maybe ChatWidgetPreview, place : Maybe ChatLocation, filing : Maybe ChatFiling, history : ChatHistory, room : Maybe Room }
 
 chatThreadDecoder : Decode.Decoder ChatThread
 chatThreadDecoder =
     (Decode.succeed
-        (\session title state entries queued consent place filing history room ->  { session = session, title = title, state = state, entries = entries, queued = queued, consent = consent, place = place, filing = filing, history = history, room = room })
+        (\session title state entries queued consent preview place filing history room ->  { session = session, title = title, state = state, entries = entries, queued = queued, consent = consent, preview = preview, place = place, filing = filing, history = history, room = room })
         |> Decode.map2 (|>) (Decode.field "session" sessionRefDecoder)
         |> Decode.map2 (|>) (Decode.field "title" Decode.string)
         |> Decode.map2 (|>) (Decode.field "state" chatStateDecoder)
         |> Decode.map2 (|>) (Decode.field "entries" (Decode.list chatEntryDecoder))
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "queued" (Decode.nullable (Decode.list queuedChatMessageDecoder)), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "consent" (Decode.nullable chatConsentDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "preview" (Decode.nullable chatWidgetPreviewDecoder), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.field "history" chatHistoryDecoder)
@@ -9874,6 +9896,10 @@ encodeChatUpload : ChatUpload -> Encode.Value
 encodeChatUpload value =
     Encode.object [ ( "name", Encode.string value.name ), ( "media", Encode.string value.media ), ( "data", Encode.string value.data ) ]
 
+encodeWidgetRevision : WidgetRevision -> Encode.Value
+encodeWidgetRevision value =
+    Encode.object [ ( "widget", Encode.string (widgetIdToString value.widget) ), ( "version", Encode.int value.version ) ]
+
 encodeBroughtRules : BroughtRules -> Encode.Value
 encodeBroughtRules value =
     Encode.object [ ( "running", (encodeBroughtRunning value.running) ), ( "project_skills", (encodeProjectSkills value.projectSkills) ), ( "own_skills", (encodeOwnSkills value.ownSkills) ), ( "cap", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) value.cap)) ) ]
@@ -9969,9 +9995,10 @@ type Body
     | QuestionAsked { question : QuestionId, text : String, items : List ContextItem, conversation : Maybe ConversationId, turn : Maybe String }
     | QuestionStep { question : QuestionId, step : Int, description : String }
     | QuestionTouched { question : QuestionId, read : List String }
-    | QuestionMessage { question : QuestionId, text : String }
+    | QuestionMessage { question : QuestionId, text : String, item : Maybe String }
     | QuestionActed { question : QuestionId, action : ChatAction }
     | QuestionWidget { question : QuestionId, widget : WidgetId, source : String, previous : Maybe String }
+    | QuestionWidgetPreview { preview : ChatWidgetPreview }
     | QuestionWidgetUndone { question : QuestionId, widget : WidgetId }
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int, costUsd : Maybe Float }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
@@ -10122,7 +10149,7 @@ type Command
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
     | GoalStop { goal : GoalId }
-    | QuestionStop { question : QuestionId }
+    | QuestionStop { question : QuestionId, keep : Maybe WidgetRevision }
     | ChatAction { action : ProviderAction }
     | GoalContinue { goal : GoalId, budget : Int }
     | AgentStop { agent : AgentId }
@@ -10671,10 +10698,11 @@ bodyDecoder kind =
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "read" (Decode.list Decode.string))
         "question.message" ->
-            Decode.map2
-                (\question text -> QuestionMessage { question = question, text = text })
+            Decode.map3
+                (\question text item -> QuestionMessage { question = question, text = text, item = item })
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "text" Decode.string)
+                (Decode.oneOf [ Decode.field "item" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "question.acted" ->
             Decode.map2
                 (\question action -> QuestionActed { question = question, action = action })
@@ -10687,6 +10715,10 @@ bodyDecoder kind =
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "source" Decode.string)
                 (Decode.oneOf [ Decode.field "previous" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        "question.widget_preview" ->
+            Decode.map
+                (\preview -> QuestionWidgetPreview { preview = preview })
+                (Decode.field "preview" chatWidgetPreviewDecoder)
         "question.widget_undone" ->
             Decode.map2
                 (\question widget -> QuestionWidgetUndone { question = question, widget = widget })
@@ -11796,7 +11828,7 @@ encodeCommand command =
         QuestionStop payload ->
             Encode.object
                 [ ( "kind", Encode.string "question.stop" )
-                , ( "payload", Encode.object [ ( "question", Encode.string (questionIdToString payload.question) ) ] )
+                , ( "payload", Encode.object [ ( "question", Encode.string (questionIdToString payload.question) ), ( "keep", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeWidgetRevision present)) payload.keep)) ) ] )
                 ]
         ChatAction payload ->
             Encode.object

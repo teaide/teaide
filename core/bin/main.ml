@@ -663,7 +663,7 @@ let () =
                 let owner = shown_owner () in
                 let heard report =
                   Lwt.bind (Converse.said converse ~author:writer conversation text) (function
-                    | Ok () -> refused (Protocol.Heard_unanswered { report })
+                    | Ok () -> Lwt.bind (opened session) (fun () -> refused (Protocol.Heard_unanswered { report }))
                     | Error problem -> refused problem)
                 in
                 let asker = match String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) with true -> `Owner | false -> `Someone_else in
@@ -712,7 +712,7 @@ let () =
             Lwt.bind (Lwt.catch send (fun _ -> Lwt.return_unit)) (fun () ->
                 queue_finished item.number
                   (match !answered with
-                  | Protocol.Chat_opened _ -> None
+                  | Protocol.Chat_opened _ | Problem { problem = Heard_unanswered _ } -> None
                   | Problem { problem = Model_not_configured { setup = Helpers_need_key } } -> Some Model.helpers_need_key
                   | Problem { problem = Model_not_configured _ } -> Some "Choose a model before sending this message."
                   | Problem { problem = Correction_refused { report } } -> Some report
@@ -937,8 +937,12 @@ let () =
                 (fun ~goal ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_goal agents goal));
               question_stop =
-                (fun ~question ~reply ->
-                  Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.stopped converse question));
+                (fun ~question ~keep ~reply ->
+                  let stopped =
+                    Option.fold ~none:(fun () -> Lwt.return (Converse.stopped converse question))
+                      ~some:(fun revision () -> Agents.keep_preview agents ~question revision) keep
+                  in
+                  Lwt.bind (stopped ()) (Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem }))));
               goal_continue =
                 (fun ~goal ~budget ~reply ->
                   Result.fold ~ok:Lwt.return

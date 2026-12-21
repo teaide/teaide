@@ -15,7 +15,7 @@ let heard t (Protocol.Agent_id agent) (heard : Servers.Meter.heard) =
     | Began -> Some (others @ [ { agent; thinking = []; said = []; since = Unix.gettimeofday () } ])
     | Streamed (Thinking piece) -> Some (grown (fun live -> { live with thinking = piece :: live.thinking }))
     | Streamed (Text piece) -> Some (grown (fun live -> { live with said = piece :: live.said }))
-    | Streamed (Message message) -> Some (grown (fun live -> { live with said = [ message ] }))
+    | Streamed (Message { text; _ }) -> Some (grown (fun live -> { live with said = [ text ] }))
     | Streamed (Tool _ | Native_activity _ | Usage _ | Stopped _ | Refused _ | Result _ | Failed _ | Other _ | Unreadable _) -> None
     | Over -> Some others
   in

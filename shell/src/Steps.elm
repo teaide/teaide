@@ -18,10 +18,12 @@ type Kind
     | Moved
     | MadeWorktree
     | Used
+    | ToolFailed
     | Failed
     | WebSearched
     | WebRead
     | Browsed
+    | Progressed
 
 
 {-| A piece of the thread: a turn drawn on its own, or the turns of two or more action lines in a row under their summary.
@@ -67,6 +69,9 @@ phrase kind =
         Used ->
             { verb = "Used", said = "used", one = "tool", many = "tools" }
 
+        ToolFailed ->
+            { verb = "Used", said = "had", one = "tool failure", many = "tool failures" }
+
         Failed ->
             { verb = "Failed", said = "failed", one = "program", many = "programs" }
 
@@ -78,6 +83,9 @@ phrase kind =
 
         Browsed ->
             { verb = "Browser", said = "took", one = "browser step", many = "browser steps" }
+
+        Progressed ->
+            { verb = "Updated", said = "recorded", one = "update", many = "updates" }
 
 
 fold : (a -> Maybe (List Kind)) -> List a -> List (Piece a)

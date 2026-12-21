@@ -321,13 +321,13 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
               let buffer = Option.value ~default:(Buffer.create 128) (Hashtbl.find_opt messages id) in
               Hashtbl.replace messages id buffer;
               Buffer.add_string buffer delta;
-              emit (Message (Buffer.contents buffer))
+              emit (Message { item = Some id; text = Buffer.contents buffer })
           | _ -> ())
       | Item_completed when in_turn notice ->
           itemed notice (fun whole item ->
               match item.type_ with
-              | Agent_message -> Option.iter (fun text -> emit (Message text)) item.text
-              | Exited_review_mode -> Option.iter (fun text -> emit (Message text)) item.review
+              | Agent_message -> Option.iter (fun text -> emit (Message { item = item.id; text })) item.text
+              | Exited_review_mode -> Option.iter (fun text -> emit (Message { item = item.id; text })) item.review
               | Command_execution | Mcp_tool_call | Web_search ->
                   Option.iter
                     (fun id ->

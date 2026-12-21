@@ -332,7 +332,9 @@ check("a deferred agent permission stays reviewable in its own thread instead of
 await page.evaluate(() => {
   window.teaideDoing = [];
   new MutationObserver(() => {
-    for (const line of document.querySelectorAll('.ch-thread [data-steps="doing"]')) window.teaideDoing.push(line.textContent);
+    for (const line of document.querySelectorAll('.ch-thread [data-steps="doing"]')) {
+      window.teaideDoing.push({ text: line.textContent, spinner: line.querySelector(".ch-spin") !== null });
+    }
   }).observe(document.body, { subtree: true, childList: true, characterData: true });
 });
 await newChatHere();
@@ -349,7 +351,7 @@ const folds = await page.evaluate(() =>
   }),
 );
 check("action lines in a row fold into one closed summary line that counts them", folds.every((fold) => fold.closed && /^[A-Z][a-z ]* \d+ [a-z]+(, [a-z ]+ \d+ [a-z]+)*$/.test(fold.summary)), JSON.stringify(folds));
-const acted = await page.evaluate(() => [...document.querySelectorAll(".ch-thread .ch-act:not(.ch-open)")].map((line) => line.querySelector("summary")?.innerText ?? line.innerText));
+const acted = await page.evaluate(() => [...document.querySelectorAll(".ch-thread .ch-act:not(.ch-open):has(.ch-act-verb)")].map((line) => line.querySelector("summary")?.innerText ?? line.innerText));
 const opening = await page.evaluate(() => [...document.querySelectorAll(".ch-thread .ch-open")].map((line) => `${line.dataset.opens} ${line.querySelector(".ch-act-verb")?.textContent} ${line.dataset.file}`));
 check("what it did before asking reads as plain action lines, with no status glyphs; a file read or edited is a line that opens it", acted.every((line) => /^(Read|Searched|Ran|Edited|Used) .+ — .+$/.test(line)) && opening.every((line) => /^(file Read|diff (Edited|Created)) \S+$/.test(line)) && !/[◐✓▲✕]/.test(await page.locator(".ch-thread").innerText()), [...acted, ...opening].join(" | "));
 const inlineCard = await page.evaluate(() => {
@@ -362,7 +364,7 @@ const choice = await page.evaluate(() => document.querySelector(".ch-decision .h
 await page.locator(".ch-decision .hs-primary").click();
 check("answering in the thread answers the agent: the card goes, the choice stays as the person's words", await settled((said) => !document.querySelector(".ch-thread .ch-decision") && [...document.querySelectorAll(".ch-thread .ch-you")].some((bubble) => bubble.textContent === said), choice, 20000), choice);
 check("the row says it needs you only while one of its agents still waits for a permission", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you" || [...document.querySelectorAll(".ch-thread [data-filed]")].some((line) => line.querySelector("button")?.textContent === "Review"), null, 20000));
-check("the agent's live step showed as one spinner line, with no glyph", await settled(() => window.teaideDoing.some((line) => /^[A-Z]/.test(line) && !/Sending/.test(line)), null, 60000), await page.evaluate(() => [...new Set(window.teaideDoing)].join(" | ")));
+check("the agent's live step shows text without a spinner", await settled(() => window.teaideDoing.some(({ text }) => /^[A-Z]/.test(text) && !/Sending/.test(text)) && !window.teaideDoing.some(({ spinner }) => spinner), null, 60000), await page.evaluate(() => [...new Set(window.teaideDoing.map(({ text }) => text))].join(" | ")));
 await newChatHere();
 await page.locator("textarea.ch-wide").fill("make a 2048 widget for the IDE");
 await page.locator("textarea.ch-wide").press("Enter");

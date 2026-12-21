@@ -185,11 +185,20 @@ let protocol =
               field "control" (Option Json); field "binds" (Option (Variant "shell_grant")); field "since" Float ];
         };
         {
+          name = "widget_revision";
+          fields = [ field "widget" (Id "widget"); field "version" Int ];
+        };
+        {
+          name = "chat_widget_preview";
+          fields = [ field "question" (Id "question"); field "title" String; field "revision" (Record "widget_revision") ];
+        };
+        {
           name = "chat_thread";
           fields =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "entries" (List (Variant "chat_entry"));
               field "queued" (Option (List (Record "queued_chat_message")));
               field "consent" (Option (Record "chat_consent"));
+              field "preview" (Option (Record "chat_widget_preview"));
               field "place" (Option (Record "chat_location"));
               field "filing" (Option (Variant "chat_filing"));
               field "history" (Variant "chat_history");
@@ -1976,9 +1985,10 @@ let protocol =
           fields = [ field "question" (Id "question"); field "step" Int; field "description" String ];
         };
         { kind = "question.touched"; fields = [ field "question" (Id "question"); field "read" (List String) ] };
-        { kind = "question.message"; fields = [ field "question" (Id "question"); field "text" String ] };
+        { kind = "question.message"; fields = [ field "question" (Id "question"); field "text" String; field "item" (Option String) ] };
         { kind = "question.acted"; fields = [ field "question" (Id "question"); field "action" (Variant "chat_action") ] };
         { kind = "question.widget"; fields = [ field "question" (Id "question"); field "widget" (Id "widget"); field "source" String; field "previous" (Option String) ] };
+        { kind = "question.widget_preview"; fields = [ field "preview" (Record "chat_widget_preview") ] };
         { kind = "question.widget_undone"; fields = [ field "question" (Id "question"); field "widget" (Id "widget") ] };
         {
           kind = "question.answered";
@@ -2377,7 +2387,7 @@ let protocol =
         { kind = "source.watch"; about = "Watch these data sources; their values come back as they change."; fields = [ field "sources" (List String) ] };
         { kind = "auto.view"; about = "Draw any value as Auto.view would."; fields = [ field "call" String; field "value" Json ] };
         { kind = "goal.stop"; about = "Stop a running goal."; fields = [ field "goal" (Id "goal") ] };
-        { kind = "question.stop"; about = "Stop an agent answering a question."; fields = [ field "question" (Id "question") ] };
+        { kind = "question.stop"; about = "Stop an agent answering a question, optionally keeping its current widget preview."; fields = [ field "question" (Id "question"); field "keep" (Option (Record "widget_revision")) ] };
         { kind = "chat.action"; about = "Run an action the model provider offers, such as signing in."; fields = [ field "action" (Variant "provider_action") ] };
         { kind = "goal.continue"; about = "Continue a goal that ran out of budget, with more budget."; fields = [ field "goal" (Id "goal"); field "budget" Int ] };
         { kind = "agent.stop"; about = "Stop an agent."; fields = [ field "agent" (Id "agent") ] };

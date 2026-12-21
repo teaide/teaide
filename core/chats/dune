@@ -1,4 +1,5 @@
 (library
  (name chats)
  (public_name teaide.chats)
- (libraries duration protocol chat widgets plan sessions self lanes toolchain))
+ (libraries derived duration jsonkit protocol chat widgets plan sessions self lanes toolchain)
+ (preprocess (pps jsonkit.ppx)))

@@ -103,6 +103,7 @@ val found : t -> root:string -> staged:Code.Search.staged list -> Code.Tool.aske
 
 val summon : t -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result option
 val steer_question : t -> Protocol.conversation_id -> (string -> (unit, string) result Lwt.t) option
+val keep_preview : t -> question:Protocol.question_id -> Protocol.widget_revision -> (unit, Protocol.problem) result Lwt.t
 val stop_question : t -> Protocol.question_id -> (unit, Protocol.problem) result
 val ask :
   t ->

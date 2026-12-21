@@ -11,7 +11,7 @@ let heard reply (event : Event.t) =
   match event with
   | Thinking piece -> { reply with thinking = piece :: reply.thinking }
   | Text piece -> { reply with text = piece :: reply.text }
-  | Message text -> { reply with text = [ text ] }
+  | Message { text; _ } -> { reply with text = [ text ] }
   | Usage usage -> (
       match reply.tally with
       | Total _ -> reply

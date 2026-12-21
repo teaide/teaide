@@ -317,6 +317,7 @@ type Turn msg
     = You { text : String, attached : List Attached, from : Voice }
     | Acted Action
     | Activity (List String)
+    | Progress String
     | Doing { step : String, lasted : Maybe String }
     | Stopped
     | Broke String
@@ -328,6 +329,7 @@ type Turn msg
     | Read { path : String, looking : Ui.Editor.Looking, open : msg }
     | Changed { files : Int, added : Int, removed : Int, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
+    | WidgetPreview { title : String, body : Html msg, keep : msg, revise : msg }
     | WidgetRunning { widget : String, title : String, body : Maybe (Html msg), undo : Maybe msg, pin : Pin msg }
     | WidgetUndone String
     | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
@@ -765,6 +767,9 @@ thread shown =
                         Activity _ ->
                             Agent
 
+                        Progress _ ->
+                            Agent
+
                         Edited _ ->
                             Agent
 
@@ -992,15 +997,17 @@ thread shown =
 
                 Activity steps ->
                     Html.node "details"
-                        [ class "ch-activity", placed, attribute "open" "" ]
+                        [ class "ch-activity", placed ]
                         [ Html.node "summary" [] [ Html.text "Work activity" ]
                         , Html.ol [] (List.map (\step -> Html.li [] [ Html.text step ]) steps)
                         ]
 
+                Progress step ->
+                    Html.p [ class "ch-act", placed ] [ Html.text step ]
+
                 Doing doing ->
                     Html.p [ class "ch-live", attribute "data-steps" "doing", attribute "role" "status" ]
-                        (Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] []
-                            :: Html.text doing.step
+                        (Html.text doing.step
                             :: Maybe.withDefault [] (Maybe.map (\lasted -> [ Html.span [ class "ch-lasted" ] [ Html.text (" · " ++ lasted) ] ]) doing.lasted)
                         )
 
@@ -1169,6 +1176,19 @@ thread shown =
 
                             OffHome pin ->
                                 button "hs-secondary ch-pin" { label = "Pin to home", onPress = pin }
+                        ]
+
+                WidgetPreview preview ->
+                    Html.div [ class "ch-widget-result", placed ]
+                        [ Html.section [ class "ch-widget-live", attribute "aria-label" (preview.title ++ " preview") ]
+                            [ Html.header [ class "ch-widget-header" ]
+                                [ Html.span [] [ Html.strong [] [ Html.text preview.title ], Html.text " · Preview" ] ]
+                            , Html.div [ attribute "inert" "" ] [ preview.body ]
+                            ]
+                        , Html.div [ class "ch-decision-actions", attribute "role" "group", attribute "aria-label" "Preview feedback" ]
+                            [ button "hs-primary" { label = "Keep this version", onPress = preview.keep }
+                            , button "hs-secondary" { label = "Request changes", onPress = preview.revise }
+                            ]
                         ]
 
                 WidgetRunning made ->
@@ -1727,6 +1747,9 @@ thread shown =
 
                                 Read _ ->
                                     Just [ Steps.ReadFile ]
+
+                                Progress _ ->
+                                    Just [ Steps.Progressed ]
 
                                 _ ->
                                     Nothing

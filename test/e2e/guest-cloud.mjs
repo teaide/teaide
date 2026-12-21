@@ -324,7 +324,7 @@ for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
   await field.press("Enter");
   check(
     `${engine} 390, no model set up: her words land, and the calm line says the owner hasn’t set one up`,
-    await onOne((typed) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(typed) && /hasn’t set up a model here yet\. .+ sees your message\./.test(document.body.innerText) && !/Not started|needs you|outside this chat/.test(document.body.innerText), typed, 20000),
+    await onOne((typed) => (document.querySelector(".ch-thread")?.textContent ?? "").split(typed).length === 2 && /hasn’t set up a model here yet\. .+ sees your message\./.test(document.body.innerText) && !/Sending|Not started|needs you|outside this chat/.test(document.body.innerText), typed, 20000),
     (await one.evaluate(() => document.body.innerText)).slice(-400),
   );
   await one.context().close();

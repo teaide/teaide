@@ -6,7 +6,7 @@ type native_activity = Running_command | Calling_integration of string option | 
 type t =
   | Thinking of string
   | Text of string
-  | Message of string
+  | Message of { item : string option; text : string }
   | Tool of { name : string; input : Derived.Foreign.t }
   | Native_activity of native_activity option
   | Usage of Llm.usage

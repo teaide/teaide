@@ -203,13 +203,14 @@ const cases = [
     ["NetworkDenied", "Deny", "Request refused"],
     ["NetworkAllowed", "Allow once", "words-from-the-api"],
     ["NetworkStopped", "Stop", "Request refused"],
+    ["NetworkKept", "Keep", "Request refused"],
   ]
     .map(([name, network, words]) => ({
       provider: "codex",
       name,
       words: "Build the network widget " + name,
       steps: [built(name, networkWidget(name)), press(name, ['"changed"', words])],
-      done: words,
+      done: network === "Keep" ? "Kept the current preview. Any remaining checks still need to be run." : words,
       network,
       phone: network === "Allow once",
     })),
@@ -342,7 +343,21 @@ try {
         assert.equal(requested.includes("/" + test.name), false);
         const thread = page.locator(".ch-thread");
         await thread.getByText(consent.payload.said, { exact: true }).waitFor();
-        if (test.network === "Stop") {
+        const preview = thread.getByRole("region", { name: / preview$/ });
+        await preview.getByText("No request yet", { exact: true }).waitFor();
+        assert.equal(await preview.locator("[inert]").count(), 1);
+        assert.equal(await preview.getByText(consent.payload.said, { exact: true }).count(), 0);
+        assert.equal(await thread.locator(".ch-spin").count(), 0);
+        if (test.network === "Keep" || test.phone) {
+          await thread.getByRole("button", { name: "Request changes", exact: true }).click();
+          await say.and(page.locator(":focus")).waitFor();
+          await page.screenshot({ path: join(shots, "working-preview-" + viewport.width + ".png") });
+        }
+        if (test.network === "Keep") {
+          await thread.getByRole("button", { name: "Keep this version", exact: true }).click();
+          await preview.waitFor({ state: "hidden" });
+          await card.waitFor({ state: "hidden" });
+        } else if (test.network === "Stop") {
           await page.getByRole("button", { name: "Stop", exact: true }).click();
           const stopped = await until(() => events().find((event) => event.kind === "question.failed"), "Stop did not end the turn waiting for consent.");
           assert.equal(stopped.payload.fault[0], "stopped");
@@ -389,6 +404,10 @@ try {
       const undo = widget.getByRole("button", { name: "Undo", exact: true });
       await undo.waitFor({ timeout: 30000 });
       if (test.visual) {
+        const buildFailure = events().find((event) =>
+          event.kind === "question.acted" && event.payload.action[1]?.call === "widget.build" &&
+          event.payload.action[1]?.outcome === "failed" && /DEBUG/.test(event.payload.action[1]?.output));
+        assert.ok(buildFailure, "A compiler diagnostic appears as a failed build in chat.");
         assert.equal(events().filter((event) => event.kind === "design.shot" && event.payload.width === 390).length, 3);
         await page.screenshot({ path: join(shots, "native-widget-1440.png") });
         await page.setViewportSize({ width: 390, height: 844 });

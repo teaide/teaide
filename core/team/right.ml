@@ -36,10 +36,10 @@ let needed : Protocol.command -> t = function
   | Input_submit _ | Chat_say _ | Chat_start _ | Chat_new _ | Chat_relay _ | Chat_action _ | File_save _ | Widget_create _ | Widget_create_from_bus _ | Goal_continue _
   | Queue_raise _ | Queue_send _ | Queue_remove _ | Browser_pin _ | Browser_resolve _ ->
       Start_goal
-  | Room_bring _ | Room_offers _ | Room_agent_pause _ | Room_agent_remove _ | Room_owner_answer _ | Decision_answer _ | Widget_undo _ | Widget_drop _ | Widget_restore _ | Integration_use _ | Goal_stop _ | Question_stop _ | Agent_stop _ | Agent_retry _ | Tool_call _ | Merge_resolve _ | File_external _ | Chat_place _ | Worktree_retire _ | Chat_opener _
+  | Room_bring _ | Room_offers _ | Room_agent_pause _ | Room_agent_remove _ | Room_owner_answer _ | Decision_answer _ | Widget_undo _ | Widget_drop _ | Widget_restore _ | Integration_use _ | Goal_stop _ | Question_stop { keep = None; _ } | Agent_stop _ | Agent_retry _ | Tool_call _ | Merge_resolve _ | File_external _ | Chat_place _ | Worktree_retire _ | Chat_opener _
   | Plan_write _ | Plan_retitle _ | Plan_give _ | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_copy { take = Take_cut } | Browser_hand_back | Browser_forget _ ->
       Steer
   | Chat_open _ -> View
   | Room_agents_rule _ | Diff_accept _ | Diff_return _ | Diff_reject _ | Diff_file_rule _ | Chat_edits_choose _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
-  | Consent_answer _ | Consent_revoke _ | Trust_grant _ | Trust_review _ | Run_answer _ | Capability_answer _ | Chat_access_remove _ | Bar_place _ -> Answer_consent
+  | Question_stop { keep = Some _; _ } | Consent_answer _ | Consent_revoke _ | Trust_grant _ | Trust_review _ | Run_answer _ | Capability_answer _ | Chat_access_remove _ | Bar_place _ -> Answer_consent
   | Person_invite _ | Invite_revoke _ -> Invite

@@ -14,7 +14,7 @@ let command =
     oneof
       [
         map (fun n -> Protocol.Goal_stop { goal = Goal_id (Printf.sprintf "g%d" n) }) (int_range 1 9);
-        map (fun n -> Protocol.Question_stop { question = Question_id (Printf.sprintf "q%d" n) }) (int_range 1 9);
+        map (fun n -> Protocol.Question_stop { question = Question_id (Printf.sprintf "q%d" n); keep = None }) (int_range 1 9);
         map (fun text -> Protocol.Chat_say { text; session = None; delivery = None; attachments = None; addressed = None }) Pbt.utf8;
         map (fun runs -> Protocol.Trust_grant { runs }) (list_size (int_range 0 2) Pbt.utf8);
         map (fun n -> Protocol.Widget_drop { widget = Widget_id (Printf.sprintf "w%d" n) }) (int_range 1 9);

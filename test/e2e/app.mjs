@@ -131,10 +131,14 @@ await page.locator('.hs-dock [data-dock="view:threads"]').click();
 await page.locator("[data-chat-new]").click();
 await page.locator("#ch-say").fill(asked);
 await page.locator("#ch-say").press("Enter");
-const moved = await page.locator(".ch-thread").getByText(/^Moved to taxonomy/).first().waitFor({ timeout: 60000 }).then(() => true, () => false);
+const heading = page.locator(".ch-list section h2 strong").filter({ hasText: /^taxonomy$/ });
+const moved = await Promise.all([
+  page.locator(".ch-thread").getByText(/^Moved to taxonomy/).first().waitFor({ timeout: 60000 }),
+  heading.waitFor({ timeout: 60000 }),
+]).then(() => true, () => false);
 check(
   "the taxonomy copy opens by words in the same window, and the chat moves into it",
-  moved && new URL(page.url()).origin === new URL(printed.url).origin && (await page.locator(".ch-list section h2 strong").filter({ hasText: /^taxonomy$/ }).count()) === 1,
+  moved && new URL(page.url()).origin === new URL(printed.url).origin,
   await page.locator(".ch-thread").innerText().catch(() => ""),
 );
 const listed = JSON.parse(spawnSync(core, ["open", project, "--json"], { env: headless, encoding: "utf8", timeout: 20000 }).stdout || "{}");

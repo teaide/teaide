@@ -1,4 +1,4 @@
-module Chats exposing (AddressAct(..), heardOnly, heardIn, waitingAsked, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
+module Chats exposing (WidgetDrawing(..), AddressAct(..), heardOnly, heardIn, waitingAsked, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -228,6 +228,8 @@ type Event
     | Answered String String
     | OpenedWidget String
     | UndidWidget Protocol.QuestionId Protocol.WidgetId
+    | KeptWidgetPreview Protocol.QuestionId Protocol.WidgetRevision
+    | RevisedWidgetPreview
     | Pinned String
     | Unpinned String
     | StopQuestion Protocol.QuestionId
@@ -2253,6 +2255,11 @@ agent chosen model =
             Nothing
 
 
+type WidgetDrawing
+    = LiveWidget
+    | ReadonlyPreview
+
+
 view :
     (Event -> msg)
     ->
@@ -2270,7 +2277,7 @@ view :
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
         , now : Float
-        , inChats : { permissions : List { goal : Protocol.GoalId, card : Ui.Chat.Turn msg }, cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
+        , inChats : { permissions : List { goal : Protocol.GoalId, card : Ui.Chat.Turn msg }, cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : WidgetDrawing -> String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
         }
     -> List (Html msg)
 view event drawn =
@@ -2744,17 +2751,16 @@ view event drawn =
                     }
 
                 Protocol.ActionCalled called ->
-                    { kind = Steps.Used
-                    , target = called.call
-                    , result =
-                        case called.outcome of
-                            Protocol.CallAnswered ->
-                                "done"
+                    let
+                        ( kind, result ) =
+                            case called.outcome of
+                                Protocol.CallAnswered ->
+                                    ( Steps.Used, "done" )
 
-                            Protocol.CallFailed ->
-                                "failed"
-                    , output = called.output
-                    }
+                                Protocol.CallFailed ->
+                                    ( Steps.ToolFailed, "failed" )
+                    in
+                    { kind = kind, target = called.call, result = result, output = called.output }
 
                 Protocol.ActionFailed failed ->
                     { kind = Steps.Failed
@@ -2851,7 +2857,7 @@ view event drawn =
                 ( Protocol.MovedByModel, _ ) ->
                     [ Ui.Chat.Acted { kind = Steps.Moved, target = "to " ++ line.into, result = "main folder", output = "" } ]
 
-        entry found =
+        entry session found =
             case found of
                 ChatMovedLine line ->
                     moved line
@@ -2881,7 +2887,12 @@ view event drawn =
                     [ Ui.Chat.Asked question ]
 
                 ChatActivity activity ->
-                    [ Ui.Chat.Activity activity.steps ]
+                    case ( session, activity.steps ) of
+                        ( ThreadSession _, [ step ] ) ->
+                            [ Ui.Chat.Progress step ]
+
+                        _ ->
+                            [ Ui.Chat.Activity activity.steps ]
 
                 ChatActed done ->
                     case done.action of
@@ -3130,7 +3141,7 @@ view event drawn =
                     [ Ui.Chat.WidgetRunning
                         { widget = name
                         , title = made.title
-                        , body = drawn.inChats.draw name
+                        , body = drawn.inChats.draw LiveWidget name
                         , undo = starting (event (UndidWidget made.question made.widget))
                         , pin =
                             if List.member tile drawn.home then
@@ -3143,6 +3154,16 @@ view event drawn =
 
                 ChatWidgetUndone undone ->
                     [ Ui.Chat.WidgetUndone undone.text ]
+
+        consentCard =
+            Maybe.map
+                (\pending ->
+                    Ui.Chat.Filed
+                        { text = Maybe.withDefault "The agent needs your consent." pending.consent.said
+                        , keep = Just { label = "Review", onPress = event (ReviewConsent pending.route pending.consent.consent) }
+                        }
+                )
+                (chatConsent model)
 
         stood project state =
             case state of
@@ -3189,20 +3210,11 @@ view event drawn =
                     ]
 
                 ChatWorking working ->
-                    case
-                        Maybe.withDefault (permissions project working.goal)
-                            (Maybe.map
-                                (\pending ->
-                                    [ Ui.Chat.Filed
-                                        { text = Maybe.withDefault "The agent needs your consent." pending.consent.said
-                                        , keep = Just { label = "Review", onPress = event (ReviewConsent pending.route pending.consent.consent) }
-                                        }
-                                    ]
-                                )
-                                (chatConsent model)
-                            )
-                    of
-                        [] ->
+                    case ( consentCard, permissions project working.goal ) of
+                        ( Just _, _ ) ->
+                            []
+
+                        ( Nothing, [] ) ->
                             let
                                 lasted since =
                                     let
@@ -3217,7 +3229,7 @@ view event drawn =
                             in
                             [ Ui.Chat.Doing { step = Maybe.withDefault "Preparing the request" working.step, lasted = Maybe.map lasted working.since } ]
 
-                        cards ->
+                        ( Nothing, cards ) ->
                             cards
 
                 ChatDone ->
@@ -3417,13 +3429,13 @@ view event drawn =
                                             (\found ( seen, inTurn, done ) ->
                                                 case found of
                                                     ChatSaid _ ->
-                                                        ( seen, [], List.reverse (entry found) ++ summary seen inTurn ++ done )
+                                                        ( seen, [], List.reverse (entry thread.session found) ++ summary seen inTurn ++ done )
 
                                                     ChatEdited edited ->
-                                                        ( edited.diff :: seen, edited.diff :: inTurn, List.reverse (entry found) ++ done )
+                                                        ( edited.diff :: seen, edited.diff :: inTurn, List.reverse (entry thread.session found) ++ done )
 
                                                     _ ->
-                                                        ( seen, inTurn, List.reverse (entry found) ++ done )
+                                                        ( seen, inTurn, List.reverse (entry thread.session found) ++ done )
                                             )
                                             ( [], [], [] )
                                             (List.filter
@@ -3452,13 +3464,32 @@ view event drawn =
                                      )
                                         ++ built
                                     )
+                                    ++ Maybe.withDefault []
+                                        (Maybe.andThen
+                                            (\preview ->
+                                                Maybe.map
+                                                    (\body ->
+                                                        [ Ui.Chat.WidgetPreview
+                                                            { title = preview.title
+                                                            , body = body
+                                                            , keep = event (KeptWidgetPreview preview.question preview.revision)
+                                                            , revise = event RevisedWidgetPreview
+                                                            }
+                                                        ]
+                                                    )
+                                                    (drawn.inChats.draw ReadonlyPreview (Protocol.widgetIdToString preview.revision.widget))
+                                            )
+                                            thread.preview
+                                        )
                                     ++ sayingTurns
-                                        (case ( thread.state, thread.room ) of
-                                            ( ChatWorking _, Just room ) ->
-                                                List.map (\work -> Ui.Chat.Doing { step = agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step, lasted = Nothing }) room.working
+                                        (Maybe.withDefault [] (Maybe.map List.singleton consentCard)
+                                            ++ (case ( thread.state, thread.room ) of
+                                                    ( ChatWorking _, Just room ) ->
+                                                        List.map (\work -> Ui.Chat.Doing { step = agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step, lasted = Nothing }) room.working
 
-                                            _ ->
-                                                stood shown.project thread.state
+                                                    _ ->
+                                                        stood shown.project thread.state
+                                               )
                                         )
                                         shown.saying
                                 )
@@ -3919,7 +3950,7 @@ view event drawn =
                             Maybe.withDefault Ui.Chat.Directory (Maybe.map Ui.Chat.Sidebar (whole (event Back)))
                 }
         , surface =
-            case Maybe.andThen (\widget -> Maybe.map (Tuple.pair widget) (drawn.inChats.draw widget)) model.beside of
+            case Maybe.andThen (\widget -> Maybe.map (Tuple.pair widget) (drawn.inChats.draw LiveWidget widget)) model.beside of
                 Just ( widget, body ) ->
                     Just
                         (Ui.Chat.beside

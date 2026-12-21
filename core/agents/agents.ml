@@ -128,6 +128,7 @@ type t = {
   steers : (string, steer) Hashtbl.t;  (** The steer channel of each agent session running now, by agent. *)
   question_controls : (Protocol.conversation_id, Protocol.question_id * (string -> (unit, string) result Lwt.t)) Hashtbl.t;
   question_jobs : (Protocol.question_id, Job.t) Hashtbl.t;
+  question_widgets : (Protocol.question_id, Native_widget.t) Hashtbl.t;
   live : Runtimes.Live.t;  (** Each live chat's runtime process, kept between its turns. *)
   performers : (Protocol.conversation_id, Integration.Mcp_host.perform ref) Hashtbl.t;
       (** What answers a live chat's MCP calls: its running turn's handler, or a refusal between turns. *)
@@ -249,7 +250,7 @@ let create ?widget_host log ~session ~project ~toolchain ~hub ~skills ~studio ~c
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; question_widgets = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -2233,7 +2234,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
             Buffer.add_string public text;
             let now = Unix.gettimeofday () in
             if now -. !last >= 0.12 then publish now
-        | Streamed (Message text) ->
+        | Streamed (Message { text; _ }) ->
             Buffer.clear public;
             Buffer.add_string public text;
             let now = Unix.gettimeofday () in
@@ -3769,6 +3770,11 @@ let stop_question t question =
       Ok ()
   | None -> Error (Protocol.Question_not_running { question })
 
+let keep_preview t ~question revision =
+  Option.fold ~none:(Lwt.return_error (Protocol.Question_not_running { question }))
+    ~some:(fun widgets -> Native_widget.keep widgets revision)
+    (Hashtbl.find_opt t.question_widgets question)
+
 let ask t ~where ~thread ~recalled ~context ?action text =
   let session = Option.map (fun thread -> Protocol.Thread_session { conversation = thread.conversation }) thread in
   let folder = root t where in
@@ -3894,11 +3900,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
             | Native -> spent := !spent + Servers.Meter.charged ~fresh:(turn.usage.input + turn.usage.written) ~cached:turn.usage.cached ~output:turn.usage.output
             | Hosted -> ())
           ~heard:(function
-            | Streamed (Message text)
+            | Streamed (Message { item; text })
               when String.trim text <> ""
                    && (transport = Native || not (List.exists (fun line -> String.starts_with ~prefix:"```" (String.trim line)) (String.split_on_char '\n' text))) ->
                 progressed "Receiving the model's reply";
-                append t (Question_message { question; text })
+                append t (Question_message { question; text; item })
             | Streamed (Native_activity (Some Running_command)) -> progressed "Codex is running a command"
             | Streamed (Native_activity (Some (Calling_integration tool))) ->
                 progressed (Option.fold ~none:"Codex is using an integration" ~some:(fun name -> "Codex is calling " ^ name) tool)
@@ -3982,7 +3988,15 @@ let ask t ~where ~thread ~recalled ~context ?action text =
       let widgets =
         match (transport, Build.code_edits) with
         | Native, In_session ->
-            Option.map (fun host -> Native_widget.started host (layer_of t Personal) t.studio settings.tuning.effort ~question) t.widget_host
+            Option.map
+              (fun host ->
+                let widgets =
+                  Native_widget.started host (layer_of t Personal) t.studio settings.tuning.effort ~question
+                    ~shown:(fun preview -> append t (Question_widget_preview { preview }))
+                in
+                Hashtbl.replace t.question_widgets question widgets;
+                widgets)
+              t.widget_host
         | Native, Through_work | Hosted, _ -> None
       in
       let reading (inner : Handler.Overlay.t Handler.t) =
@@ -4110,23 +4124,28 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                    progressed description;
                                    Lwt.finalize
                                      (fun () ->
-                                       let+ preview, result = Native_widget.called widgets ~name request in
+                                       let+ preview, result, failure = Native_widget.called widgets ~name request in
                                        widget_preview := preview;
-                                       result)
+                                       (result, failure))
                                      (fun () ->
                                        widget_checks := List.filter (fun (active, _) -> active != check) !widget_checks;
                                        progressed (awaiting_model ());
                                        Lwt.return_unit))
                                  call)
-                        | None -> Option.map (Result.map (declare name)) (Session_tools.Declaration.called name arguments))
+                        | None ->
+                            Option.map (Result.map (fun proposal -> Lwt.map (fun result -> (result, None)) (declare name proposal)))
+                              (Session_tools.Declaration.called name arguments))
                   in
                   match (native_call, Integration.Hub.bound t.hub ~name argument) with
                   | Some (Error refusal), _ -> Lwt.return (Handler.Performed (Error refusal, state))
                   | Some (Ok call), _ ->
-                      let* result =
-                        Lwt.pick [ call; Lwt.map (fun _ -> Error (Device.refused ~name "The turn ended.")) (Lwt.protected (Job.ended job)) ]
+                      let* result, failure =
+                        Lwt.pick [ call; Lwt.map (fun _ -> (Error (Device.refused ~name "The turn ended."), None)) (Lwt.protected (Job.ended job)) ]
                       in
-                      append t (Question_acted { question; action = Acted.called name result });
+                      let reported =
+                        Option.fold ~none:result ~some:(fun report -> Error (Value.V_string report)) failure
+                      in
+                      append t (Question_acted { question; action = Acted.called name reported });
                       Lwt.return (Handler.Performed (result, state))
                   | None, None -> inner.perform tool sources state
                   | None, Some bound when transport = Native && String.equal bound.integration toolchain_integration ->
@@ -4379,7 +4398,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   browsertools__open opens a page in TeaIDE's shared browser: a page of this computer (localhost, \
                                   127.0.0.1), such as the project's dev server, at once, any other after capabilities__request; \
                                   browsertools__screenshot, read and console tell you what it shows. Something to make for the \
-                                  person: use the tools for whichever kind of work this is. Sharing this chat is the person's \
+                                  person: use the tools for whichever kind of work this is. Ask a focused question when \
+                                  a choice would change the result or a missing detail blocks the next step. Ask in the chat \
+                                  and pause for the reply when that choice must be made first. Sharing this chat is the person's \
                                   Share button: point them to it"
                                ~changing:
                                  (match Build.code_edits with
@@ -4404,12 +4425,17 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                              Read the project-widgets and carbon-design skills with agents__skill, and consult \
                                              the MCP resources teaide://widgets/llms.txt and teaide://widgets/lib/Widget.elm \
                                              when you need their API. Run widget__build with \
-                                             the whole module, and fix Compile_failed or Stopped. Inspect the rendered frame; \
+                                             the whole module, and fix Compile_failed or Stopped. On the first running frame, \
+                                             send a short public update on what is visible and what remains untested. If there \
+                                             is a meaningful choice, ask it while the person can still steer this turn. \
+                                             Inspect the rendered frame; \
                                              exercise the controls that can run in the check with widget__act and verify that \
                                              they do what the person asked. If a control needs the person's device or presence, tell them \
                                              what to try in the widget. For network reads, test the control that calls Fetch.get; \
-                                             TeaIDE names the host and asks the person to allow it. When permission is needed, \
-                                             tell the person what you need and continue after they answer. For a project command, find how the tool runs and \
+                                             TeaIDE shows any pending access request in the chat with a Review button. The tool \
+                                             result can describe what the check encountered earlier. Treat it as evidence about that \
+                                             check. A permission request may already be answered when your message arrives. \
+                                             Describe what you tested and let the TeaIDE card handle the decision. For a project command, find how the tool runs and \
                                              use integration__declare. Call its Commands tool from the widget after an event. \
                                              Use widget__look at 390 and 1440 to check the layout. Fix what matters and check \
                                              the revised layout once. Report any remaining findings. A stub or \
@@ -4557,7 +4583,15 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         let+ result =
           Lwt.finalize
             (fun () ->
-              let* result = Lwt.pick [ worked; Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) ] in
+              let keep =
+                Option.map
+                  (fun widgets ->
+                    Lwt.map
+                      (fun _ -> Ok "Kept the current preview. Any remaining checks still need to be run.")
+                      (Native_widget.accepted widgets))
+                  widgets
+              in
+              let* result = Lwt.pick (worked :: Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) :: Option.to_list keep) in
               Consent.withdraw_question t.log ~session:t.session question;
               let+ outcomes =
                 Option.fold ~none:(Lwt.return []) ~some:(fun widgets ->
@@ -4584,6 +4618,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
             (fun () ->
               Option.iter (fun update -> update None) control;
               Hashtbl.remove t.question_jobs question;
+              Hashtbl.remove t.question_widgets question;
               Lwt.return_unit)
         in
         match result with

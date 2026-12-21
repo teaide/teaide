@@ -73,7 +73,7 @@ type elsewhere = {
   auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Runs in the background, like [tool_call]. *)
   goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
-  question_stop : question:Protocol.question_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  question_stop : question:Protocol.question_id -> keep:Protocol.widget_revision option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_continue : goal:Protocol.goal_id -> budget:int -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;

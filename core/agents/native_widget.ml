@@ -15,6 +15,10 @@ type t = {
   revisions : int;
   captures : (Widgets.Layer.Name.t * Design.Shot.Viewport.t, int) Hashtbl.t;
   question : Protocol.question_id;
+  shown : Protocol.chat_widget_preview -> unit;
+  mutable revision : Protocol.widget_revision option;
+  accepted : Protocol.widget_revision Lwt.t;
+  accept : Protocol.widget_revision Lwt.u;
 }
 
 type preview = No_preview | Running_preview
@@ -22,8 +26,20 @@ type preview = No_preview | Running_preview
 type ending = Keep | Roll_back
 type outcome = Kept of kept | Not_kept of Protocol.widget_id
 
-let started host layer studio (effort : Tuning.Effort.t) ~question =
-  { host; layer; studio; lock = Lwt_mutex.create (); attempts = Hashtbl.create 2; revisions = effort.fixes; captures = Hashtbl.create 4; question }
+let started host layer studio (effort : Tuning.Effort.t) ~question ~shown =
+  let accepted, accept = Lwt.wait () in
+  { host; layer; studio; lock = Lwt_mutex.create (); attempts = Hashtbl.create 2; revisions = effort.fixes; captures = Hashtbl.create 4; question; shown; revision = None; accepted; accept }
+
+let accepted t = Lwt.protected t.accepted
+
+let keep t revision =
+  match (t.revision, Lwt.state t.accepted) with
+  | Some shown, Sleep when shown = revision ->
+      Lwt.wakeup t.accept revision;
+      Lwt.return_ok ()
+  | _, Return kept when kept = revision -> Lwt.return_ok ()
+  | _ -> Lwt.return_error (Protocol.Tool_failed { integration = "widget"; tool = "preview"; report = "This preview has changed or the turn has ended." })
+
 
 let changed t widget ~before ~after = Widgets.Layer.changed t.layer widget ~before ~after
 
@@ -38,6 +54,7 @@ let frame (frame : Widgets.Host.frame) : Session_tools.Widget.frame =
 
 let called t ~name request =
   let open Session_tools.Widget in
+  let failure = ref None in
   let refused report = Lwt.return_error (Device.refused ~name report) in
   let answered (json : Yojson.Basic.t) = Lwt.return_ok (Value.V_json (json :> Yojson.Safe.t)) in
   let with_name name use =
@@ -45,10 +62,12 @@ let called t ~name request =
   in
   let built widget source =
     let built result = answered (build_result_to_json result) in
-    let failed = function
+    let failed problem =
+      failure := Some (match problem with Protocol.Compile_failed { report } -> report | other -> Widgets.Host.failure_code other);
+      match problem with
       | Protocol.Compile_failed { report } -> built (Compile_failed { report })
       | Name_taken -> refused "An app already provides this widget. Edit the app with apps.write, or choose a different widget name."
-      | failure -> built (Stopped { failure = Derived.Foreign.Foreign (Protocol.widget_failure_to_json failure) })
+      | other -> built (Stopped { failure = Derived.Foreign.Foreign (Protocol.widget_failure_to_json other) })
     in
     let before = List.assoc_opt widget (Widgets.Layer.held t.layer) in
     let prior = Hashtbl.find_opt t.attempts widget in
@@ -61,21 +80,30 @@ let called t ~name request =
     match outcome with
     | Error failure -> failed failure
     | Ok () ->
+        let last = t.revision in
+        t.revision <- None;
         let* saved = changed t widget ~before ~after:(Some source) in
         (match saved with
-        | Error (`Layer report) -> refused report
+        | Error (`Layer report) ->
+            t.revision <- last;
+            refused report
         | Ok () ->
             Hashtbl.replace t.attempts widget { source; previous; check = Unchanged };
             let* running = framed t widget source in
             match running with
             | Ok running ->
                 Hashtbl.replace t.attempts widget { source; previous; check = New_frame };
+                let revision : Protocol.widget_revision = { widget = Widgets.Layer.Name.widget widget; version = running.version } in
+                t.revision <- Some revision;
+                let title = Option.value ~default:(Widgets.Layer.Name.to_string widget) (Widgets.Layer.display_title source) in
+                t.shown { question = t.question; revision; title };
                 built (Running (frame running))
             | Error failure ->
                 let* restored = changed t widget ~before:(Some source) ~after:before in
                 (match restored with
                 | Error (`Layer report) -> refused report
                 | Ok () ->
+                    t.revision <- last;
                     (match prior with Some attempt -> Hashtbl.replace t.attempts widget attempt | None -> Hashtbl.remove t.attempts widget);
                     failed failure))
   in
@@ -90,6 +118,9 @@ let called t ~name request =
   in
   Lwt_mutex.with_lock t.lock (fun () ->
       let+ outcome =
+        match Lwt.state t.accepted with
+        | Return _ -> refused "The person kept the preview. The turn is ending."
+        | Fail _ | Sleep ->
         match request with
         | Build { name; source } -> with_name name (fun widget -> built widget source)
         | Look { name; width = Number width } ->
@@ -117,7 +148,10 @@ let called t ~name request =
                 | _ -> refused "Choose a viewport width from 200 to 4096.")
         | Act { name; event = { path; text } } ->
             with_name name (fun widget -> running widget (fun attempt before ->
-                let tested result = answered (act_result_to_json result) in
+                let tested result =
+                  (match result with Failed { report } -> failure := Some report | Changed _ | Unchanged _ | Needs_person _ -> ());
+                  answered (act_result_to_json result)
+                in
                 let unverified () = Hashtbl.replace t.attempts widget { attempt with check = Unchanged } in
                 let path : Yojson.Basic.t = Jsonkit.Primitives.list_to_json Derived.Foreign.to_json path in
                 let* acted =
@@ -149,22 +183,30 @@ let called t ~name request =
                match attempt.check with New_frame | Responded | Awaits_person -> Some Running_preview | Unchanged -> None)
         |> Option.value ~default:No_preview
       in
-      (preview, outcome))
+      (preview, outcome, !failure))
 
 let finished t ending =
   Lwt_mutex.with_lock t.lock (fun () ->
       let attempts = List.of_seq (Hashtbl.to_seq t.attempts) in
       Hashtbl.clear t.attempts;
+      t.revision <- None;
       Lwt_list.filter_map_s
         (fun (widget, (attempt : attempt)) ->
           let restore outcome =
             Lwt.map (fun _ -> outcome) (changed t widget ~before:(Some attempt.source) ~after:attempt.previous)
           in
           let widget_id = Widgets.Layer.Name.widget widget in
-          match (ending, attempt.check) with
-          | Roll_back, _ -> restore None
-          | Keep, Unchanged -> restore (Some (Not_kept widget_id))
-          | Keep, (New_frame | Responded | Awaits_person) ->
+          let chosen =
+            match (Lwt.state t.accepted, ending, attempt.check) with
+            | Return revision, _, _ when revision.widget = widget_id -> `Keep
+            | Return _, _, _ | _, Roll_back, _ -> `Restore
+            | _, Keep, Unchanged -> `Unverified
+            | _, Keep, (New_frame | Responded | Awaits_person) -> `Keep
+          in
+          match chosen with
+          | `Restore -> restore None
+          | `Unverified -> restore (Some (Not_kept widget_id))
+          | `Keep ->
               let* running = framed t widget attempt.source in
               (match running with
               | Error _ -> restore (Some (Not_kept widget_id))

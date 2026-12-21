@@ -1577,11 +1577,17 @@ update msg model =
                 Chats.UndidWidget question widget ->
                     ( model, send (Chats.routed model.chats (WidgetUndo { question = question, widget = widget })) )
 
+                Chats.KeptWidgetPreview question revision ->
+                    ( model, send (Chats.routed model.chats (Protocol.QuestionStop { question = question, keep = Just revision })) )
+
+                Chats.RevisedWidgetPreview ->
+                    ( model, focus (if model.form == Protocol.PhoneForm then "ch-say-phone" else "ch-say") )
+
                 Chats.Unpinned tile ->
                     startEvent (Start.UnpinnedKey tile) model
 
                 Chats.StopQuestion question ->
-                    ( model, send (Chats.routed model.chats (Protocol.QuestionStop { question = question })) )
+                    ( model, send (Chats.routed model.chats (Protocol.QuestionStop { question = question, keep = Nothing })) )
 
                 Chats.StopGoal goal ->
                     ( model, send (Chats.routed model.chats (Protocol.GoalStop { goal = goal })) )
@@ -6590,9 +6596,18 @@ packView model toasting =
                                                                     (Dict.values model.board.inChats)
                                                             , always = List.head (List.filterMap (\( subject, widget ) -> if subject == Protocol.SubjectFileChanged then Just (widgetIdToString widget) else Nothing) model.board.openers)
                                                             , draw =
-                                                                \widget ->
+                                                                \mode widget ->
+                                                                    let
+                                                                        asks =
+                                                                            case mode of
+                                                                                Chats.LiveWidget ->
+                                                                                    BesideTheControl
+
+                                                                                Chats.ReadonlyPreview ->
+                                                                                    InTheSystemLayer
+                                                                    in
                                                                     Maybe.map
-                                                                        (\hosted -> Html.node "x-surface" [ attribute "surface" widget ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = BesideTheControl } ("w-" ++ widget) hosted) ])
+                                                                        (\hosted -> Html.node "x-surface" [ attribute "surface" widget ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = asks } ("w-" ++ widget) hosted) ])
                                                                         (Dict.get widget model.board.hosted)
                                                             , pinned = Browsing.pinned FromBrowser (browserRoom model) model.browsing
                                                             }

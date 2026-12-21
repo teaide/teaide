@@ -415,7 +415,7 @@ let wire =
         (oneof_list [ "/w/sqlgg"; "/w/b c" ]);
       map (fun answer -> `Event (Protocol.Run_answered { ask = Decision_id "r3"; answer })) (oneof_list Protocol.[ Run_allowed; Run_not_now ]);
       map
-        (fun commands -> `Thread ({ session = Thread_session { conversation = Conversation_id "01JD" }; title = "t"; state = Chat_needs_run { ask = Decision_id "r3"; commands; folder = "/w/sqlgg" }; entries = [ Chat_moved_line { into = "sqlgg"; kind = Repository_project { common = "/w/sqlgg/.git" }; by = Moved_by_model } ]; queued = None; consent = None; place = None; filing = Some Filing_kept; history = Fresh_chat; room = None } : Protocol.chat_thread))
+        (fun commands -> `Thread ({ session = Thread_session { conversation = Conversation_id "01JD" }; title = "t"; state = Chat_needs_run { ask = Decision_id "r3"; commands; folder = "/w/sqlgg" }; entries = [ Chat_moved_line { into = "sqlgg"; kind = Repository_project { common = "/w/sqlgg/.git" }; by = Moved_by_model } ]; queued = None; consent = None; preview = None; place = None; filing = Some Filing_kept; history = Fresh_chat; room = None } : Protocol.chat_thread))
         (list_size (int_range 0 2) (oneof_list [ "dune test"; "make" ]));
       map2 (fun session change -> `Command (Protocol.Chat_place { session; change })) session change;
       map (fun work -> `Command (Protocol.Worktree_retire { path = "/w/a"; work })) (oneof_list Protocol.[ Work_merged; Work_discarded ]);

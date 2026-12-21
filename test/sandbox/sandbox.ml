@@ -236,7 +236,7 @@ let () =
           widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
           auto_view = Widgets.Host.view host;
           goal_stop = (fun ~goal ~reply -> reply (Protocol.Problem { problem = Goal_not_running { goal } }));
-          question_stop = (fun ~question ~reply -> reply (Protocol.Problem { problem = Question_not_running { question } }));
+          question_stop = (fun ~question ~keep:_ ~reply -> reply (Protocol.Problem { problem = Question_not_running { question } }));
           goal_continue = (fun ~goal ~budget:_ ~reply -> reply (Protocol.Problem { problem = Goal_not_found { goal } }));
           agent_stop = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
           agent_retry = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));

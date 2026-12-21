@@ -787,7 +787,28 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <sc-if value="{{ streamFinished }}"><li>Verified where the query gets its resolution.</li></sc-if>
 </ol>
 </details>
-<sc-if value="{{ streamActive }}"><p class="delivery-current stream-current" role="status"><span class="spin" aria-hidden="true"></span>Verifying where the query gets its resolution…</p></sc-if>
+<sc-if value="{{ streamActive }}"><p class="delivery-current stream-current" role="status">Verifying where the query gets its resolution…</p></sc-if>
+</sc-if>
+<sc-if value="{{ widgetCheckpoint }}">
+<details class="delivery-history">
+<summary>Built the widget</summary>
+<ol><li>Compiled the widget.</li><li>Captured the first running frame.</li></ol>
+</details>
+<div class="ra">
+<p>The first preview is ready. Do you want recording and playback on one screen, or on separate tabs?</p>
+<section class="ra-block ra-widget" aria-label="Recorder preview">
+<div class="ra-head"><span class="ra-label"><b>Recorder</b> · Preview</span></div>
+<div class="ra-panel"><div class="ra-panel-top"><span class="ra-panel-title">Voice recording</span></div><div class="ra-actions"><span class="ra-secondary">Record</span><span class="ra-panel-meta">No recordings yet</span></div></div>
+</section>
+<sc-if value="{{ widgetCheckpointOpen }}">
+<div class="ra-actions" role="group" aria-label="Preview feedback"><button class="ra-primary" onClick="{{ keepCheckpoint }}">Keep this version</button><button class="ra-secondary" onClick="{{ reviseCheckpoint }}">Request changes</button></div>
+</sc-if>
+<sc-if value="{{ widgetCheckpointKept }}"><p>Kept this version. Recording still needs a microphone check.</p></sc-if>
+</div>
+<details class="delivery-history">
+<summary>Checked the layout</summary>
+<ol><li>Checked the preview at 390 px and 1440 px.</li></ol>
+</details>
 </sc-if>
 <sc-if value="{{ showInlineDiff }}">
 <details id="chat-patch-preview" class="chat-patch">
@@ -942,8 +963,8 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [],
       stream: preview.get('activity'),
-      directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')),
-      directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : null,
+      directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')),
+      directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : null,
       fullDiff: false,
       nativeWidgetUndone: false,
       directoryPanel: new URLSearchParams(location.search).get('panel') !== 'hidden',
@@ -1236,8 +1257,8 @@ class Component extends DCLogic {
         modelIcon: chat.model?.icon, modelName: chat.model?.name, genericIcon: !chat.model,
         open: () => navigateDirectory({ directoryThread: chat.id }),
       })) })),
-      directoryTitle: s.fullDiff ? 'telemetry.ml' : activeChat?.title ?? 'New chat',
-      showInlineDiff: s.directoryThread === 'telemetry' && !['live', 'done'].includes(s.stream), showFullDiff: s.fullDiff,
+      directoryTitle: s.fullDiff ? 'telemetry.ml' : ['preview', 'kept'].includes(s.stream) ? 'Recorder widget' : activeChat?.title ?? 'New chat',
+      showInlineDiff: s.directoryThread === 'telemetry' && !['live', 'done', 'preview', 'kept'].includes(s.stream), showFullDiff: s.fullDiff,
       showDirectoryListBack: !s.fullDiff,
       patchLines: s.fullDiff ? [
         { before: 26, after: 26, prefix: '(* Requests to the telemetry service. *)' },
@@ -1278,11 +1299,16 @@ class Component extends DCLogic {
       addWidget: (e) => { e.currentTarget.querySelector('span:last-child').textContent = 'On Home'; },
       pickEvery: (e) => { const b = e.currentTarget; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', String(x === b))); this.eyeLeft = parseInt(b.textContent, 10) * 60; },
       restNow: () => { this.eyeLeft = 0; },
-      applyChange: (e) => { e.currentTarget.textContent = 'Started'; }, directoryQuestion: activeChat?.preview, directoryAnswer: activeChat?.answer,
+      applyChange: (e) => { e.currentTarget.textContent = 'Started'; }, directoryQuestion: ['preview', 'kept'].includes(s.stream) ? 'Build a recorder with playback.' : activeChat?.preview, directoryAnswer: activeChat?.answer,
+      widgetCheckpoint: activeChat?.id === 'telemetry' && ['preview', 'kept'].includes(s.stream),
+      widgetCheckpointOpen: s.stream === 'preview',
+      widgetCheckpointKept: s.stream === 'kept',
+      keepCheckpoint: () => set({ stream: 'kept' }),
+      reviseCheckpoint: () => document.getElementById('directory-reply')?.focus(),
       streamPreview: activeChat?.id === 'telemetry' && ['live', 'done'].includes(s.stream),
       streamActive: activeChat?.id === 'telemetry' && s.stream === 'live',
       streamFinished: s.stream === 'done',
-      directoryShowAnswer: !activeChat?.state && (activeChat?.id !== 'telemetry' || s.stream !== 'live'),
+      directoryShowAnswer: !activeChat?.state && (activeChat?.id !== 'telemetry' || !['live', 'preview', 'kept'].includes(s.stream)),
       directoryDraft: s.directoryDrafts[s.directoryThread] ?? '',
       directoryType: (e) => { s.directoryDrafts[s.directoryThread] = e.target.value; },
       deliveryDraft: makingCalculator, deliveryStatus: s.deliveryStatus,

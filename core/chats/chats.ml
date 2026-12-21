@@ -53,18 +53,26 @@ type widget_state = Drawn | Undone of string
 type made_widget = { widget : Protocol.widget_id; title : string; previous : string option; at : float; state : widget_state }
 
 (** A question of an Ask thread, as the log tells it. *)
+type consent_outcome =
+  | Allowed_once [@name "Allowed once"]
+  | Allowed [@name "Allowed"]
+  | Declined [@name "Denied"]
+  | Revoked [@name "Access revoked"]
+[@@deriving to_json] [@@compact_variants]
+
+type observation = Progress of string | Called of Protocol.chat_action | Public of { item : string option; text : string }
+
 type question = {
   asked : Protocol.question_id;
   conversation : Protocol.conversation_id option;
   turn : string option;  (** The turn of the thread that asks it. *)
   since : float;
-  step : (float * string) option;
+  observations : (float * observation) list;  (** Newest first, with public text kept where its first words arrived. *)
   read : (float * string) list;  (** The files it read, newest first. *)
-  message : (float * string) option;
-  acted : (float * Protocol.chat_action) list;  (** Newest first. *)
   edited : (float * Protocol.diff_id) list;  (** The diffs its own session wrote into the checkout, newest first. *)
   widgets : made_widget list;
   consents : Protocol.chat_consent list;
+  preview : Protocol.chat_widget_preview option;
   wants : wanting option;  (** A capability it asked the person for, not answered yet. *)
   answering : answering;
 }
@@ -371,17 +379,44 @@ let of_events events threads =
               t.goals;
         }
     | Question_asked { question = asked; conversation; turn; _ } ->
-        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; read = []; message = None; acted = []; edited = []; widgets = []; consents = []; wants = None; answering = Pending } ] }
+        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; observations = []; read = []; edited = []; widgets = []; consents = []; preview = None; wants = None; answering = Pending } ] }
     | Consent_asked { consent; asker; call; steered; reach; said; control; binds; question = Some id } ->
         question id (fun q ->
             { q with consents = q.consents @ [ { Protocol.consent; asker; call; steered; reach; said; control; binds; since = event.ts } ] })
-    | Consent_answered { consent; _ } ->
-        { t with questions =
-            List.map (fun (q : question) -> { q with consents = List.filter (fun (asked : Protocol.chat_consent) -> asked.consent <> consent) q.consents }) t.questions }
-    | Question_step { question = id; description; _ } -> question id (fun q -> { q with step = Some (event.ts, description) })
+    | Consent_answered { consent; grant; _ } ->
+        let settled (q : question) =
+          let describes (asked : Protocol.chat_consent) = asked.consent = consent in
+          Option.fold ~none:q
+            ~some:(fun asked ->
+              let decision =
+                Derived.Word.said consent_outcome_to_json
+                  (match grant with Once -> Allowed_once | Always -> Allowed | Deny -> Declined | Grant_revoked -> Revoked)
+              in
+              let text = Option.fold ~none:decision ~some:(fun request -> decision ^ " · " ^ request) asked.Protocol.said in
+              { q with consents = List.filter (Fun.negate describes) q.consents; observations = (event.ts, Progress text) :: q.observations })
+            (List.find_opt describes q.consents)
+        in
+        { t with questions = List.map settled t.questions }
+    | Question_step { question = id; description; _ } -> question id (fun q -> { q with observations = (event.ts, Progress description) :: q.observations })
     | Question_touched { question = id; read } -> question id (fun q -> { q with read = List.rev_map (fun path -> (event.ts, path)) read @ q.read })
-    | Question_message { question = id; text } -> question id (fun q -> { q with message = Some (event.ts, text) })
-    | Question_acted { question = id; action } -> question id (fun q -> { q with acted = (event.ts, action) :: q.acted })
+    | Question_message { question = id; text; item } ->
+        question id (fun q ->
+            let matching =
+              match item with
+              | Some _ -> List.find_opt (function _, Public previous -> previous.item = item | _, (Progress _ | Called _) -> false) q.observations
+              | None ->
+                  Option.bind (List.find_opt (function _, Public _ -> true | _, (Progress _ | Called _) -> false) q.observations) (function
+                    | (_, Public previous) as found when Option.is_none previous.item && String.starts_with ~prefix:previous.text text -> Some found
+                    | _ -> None)
+            in
+            let update = Public { item; text } in
+            let observations =
+              match matching with
+              | None -> (event.ts, update) :: q.observations
+              | Some known -> List.map (fun ((at, _) as observed) -> if observed = known then (at, update) else observed) q.observations
+            in
+            { q with observations })
+    | Question_acted { question = id; action } -> question id (fun q -> { q with observations = (event.ts, Called action) :: q.observations })
     | Question_widget { question = id; widget = (Widget_id name as widget); previous; source } ->
         let title = Option.value ~default:name (Widgets.Layer.display_title source) in
         { t with questions =
@@ -389,6 +424,7 @@ let of_events events threads =
                 let widgets = List.filter (fun made -> made.widget <> widget) q.widgets in
                 { q with widgets = if q.asked = id then { widget; title; previous; at = event.ts; state = Drawn } :: widgets else widgets })
               t.questions }
+    | Question_widget_preview { preview } -> question preview.question (fun q -> { q with preview = Some preview })
     | Question_widget_undone { question = id; widget } ->
         question id (fun q ->
             { q with widgets =
@@ -464,12 +500,14 @@ let goal_part t (g : goal) =
       })
     (List.find_opt (fun (w : waiting) -> List.exists (fun (a : agent) -> a.id = w.asker) mine) t.waiting)
 
+let latest_progress q = List.find_map (function at, Progress text -> Some (at, text) | _, (Called _ | Public _) -> None) q.observations
+
 let thread_standing t (c : Chat.Conversation.t) =
   let own_part =
     match List.find_opt (fun (q : question) -> q.conversation = Some (conversation c) && q.answering = Pending) (List.rev t.questions) with
     | Some q ->
         let step =
-          Option.fold ~none:q.step
+          Option.fold ~none:(latest_progress q)
             ~some:(fun (consent : Protocol.chat_consent) -> Some (consent.since, "Waiting for your approval"))
             (List.nth_opt q.consents 0)
         in
@@ -602,7 +640,29 @@ let shown t session =
                  (fun (at, entry) -> (at, Answers turn.id, entry))
                  (Option.fold ~none:[]
                     ~some:(fun (q : question) ->
-                      List.rev_map (fun (at, action) -> (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action })) q.acted
+                      let final =
+                        match q.answering with
+                        | Pending | Failed -> None
+                        | Answered ->
+                            let reply =
+                              List.find_map
+                                (fun (later : Chat.Conversation.turn) ->
+                                  match later.turn with Answered { reply_to; text; _ } when reply_to = turn.id -> Some (String.trim text) | _ -> None)
+                                c.turns
+                            in
+                            Option.bind reply (fun reply ->
+                                Option.bind (List.find_opt (function _, Public _ -> true | _ -> false) q.observations)
+                                  (function (_, Public { text; _ }) as record when String.trim text = reply -> Some record | _ -> None))
+                      in
+                      List.filter_map
+                        (fun ((when_, observation) as record) ->
+                          let at = Float.max when_ at in
+                          match observation with
+                          | Progress text -> Some (at, Protocol.Chat_activity { steps = [ text ] })
+                          | Called action -> Some (at, Protocol.Chat_acted { action })
+                          | Public _ when final = Some record -> None
+                          | Public { text; _ } -> Some (at, Protocol.Chat_answered { text }))
+                        (List.rev q.observations)
                       @ List.rev_map (fun (at, diff) -> (Float.max at (seconds turn.stamp), Protocol.Chat_edited { diff })) q.edited
                       @ List.rev_map (fun (made : made_widget) ->
                           (Float.max made.at (seconds turn.stamp),
@@ -612,14 +672,10 @@ let shown t session =
                       @ List.rev
                           (List.filter_map
                              (fun (at, path) ->
-                               match List.exists (function _, Protocol.Action_read { path = acted; _ } -> acted = path | _ -> false) q.acted with
+                               match List.exists (function _, Called (Protocol.Action_read { path = acted; _ }) -> acted = path | _ -> false) q.observations with
                                | true -> None
                                | false -> Some (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action = Action_read { path; lines = None } }))
-                             q.read)
-                      @
-                      match q.answering with
-                      | Pending | Failed -> Option.to_list (Option.map (fun (at, text) -> (at, Protocol.Chat_answered { text })) q.message)
-                      | Answered -> [])
+                             q.read))
                     (List.find_opt (fun (q : question) -> q.turn = Some (Chat.Ulid.to_string turn.id)) t.questions))
         | Answered { text; reply_to; _ } ->
             let doubtful (said : Chat.Conversation.turn) =
@@ -680,6 +736,7 @@ let shown t session =
       Option.map
         (fun c ->
           let { state; _ } = thread_standing t c in
+          let pending = List.find_opt (fun (q : question) -> q.conversation = Some id && q.answering = Pending) (List.rev t.questions) in
           let turns =
             List.filter_map
               (fun (turn : Chat.Conversation.turn) ->
@@ -749,10 +806,8 @@ let shown t session =
              state;
              entries = counted state ordered;
              queued;
-             consent =
-               Option.bind
-                 (List.find_opt (fun (q : question) -> q.conversation = Some id && q.answering = Pending) (List.rev t.questions))
-                 (fun q -> List.nth_opt q.consents 0);
+             consent = Option.bind pending (fun q -> List.nth_opt q.consents 0);
+             preview = Option.bind pending (fun q -> q.preview);
              place = None;
              filing = None;
              history = (match (said c, owned t c) with ([] | [ _ ]), ([] | [ _ ]) -> Fresh_chat | _ :: _ :: _, _ | _, _ :: _ :: _ -> Spoken_chat);
@@ -777,6 +832,7 @@ let shown t session =
                   @ timed failures);
              queued;
              consent = None;
+             preview = None;
              place = None;
              filing = None;
              history = (match List.filter (fun (item : item) -> match item.said with Words _ -> true | _ -> false) g.items with [] | [ _ ] -> Fresh_chat | _ -> Spoken_chat);

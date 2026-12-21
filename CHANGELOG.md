@@ -34,6 +34,12 @@
 - **Edits and widgets on your own agent.** Claude Code and Codex edit and check code in the chat on your own
   login. Changes show as a diff. Those same sessions build and exercise widgets. A working widget stays in
   the chat, where you can undo it.
+- **See a widget as it takes shape.** Chats show the first running preview, keep the previous one through a failed
+  rebuild, and let you keep that version or send a correction. Replies stay between the collapsible groups of
+  tool activity, which show build failures in plain words.
+- **More reliable shared chats.** Projects opened before Cloud sign-in can create internet invites. Separate
+  projects on the same Mac keep their own guest connections. A guest's sent message clears its sending state
+  when it lands, even when the chat has no model available to answer.
 - **Approve project commands.** When a widget needs a new project command, the agent can propose what to run.
   **Add command** saves the declaration in `.teaide/commands.json`. Running the command still uses its own consent.
 - **Save a project's toolchain.** Claude Code and Codex can ask to save how the project builds. Later commands

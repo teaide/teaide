@@ -26,12 +26,12 @@ let goal n = Protocol.Goal_id (Printf.sprintf "g%d" n)
 let agent n = Protocol.Agent_id (Printf.sprintf "a%d" n)
 let thread n = Protocol.Conversation_id (Chat.Ulid.to_string (ulid n))
 
-let thread_of n spoken =
+let thread_of ?reply_to n spoken =
   let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
   let event ?(author = author) at change : Chat.Event.t =
     { id = ulid ((n * 100) + at + 1); conversation = ulid n; stamp = Chat.Stamp.next Chat.Stamp.zero ~now:(1_000_000 + (n * 100) + at); author; change }
   in
-  let reply_to = ulid ((n * 100) + 1) in
+  let reply_to = Option.value ~default:(ulid ((n * 100) + 1)) reply_to in
   Chat.Conversation.of_events
     (event 0 (Titled (Printf.sprintf "Thread %d" n)))
     (List.mapi
@@ -197,6 +197,36 @@ let () =
                 view.entries
               = (match ending with `Draft -> [] | (`Kept | `Undone) as ending -> [ ending ]))
             (Chats.shown (Chats.of_events events [ thread_of 0 [ Says ] ]) (Thread_session { conversation })));
+      Test.make ~name:"chats: each public reply stays in place while its deltas arrive between tools" ~count
+        Gen.(pair (list_size (int_range 1 5) action) (list_size (int_range 1 5) action))
+        (fun (before, after) ->
+          let open Protocol in
+          let question = Question_id "qpreview" and conversation = thread 0 in
+          let note item text = Question_message { question; item = Some item; text } in
+          let acted action = Question_acted { question; action } in
+          let said = "The preview is running." and question_for_person = "Which layout should I use?" in
+          let events =
+            List.mapi
+              (fun seq body -> { seq; ts = 1_000. +. (float_of_int seq /. 100_000.); session = Session_id "s"; body })
+              ([ Question_asked { question; text = "why?"; items = []; conversation = Some conversation; turn = Some (Chat.Ulid.to_string (ulid 2)) };
+                 Question_step { question; step = 1; description = "Preparing the preview" };
+                 note "first" "The preview" ]
+               @ List.map acted before
+               @ [ note "first" said; note "second" question_for_person ]
+               @ List.map acted after
+               @ [ note "final" "because"; Question_answered { question; answer = "because"; sources = []; tokens = 1; cost_usd = None } ])
+          in
+          Option.fold ~none:false ~some:(fun (view : chat_thread) ->
+              List.filter_map
+                (function
+                  | Chat_activity { steps } -> Some (`Activity steps)
+                  | Chat_answered { text } -> Some (`Words text)
+                  | Chat_acted { action } -> Some (`Tool action)
+                  | _ -> None)
+                view.entries
+              = [ `Activity [ "Preparing the preview" ]; `Words said ] @ List.map (fun call -> `Tool call) before
+                @ [ `Words question_for_person ] @ List.map (fun call -> `Tool call) after @ [ `Words "because" ])
+            (Chats.shown (Chats.of_events events [ thread_of ~reply_to:(ulid 2) 0 [ Says; Answers ] ]) (Thread_session { conversation })));
       Test.make ~name:"chats: pending and dispatching messages stay in submission order until delivery settles" ~count
         Gen.(list_size (int_range 0 12) (oneof_list [ "One"; "Two"; "Three" ]))
         (fun texts ->
