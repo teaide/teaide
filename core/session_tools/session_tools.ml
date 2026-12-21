@@ -46,7 +46,8 @@ let tools =
     offered "shell"
       "Runs a shell command, such as a build or the tests, in a sealed copy of the project that has this turn's edits. \
        Files it changes in the project land with your edits; anything else it changes is thrown away. Answers the exit \
-       code and the output."
+       code and the output. It has no network: a command that needs one, or that changes this computer, goes to \
+       terminal__run_command, which asks the person first."
       Changes
       { schema = running_jsonschema; of_json = running_of_json }
       (fun ({ command } : running) -> Value.Shell command);

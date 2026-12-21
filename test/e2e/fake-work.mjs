@@ -3,7 +3,9 @@
 // turn. FAKE_WORK lists the works it knows, latest last: the words in the chat that ask for each, whether they go on
 // with the chat's work ("same") or start one ("new"), the task's brief, the files it writes and what it says when done.
 // When the chat's own session offers TeaIDE's Session tools (session__write), a known edit is done by that session
-// itself: it reads the first file and writes each file, then says it is done; [heard] hears each MCP tool it calls.
+// itself: it reads the first file and writes each file, then says it is done; [heard] hears each MCP tool it calls. A
+// work with an answer is only answered in words when asked, and done when the turn starts "Do it: ", as TeaIDE's Do it
+// sends it. A work that runs a command runs it on this computer with terminal__run_command, which asks the person.
 // Asked "show me <path>", it opens that file on the person's screen with ui__open. Asked "read <path> <n> times", it
 // reads that file n times over one MCP connection, as a code-mode program that printed too little reads it again. FAKE_CALLS, when set, names a file
 // that gets the name of every MCP tool it calls, a line each. In the work's session it plans the task, then writes the files and says it is done; asked to make a widget, it
@@ -77,7 +79,12 @@ const noted = (name) => process.env.FAKE_CALLS && appendFileSync(process.env.FAK
 export const answered = async ({ system, asked, server, heard = () => {} }) => {
   const call = (server, name, args) => (noted(name), heard(name), called(server, name, args));
   if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return made;
-  const { words, work, brief, files, done } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
+  const { words, work, brief, files, done, answer, runs } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
+  if (answer && asked.includes(words) && !asked.includes("Do it: ")) return answer;
+  if (runs && asked.includes(words)) {
+    const ran = await call(server, "terminal__run_command", { command: runs });
+    return ran.failed ?? done;
+  }
   const showing = asked.match(/show me ([\w./-]+)/);
   if (system.includes("ui__open") && showing) {
     const shown = await call(server, "ui__open", { ref: `teaide:file/${showing[1]}` });

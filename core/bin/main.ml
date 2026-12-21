@@ -881,6 +881,11 @@ let () =
               chat_say;
               chat_start =
                 (fun ~by ~conversation ~text ~reply ->
+                  let session = Protocol.Thread_session { conversation } in
+                  match (Build.code_edits, Result.map Model.chat_transport (Model.read_for ~project:root_dir (Some session))) with
+                  | In_session, Ok Native ->
+                      chat_say ~by ~text:(Printf.sprintf "Do it: %s" text) ~attachments:[] ~session:(Some session) ~delivery:None ~addressed:None ~reply
+                  | In_session, (Ok Hosted | Error _) | Through_work, _ ->
                   Result.fold ~error:(fun problem -> reply (Protocol.Problem { problem })) ~ok:(fun (_ : Backing.answering) ->
                   Lwt.bind (Converse.started converse ~by ~attachments:[] conversation text) (function
                     | Ok _ -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })

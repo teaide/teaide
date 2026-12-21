@@ -3901,19 +3901,43 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   append t (Question_acted { question; action = Acted.called name result });
                                   Handler.Performed (result, state))
                                 (Node.Served.with_project_permission permission call)
-                          | { access = Changes; integration; tool; _ } ->
-                              Lwt.return
-                                (Handler.Performed
-                                   ( Error
-                                     (Device.refused ~name
-                                        (match transport with
-                                        | Hosted -> Printf.sprintf "%s.%s changes something; a question only reads" integration tool
-                                        | Native ->
-                                            Printf.sprintf
-                                              "%s.%s changes something outside the project, which TeaIDE does as work: call \
-                                               Node.startWork with what the person asked, and the work does it with their consent."
-                                              integration tool)),
-                                   state ))))
+                          | { access = Changes; integration; tool; arguments; run = call; _ } -> (
+                              let refusal why = Lwt.return (Handler.Performed (Error (Device.refused ~name why), state)) in
+                              match (transport, Build.code_edits) with
+                              | Hosted, (Through_work | In_session) -> refusal (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)
+                              | Native, Through_work ->
+                                  refusal
+                                    (Printf.sprintf
+                                       "%s.%s changes something outside the project, which TeaIDE does as work: call \
+                                        Node.startWork with what the person asked, and the work does it with their consent."
+                                       integration tool)
+                              | Native, In_session ->
+                                  let command = Option.bind (Called.said Called.Said.given_of_json arguments) (fun (given : Called.Said.given) -> given.command) in
+                                  let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
+                                  append t
+                                    (Capability_asked
+                                       {
+                                         ask;
+                                         asker = Asked_by_question { question };
+                                         capability =
+                                           Capability_reading { reading = Option.fold ~none:Protocol.Reading_opens ~some:(fun _ -> Protocol.Reading_runs) command };
+                                         why =
+                                           Option.fold
+                                             ~none:(Printf.sprintf "Let the agent call %s.%s? It changes something outside the project." integration tool)
+                                             ~some:(Printf.sprintf "Run %s on this computer?")
+                                             command;
+                                         command;
+                                       });
+                                  let* answer = Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None) in
+                                  match answer with
+                                  | Capability_once | Capability_always ->
+                                      let+ result = call () in
+                                      append t (Question_acted { question; action = Acted.called name result });
+                                      Handler.Performed (result, state)
+                                  | Capability_not_now ->
+                                      refusal
+                                        "The person did not let this run now. Do not call it again in this turn: say what it would have done \
+                                         and what is left for them.")))
                   in
                   let presented opening =
                     let refused why = Lwt.return (Handler.Performed (Error (Device.refused ~name why), state)) in
@@ -4198,10 +4222,15 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                      "A message that needs code changed or a command run: do it yourself in this turn with \
                                       TeaIDE's Session tools (session__read, session__grep, session__edit, session__write, \
                                       session__shell), never with Node.startWork. Read what you need, make the edits, then \
-                                      build or test with session__shell and fix what fails. Your edits land in the project \
-                                      when this turn ends, and the person sees them as one diff: end with a short plain \
-                                      summary of what you changed. Call Node.startWork only to make a widget or an app, or \
-                                      to clone a repository.");
+                                      build or test with session__shell and fix what fails. session__shell is sealed: it has \
+                                      no network and writes only its copy of the project. A command that must reach the \
+                                      network or change this computer outside the project, such as installing what the \
+                                      project lacks, goes through terminal__run_command, which asks the person first. When \
+                                      a build or a check fails, find the cause and fix it, or propose the fix and run it \
+                                      once the person agrees; never stop at reporting the failure. Your edits land in the \
+                                      project when this turn ends, and the person sees them as one diff: end with a short \
+                                      plain summary of what you changed. Call Node.startWork only to make a widget or an \
+                                      app, or to clone a repository.");
                            ])
                     in
                     progressed "Waiting for the model";
