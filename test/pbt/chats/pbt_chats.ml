@@ -26,7 +26,7 @@ let goal n = Protocol.Goal_id (Printf.sprintf "g%d" n)
 let agent n = Protocol.Agent_id (Printf.sprintf "a%d" n)
 let thread n = Protocol.Conversation_id (Chat.Ulid.to_string (ulid n))
 
-let thread_of ?reply_to n spoken =
+let thread_of ?reply_to ?(put = []) n spoken =
   let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
   let event ?(author = author) at change : Chat.Event.t =
     { id = ulid ((n * 100) + at + 1); conversation = ulid n; stamp = Chat.Stamp.next Chat.Stamp.zero ~now:(1_000_000 + (n * 100) + at); author; change }
@@ -52,7 +52,8 @@ let thread_of ?reply_to n spoken =
                   | Fails -> Unanswered { reply_to; fault = Ask_unanswered });
                 quoted = None;
               }))
-       spoken)
+       spoken
+    @ List.mapi (fun at change -> event (List.length spoken + at + 1) change) put)
 
 let endings = [ Protocol.Completed { merged = 1 }; Stopped; Plan_failed; No_work { reason = "nothing" }; Over_budget { spent = 2; budget = 1; over = None } ]
 
@@ -400,6 +401,23 @@ let () =
           let sessions = List.map (fun (row : Protocol.chat_row) -> row.session) rows in
           List.length (List.sort_uniq compare sessions) = List.length sessions
           && List.length rows = List.length threads + List.length (List.filter (fun g -> not (Option.fold ~none:false ~some:listed (started_from g))) goals));
+      Test.make ~name:"chats: a deleted, hidden or archived chat never comes back, nor do its goals" ~count
+        ~print:(fun (chat, _) -> print chat)
+        Gen.(pair scenario (list_size (pure 3) (list_size (int_range 0 2) (oneof_list Chat.Event.[ Pin Pinned; Shelf Archived; Shelf Active; Deleted; Hidden ]))))
+        (fun (((spoken, _) as chat), put) ->
+          let threads, events = chats chat in
+          let away = List.mapi (fun at said -> thread_of ~put:(List.nth put at) at said) spoken in
+          let sessions threads = List.sort compare (List.map (fun (row : Protocol.chat_row) -> row.session) (Chats.rows (Chats.of_events events threads))) in
+          let left =
+            List.filter_map
+              (fun (c : Chat.Conversation.t) ->
+                match (c.fate, c.shelf) with
+                | Live, Active -> None
+                | (Live | Deleted | Hidden), (Active | Archived) ->
+                    Some (Protocol.Thread_session { conversation = Conversation_id (Chat.Ulid.to_string c.id) }))
+              away
+          in
+          sessions away = List.filter (fun session -> not (List.mem session left)) (sessions threads));
       Test.make ~name:"chats: a thread with nothing in the log stands by its last turn" ~count ~print scenario (fun (spoken, _) ->
           let rows = Chats.rows (Chats.of_events [] (List.mapi thread_of spoken)) in
           List.for_all

@@ -127,7 +127,8 @@ let protocol =
           fields =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "last_model" (Option String);
               field "place" (Option (Record "chat_location"));
-              field "filing" (Option (Variant "chat_filing")) ];
+              field "filing" (Option (Variant "chat_filing"));
+              field "origin" (Option (Variant "chat_origin")) ];
         };
         { name = "workspace_choice"; fields = [ field "path" String; field "label" String ] };
         { name = "checkout"; fields = [ field "path" String; field "head" (Variant "checkout_head"); field "kind" (Variant "checkout_kind"); field "owner" (Variant "checkout_owner") ] };
@@ -919,6 +920,10 @@ let protocol =
         };
         { name = "bar_reach"; cases = [ named "in_bar_only" "in_bar_only" []; named "above" "above_apps" [] ] };
         { name = "bar_standing"; cases = [ named "in_bar" "in_bar" []; named "out_of_bar" "out_of_bar" [] ] };
+        {
+          name = "chat_origin";
+          cases = [ named "yours" "your_chat" []; named "shared" "your_shared_chat" []; named "theirs" "their_chat" [ field "starter" String ] ];
+        };
         { name = "chat_history"; cases = [ named "fresh" "fresh_chat" []; named "spoken" "spoken_chat" [] ] };
         {
           name = "chat_filing";
@@ -2421,6 +2426,7 @@ let protocol =
             [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))); field "waiting" (Option String) ];
         };
         { kind = "chat.place"; about = "Move a chat to another place: a project, a checkout or a worktree."; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
+        { kind = "chat.delete"; about = "Delete a chat: what works in it stops first. A chat someone else started only leaves this person's list."; fields = [ field "session" (Variant "session_ref") ] };
         { kind = "chat.edits_choose"; about = "Choose what becomes of a chat's edits."; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
         { kind = "chat.relay"; about = "Send a chat's command to the core of another project."; fields = [ field "project" String; field "command" Json ] };
         { kind = "chat.present"; about = "Tell the core which chat the person is in now."; fields = [ field "session" (Option (Variant "session_ref")) ] };

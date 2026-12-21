@@ -917,6 +917,11 @@ let () =
                         | Ok (upload, words) ->
                             begin_ (Protocol.New_in_project { folder = root_dir }) (match String.trim text with "" -> words | said -> said) (uploads @ [ upload ])))
                   (answering (Some by) None));
+              chat_delete =
+                (fun ~session ~reply ->
+                  Lwt.bind (Converse.deleted converse ~author:owner session) (function
+                    | Ok () -> Lwt.return_unit
+                    | Error problem -> reply (Protocol.Problem { problem })));
               chat_edits =
                 (fun ~session ~choice ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.edits_chosen converse session choice));

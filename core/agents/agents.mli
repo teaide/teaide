@@ -105,6 +105,9 @@ val summon : t -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Pro
 val steer_question : t -> Protocol.conversation_id -> (string -> (unit, string) result Lwt.t) option
 val keep_preview : t -> question:Protocol.question_id -> Protocol.widget_revision -> (unit, Protocol.problem) result Lwt.t
 val stop_question : t -> Protocol.question_id -> (unit, Protocol.problem) result
+
+(** Stops the turns running in a deleted chat's room, and any that would start in it. *)
+val close_room : t -> Protocol.conversation_id -> unit
 val ask :
   t ->
   where:where ->

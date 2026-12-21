@@ -23,10 +23,14 @@ type entry =
   | Queued of { chat : chat; by : Protocol.steerer; text : string; attachments : Protocol.chat_attachment list }
       (** Words queued behind the chat's turn when it moved, for the core it moved to. *)
   | Unqueued of { chat : chat }  (** The oldest of those words left this place: into its core's queue, or on with the chat. *)
+  | Deleted of { chat : chat }  (** The person deleted the chat, or hid one someone else started. *)
 
 type t
 
 type error = Unwritable of { path : string; report : string }
+
+(** Whether a chat still has a row: a deleted thread is gone from every project it was in, a goal from its own. *)
+type presence = Present | Gone
 
 val empty : t
 val add : t -> entry -> t
@@ -35,6 +39,7 @@ val append : home:string -> entry -> (unit, [> `Places of error ]) result
 val checkout : t -> chat -> string option
 val runs_in : t -> chat -> standing:Checkout.t -> Checkout.t list -> Checkout.t
 val filing : t -> chat -> Protocol.chat_filing option
+val presence : t -> chat -> presence
 val owner : t -> string -> Ownership.owner
 val held : t -> chat -> held option
 val returnable : t -> chat -> string option

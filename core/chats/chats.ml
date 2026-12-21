@@ -147,6 +147,7 @@ type t = {
   waiting : waiting list;
   questions : question list;
   threads : Chat.Conversation.t list;
+  unlisted : Protocol.conversation_id list;  (** Threads the list does not show: archived, deleted or hidden. *)
   delivery : Delivery.message list;
   rooms : Lanes.Room.rooms;
   room_wants : room_want list;
@@ -155,7 +156,14 @@ type t = {
 (** A part of a chat's standing: the state, and when it came to be. *)
 type part = { state : Protocol.chat_state; at : float }
 
+let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
+
 let of_events events threads =
+  let listed, unlisted =
+    List.partition
+      (fun (c : Chat.Conversation.t) -> match (c.fate, c.shelf) with Live, Active -> true | (Live | Deleted | Hidden), (Active | Archived) -> false)
+      threads
+  in
   let settle t (event : Protocol.event) =
     let goal id change t = { t with goals = List.map (fun (g : goal) -> if g.id = id then change { g with touched = event.ts } else g) t.goals } in
     let agent id change t = { t with agents = List.map (fun (a : agent) -> if a.id = id then change a else a) t.agents } in
@@ -439,9 +447,8 @@ let of_events events threads =
     | Question_failed { question = id; _ } -> question id (fun q -> { q with answering = Failed })
     | _ -> t
   in
-  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events; rooms = Lanes.Room.of_events events; room_wants = [] } events
+  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads = listed; unlisted = List.map conversation unlisted; delivery = Delivery.of_events events; rooms = Lanes.Room.of_events events; room_wants = [] } events
 
-let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
 let seconds (stamp : Chat.Stamp.t) = Duration.to_seconds (Duration.of_ms stamp.time)
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
 
@@ -458,7 +465,21 @@ let destination t conversation =
 let continued t conversation =
   Option.bind (last t conversation) (fun (g : goal) -> match g.course with Ended { ending = Stopped; _ } -> None | Going | Ended _ -> Some g.id)
 
-let own t = List.filter (fun (g : goal) -> not (List.exists (fun c -> g.owner = Some (conversation c)) t.threads)) t.goals
+let own t =
+  let threads = List.map conversation t.threads @ t.unlisted in
+  List.filter (fun (g : goal) -> Option.is_none (Option.bind g.owner (fun owner -> List.find_opt (( = ) owner) threads))) t.goals
+
+type working = Goal of Protocol.goal_id | Question of Protocol.question_id
+
+let working t (session : Protocol.session_ref) =
+  let going held = List.filter_map (fun (g : goal) -> match g.course with Going when held g -> Some (Goal g.id) | Going | Ended _ -> None) t.goals in
+  match session with
+  | Goal_session { goal } -> going (fun g -> g.id = goal)
+  | Thread_session { conversation } ->
+      going (fun g -> g.owner = Some conversation)
+      @ List.filter_map
+          (fun (q : question) -> match q.answering with Pending when q.conversation = Some conversation -> Some (Question q.asked) | Pending | Answered | Failed -> None)
+          t.questions
 
 let goal_part t (g : goal) =
   let mine = List.filter (fun (a : agent) -> a.goal = g.id) t.agents in
@@ -570,13 +591,13 @@ let rows t =
                 None (List.filter_map goal_model (owned t c) @ answered)
               |> Option.map snd
             in
-            (Float.max at (seconds c.updated), ({ session = Thread_session { conversation = conversation c }; title = c.title; state; last_model; place = None; filing = None } : Protocol.chat_row)))
+            (Float.max at (seconds c.updated), ({ session = Thread_session { conversation = conversation c }; title = c.title; state; last_model; place = None; filing = None; origin = None } : Protocol.chat_row)))
           t.threads
        @ List.map
            (fun (g : goal) ->
              let { state; at } = goal_part t g in
              let last_model = Option.map snd (goal_model g) in
-             (Float.max at g.touched, ({ session = Goal_session { goal = g.id }; title = g.text; state; last_model; place = None; filing = None } : Protocol.chat_row)))
+             (Float.max at g.touched, ({ session = Goal_session { goal = g.id }; title = g.text; state; last_model; place = None; filing = None; origin = None } : Protocol.chat_row)))
            (own t)))
 
 let rounds steps =

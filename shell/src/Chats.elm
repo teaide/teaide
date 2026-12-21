@@ -1,4 +1,4 @@
-module Chats exposing (WidgetDrawing(..), AddressAct(..), heardOnly, heardIn, waitingAsked, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
+module Chats exposing (WidgetDrawing(..), AddressAct(..), heardOnly, heardIn, waitingAsked, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, removalAsked, removed, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, stayed, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -202,17 +202,20 @@ type RoomAct
     | ServingStopped String
 
 
-{-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, the @ picker, and who answers in each room chat with the To chip's list.
+{-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, the @ picker, and who answers in each room chat with the To chip's list, the chat whose deletion is asked, and those deleted here that the core still lists.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String }
 
 
-{-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker, chose who answers.
+{-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker, chose who answers, asked to delete a chat, kept it or deleted it (with the element that takes the focus).
 -}
 type Event
     = Picked Chat
     | Back
+    | RemovalAsked String
+    | RemovalKept String
+    | Removed { chat : Chat, focus : String }
     | ModelNeeded
     | ModelSwitch (Maybe SessionRef)
     | Started
@@ -259,7 +262,7 @@ type Event
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], stopped = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut, heard = Dict.empty }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], stopped = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut, heard = Dict.empty, removing = Nothing, leaving = [] }
 
 
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -816,6 +819,7 @@ picked chat model =
         , menu = MenuShut
         , refusal = Nothing
         , dictation = Silent
+        , removing = Nothing
     }
 
 
@@ -1643,7 +1647,7 @@ placing change model =
 
 placeRefused : String -> Model -> Model
 placeRefused report model =
-    { model | refusal = Just report }
+    { model | refusal = Just report, leaving = [] }
 
 
 opened : SessionRef -> Model -> Model
@@ -1906,7 +1910,42 @@ doIt text model =
 
 back : Model -> Model
 back model =
-    { model | pane = Unpicked, menu = MenuShut }
+    { model | pane = Unpicked, menu = MenuShut, removing = Nothing }
+
+
+removalAsked : Maybe String -> Model -> Model
+removalAsked asked model =
+    { model | removing = asked }
+
+
+removed : Chat -> Model -> ( Model, Protocol.Command )
+removed chat model =
+    let
+        command =
+            Protocol.ChatDelete { session = chat.session }
+
+        listed =
+            { model | removing = Nothing, leaving = chatKey chat :: model.leaving }
+    in
+    ( if shownKey model == Just (chatKey chat) then
+        back listed
+
+      else
+        listed
+    , case routeOf model chat.project of
+        InWindow ->
+            command
+
+        InProject project ->
+            Protocol.ChatRelay { project = project, command = Protocol.encodeCommand command }
+    )
+
+
+{-| The chats a refused deletion left where they were.
+-}
+stayed : Model -> Model
+stayed model =
+    { model | leaving = [] }
 
 
 surfaceContext : Surface.Device -> Model -> { a | session : SessionRef, project : String, thread : Maybe ChatThread, changes : Maybe Protocol.ChatChanges } -> Surface.Context
@@ -3876,6 +3915,119 @@ view event drawn =
 
                 _ ->
                     Nothing
+
+        removalOf trash chat row =
+            case drawn.seat of
+                AtHome ->
+                    let
+                        hiding starter =
+                            { label = "Hide " ++ row.title, hint = "Hide", question = "Hide “" ++ row.title ++ "”?", detail = starter ++ " started this chat. It leaves your list and stays in theirs.", verb = "Hide" }
+
+                        deleting =
+                            { label = "Delete " ++ row.title, hint = "Delete", question = "Delete “" ++ row.title ++ "”?", detail = "You can’t undo this. Files and widgets it made stay.", verb = "Delete" }
+
+                        stopping =
+                            { deleting | question = "Stop and delete “" ++ row.title ++ "”?", detail = "Its agent is still working. " ++ deleting.detail, verb = "Stop and delete" }
+
+                        said =
+                            case ( row.origin, row.state ) of
+                                ( Just (Protocol.TheirChat theirs), _ ) ->
+                                    hiding theirs.starter
+
+                                ( Just Protocol.YourSharedChat, _ ) ->
+                                    { deleting | question = "Delete “" ++ row.title ++ "” for everyone?", detail = "You shared this chat, so it also goes for the people you shared it with. " ++ deleting.detail }
+
+                                ( _, ChatWorking _ ) ->
+                                    stopping
+
+                                ( _, ChatNeedsYou _ ) ->
+                                    stopping
+
+                                ( _, ChatNeedsRun _ ) ->
+                                    stopping
+
+                                ( _, ChatNeedsCapability _ ) ->
+                                    stopping
+
+                                _ ->
+                                    deleting
+                    in
+                    Just
+                        { label = said.label
+                        , hint = said.hint
+                        , onAsk = event (RemovalAsked (chatKey chat))
+                        , asked =
+                            if model.removing == Just (chatKey chat) then
+                                Just
+                                    { question = said.question
+                                    , detail = said.detail
+                                    , verb = said.verb
+                                    , onKeep = event (RemovalKept trash)
+                                    , onGo = \next -> event (Removed { chat = chat, focus = Maybe.withDefault Ui.Chat.newId (Maybe.map Ui.Chat.rowId next) })
+                                    }
+
+                            else
+                                Nothing
+                        }
+
+                _ ->
+                    Nothing
+
+        rows =
+            List.filter (\row -> not (List.member (chatKey (chatIn row)) model.leaving)) model.rows
+
+        chatIn row =
+            { project = Maybe.withDefault projects.this (Maybe.map .project row.place), session = row.session }
+
+        folders =
+            let
+                general =
+                    case drawn.seat of
+                        AtHome ->
+                            List.filter (\project -> project.kind == Protocol.GeneralProject) projects.listed
+
+                        GuestOfProject _ ->
+                            []
+
+                        GuestOfChat _ ->
+                            []
+
+                here =
+                    List.filter (\project -> project.key == projects.this && project.kind /= Protocol.GeneralProject) projects.listed
+
+                others =
+                    case drawn.seat of
+                        AtHome ->
+                            List.filter (\project -> project.key /= projects.this && project.kind /= Protocol.GeneralProject) projects.listed
+
+                        GuestOfProject _ ->
+                            []
+
+                        GuestOfChat _ ->
+                            []
+
+                home row =
+                    Maybe.withDefault projects.this (Maybe.map .project row.place)
+
+                rowOf row =
+                    let
+                        chat =
+                            chatIn row
+                    in
+                    { key = chatKey chat, title = row.title, standing = standing chat.project row.state, place = placeOf row.place, mark = markOf drawn.chosen row, viewers = viewersOf (chatKey chat), removal = removalOf (Ui.Chat.trashId (chatKey chat)) chat row, onPick = event (Picked chat) }
+            in
+            List.filterMap
+                (\project ->
+                    Maybe.map
+                        (\workspace ->
+                            { workspace = workspace
+                            , rows = List.map rowOf (List.filter (\row -> home row == project.key) rows)
+                            , onNew = starting (event (StartedIn project.folder))
+                            }
+                        )
+                        (mainOf project)
+                )
+                (general ++ here ++ others)
     in
     [ Ui.Chat.view
         (case ( drawn.seat, model.pane, waiting ) of
@@ -3891,55 +4043,7 @@ view event drawn =
         { list =
             Ui.Chat.list
                 { picked = Maybe.map chatKey pickedSession
-                , folders =
-                    let
-                        general =
-                            case drawn.seat of
-                                AtHome ->
-                                    List.filter (\project -> project.kind == Protocol.GeneralProject) projects.listed
-
-                                GuestOfProject _ ->
-                                    []
-
-                                GuestOfChat _ ->
-                                    []
-
-                        here =
-                            List.filter (\project -> project.key == projects.this && project.kind /= Protocol.GeneralProject) projects.listed
-
-                        others =
-                            case drawn.seat of
-                                AtHome ->
-                                    List.filter (\project -> project.key /= projects.this && project.kind /= Protocol.GeneralProject) projects.listed
-
-                                GuestOfProject _ ->
-                                    []
-
-                                GuestOfChat _ ->
-                                    []
-
-                        home row =
-                            Maybe.withDefault projects.this (Maybe.map .project row.place)
-
-                        rowOf row =
-                            let
-                                chat =
-                                    { project = Maybe.withDefault projects.this (Maybe.map .project row.place), session = row.session }
-                            in
-                            { key = chatKey chat, title = row.title, standing = standing chat.project row.state, place = placeOf row.place, mark = markOf drawn.chosen row, viewers = viewersOf (chatKey chat), onPick = event (Picked chat) }
-                    in
-                    List.filterMap
-                        (\project ->
-                            Maybe.map
-                                (\workspace ->
-                                    { workspace = workspace
-                                    , rows = List.map rowOf (List.filter (\row -> home row == project.key) model.rows)
-                                    , onNew = starting (event (StartedIn project.folder))
-                                    }
-                                )
-                                (mainOf project)
-                        )
-                        (general ++ here ++ others)
+                , folders = folders
                 , onNew = starting (event Started)
                 , listing =
                     case ( model.pane, waiting ) of
@@ -3990,6 +4094,14 @@ view event drawn =
                 , onBack = whole (event Back)
                 , onToggle = whole (event TogglePanel)
                 , panel = model.panel
+                , removal =
+                    Maybe.andThen
+                        (\shown ->
+                            Maybe.andThen
+                                (\row -> Maybe.map (\removal -> { removal = removal, next = Ui.Chat.order folders (chatKey shown) }) (removalOf Ui.Chat.headTrashId (chatIn row) row))
+                                (List.head (List.filter (\row -> chatKey (chatIn row) == chatKey shown) rows))
+                        )
+                        showing
                 , workspace = waitingOr Ui.Chat.Away currentWorkspace
                 , turns = Maybe.withDefault (turns ++ Maybe.withDefault [] (Maybe.map (\line -> [ Ui.Chat.Filed { text = line, keep = Nothing } ]) (heardIn model)) ++ drawn.inChats.cards ++ navigation) (Maybe.map (\line -> [ Ui.Chat.Invitation line ]) waiting)
                 , composer =

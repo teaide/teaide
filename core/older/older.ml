@@ -74,6 +74,7 @@ let known =
             ("retired", Fields []);
             ("held", Fields [ chat; field "attachments" (List (Record "chat_attachment")) ]);
             ("released", Fields [ chat ]);
+            ("deleted", Fields [ chat ]);
           ] );
       ("layers.stack", Known_record [ field "starter" layer; field "layers" (List layer); field "helpers" (List layer) ]);
       ("layers.layer", Known_record [ field "scope" (Variant "layer_scope") ]);

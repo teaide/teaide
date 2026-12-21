@@ -59,6 +59,9 @@ val room_place : t -> Protocol.conversation_id -> (room_place, Protocol.problem)
 val spoken : t -> Protocol.conversation_id -> Lanes.Catchup.message list
 val fork : t -> author:Chat.Author.t -> Protocol.conversation_id -> turn:string -> (Protocol.conversation_id, Protocol.problem) result
 val set : t -> author:Chat.Author.t -> Protocol.conversation_id -> Protocol.conversation_setting -> (unit, Protocol.problem) result Lwt.t
+
+(** Takes a chat off every list for good: one [author] started stops working and is deleted, another's is only hidden. *)
+val deleted : t -> author:Chat.Author.t -> Protocol.session_ref -> (unit, Protocol.problem) result Lwt.t
 val command : t -> author:Chat.Author.t -> Protocol.command -> (Protocol.reply option, Protocol.problem) result Lwt.t
 val listed : t -> selection -> Yojson.Safe.t
 val shown : t -> Protocol.conversation_id -> (Yojson.Safe.t, Protocol.problem) result
@@ -68,7 +71,7 @@ val recall : t -> Protocol.conversation_id -> string option
 val recorded : t -> int -> (int * Protocol.reply list) Lwt.t
 val grown : t -> unit Lwt.t
 val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> Projects.Places.held -> unit Lwt.t) -> unit Lwt.t
-val chat_rows : t -> Yojson.Safe.t Lwt.t
+val chat_rows : t -> viewer:Chat.Author.t -> Yojson.Safe.t Lwt.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 
 (** Queues words behind the chat's turn under way. *)
@@ -92,7 +95,7 @@ val edits_chosen : t -> Protocol.session_ref -> Protocol.edits_choice -> (unit, 
 (** The checkout a chat works in, as the editor beside it reads it. *)
 val checkout : t -> Protocol.session_ref -> (Chat_files.t, Protocol.problem) result Lwt.t
 val projects : t -> Yojson.Safe.t Lwt.t
-val window : t -> Yojson.Safe.t Lwt.t
+val window : t -> viewer:Chat.Author.t -> Yojson.Safe.t Lwt.t
 val folders : t -> string list
 val reach : t -> string -> (Projects.Core.route, Protocol.problem) result Lwt.t
 

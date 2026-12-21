@@ -228,6 +228,7 @@ let () =
           chat_action = (fun ~action ~reply -> reply (Protocol.Problem { problem = Provider_action_unavailable { action } }));
           chat_new = (fun ~by:_ ~text:_ ~place:_ ~attachments:_ ~waiting:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.new" } }));
           chat_place = (fun ~session:_ ~change:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.place" } }));
+          chat_delete = (fun ~session:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.delete" } }));
           chat_edits = (fun ~session:_ ~choice:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.edits_choose" } }));
           worktree_retire = (fun ~path:_ ~work:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "worktree.retire" } }));
           widget_create =

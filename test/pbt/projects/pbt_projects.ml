@@ -275,7 +275,7 @@ let places =
         List.sort_uniq compare
           (List.filter_map
              (function
-               | Projects.Places.Checked_out { chat; _ } | Filed { chat; _ } | Held { chat; _ } | Released { chat } | Queued { chat; _ } | Unqueued { chat; _ } -> Some chat
+               | Projects.Places.Checked_out { chat; _ } | Filed { chat; _ } | Held { chat; _ } | Released { chat } | Queued { chat; _ } | Unqueued { chat; _ } | Deleted { chat } -> Some chat
                | Made _ | Retired _ -> None)
              entries)
       in
@@ -344,7 +344,7 @@ let moves =
       in
       let row key : Protocol.chat_row =
         let project = described key in
-        { session; title = key; state = Chat_idle; last_model = None; place = Some { project = key; name = key; kind = project.kind; checkout = List.hd project.checkouts }; filing = None }
+        { session; title = key; state = Chat_idle; last_model = None; place = Some { project = key; name = key; kind = project.kind; checkout = List.hd project.checkouts }; filing = None; origin = None }
       in
       let start = List.hd keys in
       let last, visited, journal, handed, carried =
@@ -364,13 +364,18 @@ let moves =
           hops
       in
       let places = List.fold_left Projects.Places.add Projects.Places.empty journal in
-      let merged =
-        Projects.Window.merged ~this:(described start) ~own:[ row start ]
+      let window this places =
+        Projects.Window.merged ~this:(described this) ~own:[ row this ]
           (List.map (fun key -> (described key, [ row key ])) (List.sort_uniq compare visited))
           ~known:(List.map described keys) places
       in
+      let merged = window start places in
       let shown = List.filter (fun (row : Protocol.chat_row) -> row.session = session) merged in
-      List.length shown = 1
+      let deleted = Projects.Places.add places (Deleted { chat = { project = last; session } }) in
+      List.for_all (fun this -> List.for_all (fun (row : Protocol.chat_row) -> row.session <> session) (window this deleted)) visited
+      && Projects.Places.waiting deleted ~project:last = []
+      && Projects.Places.queued deleted ~project:last = []
+      && List.length shown = 1
       && List.for_all (fun (row : Protocol.chat_row) -> Option.map (fun (place : Protocol.chat_location) -> place.project) row.place = Some last) shown
       && List.for_all (fun key -> (key = last) = (match Projects.Places.filing places { project = key; session } with Some (Filing_left _) -> false | Some _ | None -> key = last)) visited
       && List.mem_assoc { Projects.Places.project = last; session } (Projects.Places.waiting places ~project:last) = Option.is_some handed
@@ -421,7 +426,7 @@ let wire =
       map (fun work -> `Command (Protocol.Worktree_retire { path = "/w/a"; work })) (oneof_list Protocol.[ Work_merged; Work_discarded ]);
       map2 (fun session place -> `Event (Protocol.Chat_placed { session; place })) session place;
       map2
-        (fun session place -> `Row ({ session; title = "t"; state = Chat_idle; last_model = None; place; filing = Some Filing_kept } : Protocol.chat_row))
+        (fun session place -> `Row ({ session; title = "t"; state = Chat_idle; last_model = None; place; filing = Some Filing_kept; origin = None } : Protocol.chat_row))
         session (option place);
     ]
 
@@ -536,7 +541,7 @@ let listing =
     (fun written ->
       scratch "teaide-pbt-listing" @@ fun home ->
       let described key = ({ key; name = Filename.basename key; folder = key; kind = General_project; checkouts = [] } : Protocol.chat_project) in
-      let rows sessions = List.map (fun session -> ({ session; title = "t"; state = Chat_idle; last_model = None; place = None; filing = None } : Protocol.chat_row)) sessions in
+      let rows sessions = List.map (fun session -> ({ session; title = "t"; state = Chat_idle; last_model = None; place = None; filing = None; origin = None } : Protocol.chat_row)) sessions in
       List.iter (fun (key, sessions) -> match Projects.Listing.write ~home (described key) (rows sessions) with Ok () -> () | Error (`Listing _) -> Test.fail_report "unwritten") written;
       let latest = List.fold_left (fun kept (key, sessions) -> (key, sessions) :: List.remove_assoc key kept) [] written in
       List.sort compare (List.map (fun ((project : Protocol.chat_project), rows) -> (project.key, List.map (fun (row : Protocol.chat_row) -> row.session) rows)) (Projects.Listing.read ~home))
@@ -589,6 +594,7 @@ let window =
           last_model = None;
           place = Some { project = key; name = project.name; kind = project.kind; checkout = List.hd project.checkouts };
           filing = None;
+          origin = None;
         }
       in
       let own = List.map (fun (_, session) -> row this session) own in

@@ -4,6 +4,7 @@
 
 type t
 
+(** Folds every thread of the ledger: an archived, deleted or hidden one has no row, and neither have its goals. *)
 val of_events : Protocol.event list -> Chat.Conversation.t list -> t
 val rows : t -> Protocol.chat_row list
 
@@ -13,6 +14,10 @@ type destination =
   | Answer  (** Nothing going: one model turn reads them, answers, and starts work or moves the chat when it chooses. *)
 
 val destination : t -> Protocol.conversation_id -> destination
+(** What still runs in a chat. *)
+type working = Goal of Protocol.goal_id | Question of Protocol.question_id
+
+val working : t -> Protocol.session_ref -> working list
 val continued : t -> Protocol.conversation_id -> Protocol.goal_id option
 
 val shown : t -> Protocol.session_ref -> Protocol.chat_thread option

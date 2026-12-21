@@ -20,9 +20,22 @@ let resolve dir =
     (Option.bind (git folder [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ]) (fun common ->
          if Filename.basename common = ".git" then Some (Filename.dirname common) else None))
 
+let folder home = Filename.concat home ".teaide"
+let kept home = Filename.concat (folder home) "project.json"
+
+let stored ~home =
+  let path = kept home in
+  match Yojson.Safe.from_file path with
+  | json ->
+      let saved = Option.value ~default:{ Stored.project = None; checkout = None; id = None } (Result.to_option (Derived.read Stored.of_json json)) in
+      Ok (saved.project, Option.fold ~none:saved.id ~some:Option.some saved.checkout)
+  | exception Yojson.Json_error report -> Error (`Home (Unreadable { path; report }))
+  | exception Sys_error _ -> Ok (None, None)
+
+let checkout ~home = Option.bind (Result.to_option (stored ~home)) snd
+
 let identity ~home =
-  let folder = Filename.concat home ".teaide" in
-  let path = Filename.concat folder "project.json" in
+  let folder = folder home and path = kept home in
   let now () = Instant.to_ms (Instant.now ()) in
   let derived () =
     match List.sort String.compare (List.filter (fun line -> line <> "") (String.split_on_char '\n' (Option.value ~default:"" (git home [ "rev-list"; "--max-parents=0"; "HEAD" ])))) with
@@ -32,15 +45,7 @@ let identity ~home =
           ~entropy:(Digestif.SHA256.to_raw_string (Digestif.SHA256.digest_string ("teaide-project/" ^ root)))
     | [] -> Ulid.fresh ~time:(now ())
   in
-  let written =
-    match Yojson.Safe.from_file path with
-    | json ->
-        let saved = Option.value ~default:{ Stored.project = None; checkout = None; id = None } (Result.to_option (Derived.read Stored.of_json json)) in
-        Ok (saved.project, Option.fold ~none:saved.id ~some:Option.some saved.checkout)
-    | exception Yojson.Json_error report -> Error (`Home (Unreadable { path; report }))
-    | exception Sys_error _ -> Ok (None, None)
-  in
-  Result.bind written (fun (project, checkout) ->
+  Result.bind (stored ~home) (fun (project, checkout) ->
       let identity =
         { project = Option.fold ~none:(derived ()) ~some:Fun.id project; checkout = Option.fold ~none:(Ulid.fresh ~time:(now ())) ~some:Fun.id checkout }
       in
