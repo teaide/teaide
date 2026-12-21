@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaIDE OS · K · Chat API: any widget opens and previews what a chat shows · draft v3 · 12 Dec</title>
+<link rel="stylesheet" href="./fonts.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0b0b;color:#f4f4f4;font-family:'IBM Plex Sans',system-ui,sans-serif}
+button{font:inherit;color:inherit}
+body.preview .strip{display:none}
+body.preview .stage{margin:0 auto}
+.strip{width:1440px;margin:0 auto;padding:16px 24px;border-bottom:1px solid #262626;background:#161616}
+.strip h1{margin:0;font-size:16px;font-weight:600;display:flex;gap:12px;align-items:center}
+.tag{font-size:12px;font-weight:400;color:#c6c6c6;border:1px solid #6f6f6f;padding:2px 8px}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:12px 0 4px;font-size:13px;line-height:20px;color:#c6c6c6}
+.notes p{margin:0;border-left:3px solid #0f62fe;padding-left:12px}
+.notes b{color:#f4f4f4;font-weight:600}
+.try{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:12px;font-size:13px}
+.try span{color:#8d8d8d;margin-right:4px}
+.try button{all:unset;cursor:pointer;padding:6px 10px;color:#c6c6c6}
+.try button:hover{background:#262626;color:#f4f4f4}
+.try button[aria-pressed=true]{background:#393939;color:#f4f4f4;box-shadow:inset 0 -2px #0f62fe}
+.stage{width:1440px;height:900px;margin:24px auto;position:relative;background:#161616;overflow:hidden;border:1px solid #262626}
+.bar{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid #262626;font-size:14px}
+.bar .l{display:flex;gap:16px;color:#c6c6c6;font-size:13px}
+.body{position:absolute;top:52px;bottom:0;left:0;right:0;display:flex}
+.chat{width:560px;border-right:1px solid #262626;display:flex;flex-direction:column;transition:width .2s}
+.chat.wide{width:100%;border-right:0}
+.chead{padding:16px 24px;border-bottom:1px solid #262626}
+.chead b{font-size:16px;font-weight:600}
+.chead div{font-size:12px;color:#c6c6c6;margin-top:4px}
+.thread{flex:1;overflow:auto;padding:20px 24px;font-size:14px;line-height:20px}
+.chat.wide .thread{padding:20px calc(50% - 360px)}
+.chat.wide .thread:has(.api){padding:4px 24px}
+.chat:has(.api) .composer{display:none}
+.me{margin-left:auto;max-width:80%;background:#262626;border-radius:12px;padding:10px 14px;margin-bottom:16px;width:fit-content}
+.say{margin:0 0 14px}
+.act{font-family:'IBM Plex Mono',monospace;font-size:13px;border-left:2px solid #393939;padding:6px 12px;margin:2px 0;display:flex;align-items:center;gap:10px;position:relative}
+.act.click{cursor:pointer}
+.act.click:hover,.act.on{background:#262626;border-left-color:#0f62fe}
+.act .p{color:#c6c6c6}
+.add{color:#42be65}.del{color:#ff8389}
+.via{margin-left:auto;font-family:'IBM Plex Sans';font-size:12px;color:#8d8d8d;display:flex;gap:6px;align-items:center}
+.via .chip{border:1px solid #525252;padding:0 6px;color:#c6c6c6}
+.more{all:unset;cursor:pointer;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;color:#c6c6c6}
+.more:hover{background:#393939}
+.menu{position:absolute;right:8px;top:34px;background:#262626;border:1px solid #393939;box-shadow:0 8px 24px #000a;width:330px;z-index:5;font-family:'IBM Plex Sans';font-size:14px;padding:4px 0}
+.menu .h{font-size:12px;color:#8d8d8d;padding:8px 16px 4px}
+.menu button{all:unset;cursor:pointer;display:flex;gap:10px;align-items:center;width:100%;box-sizing:border-box;padding:10px 16px}
+.menu button:hover{background:#393939}
+.menu .k{margin-left:auto;font-size:12px;color:#8d8d8d}
+.menu hr{border:0;border-top:1px solid #393939;margin:4px 0}
+.badge{font-size:11px;color:#161616;background:#a6c8ff;padding:0 6px}
+.badge.yours{background:#d4bbff}
+.link{color:#78a9ff;text-decoration:underline}
+.preview{margin:8px 0 14px;border:1px solid #393939;background:#1c1c1c;width:420px}
+.preview .ph{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;color:#c6c6c6;border-bottom:1px solid #262626}
+.preview .ph b{color:#f4f4f4;font-weight:500}
+.frame{height:160px;position:relative;background:#f4f4f4;overflow:hidden}
+.frame .card{position:absolute;background:#fff;border:1px solid #e0e0e0;box-shadow:0 2px 6px #0002}
+.preview .pf{display:flex;gap:8px;padding:8px 12px;font-size:12px}
+.preview .pf button{all:unset;cursor:pointer;color:#78a9ff}
+.composer{margin:12px 24px 20px;background:#262626;padding:12px 16px;color:#8d8d8d;font-size:14px;border-bottom:1px solid #8d8d8d}
+.chat.wide .composer{margin:12px calc(50% - 360px) 20px}
+.side{flex:1;display:flex;flex-direction:column;min-width:0}
+.shead{height:40px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid #262626;font-size:14px}
+.shead .x{margin-left:auto;color:#c6c6c6;cursor:pointer}
+.code{font-family:'IBM Plex Mono',monospace;font-size:13px;line-height:20px;padding:8px 0;flex:1;overflow:auto}
+.ln{display:flex;white-space:pre}
+.ln i{font-style:normal;width:44px;text-align:right;padding-right:12px;color:#6f6f6f}
+.ln.a{background:#0e3b1f}.ln.r{background:#4a1d21}
+.ln u{text-decoration:none;width:16px;color:#8d8d8d}
+.tiny{background:#1b1430}
+.tiny .shead{background:#24193f;border-color:#3b2a66}
+.tiny .ln.a{background:#16323a;box-shadow:inset 3px 0 #08bdba}
+.tiny .ln.r{background:#2e1a2b;box-shadow:inset 3px 0 #ff7eb6;text-decoration:line-through;color:#a8a8a8}
+.tiny .side-note{font-size:12px;color:#be95ff;padding:8px 16px;border-top:1px solid #3b2a66}
+.api{padding:20px 24px;overflow:auto;font-size:13px;line-height:20px;color:#c6c6c6}
+.api h3{color:#f4f4f4;font-size:14px;font-weight:600;margin:0 0 8px}
+.api pre{font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:18px;background:#0b0b0b;color:#f4f4f4;padding:12px 16px;margin:0 0 18px;white-space:pre;overflow:auto;border-left:2px solid #393939}
+.api .cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.api table{border-collapse:collapse;width:100%;margin-bottom:18px}
+.api td{border-bottom:1px solid #262626;padding:6px 8px;vertical-align:top}
+.api td:first-child{font-family:'IBM Plex Mono',monospace;color:#f4f4f4;white-space:nowrap}
+.k{color:#be95ff}.s{color:#42be65}.c{color:#8d8d8d}
+.figma{background:#f4f4f4;color:#161616}
+.figma .shead{background:#fff;border-color:#e0e0e0;color:#161616}
+.hidden{display:none!important}
+.extras{display:flex;align-items:center;gap:2px;margin-right:12px;padding-right:12px;border-right:1px solid #393939}
+.extras button{all:unset;cursor:pointer;height:32px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#c6c6c6}
+.extras button:hover,.extras button[aria-expanded=true]{background:#393939;color:#f4f4f4}
+.pop{position:absolute;top:56px;right:150px;width:320px;background:#262626;border:1px solid #393939;box-shadow:0 8px 24px #000a;z-index:15;font-size:14px}
+.pop .ph{padding:12px 16px;border-bottom:1px solid #393939;display:flex;gap:8px;align-items:center}
+.pop .pb{padding:12px 16px;color:#c6c6c6;line-height:20px}
+.pop .pf{display:flex;gap:8px;padding:8px 16px 14px;flex-wrap:wrap}
+.pop .pf button{all:unset;cursor:pointer;font-size:13px;color:#78a9ff}
+.cover{position:absolute;inset:0;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;z-index:20;text-align:center}
+.ring{width:180px;height:180px;border-radius:50%;border:6px solid #393939;border-top-color:#08bdba;display:flex;align-items:center;justify-content:center;font-size:56px;font-weight:300}
+.dot{width:18px;height:18px;border-radius:50%;background:#08bdba;position:absolute;animation:look 8s ease-in-out infinite}
+@keyframes look{0%{left:20%;top:30%}25%{left:80%;top:30%}50%{left:80%;top:75%}75%{left:20%;top:75%}100%{left:20%;top:30%}}
+.eb{border:1px solid #08bdba;background:#0d2526;margin:10px 0 16px;padding:12px 14px;max-width:440px}
+.eb .t{display:flex;gap:8px;align-items:center;font-size:12px;color:#9ef0f0;margin-bottom:6px}
+.eb .acts{display:flex;gap:8px;margin-top:10px}
+.eb .acts button{all:unset;cursor:pointer;padding:6px 12px;font-size:13px}
+.eb .acts .go{background:#08bdba;color:#161616}.eb .acts .no{color:#9ef0f0}
+.consent{border:1px solid #393939;background:#1c1c1c;padding:14px 16px;max-width:460px;margin:10px 0 16px}
+.consent label{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:14px}
+.consent input{accent-color:#0f62fe;margin-top:3px}
+.consent small{display:block;color:#8d8d8d;font-size:12px}
+.consent .acts{display:flex;gap:8px;margin-top:10px}
+.consent .acts button{all:unset;cursor:pointer;height:40px;padding:0 16px;display:inline-flex;align-items:center;font-size:14px}
+.consent .acts .pri{background:#0f62fe;color:#fff}.consent .acts .sec{border:1px solid #8d8d8d}
+.app-access{padding:16px;background:var(--cds-layer-01,#262626);border-color:var(--cds-border-subtle-01,#525252)}
+.app-access h2,.app-access h3,.app-access p,.app-access dl,.app-access dd{margin:0}
+.app-access h2{font-size:16px;line-height:24px;font-weight:600}
+.app-access h3{margin-top:16px;font-size:12px;line-height:16px;font-weight:400;color:var(--cds-text-secondary,#c6c6c6)}
+.app-access dl{margin-top:8px}
+.app-access dl div{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--cds-border-subtle-01,#525252)}
+.app-access dt{font-weight:600}
+.app-access dd{color:var(--cds-text-secondary,#c6c6c6);overflow-wrap:anywhere}
+.app-access p{margin-top:8px;color:var(--cds-text-secondary,#c6c6c6)}
+.app-access .acts{margin-top:16px}
+.app-access .acts button:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:2px}
+/* Phone, 390 (device=phone): the thread alone; Open with ▾ is a bottom sheet; the card, the ask and the cover fit the width. Draft. */
+body.phone .stage{width:390px;height:844px}
+body.phone .bar{height:56px;padding:0 22px 0 30px;border-bottom:0}
+body.phone .bar>:not(.status){display:none!important}
+body.phone .body{top:56px}
+body.phone .chat,body.phone .chat.wide{width:100%;border-right:0}
+body.phone .chead{padding:8px 72px 10px;text-align:center;position:relative}
+body.phone .chead b{font-size:14px;font-weight:500;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.phone .chead div{font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.phone .chead::before{content:"‹ Chats";position:absolute;left:16px;top:18px;font-size:14px;color:#78a9ff}
+body.phone .thread,body.phone .chat.wide .thread{padding:16px}
+body.phone .composer,body.phone .chat.wide .composer{margin:8px 16px 24px}
+body.phone .side{display:none}
+body.phone .act{position:static;flex-wrap:wrap;min-height:44px}
+body.phone .via{margin-left:auto}
+body.phone .more{width:44px;height:44px}
+body.phone .menu{left:0;right:0;top:auto;bottom:0;width:auto;border-radius:12px 12px 0 0;padding:4px 0 28px;box-shadow:0 0 0 999px #000a}
+body.phone .menu::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:#6f6f6f;margin:6px auto 4px}
+body.phone .menu button{min-height:48px;padding:12px 16px}
+body.phone .eb,body.phone .consent{max-width:none}
+body.phone .eb .acts{flex-wrap:wrap}
+body.phone .eb .acts button{min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center}
+body.phone .consent label{padding:10px 0}
+body.phone .consent .acts button{flex:1;justify-content:center;height:48px}
+body.phone .cover{padding:24px;gap:16px}
+body.phone .ring{width:150px;height:150px;font-size:48px}
+body.phone .cover>div[style*="font-size:20px"]{font-size:17px!important}
+body.phone .cover button{min-height:44px;display:inline-flex!important;align-items:center}
+/* The bar's running widgets. Desktop: the bar, its popover, and a banner over any app. Phone: the agents' pill holds them. */
+.status,.island{display:none}
+body.phone .status{display:flex;justify-content:space-between;width:100%;font-size:15px;font-weight:600}
+body.phone .status i{width:22px;height:11px;border:1px solid #f4f4f4;border-radius:3px;margin-top:4px;background:linear-gradient(90deg,#f4f4f4 70%,transparent 70%)}
+body.phone .island.on{display:block;position:absolute;z-index:15;left:50%;top:11px;transform:translateX(-50%);background:#000;border-radius:22px;width:230px;box-sizing:border-box}
+body.phone .island.open{width:366px;border-radius:40px;box-shadow:0 0 0 999px #0009}
+body.phone .island.open.due{box-shadow:0 8px 24px #000a}
+.island .line{all:unset;cursor:pointer;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;height:37px;padding:0 16px;font-size:12px;color:#f4f4f4}
+.island.open .line{height:44px;padding:0 24px}
+.island .line>:only-child{margin:0 auto}
+.island .agents::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#78a9ff;margin-right:8px;vertical-align:1px}
+.island .in{padding:0 16px 20px;display:flex;flex-direction:column;gap:8px}
+.island .in>.row,.island .in>.card{background:#262626;border-radius:22px;padding:14px 16px;font-size:14px;line-height:20px}
+.island .row{display:flex;align-items:center;gap:10px}
+.island .row span:last-child{margin-left:auto;color:#c6c6c6}
+.ebar{color:#3ddbd9}
+.now{display:flex;justify-content:space-between;align-items:baseline;font-size:14px}
+.now b{font-weight:600}
+.next{font-size:28px;line-height:36px;font-weight:300;margin:8px 0 2px}
+.small{font-size:12px;line-height:16px;color:#c6c6c6}
+.switch{display:flex;margin-top:8px;border:1px solid #6f6f6f}
+.switch button{all:unset;cursor:pointer;flex:1;text-align:center;height:40px;line-height:40px;font-size:14px;color:#c6c6c6}
+.switch button+button{border-left:1px solid #6f6f6f}
+.switch button[aria-pressed=true]{background:#f4f4f4;color:#161616}
+body.phone .switch button{height:44px;line-height:44px}
+.rest{display:flex;gap:8px;margin-top:14px}
+.rest button,.quiet button{all:unset;cursor:pointer;box-sizing:border-box;flex:1;height:44px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;border:1px solid #8d8d8d}
+.rest .go{background:#0f62fe;border-color:#0f62fe;color:#fff}
+.quiet{display:flex;justify-content:space-between;margin-top:12px}
+.quiet button{flex:none;border:0;color:#78a9ff;font-size:13px;height:32px}
+body.phone .quiet button{height:44px}
+.banner{position:absolute;top:64px;right:16px;width:380px;box-sizing:border-box;background:#262626;border-radius:16px;border-top:2px solid #08bdba;padding:16px;font-size:14px;line-height:20px;box-shadow:0 8px 24px #000a;z-index:15}
+body.phone .banner{display:none}
+body.phone .pop{display:none}
+body.phone .full .side{display:flex!important}
+body.phone .full .chat{display:none}
+body.phone .full .code{font-size:12px}
+</style>
+</head>
+<body>
+<div class="strip">
+<h1>K · Chat API: any widget opens and previews what a chat shows <span class="tag">Approved v3 · 12 Dec, desktop · running widgets 14 Dec, desktop and phone · other phone states draft</span></h1>
+<div class="notes">
+<p><b>Chats expose subjects, widgets claim them.</b> Every line a chat shows carries a typed subject: <code>file.changed</code>, <code>file.read</code>, <code>changes</code>, <code>link</code>, <code>image</code>, <code>command.ran</code>. A widget's <code>app.json</code> says which subjects it <b>opens</b> (a click on the line opens it there), which it <b>previews</b> (a small card drawn in the thread) and what it may <b>do</b> back (say in the chat, accept or discard a file). The built-in Editor is just the first widget that claims <code>file.changed</code>.</p>
+
+<p><b>An LLM writes the integration.</b> The same API is a page of <code>llms.txt</code> and a set of MCP tools (<code>chat.subjects</code>, <code>chat.sample</code>, <code>app.check</code>), so "make the diff open in my editor" or "show Figma links as previews" is one request: the agent adds the <code>chat</code> section and the Elm handler, and a replay test feeds it a sample subject. <b>Open with ▾</b> on a line picks among the widgets that claim it; the choice can stick per subject.</p>
+<p style="grid-column:1/3;border-color:#d4bbff"><b>Level 2: a widget with access to chats.</b> Any widget the person grants it to — never by default — may <b>listen</b> to every chat (that a chat is open, a turn started or ended, how long the person has been in chats; the words only with a separate right) and <b>appear</b> there: inline in the thread, as a banner over the composer, or covering the screen for a set time. The example is the dumbest one on purpose: Eye Break, made by asking in a chat. The same right later covers a Pomodoro, a stand-up timer, a team's "deploy freeze" banner.</p>
+<p style="grid-column:1/3;border-color:#f1c21b"><b>Level 3: the bar.</b> The app bar's right side holds always-on widgets, like the menu-bar extras of a Mac: weather, Eye Break's timer, a Pomodoro, whatever the person makes or installs.</p>
+</div>
+<div class="try" role="group" aria-label="States"><span>Try</span>
+<button data-s="builtin">Edited → built-in Editor</button>
+<button data-s="menu">Open with ▾ on an Edited line</button>
+<button data-s="tiny">Edited → your Tiny Editor</button>
+<button data-s="ask">Ask: "make diffs open in my Tiny Editor"</button>
+<button data-s="figma">Figma link → preview in the chat</button>
+<button data-s="figmaopen">Preview → open the Figma widget</button>
+<button data-s="api">The API (what a widget and an LLM read)</button>
+<span style="margin-left:16px">Level 2 · a widget with access to chats</span>
+<button data-s="eyes">"My eyes are tired" → Eye Break</button>
+<button data-s="grant">Grant it access to chats</button>
+<button data-s="app-rights">App access in Chats</button>
+<button data-s="inline">It appears mid-chat</button>
+<button data-s="cover">It covers the screen for 20 s</button>
+<button data-s="access">Apps with chat access</button>
+<span style="margin-left:16px">Level 3 · the bar</span>
+<button data-s="bar">Widgets in the bar</button>
+<button data-s="eyebar">Eye Break's timer, opened</button>
+<button data-s="due">Time to rest, over any app</button>
+<span style="margin-left:16px">Device</span>
+<button data-device="desktop">Desktop 1440</button>
+<button data-device="phone">Phone 390 (draft)</button>
+</div>
+</div>
+
+<div class="stage">
+<div class="island" id="island"></div>
+<div class="bar"><span class="status">9:41<i></i></span><span class="l"><span id="back" class="hidden">← Back to chat</span><span>Home</span><span>⌥Tab</span></span><span id="app">Chats</span><span style="display:flex;align-items:center;gap:4px;color:#c6c6c6;font-size:13px"><span id="extras" class="extras hidden"></span><span>Commands ⌘K</span></span></div>
+<div class="pop hidden" id="pop"></div>
+<div class="banner hidden" id="banner"></div>
+<div class="body" id="body">
+<section class="chat" id="chat">
+<div class="chead"><b id="ctitle">Tweak the shared queries</b><div id="cplace">sqlgg · Main folder · branch test_on_this</div></div>
+<div class="thread" id="thread"></div>
+<div class="composer" id="composer">Message sqlgg…</div>
+</section>
+<section class="side" id="side"></section>
+</div>
+<div class="cover hidden" id="cover"><div class="dot"></div>
+<div style="font-size:12px;color:#9ef0f0;letter-spacing:.04em">EYE BREAK · your widget · covers the screen when you allowed it</div>
+<div class="ring" id="count">20</div>
+<div style="font-size:20px">Follow the dot, then look at something 6 m away</div>
+<div style="font-size:14px;color:#a8a8a8;max-width:520px">Your chats keep working underneath: the agent goes on, nothing you typed is lost.</div>
+<button style="all:unset;cursor:pointer;color:#8d8d8d;font-size:13px;margin-top:12px" data-s="bar">Skip this once (hold)</button></div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+document.body.classList.toggle('preview', params.has('preview'));
+let state = params.get('s') || 'builtin';
+let device = params.get('device') === 'phone' ? 'phone' : 'desktop';
+const T = document.getElementById('thread'), S = document.getElementById('side'), C = document.getElementById('chat');
+const diffLines = [
+  ['', '1', '+', '(* Registry of shared queries by name. *)', 'a'],
+  ['1', '2', ' ', 'type t = (string, string * Sql.select_full) Hashtbl.t', ''],
+  ['2', '3', ' ', 'let shared_queries : t = Hashtbl.create 15', ''],
+  ['3', '4', ' ', '', ''],
+  ['4', '5', ' ', 'let add = Hashtbl.add shared_queries', ''],
+  ['5', '6', ' ', '', ''],
+  ['', '7', '+', '(* Fails when no query has that name. *)', 'a'],
+  ['6', '8', ' ', 'let get name = try Hashtbl.find shared_queries name with Not_found ->', ''],
+  ['7', '9', ' ', '  failwith @@ Printf.sprintf "Shared query %s not found" name', ''],
+];
+const code = (rows) => '<div class="code">' + rows.map(([o,n,m,t,k]) => `<div class="ln ${k}"><i>${o}</i><i>${n}</i><u>${m}</u>${t.replace(/</g,'&lt;')}</div>`).join('') + '</div>';
+function editedLine(path, a, d, opts={}) {
+  return `<div class="act click ${opts.on?'on':''}" data-open="1">Edited <span class="p">${path}</span> <span class="add">+${a}</span> <span class="del">−${d}</span>
+  <span class="via">${opts.via ? `opens in <span class="chip">${opts.via}</span>` : ''}<button class="more" aria-label="Open with" data-menu="1">▾</button></span>${opts.menu ? menu() : ''}</div>`;
+}
+function menu() {
+  return `<div class="menu" role="menu"><div class="h">Open lib/shared_queries.ml's change with</div>
+  <button data-s="builtin">Editor <span class="badge">built in</span><span class="k">diff beside the chat</span></button>
+  <button data-s="tiny">Tiny Editor <span class="badge yours">yours</span><span class="k">claims file.changed</span></button>
+  <button>Terminal <span class="k">git diff in a pane</span></button>
+  <hr><button data-s="tiny">Always open changed files with Tiny Editor</button>
+  <button data-s="ask">Make another widget open this…</button></div>`;
+}
+const baseThread = (o={}) => `
+<div class="me">change something trivial in a couple of files so I see a diff</div>
+<p class="say">Added two comment lines in lib/, behaviour unchanged.</p>
+<div class="act">Read <span class="p">lib/shared_queries.ml</span></div>
+${editedLine('lib/shared_queries.ml', 2, 0, o)}
+${editedLine('lib/user_types.ml', 1, 0, {via:o.via})}
+<div class="act click">Changed 2 files · <span class="add">+3</span> <span class="del">−0</span></div>
+<p class="say">Done: two comments, the build passes.</p>`;
+function consent(granted) {
+  return `<div class="consent"><b>Eye Break asks to remind you</b>
+  <label><input type="checkbox" ${granted?'checked':''}><span>Know how long I'm in TeaIDE<small>Not which app I'm in, nor what I or the agents write</small></span></label>
+  <label><input type="checkbox" ${granted?'checked':''}><span>Show above any app<small>A card in the open chat, a banner over the rest; until then only its time in the bar</small></span></label>
+  <label><input type="checkbox" ${granted?'checked':''}><span>Cover the screen for up to 20 seconds<small>Always with Skip; the agents keep working</small></span></label>
+  <div class="acts">${granted ? '<button class="pri" data-s="bar">Allowed · it waits in the bar</button>' : '<button class="sec">Not now</button><button class="pri" data-s="grant">Allow</button>'}</div></div>`;
+}
+function extras() {
+  const e = document.getElementById('extras');
+  e.classList.remove('hidden');
+  e.innerHTML = `<button aria-expanded="${state === 'bar'}">☀ 7°</button><button aria-expanded="${state === 'eyebar'}" data-s="${state === 'eyebar' ? 'bar' : 'eyebar'}">${['due', 'inline'].includes(state) ? '<span class="ebar">◉ Rest</span>' : '◉ ' + left}</button><button>Focus 18m</button>`;
+}
+let left = '14:20', every = 20;
+function timer() {
+  return `<div class="now"><b>◉ Eye Break</b><span class="small">your widget</span></div>
+  <div class="next">${left}</div><div class="small">until your eyes rest</div>
+  <div class="small" style="margin-top:16px">Remind me every</div>
+  <div class="switch">${[20, 30, 45].map(n => `<button data-every="${n}" aria-pressed="${n === every}">${n} min</button>`).join('')}</div>
+  <div class="quiet"><button data-s="cover">Rest now</button><button>Remove from the bar</button></div>`;
+}
+const rest = () => `<div class="now"><b>◉ Time to rest your eyes</b><span class="small">Eye Break</span></div>
+  <div style="color:#c6c6c6;margin-top:4px">${every} minutes in TeaIDE. Look at something 6 m away for 20 seconds.</div>
+  <div class="rest"><button class="go" data-s="cover">Start 20 s</button><button data-later="1">In 5 min</button></div>`;
+function island(kind) {
+  const e = document.getElementById('island'), agents = '<span class="agents">1 agent</span>';
+  e.className = 'island on' + (kind === 'shut' ? '' : ' open ' + kind);
+  e.innerHTML = kind === 'shut' ? `<button class="line" data-s="eyebar">${agents}${state === 'inline' ? '<span class="ebar">◉ Rest</span>' : `<span>◉ ${left}</span>`}</button>`
+    : kind === 'due' ? `<button class="line" data-s="due">${agents}<span class="ebar">◉ Rest</span></button><div class="in"><div class="card">${rest()}</div></div>`
+    : `<button class="line" data-s="bar">${agents}<span>3 widgets</span></button><div class="in">
+      <div class="row"><span>Fix CTE with UNION</span><span>Working</span></div>
+      <div class="card">${timer()}</div>
+      <div class="row"><span>☀ Weather</span><span>Berlin 7°, rain from 16:00</span></div>
+      <div class="row"><span>Focus</span><span>18 min left</span></div></div>`;
+}
+function pop(html) { const p = document.getElementById('pop'); p.innerHTML = html; p.classList.remove('hidden'); }
+const figmaFrame = `<div class="frame"><div class="card" style="left:20px;top:18px;width:120px;height:124px"><div style="height:28px;background:#0f62fe"></div><div style="margin:10px;height:8px;background:#e0e0e0"></div><div style="margin:10px;height:8px;width:60%;background:#e0e0e0"></div></div><div class="card" style="left:156px;top:18px;width:120px;height:124px"><div style="height:28px;background:#24a148"></div><div style="margin:10px;height:40px;background:#f2f4f8"></div></div><div class="card" style="left:292px;top:18px;width:100px;height:124px"><div style="height:28px;background:#8a3ffc"></div><div style="margin:10px;height:8px;background:#e0e0e0"></div></div></div>`;
+const render = {
+  builtin() {
+    T.innerHTML = baseThread({on:true});
+    S.className = 'side';
+    S.innerHTML = `<div class="shead">lib/shared_queries.ml <span style="color:#8d8d8d;font-size:12px">Diff · Editor, built in</span><span class="x">✕</span></div>` + code(diffLines);
+  },
+  menu() {
+    T.innerHTML = baseThread({on:true, menu:true});
+    S.className = 'side';
+    S.innerHTML = `<div class="shead">lib/shared_queries.ml <span style="color:#8d8d8d;font-size:12px">Diff · Editor, built in</span><span class="x">✕</span></div>` + code(diffLines);
+  },
+  tiny() {
+    T.innerHTML = baseThread({on:true, via:'Tiny Editor'});
+    S.className = 'side tiny';
+    S.innerHTML = `<div class="shead"><span style="color:#be95ff">◆ Tiny Editor</span> shared_queries.ml <span style="color:#a8a8a8;font-size:12px">got file.changed from "Tweak the shared queries"</span><span class="x">✕</span></div>` + code(diffLines) +
+    `<div class="side-note">Your widget draws the diff its own way. It may say in the chat and accept or discard (its app.json grants chat.say and changes.rule).</div>`;
+  },
+  ask() {
+    C.classList.add('wide');
+    document.getElementById('composer').textContent = 'Message Tiny Editor…';
+    document.getElementById('ctitle').textContent = 'Tiny Editor';
+    document.getElementById('cplace').textContent = 'your app · ~/widgets/tiny-editor';
+    T.innerHTML = `<div class="me">make changed files from any chat open in my Tiny Editor</div>
+    <div class="act">Read <span class="p">llms.txt § Chat API</span></div>
+    <div class="act">Used <span class="p">Chat.sample file.changed</span> — done</div>
+    <div class="act click">Edited <span class="p">app.json</span> <span class="add">+4</span> <span class="del">−0</span></div>
+    <div class="act click">Edited <span class="p">TinyEditor.elm</span> <span class="add">+22</span> <span class="del">−1</span></div>
+    <div class="act click">Edited <span class="p">tests/replay.json</span> <span class="add">+9</span> <span class="del">−0</span></div>
+    <div class="act">Used <span class="p">App.check tiny-editor</span> — replay passed</div>
+    <p class="say">Tiny Editor now claims <code>file.changed</code>. Edited lines in your chats get <b>Open with ▾ → Tiny Editor</b>; pick "Always" there to make it the default.</p>
+    <pre style="font-family:'IBM Plex Mono';font-size:12px;background:#0b0b0b;padding:12px 16px;margin:0 0 14px;border-left:2px solid #393939"><span class="c">// app.json</span>
+"chat": {
+  "opens": [ { "subject": <span class="s">"file.changed"</span>, "as": <span class="s">"diff"</span> } ],
+  "acts":  [ <span class="s">"chat.say"</span>, <span class="s">"changes.rule"</span> ]
+}</pre>`;
+    S.className = 'side hidden';
+  },
+  figma() {
+    C.classList.add('wide');
+    document.getElementById('composer').textContent = 'Message teaide…';
+    document.getElementById('ctitle').textContent = 'Settings page layout';
+    document.getElementById('cplace').textContent = 'teaide · Main folder · branch main';
+    T.innerHTML = `<div class="me">build the settings page like this: <span class="link">figma.com/file/k9Qx…/Settings?node=12-40</span></div>
+    <div class="preview"><div class="ph"><span style="color:#ff7eb6">◆</span><b>Figma</b> · Settings · frame 12:40 <span style="margin-left:auto;color:#8d8d8d">preview by your Figma widget</span></div>${figmaFrame}
+    <div class="pf"><button data-s="figmaopen">Open in Figma widget</button><span style="color:#8d8d8d">·</span><button>Attach frame to the chat</button></div></div>
+    <p class="say">Three panels: General, Models, Dictation. I'll follow the frame's spacing.</p>
+    <div class="act">Read <span class="p">shell/src/Ui/ModelSettings.elm</span></div>
+    <div class="act">Working…</div>`;
+    S.className = 'side hidden';
+  },
+  figmaopen() {
+    render.figma();
+    C.classList.remove('wide');
+    S.className = 'side figma';
+    S.innerHTML = `<div class="shead"><span style="color:#d02670">◆ Figma</span> Settings · frame 12:40<span class="x">✕</span></div><div style="flex:1;position:relative;background:#e5e5e5">${figmaFrame.replace('class="frame"','class="frame" style="height:100%;transform:scale(1.9);transform-origin:20px 40px;background:transparent"')}</div>`;
+  },
+  eyes() {
+    C.classList.add('wide');
+    T.innerHTML = baseThread({}) + `<div class="me">my eyes are getting tired from all this diff reading</div>
+    <p class="say">There's no eye-break app yet. I made you a small one: every 20 minutes in chats it reminds you to look away for 20 seconds (the 20-20-20 rule).</p>
+    <div class="act">Read <span class="p">llms.txt § Chat API</span></div>
+    <div class="act">Made app <span class="p">Eye Break</span> — ~/widgets/eye-break · replay passed</div>
+    <p class="say">To remind you inside your chats it needs your OK below. It never sees what you write.</p>` + consent(false);
+    S.className = 'side hidden';
+  },
+  grant() {
+    C.classList.add('wide');
+    T.innerHTML = baseThread({}) + `<div class="me">my eyes are getting tired from all this diff reading</div>
+    <div class="act">Made app <span class="p">Eye Break</span> — ~/widgets/eye-break · replay passed</div>` + consent(true);
+    S.className = 'side hidden';
+  },
+  'app-rights'() {
+    C.classList.add('wide');
+    document.getElementById('ctitle').textContent = 'Voice Anime Lab';
+    document.getElementById('cplace').textContent = 'Without a workspace';
+    document.getElementById('composer').textContent = 'Message…';
+    T.innerHTML = `<div class="me">Make a recorder that plays my clips and shows anime art from an API.</div>
+    <p class="say">Voice Anime Lab is ready to open in Chats. Review the access it needs below.</p>
+    <section class="consent app-access" aria-labelledby="access-title">
+      <h2 id="access-title">Allow Voice Anime Lab in Chats?</h2>
+      <h3>Requested access</h3>
+      <dl>
+        <div><dt>Microphone</dt><dd>Asks before recording</dd></div>
+        <div><dt>Network</dt><dd>api.dicebear.com</dd></div>
+      </dl>
+      <p>No access to project files or commands.</p>
+      <div class="acts"><button class="sec" data-s="app-rights-answered">Not now</button><button class="pri" data-s="app-rights-answered">Allow access</button></div>
+    </section>`;
+    S.className = 'side hidden';
+  },
+  'app-rights-answered'() {
+    render['app-rights']();
+    T.querySelector('.app-access').remove();
+  },
+  inline() {
+    C.classList.add('wide');
+    document.getElementById('ctitle').textContent = 'Fix CTE with UNION';
+    document.getElementById('cplace').textContent = 'sqlgg · Worktree fix-cte · branch fix-cte';
+    T.innerHTML = `<div class="me">WITH t AS (SELECT 1 UNION SELECT 2) fails with "no schema". Fix it.</div>
+    <p class="say">The schema of a CTE comes from the first branch of the UNION only.</p>
+    <div class="act">Read <span class="p">lib/syntax.ml</span></div>
+    <div class="act click">Edited <span class="p">lib/syntax.ml</span> <span class="add">+3</span> <span class="del">−1</span></div>
+    <div class="eb"><div class="t">◉ Eye Break · your widget · appears in chats</div>
+    <div>${every} minutes in TeaIDE. Look at something 6 m away for 20 seconds.</div>
+    <div class="acts"><button class="go" data-s="cover">Start 20 s</button><button class="no" data-later="1">In 5 min</button></div></div>
+    <div class="act">Working…</div>`;
+    if (state === 'inline') { extras(); island('shut'); }
+    S.className = 'side hidden';
+  },
+  cover() {
+    render.inline();
+  },
+  access() {
+    C.classList.add('wide');
+    document.getElementById('ctitle').textContent = 'Apps with access to chats';
+    document.getElementById('cplace').textContent = 'Settings · Chats';
+    T.innerHTML = `<div class="api" style="max-width:720px">
+    <p>Widgets you allowed into your chats. Nothing gets this by default.</p>
+    <table>
+    <tr><td>◉ Eye Break <span class="badge yours">yours</span></td><td>Knows how long you're in TeaIDE · shows above any app · covers the screen up to 20 s<br><span class="link">Change</span> · <span class="link">Remove access</span></td></tr>
+    <tr><td>◆ Tiny Editor <span class="badge yours">yours</span></td><td>Opens changed files (on click only) · may say in the chat, accept or discard<br><span class="link">Change</span></td></tr>
+    <tr><td>◆ Figma</td><td>Previews figma.com links in the thread<br><span class="link">Change</span></td></tr>
+    </table>
+    <h3>What a widget can ask for</h3>
+    <table>
+    <tr><td>opens / previews</td><td>Level 1: works when you click a line or a link shows</td></tr>
+    <tr><td>chat.listens</td><td>Level 2: that a chat is open, turns start and end, time in chats — not the words</td></tr>
+    <tr><td>chat.reads</td><td>The words too. Asked separately, every time it changes</td></tr>
+    <tr><td>time.active</td><td>How long you're in TeaIDE, in any app — not which app</td></tr>
+    <tr><td>shows.above</td><td>a card in the open chat, a banner over any other app; its time in the bar</td></tr>
+    <tr><td>chat.appears</td><td>inline · banner · cover (up to N seconds, always with Skip)</td></tr>
+    </table>
+    <pre><span class="c">// Eye Break's app.json</span>
+"chat": {
+  "appears": [ <span class="s">"inline"</span>, { "cover": { "seconds": 20 } } ]
+},
+"bar": { "knows": [ <span class="s">"time.active"</span> ], "shows": <span class="s">"above"</span> }
+
+<span class="c">-- EyeBreak.elm</span>
+subscriptions model = Bar.countdown { number = model.round, seconds = 20 * 60 } Counted
+view model = Bar.waits { glyph = "◉", reading = Clocks model.left, … }   <span class="c">-- or Bar.asks, when it is time</span>
+view model = Chat.appear (Chat.Cover { seconds = 20, skipped = Skipped }) (exercise model)</pre></div>`;
+    S.className = 'side hidden';
+  },
+  bar() {
+    render.inline();
+    T.querySelector('.eb').remove();
+    extras();
+    island('shut');
+    pop(`<div class="ph">☀ <b>Weather</b> · your widget</div><div class="pb">Berlin 7°, rain from 16:00. It lives in the bar; you made it last week by asking for it.</div><div class="pf"><button>Open</button><button>Remove from the bar</button></div>`);
+  },
+  eyebar() {
+    render.inline();
+    T.querySelector('.eb').remove();
+    extras();
+    island('widgets');
+    pop(`<div style="padding:16px">${timer()}</div>`);
+    document.getElementById('pop').style.right = '196px';
+  },
+  due() {
+    document.getElementById('app').textContent = 'Editor · sqlgg';
+    document.getElementById('body').classList.add('full');
+    C.classList.add('hidden');
+    S.className = 'side';
+    S.innerHTML = `<div class="shead">lib/shared_queries.ml</div>` + code(diffLines);
+    extras();
+    island('due');
+    const b = document.getElementById('banner');
+    b.innerHTML = rest();
+    b.classList.remove('hidden');
+  },
+  api() {
+    document.getElementById('ctitle').textContent = 'The Chat API';
+    document.getElementById('cplace').textContent = 'what chats expose, what a widget claims — one page of llms.txt and MCP';
+    C.classList.add('wide');
+    T.innerHTML = `<div class="api"><div class="cols"><div>
+<h3>Subjects a chat exposes</h3>
+<table>
+<tr><td>file.changed</td><td>checkout, path, before, after, hunks, standing (undecided · accepted · discarded)</td></tr>
+<tr><td>file.read</td><td>checkout, path, line?</td></tr>
+<tr><td>changes</td><td>chat, files: [file.changed]</td></tr>
+<tr><td>link</td><td>url, title?</td></tr>
+<tr><td>image</td><td>src, alt</td></tr>
+<tr><td>command.ran</td><td>command, outcome, output</td></tr>
+</table>
+<h3>app.json: what a widget claims</h3>
+<pre>"chat": {
+  "opens":    [ { "subject": <span class="s">"file.changed"</span>, "as": <span class="s">"diff"</span> },
+                { "subject": <span class="s">"file.read"</span> } ],
+  "previews": [ { "subject": <span class="s">"link"</span>, "match": <span class="s">"figma.com/file/*"</span>,
+                  "height": 160 } ],
+  "acts":     [ <span class="s">"chat.say"</span>, <span class="s">"changes.rule"</span> ]
+}</pre>
+<h3>Rules</h3>
+<p>A preview is at most 240 px tall, draws within 200 ms from what the subject carries, and opens its widget on click. Acts go through the person's consent like every right in app.json. The person's "Always open with" sticks per subject; the built-in Editor stays the fallback.</p>
+</div><div>
+<h3>Elm: the widget's side</h3>
+<pre><span class="k">import</span> Chat
+
+<span class="k">main</span> =
+    Widget.app
+        { init = init
+        , update = update
+        , view = view
+        , chat =
+            Chat.claims
+                [ Chat.opens Chat.fileChanged Opened
+                , Chat.previews Chat.link Previewed
+                ]
+        }
+
+<span class="k">type</span> Msg
+    = Opened Chat.FileChange
+    | Previewed Chat.Link Chat.Size
+    | Ruled Chat.Ruling
+
+<span class="c">-- back to the chat</span>
+Chat.say subject <span class="s">"Comment on line 7: …"</span>
+Chat.rule subject Chat.Accept</pre>
+<h3>For the LLM</h3>
+<p><code>llms.txt § Chat API</code> holds this page and two complete examples (a diff opener, a link preview). MCP adds <code>chat.subjects</code> (the list above), <code>chat.sample &lt;subject&gt;</code> (a real one from the person's chats, for a replay test) and <code>app.check</code>. Any model gets the same tools.</p>
+</div></div></div>`;
+    S.className = 'side hidden';
+  },
+};
+function go(s) {
+  state = s;
+  C.classList.remove('wide');
+  document.getElementById('composer').textContent = 'Message sqlgg…';
+  document.getElementById('ctitle').textContent = 'Tweak the shared queries';
+  document.getElementById('cplace').textContent = 'sqlgg · Main folder · branch test_on_this';
+  document.getElementById('extras').classList.add('hidden');
+  document.getElementById('pop').classList.add('hidden');
+  document.getElementById('pop').style.right = '';
+  document.getElementById('banner').classList.add('hidden');
+  document.getElementById('island').className = 'island';
+  document.getElementById('app').textContent = 'Chats';
+  document.getElementById('body').classList.remove('full');
+  C.classList.remove('hidden');
+  render[s]();
+  document.getElementById('cover').classList.toggle('hidden', s !== 'cover');
+  clearInterval(window.tick);
+  if (s === 'cover') { let n = 20; const c = document.getElementById('count'); c.textContent = n; window.tick = setInterval(() => { n -= 1; c.textContent = n; if (n === 0) { clearInterval(window.tick); left = every + ':00'; go('bar'); } }, 1000); }
+  document.getElementById('back').classList.toggle('hidden', !['builtin','menu','tiny','figmaopen'].includes(s));
+  document.body.classList.toggle('phone', device === 'phone');
+  if (device === 'phone' && s === 'menu') document.querySelector('.menu .h').textContent = "Open shared_queries.ml's change with";
+  document.querySelectorAll('.try button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s ? b.dataset.s === s : b.dataset.device === device));
+  const u = new URL(location); u.searchParams.set('s', s); if (device === 'phone') u.searchParams.set('device', 'phone'); else u.searchParams.delete('device'); history.replaceState(null, '', u);
+}
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-device]');
+  if (d) { device = d.dataset.device; go(state); return; }
+  const n = e.target.closest('[data-every]');
+  if (n) { every = Number(n.dataset.every); left = every + ':00'; go(state); return; }
+  if (e.target.closest('[data-later]')) { left = '5:00'; go('bar'); return; }
+  const b = e.target.closest('[data-s]');
+  if (b) { go(b.dataset.s); return; }
+  if (e.target.closest('[data-menu]')) { go(state === 'menu' ? 'builtin' : 'menu'); return; }
+  if (e.target.closest('[data-open]')) { go(state === 'tiny' ? 'tiny' : 'builtin'); return; }
+  if (e.target.closest('.x')) { go('ask' === state ? 'ask' : 'figma' === state || 'figmaopen' === state ? 'figma' : 'builtin'); }
+});
+go(state);
+</script>
+</body>
+</html>

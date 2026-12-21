@@ -1,5 +1,5 @@
 // A compound shell line made only of reads runs with no question: a for loop over a glob, if, [ ], && and ||, pipes and
-// a program's --version. The two lines a Codex run asked about on the maintainer's machine run unasked from the goal's
+// a program's --version. The two lines a Codex run asked about on the founder's machine run unasked from the goal's
 // worktree; Node.command runs from home, where .teaide is TeaIDE's own ~/.teaide, so there the first line goes without
 // it. A loop that removes still asks, and the question shows the line as code, verbatim, with its * kept. Replay only, a scratch home with a fake ~/.opam.
 // Usage: node shell-reads.mjs [build dir].

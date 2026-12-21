@@ -230,7 +230,7 @@ let () =
           let gone = String.concat "$x" (String.split_on_char '@' removing) in
           return (match placed with `Inside -> inside | `Before -> gone ^ "; " ^ read | `After -> read ^ " && " ^ gone))
         (fun text -> match Shell_reach.of_script text with Changes (Removes _) -> true | Changes change -> Test.fail_reportf "read as %s" (Shell_reach.said change) | Reads -> Test.fail_report "read as only reading");
-      Test.make ~name:"the two lines the maintainer's Codex ran read, and ask nothing" ~count:1 ~print:Fun.id
+      Test.make ~name:"the two lines the founder's Codex ran read, and ask nothing" ~count:1 ~print:Fun.id
         (Gen.return
            [
             "ls ~/.opam/*/bin/dune 2>&1; ls .teaide 2>&1; cat .teaide/toolchain.json 2>&1; opam switch list 2>&1 | head; for s in ~/.opam/*/bin/dune; do echo $s; $s --version; done";
