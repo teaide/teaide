@@ -368,6 +368,7 @@ try {
   await owner.locator('#ch-mention [data-callee="Qwen"]').click();
   check("choosing puts @Name in the composer", await settled(owner, () => document.querySelector("#ch-say")?.value === "@Qwen " && !document.querySelector("#ch-mention")), await owner.locator("#ch-say").inputValue());
   await owner.locator("#ch-say").fill("@C");
+  check("@C opens the picker on Claude and Codex", await settled(owner, () => { const names = [...document.querySelectorAll("#ch-mention [role=option]")].map((option) => option.getAttribute("data-callee")); return names.includes("Claude") && names.includes("Codex") && names.every((name) => name.startsWith("C")); }), await owner.evaluate(options));
   await owner.locator("#ch-say").press("Escape");
   check("Escape shuts the picker", await settled(owner, () => !document.querySelector("#ch-mention")));
   await owner.locator("#ch-say").fill("");
