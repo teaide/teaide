@@ -1,8 +1,11 @@
 # Changelog
 
-## 0.1.4 · unreleased
+## 0.1.4 · 2026-12-22
 
-- On Linux, installing as yourself (`curl -fsSL https://teaide.dev/download/latest/install.sh | sh`) gives a TeaIDE that starts at once: libcurl and libev are inside, so there is no `sudo apt-get install` first, and Ubuntu 22.04, Debian 12 and any other system with glibc 2.35 or later run it.
+- **Linux servers over SSH.** Connect to a host over SSH… installs TeaIDE on the server as you, no sudo, and opens its projects on your Mac.
+- Linux runs without installing anything first, on any system with glibc 2.35 or later (Ubuntu 22.04, Debian 12 and newer).
+- Guests: their answers are credited to them, they can't change your apps' rights or places, don't see your apps' reminders, and can't probe for private files.
+- Fixes: the top bar no longer overlaps Share, Sign in sends the right email, long lists redraw faster, and an app whose integration failed says why.
 
 ## 0.1.3 · 2026-12-22
 
