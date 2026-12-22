@@ -27,7 +27,7 @@ cds-select { box-sizing: border-box; }
 .w-page > .cds--page-header { flex: none; }
 .w-page-body { padding-block: var(--cds-spacing-05) var(--cds-spacing-09); }
 .w-page-tags { margin-block-start: var(--cds-spacing-05); }
-.w-page-body { padding-block: var(--cds-spacing-05) var(--cds-spacing-09); }
+.w-page-body { --cds-grid-margin: var(--cds-spacing-05); }
 .w-page-canvas { flex: 1 1 0; min-block-size: 24rem; display: flex; }
 .w-page-canvas > x-canvas { flex: 1; block-size: auto; }
 .w-page-fill { flex: 1 1 0; min-block-size: 24rem; display: flex; flex-direction: column; gap: var(--cds-spacing-05); padding: var(--cds-spacing-05); }
