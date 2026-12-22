@@ -244,6 +244,8 @@ button.av:hover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .btn.dgg { color: var(--err); padding: 0 12px; }
 .btn.dgg:hover { background: var(--hover); }
 .btn.sm { height: 32px; font-size: 14px; }
+.btn.hang { margin-inline-start: -16px; }
+.btn.gho.hang { margin-inline-start: -12px; }
 .btn.ico { width: 40px; padding: 0; color: var(--sec); }
 .link-b { border: 0; background: transparent; padding: 0; color: var(--link); }
 .link-b:hover { text-decoration: underline; }
@@ -331,7 +333,7 @@ button.av:hover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .cs button { flex: 1 1 auto; height: 40px; padding: 0 12px; margin-left: -1px; border: 1px solid var(--strong); background: transparent; color: var(--sec); white-space: nowrap; }
 .cs button:first-child { margin-left: 0; }
 .cs button:hover { background: var(--hover); color: var(--text); }
-.cs button[aria-checked="true"] { position: relative; z-index: 1; background: var(--text); border-color: var(--text); color: #161616; }
+.cs button[aria-checked="true"] { position: relative; z-index: 1; background: var(--l1); border-color: var(--text); color: var(--text); }
 .n .cs { display: grid; grid-template-columns: 1fr 1fr; }
 .n .cs button { margin: -1px 0 0 -1px; height: 44px; }
 .pair2 { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 16px; }
@@ -1468,7 +1470,7 @@ const peopleTab = (st) => {
     <p class="lede">People join a chat. Open the chat and press Share.</p>`;
   const reachable = st.reach === 'tailscale' || st.reach === 'lan' || st.reach === 'relay';
   const opens = (who) => ({ relay: 'The link opens anywhere.', tailscale: `The link opens only for people on your tailnet. ${who} needs to be on it.`, lan: `The link opens only on this Wi-Fi. ${who} needs to be on it.` })[st.reach];
-  const anywhere = st.reach === 'relay' ? '' : `<div>${btnAct('sm', 'Sign in to invite from anywhere', 'step', 'account-out')}</div>`;
+  const anywhere = st.reach === 'relay' ? '' : `<div>${btnAct('sm hang', 'Sign in to invite from anywhere', 'step', 'account-out')}</div>`;
   const shared = { relay: 'https://app.teaide.dev/#invite=p7.Xq3v9TzLk2&amp;mac=…', tailscale: `https://${ORIGIN.tailscale}/?token=p7.Xq3v9TzLk2`, lan: `http://${ORIGIN.lan}/?token=p7.Xq3v9TzLk2` }[st.reach];
   const here = `<div class="sec-block"><h3>Here now</h3><div class="inline-people"><span>${av('greg')}Greg (you) · owner</span><span>${av('claude')}Claude · agent</span></div></div>`;
   const links = st.links.length ? `<div class="sec-block"><h3>Links that still let people in</h3><div class="list"><div class="row">${av('anna')}<span class="rt"><span>Asya · Drive the agents</span><small>${st.scope === 'c' ? 'This chat' : st.scope === 'b' ? 'sqlgg' : 'Everything'} · until Sun 13 Dec, 18:40</small></span><span class="acts">${btnAct('dgg sm', 'Revoke', 'step', 'guest-ended')}</span></div></div></div>` : '';
@@ -1479,7 +1481,7 @@ const peopleTab = (st) => {
     return `${here}<div class="sec-block"><h3>Link for Asya</h3><div class="linkrow"><span class="input mono">${shared}</span>${btnAct('pri', `${G.copy}${st.copied ? 'Copied' : 'Copy'}`, 'copy')}</div>
       <p class="helper">Whoever opens it joins as Asya and can drive the agents ${st.scope === 'c' ? 'in this chat' : st.scope === 'b' ? 'in sqlgg' : 'everywhere'} until Sun 13 Dec, 18:40. Send it only to her.</p>
       <p class="helper">${opens('Asya')}</p>
-      ${secret}${anywhere}<div>${btnAct('gho sm', 'Invite someone else', 'step', 'people')}</div></div>${links}`;
+      ${secret}${anywhere}<div>${btnAct('gho sm hang', 'Invite someone else', 'step', 'people')}</div></div>${links}`;
   }
   const where = st.scope === 'c'
     ? `<div class="radios inrow">${[['This chat', true], ['All of sqlgg', false]].map(([l, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span></span></button>`).join('')}</div>`
