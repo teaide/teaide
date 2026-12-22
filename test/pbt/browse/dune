@@ -1,3 +1,16 @@
 (test
  (name pbt_browse)
+ (modules pbt_browse)
  (libraries pbt browse protocol str qcheck-core))
+
+(executable
+ (name fake_chrome)
+ (modules fake_chrome)
+ (libraries derived devtools jsonkit yojson)
+ (preprocess (pps jsonkit.ppx)))
+
+(test
+ (name pbt_driving)
+ (modules pbt_driving)
+ (deps fake_chrome.exe)
+ (libraries pbt browse protocol lwt lwt.unix unix qcheck-core))
