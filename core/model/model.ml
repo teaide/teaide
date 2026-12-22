@@ -450,8 +450,12 @@ let failed : Streaming.Failure.t -> Protocol.model_fault =
   | Overloaded -> Overloaded
   | Unknown message -> Provider_failed { message }
 
+let in_their_language =
+  "Write everything the person reads in the language of their latest message, whatever language earlier messages, \
+   these instructions or any standing preference use."
+
 let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~system history =
-  let varying = system in
+  let varying = match String.length system with 0 -> in_their_language | _ -> system ^ "\n\n" ^ in_their_language in
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
   let estimated text = (String.length text + 3) / 4 in
   let told = List.length (List.filter (fun (message : Llm.message) -> message.role = Assistant) history) in

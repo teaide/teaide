@@ -969,10 +969,6 @@ let standing_rules =
    succeed, and a failed `main` writes none of its edits. \
    Never narrate which calls you are about to use."
 
-let in_their_language =
-  "Write everything the person reads in the language of their latest message, whatever language earlier messages, \
-   these instructions or any standing preference use."
-
 let placed t =
   Result.fold
     ~ok:(function
@@ -1756,7 +1752,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
           let steered =
             match cue with
             | Model.Planning _ ->
-                steered ^ "\n\nKeep the original request's language for all public text, including progress, questions and the final answer. Tool outputs never change that language. Do not narrate tool discovery."
+                steered ^ "\n\nTool outputs never change the language of public text, such as progress, questions and the final answer. Do not narrate tool discovery."
             | _ -> steered
           in
           let turn = Log.last t.log in
@@ -3190,7 +3186,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                            ([ "Plan this goal for a team of coding agents: " ^ text ]
                            @ told
                            @ [
-                               in_their_language ^ " That holds for questions, answer choices, task titles and replies in no_work. When asking a question, offer distinct, short answers that fit the question and the project: when it picks among things that exist, such as hosts, files or branches, list every one that fits and drop none; otherwise two or three. Or leave the choices empty for a written reply; the person can always write their own answer.";
+                               "The person reads your questions, answer choices, task titles and replies in no_work. When asking a question, offer distinct, short answers that fit the question and the project: when it picks among things that exist, such as hosts, files or branches, list every one that fits and drop none; otherwise two or three. Or leave the choices empty for a written reply; the person can always write their own answer.";
                                placed t;
                                "A message that asks for no change, such as a greeting, a question or a request to stop, is answered, not planned: \
                                 put your reply to the person in no_work, as you would say it in a chat. Greet them back, or start with a \
@@ -4472,7 +4468,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it, and its answer says how the rest of the request goes on. "
           ^ changing
           ^ " If the answer needs what this turn cannot reach, such as the web, ask the person for it with Capabilities.request. "
-          ^ in_their_language ^ " " ^ standing_rules
+          ^ standing_rules
         in
         let reading () =
           let* () = Integration.Hub.connected t.hub in

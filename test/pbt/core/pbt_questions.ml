@@ -38,6 +38,7 @@ let work =
     "add a test for unique_by";
   ]
 
+let about_it = [ "what does it show?"; "что он показывает?"; "why does QueryLab show nothing?"; "почему этот виджет пустой?"; "where is it kept?" ]
 let fillers = [ ""; "  "; "ok, "; "hey " ]
 let read words = Sessions.Words.read words
 
@@ -61,7 +62,7 @@ let () =
         ~name:"a question typed into a widget or project chat that ended goes on in that chat: a turn of the same goal that plans, no new chat, the question kept whole"
         ~count:(Pbt.count 30)
         ~print:(fun (said, routed) -> said ^ " — in a chat routed " ^ match routed with `Widget -> "to a widget" | `Project -> "to the project")
-        Gen.(pair (oneof_list questions) (oneof_list [ `Widget; `Project ]))
+        Gen.(pair (oneof_list (about_it @ questions)) (oneof_list [ `Widget; `Project ]))
         (fun (said, routed) ->
           let dir = Pbt.temp_dir "teaide-pbt-questions" in
           Unix.mkdir (Filename.concat dir ".teaide") 0o755;
@@ -75,6 +76,9 @@ let () =
                { goal = chat; target = (match routed with `Widget -> Workspace { place = Personal; surface = Widget } | `Project -> Project); by = Hints });
           append (Goal_launched { goal = chat; budget = 1000; branch = ""; model = "replay" });
           append (Agent_spawned { agent = Agent_id "a1"; goal = chat; parent = None; task = "the ask"; title = Some "Widget for your TeaIDE"; role = Some Widget_maker });
+          (match routed with
+          | `Widget -> append (Widget_made { goal = chat; widget = Widget_id "QueryLab"; path = "widgets/QueryLab.elm"; previous = None; source = None; config = None })
+          | `Project -> ());
           append (Goal_ended { goal = chat; ending = Completed { merged = 0 } });
           let hub = Integration.Hub.start ~project:dir ~path:[] in
           let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in

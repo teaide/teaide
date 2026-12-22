@@ -77,4 +77,36 @@ let () =
           with
           | Ok answer -> String.ends_with ~suffix:said (String.trim answer.reply.text)
           | Error (`Model fault) -> Test.fail_reportf "the turn failed: %s" (Yojson.Basic.to_string (model_fault_to_json fault)));
+      Test.make
+        ~name:
+          "every kind of turn (planner, part, widget maker, chat, arranger, resolver, critic) reaches the model with the rule \
+           to write in the language of the latest message, after its own instructions, whatever they say"
+        ~count:(Pbt.count 40)
+        ~print:(fun (cue, system, stable) -> Model.name ~cue (read (Program "cat")) ^ " | " ^ system ^ " | " ^ Option.value ~default:"" stable)
+        Gen.(
+          triple
+            (oneof
+               [
+                 map (fun wish -> Model.Widget { wish }) word;
+                 map (fun goal -> Model.Planning { goal }) word;
+                 map3 (fun goal part round -> Model.Doing { goal; part; round }) word word (int_range 0 3);
+                 map (fun question -> Model.Asking { question }) word;
+                 map (fun words -> Model.Arranging { words }) word;
+                 map (fun words -> Model.Resolving { words }) word;
+                 map (fun subject -> Model.Critiquing { subject }) word;
+               ])
+            (oneof [ return ""; word; map (fun said -> "Always answer in Russian. " ^ said) word ])
+            (option word))
+        (fun (cue, system, stable) ->
+          match
+            Lwt_main.run (Model.turn (read (Program "cat")) ~cue ?stable ~limit:Model.longest ~system [ { Llm.role = User; parts = [ Text "hello" ] } ])
+          with
+          | Ok answer ->
+              let heard = answer.reply.text in
+              let at needle =
+                List.find_opt (fun index -> String.sub heard index (String.length needle) = needle) (List.init (max 0 (String.length heard - String.length needle + 1)) Fun.id)
+              in
+              Option.fold ~none:false ~some:(fun rule -> Option.fold ~none:false ~some:(fun own -> own <= rule) (at system)) (at Model.in_their_language)
+              || Test.fail_reportf "the model never heard the rule after its own instructions: %s" heard
+          | Error (`Model fault) -> Test.fail_reportf "the turn failed: %s" (Yojson.Basic.to_string (model_fault_to_json fault)));
     ]

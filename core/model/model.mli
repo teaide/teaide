@@ -119,8 +119,11 @@ val helpers_need_key : string
 (** A provider's failure as the protocol tells it. *)
 val failed : Streaming.Failure.t -> Protocol.model_fault
 
+(** The rule every turn's [system] ends with: what the person reads is in the language of their latest message. *)
+val in_their_language : string
+
 (** One turn, as {!helper} allows outside a chat's own session: a plan login with no [chat] in a release build is
-    [Helper_on_plan]. *)
+    [Helper_on_plan]; its [system] ends with {!in_their_language}. *)
 val turn :
   t ->
   cue:cue ->
