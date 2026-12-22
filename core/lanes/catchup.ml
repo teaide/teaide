@@ -52,7 +52,9 @@ let caught reader ~answering messages =
   in
   let told heading = function [] -> "" | some -> heading ^ "\n" ^ String.concat "\n" (List.map line some) in
   match (reader.last, reader.joining) with
-  | Some last, _ -> told "Said in the room since your last turn:" (List.filter (fun message -> message.at > last) before)
+  | Some last, _ ->
+      told "Said in the room since your last turn:"
+        (List.filter (fun message -> message.at > Duration.to_seconds (Duration.of_seconds last)) before)
   | None, Summary -> ( match before with [] -> "" | _ :: _ -> "The room before your first turn, in short:\n" ^ digest before)
   | None, Whole_chat -> told "The chat so far:" before
   | None, From_now -> told "Said in the room since you joined:" (List.filter (fun message -> message.at >= reader.joined) before)

@@ -64,4 +64,12 @@ let () =
               let marked = contains told (marker (truncate (message.at /. 10.))) in
               if message.at <= last || own then not marked else marked = List.memq message (Lanes.Catchup.visible reader.sight messages))
             messages);
+      Test.make ~name:"a message said before its turn began is not told again to the next turn, though the chat stamps it to the millisecond"
+        ~count ~print:(fun (began, before) -> Printf.sprintf "began %.6f, said %.6f s before" began before)
+        Gen.(pair (map (fun micros -> 1_797_931_889. +. (float_of_int micros /. 1e6)) (int_range 0 2_000_000)) (map (fun micros -> float_of_int micros /. 1e6) (int_range 0 999)))
+        (fun (began, before) ->
+          let stamped = Duration.to_seconds (Duration.of_ms (Instant.to_ms (Instant.of_seconds (began -. before)))) in
+          let said = { Lanes.Catchup.at = stamped; chat = "room"; speaker = Person "Asya"; words = "show me the env" } in
+          let reader = { Lanes.Catchup.key = "codex"; joined = 0.; last = Some began; joining = Summary; sight = Every_chat } in
+          not (contains (Lanes.Catchup.caught reader ~answering:"a widget asks" [ said ]) "show me the env"));
     ]
