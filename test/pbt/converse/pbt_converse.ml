@@ -1,7 +1,5 @@
 open QCheck2
 
-let session = Protocol.Session_id "s"
-
 (** Who writes in a chat: the person who runs the core, or a guest of it. *)
 type who = Ravi | Sam
 
@@ -37,57 +35,36 @@ let chats =
   |> Gen.list_size (Gen.int_range 0 12)
 
 let world chats =
-  let dir = Filename.temp_dir "teaide-pbt-converse" "" in
-  List.iter (fun folder -> Unix.mkdir (Filename.concat dir folder) 0o755) [ ".teaide"; "data"; "config"; "general" ];
-  Out_channel.with_open_bin (List.fold_left Filename.concat dir [ ".teaide"; "model.json" ]) (fun channel -> Out_channel.output_string channel {|{"provider": "replay"}|});
-  let log = Result.get_ok (Log.open_ ~dir) in
-  let home = Chat.Home.resolve dir in
-  let identity = Result.get_ok (Chat.Home.identity ~home) in
-  let author id name = Chat.Author.person ~key:(Chat.Ulid.to_string identity.checkout ^ ":" ^ id) ~name ~colour:"purple" in
-  let ravi = author "p1" "Ravi" and sam = author "p2" "Sam" in
-  let store = Result.get_ok (Chat.Store.open_ ~home) in
-  let written author conversation change =
-    Result.get_ok
-      (Chat.Store.record store [ { id = Chat.Ulid.fresh ~time:1_800_000_000_000; conversation; stamp = Chat.Store.stamp store; author; change } ])
+  let made, (ravi, sam, seeded) =
+    Fixture.make ~before:(fun ~home ~identity ->
+        let author id name = Chat.Author.person ~key:(Chat.Ulid.to_string identity.checkout ^ ":" ^ id) ~name ~colour:"purple" in
+        let ravi = author "p1" "Ravi" and sam = author "p2" "Sam" in
+        let store = Result.get_ok (Chat.Store.open_ ~home) in
+        let written author conversation change =
+          Result.get_ok (Chat.Store.record store [ { id = Chat.Ulid.fresh ~time:1_800_000_000_000; conversation; stamp = Chat.Store.stamp store; author; change } ])
+        in
+        let place (worktree, branch) = Result.get_ok (Chat.Event.place ~worktree ~branch) in
+        ( ravi,
+          sam,
+          List.mapi
+            (fun at chat ->
+              let id = Chat.Ulid.fresh ~time:1_800_000_000_000 in
+              let starter = match chat.starter with Ravi -> ravi | Sam -> sam and other = match chat.starter with Ravi -> sam | Sam -> ravi in
+              written starter id (Turn { turn = Said { text = Printf.sprintf "chat %d" at; context = [] }; quoted = None });
+              written starter id (Placed { project = identity.project; place = place chat.origin });
+              List.iter (fun linked -> written starter id (Linked (place linked))) chat.linked;
+              written other id (Pin chat.pin);
+              written other id (Shelf chat.shelf);
+              written starter id (Visibility chat.visibility);
+              (match chat.ending with
+              | Kept -> ()
+              | Deleted -> written starter id Deleted
+              | Tombstoned_by_other -> written other id Deleted
+              | Hidden -> written other id Hidden);
+              (id, chat))
+            chats ))
   in
-  let place (worktree, branch) = Result.get_ok (Chat.Event.place ~worktree ~branch) in
-  let seeded =
-    List.mapi
-      (fun at chat ->
-        let id = Chat.Ulid.fresh ~time:1_800_000_000_000 in
-        let starter = match chat.starter with Ravi -> ravi | Sam -> sam and other = match chat.starter with Ravi -> sam | Sam -> ravi in
-        written starter id (Turn { turn = Said { text = Printf.sprintf "chat %d" at; context = [] }; quoted = None });
-        written starter id (Placed { project = identity.project; place = place chat.origin });
-        List.iter (fun linked -> written starter id (Linked (place linked))) chat.linked;
-        written other id (Pin chat.pin);
-        written other id (Shelf chat.shelf);
-        written starter id (Visibility chat.visibility);
-        (match chat.ending with
-        | Kept -> ()
-        | Deleted -> written starter id Deleted
-        | Tombstoned_by_other -> written other id Deleted
-        | Hidden -> written other id Hidden);
-        (id, chat))
-      chats
-  in
-  let hub = Integration.Hub.start ~project:dir ~path:[] in
-  let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
-  let core = Servers.Core.started ~widest:(Agents.widest ~project:dir hub) in
-  let studio = Studio.create log ~session ~project:dir ~core ~data:dir ~shell:(fst (Lwt.wait ())) in
-  let agents =
-    Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core
-      ~sight:(fun _ -> Lwt.return_none)
-      ~outlines:(fun () -> [])
-      ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ()))
-      ~machines:(Machines.Registry.create log ~session ~project:"." ~socket:None (Servers.Core.mounts core))
-  in
-  let converse =
-    Result.get_ok
-      (Converse.create log ~session ~project:dir
-         ~machine:{ data = Filename.concat dir "data"; config = Filename.concat dir "config"; general = Filename.concat dir "general"; registered = (fun () -> []) }
-         ~agents ~hub)
-  in
-  { converse; ravi; sam; seeded }
+  { converse = made.converse; ravi; sam; seeded }
 
 let live chat = match chat.ending with Kept | Tombstoned_by_other -> true | Deleted | Hidden -> false
 
