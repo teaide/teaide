@@ -401,6 +401,59 @@ let () =
           let sessions = List.map (fun (row : Protocol.chat_row) -> row.session) rows in
           List.length (List.sort_uniq compare sessions) = List.length sessions
           && List.length rows = List.length threads + List.length (List.filter (fun g -> not (Option.fold ~none:false ~some:listed (started_from g))) goals));
+      Test.make ~name:"chats: following up a chat of its own brings it to the top of the list" ~count ~print:(fun (scenario, g) -> Printf.sprintf "%s, then goal %d followed" (print scenario) g)
+        Gen.(pair scenario (int_range 0 3))
+        (fun ((spoken, ops), g) ->
+          let threads, events = chats (spoken, ops) in
+          let followed : Protocol.event =
+            { seq = List.length events; ts = 9999.; session = Session_id "s"; body = Goal_followed { goal = goal g; turn = 1; text = "again"; target = To_goal; by = None; comment = None } }
+          in
+          let rows = Chats.rows (Chats.of_events (events @ [ followed ]) threads) in
+          let mine = Protocol.Goal_session { goal = goal g } in
+          (not (List.exists (fun (row : Protocol.chat_row) -> row.session = mine) rows))
+          || match rows with first :: _ -> first.session = mine | [] -> false);
+      Test.make ~name:"chats: what still runs in a chat is its goals not yet ended and, in a thread, its questions not yet answered" ~count ~print scenario
+        (fun scenario ->
+          let threads, events = chats scenario in
+          let t = Chats.of_events events threads in
+          let goals, questions =
+            List.fold_left
+              (fun (goals, questions) (e : Protocol.event) ->
+                let course id going = List.map (fun (known, owner, course) -> if known = id then (known, owner, going) else (known, owner, course)) goals in
+                match e.body with
+                | Goal_created { goal = id; _ } when not (List.exists (fun (known, _, _) -> known = id) goals) -> (goals @ [ (id, None, `Going) ], questions)
+                | Goal_contexted { goal = id; items } ->
+                    let source = List.find_map (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None) items in
+                    (List.map (fun (known, owner, course) -> if known = id && owner = None then (known, source, course) else (known, owner, course)) goals, questions)
+                | Goal_ended { goal = id; _ } -> (course id `Ended, questions)
+                | Goal_followed { goal = id; _ } -> (course id `Going, questions)
+                | Question_asked { question; conversation; _ } -> (goals, questions @ [ (question, conversation, `Pending) ])
+                | Question_answered { question; _ } | Question_failed { question; _ } ->
+                    (goals, List.map (fun (asked, conversation, answering) -> if asked = question then (asked, conversation, `Settled) else (asked, conversation, answering)) questions)
+                | _ -> (goals, questions))
+              ([], []) events
+          in
+          let going held = List.filter_map (fun (id, owner, course) -> match course with `Going when held id owner -> Some (Chats.Goal id) | `Going | `Ended -> None) goals in
+          List.for_all
+            (fun n ->
+              Chats.working t (Thread_session { conversation = thread n })
+              = going (fun _ owner -> owner = Some (thread n))
+                @ List.filter_map (fun (asked, conversation, answering) -> match answering with `Pending when conversation = Some (thread n) -> Some (Chats.Question asked) | `Pending | `Settled -> None) questions)
+            [ 0; 1; 2; 3 ]
+          && List.for_all (fun g -> Chats.working t (Goal_session { goal = goal g }) = going (fun id _ -> id = goal g)) [ 0; 1; 2; 3 ]);
+      Test.make ~name:"chats: the first queued message cannot move up, and one already being sent can neither move nor be removed" ~count:1 Gen.unit (fun () ->
+          let by = { Protocol.person = "p1"; name = "Ada" } and chat = Protocol.Goal_session { goal = goal 0 } in
+          let at seq body : Protocol.event = { seq; ts = float_of_int seq; session = Session_id "s"; body } in
+          let queued words = Protocol.Chat_queued { chat; by; text = words; attachments = None; before = None } in
+          let items = Chats.Delivery.of_events [ at 1 (queued "first"); at 2 (queued "second"); at 3 (queued "third"); at 4 (Chat_queue_started { number = 2 }) ] in
+          Chats.Delivery.raising ~by 1 items = None
+          && Chats.Delivery.raising ~by 2 items = None
+          && Chats.Delivery.removing ~by 2 items = None
+          && Option.is_some (Chats.Delivery.raising ~by 3 items)
+          && Chats.Delivery.removing ~by 9 items = None);
+      Test.make ~name:"chats: an empty log lists no chats, and words to an unknown thread go to one model turn" ~count:1 Gen.unit (fun () ->
+          let t = Chats.of_events [] [] in
+          Chats.rows t = [] && Chats.destination t (thread 0) = Answer && Chats.continued t (thread 0) = None && Chats.working t (Thread_session { conversation = thread 0 }) = []);
       Test.make ~name:"chats: a deleted, hidden or archived chat never comes back, nor do its goals" ~count
         ~print:(fun (chat, _) -> print chat)
         Gen.(pair scenario (list_size (pure 3) (list_size (int_range 0 2) (oneof_list Chat.Event.[ Pin Pinned; Shelf Archived; Shelf Active; Deleted; Hidden ]))))
