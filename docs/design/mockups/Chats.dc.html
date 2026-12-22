@@ -313,9 +313,11 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .ra-quote{margin:0;padding-inline-start:16px;border-inline-start:2px solid #525252;color:var(--chat-secondary)}
 
 .ra-widget-status{display:flex;align-items:center;gap:8px;color:var(--chat-secondary);font-size:14px;line-height:20px}
-.ra-widget .ra-head{padding-inline-start:12px}
+.ra-widget .ra-head:has(> img){padding-inline-start:12px}
 .ra-widget .ra-head img{width:20px;height:20px;border-radius:5px;flex:none}
 .ra-widget-body{display:flex;flex-direction:column;align-items:flex-start;gap:16px;padding:16px;background:var(--ra-layer)}
+.ra-widget-body .ra-panel-title{font-size:14px;line-height:18px}
+.ra-widget-body .ra-actions{align-items:center}
 .ra-clock-wrap{display:flex;flex-direction:column;gap:0}
 .ra-clock{font-size:42px;line-height:50px;font-weight:300;font-variant-numeric:tabular-nums}
 .chats-draft .delivery-messages .ra-clock-wrap p{font-size:14px;line-height:20px;color:var(--chat-secondary)}
@@ -837,7 +839,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <p>The first preview is ready. Do you want recording and playback on one screen, or on separate tabs?</p>
 <section class="ra-block ra-widget" aria-label="Recorder preview">
 <div class="ra-head"><span class="ra-label"><b>Recorder</b> · Preview</span></div>
-<div class="ra-panel"><div class="ra-panel-top"><span class="ra-panel-title">Voice recording</span></div><div class="ra-actions"><span class="ra-secondary">Record</span><span class="ra-panel-meta">No recordings yet</span></div></div>
+<div class="ra-widget-body"><span class="ra-panel-title">Voice recording</span><div class="ra-actions"><span class="ra-secondary">Record</span><span class="ra-panel-meta">No recordings yet</span></div></div>
 </section>
 <sc-if value="{{ widgetCheckpointOpen }}">
 <div class="ra-actions" role="group" aria-label="Preview feedback"><button class="ra-primary" onClick="{{ keepCheckpoint }}">Keep this version</button><button class="ra-secondary" onClick="{{ reviseCheckpoint }}">Request changes</button></div>
