@@ -28,8 +28,17 @@ let () =
     | read -> Ok read
     | exception Unix.Unix_error (code, _, _) -> Error (Unix.error_message code)
   in
-  let rec ready tries = match (asked (), tries) with Ok _, _ -> () | Error _, 0 -> failwith "the server never started" | Error _, _ -> Unix.sleepf 0.05; ready (tries - 1) in
-  ready 100;
+  let started = Instant.now () and patience = Duration.of_seconds 120. in
+  let rec ready () =
+    match (asked (), Unix.waitpid [ WNOHANG ] pid) with
+    | Ok _, _ -> ()
+    | Error report, (exited, _) when exited = pid -> failwith ("the server exited before it answered: " ^ report)
+    | Error report, _ when Duration.compare (Instant.since started (Instant.now ())) patience > 0 -> failwith ("the server never started: " ^ report)
+    | Error _, _ ->
+        Unix.sleepf 0.05;
+        ready ()
+  in
+  ready ();
   let answered = List.init 3000 Fun.id |> List.find_map (fun index -> Result.fold ~ok:(fun _ -> None) ~error:(fun report -> Some (index, report)) (asked ())) in
   Unix.kill pid Sys.sigterm;
   let rec exited tries =

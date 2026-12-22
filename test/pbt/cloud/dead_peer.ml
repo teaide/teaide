@@ -39,15 +39,19 @@ let () =
     | answer -> Error ("answered " ^ String.escaped answer)
     | exception Unix.Unix_error (code, _, _) -> Error (Unix.error_message code)
   in
-  let rec ready tries =
-    match (devices (), tries) with
+  let started = Instant.now () and patience = Duration.of_seconds 120. in
+  let rec ready () =
+    match (devices (), Unix.waitpid [ WNOHANG ] pid) with
     | Ok (), _ -> ()
-    | Error _, 0 -> failed "the server never started"
+    | Error report, (exited, _) when exited = pid ->
+        print_endline ("the server exited before it answered: " ^ report);
+        exit 1
+    | Error report, _ when Duration.compare (Instant.since started (Instant.now ())) patience > 0 -> failed ("the server never started: " ^ report)
     | Error _, _ ->
         Unix.sleepf 0.05;
-        ready (tries - 1)
+        ready ()
   in
-  ready 100;
+  ready ();
   let origin = Option.get (Cloud_wire.Origin.of_string (Printf.sprintf "http://127.0.0.1:%d" port)) in
   let folder = Filename.temp_file "teaide-cloud-dead-peer" "" in
   Sys.remove folder;

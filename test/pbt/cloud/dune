@@ -37,7 +37,7 @@
 (test
  (name unread_output)
  (modules unread_output)
- (libraries unix)
+ (libraries duration unix)
  (deps %{exe:../../../cloud/server/main.exe})
  (action
   (run %{test} %{exe:../../../cloud/server/main.exe})))
@@ -48,7 +48,7 @@
 (test
  (name dead_peer)
  (modules dead_peer)
- (libraries cloud cloud_wire cloud_seal lwt lwt.unix unix yojson)
+ (libraries cloud cloud_wire cloud_seal duration lwt lwt.unix unix yojson)
  (deps %{exe:../../../cloud/server/main.exe})
  (action
   (run %{test} %{exe:../../../cloud/server/main.exe})))
