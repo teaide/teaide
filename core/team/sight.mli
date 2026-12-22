@@ -16,6 +16,7 @@ type id =
   | Shot of Protocol.shot_id
   | Attachment of string  (** An attached file, by its name in the attachments folder. *)
   | Pin of int  (** A pin on the shared browser's page, by its number. *)
+  | Widget of Protocol.widget_id  (** A widget made in the chat, and its live display. *)
 
 (** What the log has shown so far of one chat a guest is held to: what belongs to it and the files it touched. *)
 type held
@@ -37,6 +38,7 @@ val seen : Room.t -> Protocol.event list -> held
 
 val holds : held -> id -> id option
 val desk : Protocol.widget_id -> Protocol.widget_id option
+val shows : held -> Protocol.widget_id -> Protocol.widget_id option
 
 (** A file the held chat touched, read or written: evidence that its guest may read it. *)
 module Touched : sig

@@ -10,6 +10,7 @@ type id =
   | Shot of Protocol.shot_id
   | Attachment of string
   | Pin of int
+  | Widget of Protocol.widget_id
 
 module Touched = struct
   type t = string
@@ -42,6 +43,7 @@ let title held = held.title
 let branch held = held.branch
 
 let desk (Protocol.Widget_id name as widget) = match name with "Home" | "HomeWorkspace" -> Some widget | _ -> None
+let shows held widget = Option.fold (desk widget) ~some:Option.some ~none:(Option.map (fun _ -> widget) (holds held (Widget widget)))
 
 let step held (body : Protocol.body) =
   let out = (held, Out) in
@@ -129,8 +131,10 @@ let step held (body : Protocol.body) =
       | Thread_session { conversation = room }, Some asked when room = asked ->
           ({ held with ids = (Question question :: attached items) @ held.ids; title = Some (Option.value held.title ~default:text) }, In)
       | (Thread_session _ | Goal_session _), (Some _ | None) -> out)
-  | Question_step { question; _ } | Question_message { question; _ } | Question_answered { question; _ } | Question_failed { question; _ } | Question_arranged { question; _ } ->
+  | Question_step { question; _ } | Question_message { question; _ } | Question_answered { question; _ } | Question_failed { question; _ } | Question_arranged { question; _ }
+  | Question_widget_undone { question; _ } | Question_widget_preview { preview = { question; _ } } ->
       within [ Question question ] held
+  | Question_widget { question; widget; _ } -> adopt [ Question question ] [ Widget widget ]
   | Question_touched { question; read } -> within [ Question question ] (reading read held)
   | Question_acted { question; action } -> within [ Question question ] (reading (acted action) held)
   | Comment_added { comment; thread; target; _ } -> (
@@ -151,10 +155,10 @@ let step held (body : Protocol.body) =
   | Session_set { goal; _ }
   | Session_undone { goal; _ }
   | Widget_aimed { goal; _ }
-  | Widget_made { goal; _ }
   | Wheel_taken { goal; _ }
   | Wheel_handed { goal; _ } ->
       within [ Goal goal ] held
+  | Widget_made { goal; widget; _ } -> adopt [ Goal goal ] [ Widget widget ]
   | Wheel_interjected { goal; interjection; _ } -> adopt [ Goal goal ] [ Interjection interjection ]
   | Wheel_let_in { interjection; _ } | Wheel_reached { interjection; _ } -> within [ Interjection interjection ] held
   | Design_shot { shot; agent; _ } -> adopt (Option.fold ~none:[] ~some:(fun agent -> [ Agent agent ]) agent) [ Shot shot ]
@@ -197,9 +201,9 @@ let step held (body : Protocol.body) =
   | Widget_dropped { widget; _ }
   | Widget_live { widget; _ }
   | Pack_installed { widget; _ } ->
-      Option.fold ~none:out ~some:(fun _ -> (held, In)) (desk widget)
+      Option.fold ~none:out ~some:(fun _ -> (held, In)) (shows held widget)
   | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ -> (held, In)
-  | Question_widget _ | Question_widget_undone _ | Question_widget_preview _ | Goal_arranged _ | Goal_unarranged _ | Clip_changed _ | Chat_queue_started _ | Chat_queue_finished _ | Chat_appeared _ | Chat_vanished _ | Chat_access_granted _ | Bar_placed _ | Chat_access_removed _
+  | Goal_arranged _ | Goal_unarranged _ | Clip_changed _ | Chat_queue_started _ | Chat_queue_finished _ | Chat_appeared _ | Chat_vanished _ | Chat_access_granted _ | Bar_placed _ | Chat_access_removed _
   | Chat_opener_set _ | Chat_handed _ | Worktree_retired _
   | Mount_online _ | Mount_offline _ | App_installed _ | App_updated _ | App_removed _ | Machine_connected _ | Machine_disconnected _ | Person_invited _
   | Device_paired _ | Device_asked _ | Device_declined _ | Device_revoked _ | Push_subscribed _ | Push_unsubscribed _ | Schedule_created _ | Schedule_paused _ | Schedule_resumed _ | Schedule_deleted _

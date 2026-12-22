@@ -4378,6 +4378,9 @@ startEvent event model =
             ( Invited _ _, Start.Showing "view:threads" ) ->
                 ( moved, commands )
 
+            ( Invited _ _, Start.Showing "view:browser" ) ->
+                ( moved, commands )
+
             ( Invited _ _, _ ) ->
                 ( model, Cmd.none )
 

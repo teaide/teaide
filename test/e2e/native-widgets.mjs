@@ -27,6 +27,7 @@ const env = {
   TEAIDE_PROJECT_SEARCH_ROOTS: scratch,
   TEAIDE_TRUST: "yes",
   TEAIDE_KEYCHAIN: "memory",
+  TEAIDE_ORIGIN: "https://teaide-e2e.invalid",
   FAKE_CODE_MODE: "1",
   FAKE_CALLS: join(scratch, "calls"),
 };
@@ -447,6 +448,33 @@ try {
       const widget = page.locator("[data-native-widget=" + test.name + "]");
       const undo = widget.getByRole("button", { name: "Undo", exact: true });
       await undo.waitFor({ timeout: 30000 });
+      if (test === cases[0]) {
+        await page.locator(".hs-appbar [data-share]").click();
+        await page.locator(".hs-sheet-blocks .hs-entry-input").fill("Asya");
+        await page.locator('.hs-sheet-blocks [data-press="Create link"]').click();
+        const consentSheet = page.locator(".hs-sheet[role=dialog]:not(.hs-sheet-blocks)");
+        const invited = await (async () => {
+          for (let tries = 0; tries < 100; tries++) {
+            if (await page.locator(".hs-link-text").count()) return new URL(await page.locator(".hs-link-text").inputValue());
+            if (await consentSheet.count()) await consentSheet.locator(".hs-sheet-actions button").last().click();
+            await page.waitForTimeout(200);
+          }
+          throw new Error("No invite link for the chat.");
+        })();
+        await page.locator(".hs-sheet-blocks .hs-sheet-close").first().click().catch(() => page.keyboard.press("Escape"));
+        const guest = await browser.newPage({ viewport });
+        try {
+          await guest.goto(new URL(invited.pathname + invited.search, address).href + "&workspace=home");
+          await guest.locator("#guest-join").click({ timeout: 60000 });
+          const theirs = guest.locator("[data-native-widget=" + test.name + "] .ch-widget-live x-surface");
+          await theirs.waitFor({ timeout: 30000 });
+          await guest.waitForFunction((name) => (document.querySelector("[data-native-widget=" + name + "] .ch-widget-live x-surface")?.innerText ?? "").trim().length > 0, test.name, { timeout: 30000 });
+          await guest.screenshot({ path: join(shots, "guest-widget-1440.png") });
+          console.log("A guest invited to the chat sees the widget made in it, live.");
+        } finally {
+          await guest.close();
+        }
+      }
       if (test.visual) {
         const buildFailure = events().find((event) =>
           event.kind === "question.acted" && event.payload.action[1]?.call === "widget.build" &&

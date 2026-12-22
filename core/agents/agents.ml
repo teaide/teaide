@@ -4739,6 +4739,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   (function
                     | Native_widget.Kept { widget; source; previous } ->
                         append t (Question_widget { question; widget; source; previous });
+                        Option.iter
+                          (fun (shape, parts) -> append t (Widget_live { widget; shape; parts }))
+                          (List.fold_left
+                             (fun last (event : Protocol.event) ->
+                               match event.body with Widget_live live when live.widget = widget -> Some (live.shape, live.parts) | _ -> last)
+                             None (Log.since t.log 0));
                         None
                     | Not_kept (Widget_id name) -> Some name)
                   outcomes

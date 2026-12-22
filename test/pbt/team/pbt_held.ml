@@ -18,6 +18,7 @@ type act =
   | Settled of string
   | Followed of string
   | Desked of string  (** A widget goes live: the desktop she is shown in, or any other. *)
+  | Made of { question : string; widget : string }  (** A question keeps the widget it made. *)
   | Ticked of { agent : string; model : string }  (** An agent's model turn is counted, naming its model. *)
   | Noise of Protocol.body
 
@@ -55,6 +56,7 @@ let body = function
   | Settled question -> Question_answered { question = Question_id question; answer = "because"; sources = []; tokens = 1; cost_usd = None }
   | Followed goal -> Goal_followed { goal = Goal_id goal; turn = 2; text = "more"; target = To_goal; by = None; comment = None }
   | Desked widget -> Widget_live { widget = Widget_id widget; shape = Card_shape; parts = [] }
+  | Made { question; widget } -> Question_widget { question = Question_id question; widget = Widget_id widget; source = "main.ml"; previous = None }
   | Ticked { agent; model } ->
       Budget_tick { agent = Agent_id agent; input_tokens = 1; output_tokens = 1; counted = None; cached_tokens = None; written_tokens = None; model = Some model; step = None; over = None }
   | Noise body -> body
@@ -97,7 +99,8 @@ let act ~goals ~threads ~files ~prefix =
         map2 (fun question thread -> Questioned { question; thread }) (id (prefix ^ "u")) (oneof_list threads);
         map (fun question -> Settled question) (id (prefix ^ "u"));
         map (fun goal -> Followed goal) (oneof_list goals);
-        map (fun widget -> Desked widget) (oneof_list [ "Home"; "HomeWorkspace"; "Devices"; "People" ]);
+        map (fun widget -> Desked widget) (oneof_list [ "Home"; "HomeWorkspace"; "Devices"; "People"; "Paint" ]);
+        map2 (fun question widget -> Made { question; widget }) (id (prefix ^ "u")) (oneof_list [ "Paint"; "People" ]);
         map2 (fun agent model -> Ticked { agent; model }) agent (oneof_list models);
         map (fun body -> Noise body) (oneof_list noise);
       ])
@@ -155,7 +158,10 @@ let oracle key acts =
         let ours = "thread:" ^ thread = chat in
         ((if ours then take ("question:" ^ question) model else model), ours)
     | Settled question -> (model, mem ("question:" ^ question) model)
-    | Desked widget -> (model, List.mem widget [ "Home"; "HomeWorkspace" ])
+    | Made { question; widget } ->
+        let ours = mem ("question:" ^ question) model in
+        ((if ours then take ("widget:" ^ widget) model else model), ours)
+    | Desked widget -> (model, List.mem widget [ "Home"; "HomeWorkspace" ] || mem ("widget:" ^ widget) model)
     | Noise _ -> (model, false)
   in
   let model, kept =
@@ -323,4 +329,20 @@ let crew_quiet_elsewhere =
     Gen.(pair (pair (oneof_list [ "goal:g1"; "thread:t1" ]) acts) (pair elsewhere (option (oneof_list models))))
     (fun ((key, base), (extra, mark)) -> Team.Crew.in_chat (room key) ~mark (events base) = Team.Crew.in_chat (room key) ~mark (events (extra @ base @ extra)))
 
-let () = Pbt.run [ only_hers; touched_only; quiet_elsewhere; refused; narrowed; crew_hers; crew_quiet_elsewhere ]
+let made_here =
+  Test.make ~name:"a widget made in her chat reaches her, its frames and her clicks too; one made in another chat never does"
+    ~count:(Pbt.count 300)
+    Gen.(pair acts (oneof_list [ "t1"; "t2" ]))
+    (fun (acts, thread) ->
+      let key = "thread:t1" in
+      let made = acts @ [ Questioned { question = "uq"; thread }; Made { question = "uq"; widget = "Sketch" }; Settled "uq" ] in
+      let held = Team.Sight.seen (room key) (events made) in
+      let ours = thread = "t1" and sketch = Protocol.Widget_id "Sketch" in
+      let reached = function Some _ -> true | None -> false in
+      let passed = function Ok _ -> true | Error _ -> false in
+      reached (Team.Sight.shows held sketch) = ours
+      && reached (Team.Asks.reply held ~called:(fun _ -> None) (Display_frame { surface = sketch; version = 1; base = 0; edits = `Null })) = ours
+      && passed (Team.Asks.command held (Widget_event { widget = sketch; version = None; path = `Null; text = None })) = ours
+      && List.length (feed key (made @ [ Desked "Sketch" ])) - List.length (feed key made) = if ours then 1 else 0)
+
+let () = Pbt.run [ made_here; only_hers; touched_only; quiet_elsewhere; refused; narrowed; crew_hers; crew_quiet_elsewhere ]

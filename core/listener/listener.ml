@@ -1071,7 +1071,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
           Display.attach commands.display ~alias:(commands.team.surface member)
             ~reaches:
               (match (principal, chat) with
-              | Member _, Some _ -> fun widget -> Option.fold ~none:Display.Withheld ~some:commands.reaches (Team.Sight.desk widget)
+              | Member _, Some room -> fun widget -> Option.fold ~none:Display.Withheld ~some:commands.reaches (Team.Sight.shows (now room) widget)
               | Member _, None -> commands.reaches
               | (Launch | Phone _), _ -> fun _ -> Display.Sent)
             ~send:say ()

@@ -122,7 +122,7 @@ let command held (command : Protocol.command) =
   let ours session = if session = Room.session (Sight.room held) then Ok command else Error (beyond Beyond_other_chat) in
   match command with
   | Log_since _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ -> Ok command
-  | Display_attach { surfaces } -> Ok (Display_attach { surfaces = List.filter_map (fun (shown : Protocol.held) -> Option.map (fun _ -> shown) (Sight.desk shown.surface)) surfaces })
+  | Display_attach { surfaces } -> Ok (Display_attach { surfaces = List.filter_map (fun (shown : Protocol.held) -> Option.map (fun _ -> shown) (Sight.shows held shown.surface)) surfaces })
   | Source_watch { sources } -> Ok (Source_watch { sources = List.filter_map (fun watched -> Result.to_option (Result.map (fun _ -> watched) (source held watched))) sources })
   | Diff_accept { diff } | Diff_return { diff; _ } | Diff_reject { diff } | Diff_file_rule { diff; _ } | Merge_resolve { diff; _ } -> within (Diff diff)
   | Decision_answer { decision; _ } | Run_answer { ask = decision; _ } | Capability_answer { ask = decision; _ } -> within (Decision decision)
@@ -150,7 +150,8 @@ let command held (command : Protocol.command) =
   | Tool_call { integration; tool; arguments; _ } -> Result.map (fun _ -> command) (call held ~integration ~tool arguments)
   | File_save { path; _ } | File_external { path } -> Error (beyond (Beyond_file { path }))
   | Input_submit _ | Chat_say { session = None; _ } | Chat_start _ | Chat_new _ | Chat_relay _ | Conversation_ask _ | Conversation_fork _ -> Error (beyond Beyond_other_chat)
-  | File_list _ | Widget_event _ | Widget_pointer _ | Widget_create _ | Widget_create_from_bus _ | Comment_on_widget _ | Comment_on_node _ | Person_invite _
+  | Widget_event { widget; _ } | Widget_pointer { widget; _ } -> Option.to_result ~none:(beyond Beyond_other_chat) (Option.map (fun _ -> command) (Sight.shows held widget))
+  | File_list _ | Widget_create _ | Widget_create_from_bus _ | Comment_on_widget _ | Comment_on_node _ | Person_invite _
   | Invite_revoke _ | Github_connect _ | Integration_secret _ | Integration_use _ | Widget_undo _ | Widget_drop _ | Widget_restore _ | Device_pair _ | Device_revoke _ | Device_decline _ | Wifi_set _
   | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Auto_view _ | Chat_action _ | Ref_focused _ | Room_agents_rule _
   | Chat_place _ | Chat_edits_choose _ | Chat_access_remove _ | Bar_place _ | Chat_opener _ | Chat_open _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _
@@ -180,7 +181,7 @@ let reply held ~called (reply : Protocol.reply) =
                  (fun (person : Protocol.presence_person) -> Option.map (fun item -> { person with item = Some item; typing = here person.typing }) (here person.item))
                  people;
            })
-  | Display_frame { surface; _ } -> Option.map (fun _ -> reply) (Sight.desk surface)
+  | Display_frame { surface; _ } -> Option.map (fun _ -> reply) (Sight.shows held surface)
   | Browser_frame frame ->
       Some (Protocol.Browser_frame { frame with marks = List.filter_map (fun (mark : Protocol.browser_mark) -> Option.map (fun _ -> mark) (Sight.holds held (Pin mark.pin))) frame.marks })
   | Browser_hit _ | Browser_picked _ | Browser_copied _ -> Some reply

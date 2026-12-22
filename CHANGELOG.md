@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3 · 2026-12-22
+
+- Someone invited to one chat sees the widgets made in that chat, live, and can use them; before, they saw only the text around them.
+- Someone invited to one chat opens the shared browser from a pin or the page card, and can point and click on the page; before, the click did nothing.
+
 ## 0.1.2 · 2026-12-22
 
 - An agent on your own Claude Code or Codex reads the widget guide through TeaIDE, shows a first running version early, and the chat says what runs while you wait. Claude Code's updates show in the chat as they come.
