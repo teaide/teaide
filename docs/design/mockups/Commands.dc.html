@@ -20,7 +20,7 @@
 .cmd-ic--play{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M7%2C28a1%2C1%2C0%2C0%2C1-1-1V5a1%2C1%2C0%2C0%2C1%2C1.4819-.8763l20%2C11a1%2C1%2C0%2C0%2C1%2C0%2C1.7525l-20%2C11A1.0005%2C1.0005%2C0%2C0%2C1%2C7%2C28ZM8%2C6.6909V25.3088L24.9248%2C16Z%22%2F%3E%3C%2Fsvg%3E")}
 .cmd-ic--search{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M29%2C27.5859l-7.5521-7.5521a11.0177%2C11.0177%2C0%2C1%2C0-1.4141%2C1.4141L27.5859%2C29ZM4%2C13a9%2C9%2C0%2C1%2C1%2C9%2C9A9.01%2C9.01%2C0%2C0%2C1%2C4%2C13Z%22%2F%3E%3C%2Fsvg%3E")}
 body{margin:0;background:#161616}
-.cb{position:relative;width:100%;min-height:100dvh;background:#161616;color:#f4f4f4;font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:20px;overflow:hidden}
+.cb{--dock-clear:136px;position:relative;width:100%;min-height:100dvh;background:#161616;color:#f4f4f4;font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:20px;overflow:hidden}
 .cb *{box-sizing:border-box}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .ico{display:inline-flex;align-items:center;gap:8px}
@@ -30,11 +30,11 @@ body{margin:0;background:#161616}
 .dk-sq{width:48px;height:48px;border-radius:14px;background:#262626;border:1px solid #393939;display:grid;place-items:center}
 .dk-sq .chat-icon{width:22px;height:22px}
 .dk small{font-size:11px;color:#c6c6c6}
-.hp{position:absolute;top:80px;left:50%;width:min(560px,calc(100% - 48px));transform:translateX(-50%);display:flex;flex-direction:column;gap:8px}
+.hp{position:absolute;top:80px;bottom:var(--dock-clear);left:50%;width:min(560px,calc(100% - 48px));transform:translateX(-50%);display:flex;flex-direction:column;gap:8px}
 .hp-field{width:100%;height:48px;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px}
 .say{margin:0;min-height:32px;display:flex;align-items:center;gap:8px;padding:0 16px;color:#c6c6c6}
 .say .chat-icon{color:#a8a8a8}
-.sheet{background:#262626;border:1px solid #393939;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 64px rgba(0,0,0,.5)}
+.sheet{flex:0 1 auto;min-height:0;overflow:hidden;background:#262626;border:1px solid #393939;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 64px rgba(0,0,0,.5)}
 .sh-h{display:flex;align-items:center;gap:8px;height:32px}
 .sh-h h2{margin:0;flex:1;font-size:16px;font-weight:600;line-height:24px}
 .x{all:unset;cursor:pointer;width:32px;height:32px;display:grid;place-items:center;color:#c6c6c6}
@@ -45,6 +45,8 @@ body{margin:0;background:#161616}
 .fld input:focus{outline:2px solid #fff;outline-offset:-2px}
 .fld.mono input{font-family:'IBM Plex Mono',monospace;font-size:13px}
 .grp{display:flex;flex-direction:column}
+.sheet>*,.pal>*{flex:none}
+.sheet>.grp,.pal>.grp,.sheet>.steps{flex:0 1 auto;min-height:0;overflow:auto}
 .grp h3{margin:0 0 8px;font-size:12px;line-height:16px;font-weight:400;color:#c6c6c6}
 .row{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 16px;color:#f4f4f4;text-decoration:none;border-bottom:1px solid #393939}
 .row:last-child{border-bottom:0}
@@ -82,13 +84,13 @@ body{margin:0;background:#161616}
 .term-body{flex:1;padding:16px;background:#262626;font-family:'IBM Plex Mono',monospace;font-size:13px;line-height:20px;color:#c6c6c6}
 .term-body b{font-weight:400;color:#f4f4f4}
 .caret{display:inline-block;width:8px;height:16px;background:#f4f4f4;vertical-align:-3px}
-.pal{position:absolute;top:80px;left:50%;width:min(640px,calc(100% - 32px));transform:translateX(-50%);background:#262626;border:1px solid #393939;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.5);overflow:hidden}
+.pal{position:absolute;top:80px;left:50%;width:min(640px,calc(100% - 32px));transform:translateX(-50%);background:#262626;border:1px solid #393939;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.5);overflow:hidden;max-height:calc(100% - 80px - var(--dock-clear));display:flex;flex-direction:column}
 .pal .hp-field{background:#262626}
 .pal .grp{padding:8px 0}
 .pal .grp h3{padding:0 16px}
 .pal-foot{display:flex;gap:16px;padding:8px 16px;border-top:1px solid #393939;font-size:12px;color:#a8a8a8}
 .scrim{position:absolute;inset:0;background:rgba(22,22,22,.6)}
-.wd{position:absolute;inset:32px 48px;display:flex;flex-direction:column;gap:12px;background:#262626;border:1px solid #393939;border-radius:16px;padding:16px;box-shadow:0 24px 64px rgba(0,0,0,.5)}
+.wd{position:absolute;inset:32px 48px var(--dock-clear);display:flex;flex-direction:column;gap:12px;background:#262626;border:1px solid #393939;border-radius:16px;padding:16px;box-shadow:0 24px 64px rgba(0,0,0,.5)}
 .wd-say{padding:0}
 .wd-path input{height:48px;font-size:16px}
 .wd-body{flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr) 360px;border:1px solid #393939}
@@ -121,6 +123,11 @@ body{margin:0;background:#161616}
 .wd-readme pre{margin:0;font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:18px;color:#c6c6c6;white-space:pre-wrap}
 .wd-f .helper{max-width:60ch}
 @media (max-width:1100px){.wd-body{grid-template-columns:200px minmax(0,1fr)}.wd-pre{display:none}}
+.sw-body{grid-template-columns:360px minmax(0,1fr)}
+.sw-side{padding:16px;display:flex;flex-direction:column;gap:16px;border-right:1px solid #393939;overflow:auto}
+.sw-pre{border-left:0;padding:24px;gap:16px}
+.sw-facts{grid-template-columns:160px 1fr;font-size:14px;max-width:640px}
+
 .ov{max-width:1200px;margin:0 auto;padding:48px 24px 96px}
 .ov h1{margin:0 0 8px;font-size:28px;font-weight:400;line-height:36px}
 .ov>p{margin:0 0 32px;max-width:80ch;color:#c6c6c6}
@@ -142,9 +149,9 @@ body{margin:0;background:#161616}
 .ov code{font-family:'IBM Plex Mono',monospace;font-size:13px;color:#f4f4f4}
 @media (max-width:671px){
   .top{left:16px;right:16px}
-  .hp{top:48px;left:12px;width:calc(100% - 24px);transform:none}
+  .hp{top:48px;bottom:auto;left:12px;width:calc(100% - 24px);transform:none}
   .dock.hidden{display:none}
-  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:calc(100dvh - 156px);overflow:auto;border-radius:16px 16px 0 0;border-bottom:0;padding:16px 12px 24px}
+  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:calc(100dvh - 156px);overflow:hidden;border-radius:16px 16px 0 0;border-bottom:0;padding:16px 12px 24px}
   .row{min-height:56px;padding:0 12px}
   .row-t{flex-direction:column;gap:0}
   .sh-f{flex-wrap:wrap}
@@ -153,7 +160,7 @@ body{margin:0;background:#161616}
   .pri,.sec{height:48px;flex:1;justify-content:center;min-width:0}
   .x{width:44px;height:44px}
   .toast{bottom:16px;white-space:normal;width:calc(100% - 24px)}
-  .pal{top:48px;left:12px;width:calc(100% - 24px);transform:none}
+  .pal{top:48px;left:12px;width:calc(100% - 24px);transform:none;max-height:calc(100% - 60px)}
   .pal-foot{display:none}
   .st small{display:none}
   .wd{inset:0;border-radius:0;border:0;padding:12px;gap:8px;overflow:auto}
@@ -168,6 +175,10 @@ body{margin:0;background:#161616}
   .wd-pre{display:flex;border:1px solid #393939;margin-top:12px}
   .wd-f{position:sticky;bottom:-12px;background:#262626;padding:12px 0}
   .wd-f .helper{display:none}
+  .sw-body{display:flex;flex-direction:column}
+  .sw-side{border:0;padding:0}
+  .sw-pre{padding:12px}
+  .sw-facts{grid-template-columns:112px 1fr;font-size:12px}
   .ov{padding:24px 12px 64px}
   .ov-hd{display:none}
   .ov-r{grid-template-columns:1fr;gap:4px;padding:12px 0}
@@ -229,9 +240,6 @@ body{margin:0;background:#161616}
 </section>
 </section>
 </sc-if>
-<nav class="dock {{ dockCls }}" aria-label="Dock">
-<sc-for list="{{ dock }}" as="d"><a class="dk" href="{{ d.href }}"><span class="dk-sq"><span class="chat-icon chat-icon--{{ d.glyph }}" aria-hidden="true"></span></span><small>{{ d.label }}</small></a></sc-for>
-</nav>
 </sc-if>
 
 <sc-if value="{{ wide }}">
@@ -266,6 +274,33 @@ in OCaml, C++, Java and more.
 <footer class="sh-f wd-f"><span class="helper">Tab completes a folder, Enter opens it. A folder without git can become a repository once it is open.</span><span class="grow"></span><a class="ter" href="Chats.dc.html">Ask an agent instead</a><a class="sec" href="Commands.dc.html">Cancel</a><a class="pri" href="#">Open</a></footer>
 </section>
 </sc-if>
+<sc-if value="{{ sshWide }}">
+<div class="scrim"></div>
+<section class="wd" role="dialog" aria-label="Connect over SSH">
+<header class="sh-h wd-h"><span class="chat-icon cmd-ic--virtual-machine" aria-hidden="true"></span><h2>Connect over SSH</h2><a class="x" href="{{ compact }}" aria-label="Smaller view (⌘↩)"><span class="chat-icon chat-icon--collapse" aria-hidden="true"></span></a><a class="x" href="Commands.dc.html" aria-label="Close"><span class="chat-icon chat-icon--close" aria-hidden="true"></span></a></header>
+<p class="say wd-say" role="status"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span><span>{{ line }}</span></p>
+<div class="fld wd-path"><label for="f-ssh-wide">Host</label><input id="f-ssh-wide" value="work-container" placeholder="user@host, user@host:port or a host from ~/.ssh/config"></div>
+<div class="wd-body sw-body">
+<nav class="sw-side" aria-label="Hosts">
+<div class="fld"><label class="sr" for="f-ssh-find">Find a host</label><input id="f-ssh-find" placeholder="Find a host"></div>
+<sc-for list="{{ hostGroups }}" as="g"><div class="grp"><h3>{{ g.title }}</h3><sc-for list="{{ g.rows }}" as="r"><a class="row {{ r.cls }}" href="#"><span class="chat-icon cmd-ic--virtual-machine" aria-hidden="true"></span><span class="row-t"><b>{{ r.title }}</b><small>{{ r.detail }}</small></span><span class="row-x {{ r.asideCls }}">{{ r.aside }}</span></a></sc-for></div></sc-for>
+</nav>
+<aside class="wd-pre sw-pre" aria-label="work-container">
+<h3 class="wd-pt">work-container</h3>
+<p class="wd-pp">From ~/.ssh/config · Host work-container</p>
+<dl class="wd-facts sw-facts"><sc-for list="{{ hostFacts }}" as="f"><dt>{{ f.k }}</dt><dd>{{ f.v }}</dd></sc-for></dl>
+<div class="grp"><h3>Recent folders on work-container</h3><sc-for list="{{ hostFolders }}" as="r"><a class="row" href="#"><span class="chat-icon {{ r.icon }}" aria-hidden="true"></span><span class="row-t"><b>{{ r.title }}</b><small>{{ r.detail }}</small></span><span class="row-x">{{ r.aside }}</span></a></sc-for></div>
+</aside>
+</div>
+<footer class="sh-f wd-f"><span class="helper">Your SSH keys and config are used; TeaIDE installs itself on the host and its agents run there.</span><span class="grow"></span><a class="ter" href="Chats.dc.html">Ask an agent instead</a><a class="sec" href="Commands.dc.html">Cancel</a><a class="pri" href="{{ connectHref }}">Connect</a></footer>
+</section>
+</sc-if>
+<sc-if value="{{ showDock }}">
+<nav class="dock {{ dockCls }}" aria-label="Dock">
+<sc-for list="{{ dock }}" as="d"><a class="dk" href="{{ d.href }}"><span class="dk-sq"><span class="chat-icon chat-icon--{{ d.glyph }}" aria-hidden="true"></span></span><small>{{ d.label }}</small></a></sc-for>
+</nav>
+</sc-if>
+
 <sc-if value="{{ terminal }}">
 <section class="term" aria-label="Terminal">
 <div class="term-bar"><span class="chat-icon chat-icon--terminal" aria-hidden="true"></span><span>Terminal</span><span class="ico" style="color:#c6c6c6"><span class="chat-icon chat-icon--worktree" aria-hidden="true"></span>sqlgg · main</span><span class="grow"></span><a class="ico" href="Commands.dc.html?s=folder"><span class="chat-icon chat-icon--home" aria-hidden="true"></span>Home</a></div>
@@ -302,12 +337,17 @@ class Component extends DCLogic {
       ssh: {
         words: 'connect ssh', also: 'ssh · connect to a server · open a remote machine',
         line: 'Your 5 hosts from ~/.ssh/config. Pick one or type an address.', status: 'approved',
-        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Connect over SSH',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Connect over SSH', expand: go('ssh-wide'),
           fields: [{ id: 'f-host', label: 'Host', value: '', placeholder: 'user@host, user@host:port or a host from ~/.ssh/config' }],
           groups: [{ title: 'From ~/.ssh/config', rows: hostRows(2) }],
           notes: ['Your SSH keys and config are used; TeaIDE installs itself on the host and its agents run there.'],
           buttons: [sec('Cancel'), pri('Connect', go('ssh-host'))] }),
         opens: 'Connect over SSH: every host in ~/.ssh/config, the connected one marked, and an address field', then: 'Pick a host or type user@host; Enter connects', tag: 'Partly', tagCls: 'part', today: 'Launcher field (⇧⌘S) and the palette command; no host list, not from the in-project prompt'
+      },
+      'ssh-wide': {
+        words: 'connect ssh', also: 'the larger view: ⌘↩ or the expand control', kind: 'ssh-wide', status: 'approved',
+        line: 'Your 5 hosts from ~/.ssh/config. work-container goes through devbox.',
+        opens: 'Connect over SSH, roomy: hosts grouped with a search, the picked host in full', then: 'Connect; ⌘↩ goes back to the small sheet', tag: 'Partly', tagCls: 'part', today: 'Launcher field (⇧⌘S) only'
       },
       'ssh-host': {
         words: 'connect to work-container', also: 'ssh work-container · open work-container',
@@ -459,7 +499,7 @@ class Component extends DCLogic {
     };
     const s = params.get('s');
     const dock = [['Chats', 'chat', 'chats'], ['Code', 'editor', 'file'], ['Terminal', 'terminal', 'terminal'], ['Store', 'store', 'store']].map(([label, glyph, id]) => ({ label, glyph, href: go(id) }));
-    const off = { wide: false, side: [], entries: [], compact: '', overview: false, home: false, sheeted: false, palette: false, terminal: false, app: false, dock, dockCls: '', rows: [], cliOnly: [], sheet: { groups: [] }, words: '', line: '', src: '', appTitle: '' };
+    const off = { showDock: false, sshWide: false, hostGroups: [], hostFacts: [], hostFolders: [], connectHref: '', wide: false, side: [], entries: [], compact: '', overview: false, home: false, sheeted: false, palette: false, terminal: false, app: false, dock, dockCls: '', rows: [], cliOnly: [], sheet: { groups: [] }, words: '', line: '', src: '', appTitle: '' };
     const st = S[s];
     if (!st) {
       return Object.assign(off, {
@@ -481,9 +521,28 @@ class Component extends DCLogic {
       const src = st.src + (phone ? (st.src.includes('?') ? '&' : '?') + 'device=phone' : '');
       return Object.assign(off, { app: true, src, appTitle: st.appTitle, line: st.line });
     }
+    if (kind === 'ssh-wide') {
+      const row = (title, detail, aside, asideCls, cls) => ({ title, detail, aside: aside || '', asideCls: asideCls || '', cls: cls || '' });
+      return Object.assign(off, { showDock: true, dockCls: 'hidden', sshWide: true, line: st.line, compact: go('ssh'), connectHref: go('ssh-host'),
+        hostGroups: [
+          { title: 'Connected', rows: [row('devbox', 'dev@devbox.lan', 'Connected', 'ok')] },
+          { title: 'Recent', rows: [row('work-container', 'root@work-container · through devbox', '', '', 'on'), row('staging', 'deploy@staging.example.com')] },
+          { title: 'All in ~/.ssh/config', rows: [row('build-arm', 'ci@build-arm.lan:2222'), row('pi', 'pi@raspberrypi.local')] }
+        ],
+        hostFacts: [
+          { k: 'Address', v: 'work-container' }, { k: 'User', v: 'root' }, { k: 'Port', v: '22' },
+          { k: 'Through', v: 'devbox (dev@devbox.lan)' }, { k: 'Key', v: '~/.ssh/id_ed25519' },
+          { k: 'Last connected', v: 'yesterday, 18:40' }, { k: 'TeaIDE there', v: '0.1.4, updates to 0.1.5 on connect' }
+        ],
+        hostFolders: [
+          { icon: 'chat-icon--worktree', title: 'api', detail: '~/src/api · main · clean', aside: '2 chats' },
+          { icon: 'chat-icon--worktree', title: 'migrations', detail: '~/src/migrations · main · 1 changed', aside: '' },
+          { icon: 'chat-icon--folder', title: 'scratch', detail: '~/scratch · folder', aside: '' }
+        ] });
+    }
     if (kind === 'wide') {
       const dirIcon = 'chat-icon--folder', repo = 'chat-icon--worktree';
-      return Object.assign(off, { wide: true, line: st.line, compact: go('folder'),
+      return Object.assign(off, { showDock: true, dockCls: 'hidden', wide: true, line: st.line, compact: go('folder'),
         side: [
           { title: 'Recent projects', rows: [['TeaIDE', '~/dev/teaide'], ['sqlgg', '~/dev/sqlgg'], ['dune', '~/dev/dune']].map(([title, detail]) => ({ title, detail: '', icon: repo, cls: '' })) },
           { title: 'Places', rows: [['Home', '~'], ['dev', '~/dev'], ['Documents', '~/Documents'], ['Desktop', '~/Desktop']].map(([title, detail]) => ({ title, detail: '', icon: dirIcon, cls: title === 'dev' ? 'on' : '' })) }
@@ -498,8 +557,8 @@ class Component extends DCLogic {
         ].map(([name, git, gitCls, when]) => ({ name, git, gitCls, when, icon: gitCls === 'none' ? dirIcon : repo, cls: name === 'sqlgg' ? 'on' : '' })) });
     }
     if (kind === 'terminal') return Object.assign(off, { terminal: true, line: st.line });
-    if (kind === 'palette') return Object.assign(off, { home: true, palette: true, words: st.words, sheet: st.sheet, dockCls: 'hidden' });
-    return Object.assign(off, { home: true, sheeted: true, words: st.words, line: st.line, sheet: st.sheet, dockCls: 'hidden' });
+    if (kind === 'palette') return Object.assign(off, { showDock: true, home: true, palette: true, words: st.words, sheet: st.sheet, dockCls: 'hidden' });
+    return Object.assign(off, { showDock: true, home: true, sheeted: true, words: st.words, line: st.line, sheet: st.sheet, dockCls: 'hidden' });
   }
 }
 </script>
