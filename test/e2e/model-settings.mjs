@@ -495,9 +495,10 @@ try {
   await draft.fill(correction);
   await draft.press("Enter");
   const early = queue.getByText(correction, { exact: true });
-  await early.or(conversation.getByText(correction, { exact: true })).first().waitFor();
+  const steered = conversation.getByText("The project contains README.md.", { exact: true });
+  await early.or(steered).first().waitFor();
   if (await early.isVisible()) await draft.press("Enter");
-  await conversation.getByText("The project contains README.md.", { exact: true }).waitFor();
+  await steered.waitFor();
   assert.equal(await conversation.getByText(correction, { exact: true }).count(), 1);
   await page.locator('.ch-row.ch-on[data-standing=""]').waitFor();
 
