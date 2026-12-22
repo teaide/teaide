@@ -45,6 +45,7 @@ module Code : sig
     | Daemon_failed
     | Daemon_unreachable
     | Disconnected
+    | Download_failed
     | Extra_argument
     | Failed
     | Folder_missing

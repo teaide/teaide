@@ -46,6 +46,7 @@ type machine = {
   attempt : int option; [@option] [@drop_default]
   error : Derived.Foreign.t option; [@option] [@drop_default]
   build : string option; [@option]
+  installing : Installing.t option; [@option] [@drop_default]
   projects : port list;
 }
 [@@deriving to_json]
@@ -107,6 +108,7 @@ type host = {
   forwarding : Lwt_mutex.t;  (** One forward is set up at a time, so two connections never race for one socket. *)
   proxies : (string, proxied) Hashtbl.t;
   mutable installed : string option;  (** The remote build this daemon installed or found. *)
+  mutable installing : Installing.t option;  (** A release on its way there, while it is. *)
 }
 
 type t = {
@@ -344,6 +346,7 @@ let described host =
     attempt;
     error;
     build = host.installed;
+    installing = host.installing;
     projects = Hashtbl.fold (fun id proxied known -> { id; local_port = proxied.proxy.port } :: known) host.proxies [];
   }
 
@@ -390,7 +393,7 @@ and dial t host =
   let fail error =
     host.forwards <- [];
     match Fault.code error with
-    | Some (Host_key_unknown | Host_key_changed | Auth_failed | Binary_mismatch | Install_failed | Checksum_mismatch | Build_incomplete) ->
+    | Some (Host_key_unknown | Host_key_changed | Auth_failed | Binary_mismatch | Install_failed | Download_failed | Checksum_mismatch | Build_incomplete) ->
         step t host (Link.Abandoned (Error error))
     | _ -> step t host Link.Dropped
   in
@@ -464,52 +467,140 @@ and run_remote host command =
 
 and probe host =
   let* code, out, err = run_remote host (Bundle.probe_script ~home:(remote_home host)) in
-  match (code, Re.exec_opt (Re.compile (Re.str "\n---\n")) out) with
-  | 0, Some found ->
-      let uname = String.sub out 0 (Re.Group.start found 0) and manifest = String.sub out (Re.Group.stop found 0) (String.length out - Re.Group.stop found 0) in
-      Lwt.return_ok (Bundle.Platform.of_uname (List.nth (String.split_on_char '\n' uname) (List.length (String.split_on_char '\n' uname) - 1)), manifest)
+  match (Exit_status.of_shell code, Bundle.probed out) with
+  | Ended 0, Some probed -> Lwt.return_ok probed
   | _ -> Lwt.return_error (Ssh.json_of_error (Ssh.classify host.ssh ~status:code err))
+
+and fed host ~script feed =
+  let ssh = String.concat " " (List.map Filename.quote (swapped (Ssh.run host.ssh ("sh -c '" ^ script ^ "'")))) in
+  Lwt_process.with_process_full ("/bin/sh", [| "/bin/sh"; "-c"; feed ^ " | " ^ ssh |]) (fun process ->
+      let* () = quietly (fun () -> Lwt_io.close process#stdin) in
+      let* out, err = Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) in
+      let* status = process#status in
+      Lwt.return (Exit_status.of_unix status, out, err))
 
 and install t host =
   let* probed = probe host in
   match probed with
   | Error error -> Lwt.return_error error
-  | Ok (platform, manifest) -> (
-      let remote_build = match manifest with "" -> None | text -> Some (Bundle.build_of_manifest text) in
-      let local = Bundle.Platform.local () in
-      let foreign = Option.map (fun platform -> Filename.concat (Home.bundles t.home) (Bundle.Platform.to_string platform ^ ".tar")) platform in
+  | Ok { platform; version; manifest } -> (
+      let remote_build = Option.map Bundle.build_of_manifest manifest in
+      let home = remote_home host in
+      let failed output = Lwt.return_error (Fault.json { (Fault.coded Install_failed) with output = Some (String.trim output) }) in
       let upload source build =
-        let ssh = String.concat " " (List.map Filename.quote (swapped (Ssh.run host.ssh ("sh -c '" ^ Bundle.install_script ~home:(remote_home host) ~build ^ "'")))) in
-        let command = match source with `Stage folder -> Printf.sprintf "COPYFILE_DISABLE=1 tar -c -h -f - -C %s . | %s" (Filename.quote folder) ssh | `Tar file -> Printf.sprintf "cat %s | %s" (Filename.quote file) ssh in
-        let* status, out, err = Lwt_process.with_process_full ("/bin/sh", [| "/bin/sh"; "-c"; command |]) (fun process ->
-            let* () = quietly (fun () -> Lwt_io.close process#stdin) in
-            let* out, err = Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) in
-            let* status = process#status in
-            Lwt.return (status, out, err))
+        let feed =
+          match source with
+          | `Stage folder -> Printf.sprintf "COPYFILE_DISABLE=1 tar -c -h -f - -C %s ." (Filename.quote folder)
+          | `Tar file -> "cat " ^ Filename.quote file
         in
+        let* status, out, err = fed host ~script:(Bundle.install_script ~home ~build) feed in
         (match source with `Stage folder -> ignore (Sys.command ("rm -rf " ^ Filename.quote folder)) | `Tar _ -> ());
-        match (status, Re.exec_opt (Re.compile (Re.str "installed")) out) with
-        | Unix.WEXITED 0, Some _ -> (
+        match (status, Bundle.outcome out) with
+        | Exited 0, Some Installed -> (
             let* again = probe host in
             match again with
-            | Ok (_, manifest) when Bundle.build_of_manifest manifest = build ->
+            | Ok { manifest = Some manifest; _ } when Bundle.build_of_manifest manifest = build ->
                 host.installed <- Some build;
                 Lwt.return_ok ()
             | Ok _ -> Lwt.return_error (Fault.json { (Fault.coded Checksum_mismatch) with build = Some build })
             | Error error -> Lwt.return_error error)
-        | _ -> Lwt.return_error (Fault.json { (Fault.coded Install_failed) with output = Some (String.trim (out ^ err)) })
+        | _ -> failed (out ^ err)
       in
-      match (platform, Bundle.local ~executable:t.executable) with
-      | Some platform, Ok bundle when platform = local -> (
+      let foreign = Result.to_option (Result.map (fun platform -> Filename.concat (Home.bundles t.home) (Platform.to_string platform ^ ".tar")) platform) in
+      let kept () =
+        match remote_build with
+        | Some build ->
+            host.installed <- Some build;
+            Lwt.return_ok ()
+        | None ->
+            Lwt.return_error
+              (Fault.json
+                 {
+                   (Fault.coded Binary_mismatch) with
+                   local = Some (Result.fold ~ok:Platform.to_string ~error:(fun (`Platform error) -> Platform.explained error) (Platform.local ()));
+                   remote = Some (Result.to_option (Result.map Platform.to_string platform));
+                   fix =
+                     Some
+                       (Printf.sprintf "TeaIDE %s has no release for it; build TeaIDE on a %s machine, run `teaide bundle FILE` there, and put the file at %s"
+                          Version.number
+                          (Result.fold ~ok:Platform.to_string ~error:(fun _ -> "matching") platform)
+                          (Option.value ~default:(Home.bundles t.home) foreign));
+                 })
+      in
+      let released (published : Published.t) platform =
+        let downloaded why = Lwt.return_error (Fault.json { (Fault.coded Download_failed) with file = Some published.url; report = Some why }) in
+        let mismatched () = Lwt.return_error (Fault.json { (Fault.coded Checksum_mismatch) with file = Some published.url }) in
+        let fetched_here patience url =
+          Duration.timeout patience ~late:(Error ("no answer in " ^ Duration.said patience))
+            (Lwt.map (Result.map_error (fun (`Http (Integration.Http.Unreachable why)) -> why)) (Integration.Http.request Get url))
+        in
+        let* sums = fetched_here (Duration.of_seconds 30.) published.sums in
+        let* listed =
+          match sums with
+          | Ok { status; body; _ } -> (
+              match Status.kind status with Successful -> Lwt.return (`Listed body) | _ -> Lwt.return `Unpublished)
+          | Error why -> (
+              let* code, out, _ = run_remote host (Printf.sprintf "curl -fsSL %s 2>/dev/null || wget -q -O - %s" (Filename.quote published.sums) (Filename.quote published.sums)) in
+              match Exit_status.of_shell code with Ended 0 -> Lwt.return (`Listed out) | _ -> Lwt.return (`Unreachable why))
+        in
+        match listed with
+        | `Unpublished -> kept ()
+        | `Unreachable why -> downloaded (published.sums ^ ": " ^ why)
+        | `Listed sums -> (
+            match Published.digest published sums with
+            | None -> kept ()
+            | Some digest -> (
+                let settled () =
+                  let* again = probe host in
+                  match again with
+                  | Ok { version = Some installed; manifest = Some manifest; _ } when String.equal installed Version.number ->
+                      host.installed <- Some (Bundle.build_of_manifest manifest);
+                      Lwt.return_ok ()
+                  | Ok _ -> mismatched ()
+                  | Error error -> Lwt.return_error error
+                in
+                let installing (carried : Installing.carried) = host.installing <- Some { version = Version.number; platform = Platform.said platform; carried } in
+                Lwt.finalize
+                  (fun () ->
+                    installing Fetched_there;
+                    let* status, out, err = run_remote host ("sh -c '" ^ Bundle.release_script ~home ~published ~digest Fetched ^ "'") in
+                    match (Exit_status.of_shell status, Bundle.outcome out) with
+                    | Ended 0, Some Installed -> settled ()
+                    | Ended 0, Some Mismatched -> mismatched ()
+                    | Ended 0, Some Unfetched -> (
+                        installing Fetched_here;
+                        let* archive = fetched_here (Duration.of_seconds 600.) published.url in
+                        match Result.map (fun ({ status; body; _ } : Integration.Http.response) -> (Status.kind status, status, body)) archive with
+                        | Error why -> downloaded why
+                        | Ok ((Informational | Redirection | Client_error | Server_error | Nonstandard), status, _) -> downloaded ("HTTP " ^ string_of_int (Status.code status))
+                        | Ok (Successful, _, body) -> (
+                            match Digestif.SHA256.(equal (digest_string body) (of_hex digest)) with
+                            | false -> mismatched ()
+                            | true -> (
+                                let file = Filename.temp_file "teaide-release-" ".tar.gz" in
+                                Out_channel.with_open_bin file (fun channel -> output_string channel body);
+                                let* status, out, err = fed host ~script:(Bundle.release_script ~home ~published ~digest Piped) ("cat " ^ Filename.quote file) in
+                                Sys.remove file;
+                                match (status, Bundle.outcome out) with
+                                | Exited 0, Some Installed -> settled ()
+                                | Exited 0, Some Mismatched -> mismatched ()
+                                | _ -> failed (out ^ err))))
+                    | _ -> failed (out ^ err))
+                  (fun () ->
+                    host.installing <- None;
+                    Lwt.return_unit)))
+      in
+      match (platform, Platform.local (), Bundle.local ~executable:t.executable) with
+      | _, _, Error (`Bundle error) -> Lwt.return_error (Bundle.json_of_error error)
+      | Ok remote, Ok local, Ok bundle when Platform.equal remote local -> (
           match remote_build with
           | Some build when build = bundle.build ->
               host.installed <- Some build;
               Lwt.return_ok ()
           | Some _ | None -> upload (`Stage (Bundle.stage bundle)) bundle.build)
-      | _, Error (`Bundle error) -> Lwt.return_error (Bundle.json_of_error error)
-      | _, Ok _ -> (
-          match (Option.map (fun file -> (file, Sys.file_exists file)) foreign, remote_build) with
-          | Some (file, true), _ ->
+      | _, _, Ok _ -> (
+          match (Option.bind foreign (fun file -> if Sys.file_exists file then Some file else None), platform, version) with
+          | Some file, _, _ ->
               let channel = Unix.open_process_args_in "tar" [| "tar"; "-x"; "-O"; "-f"; file; "./MANIFEST" |] in
               let manifest = In_channel.input_all channel in
               ignore (Unix.close_process_in channel);
@@ -518,22 +609,9 @@ and install t host =
                 host.installed <- remote_build;
                 Lwt.return_ok ())
               else upload (`Tar file) build
-          | _, Some build ->
-              host.installed <- Some build;
-              Lwt.return_ok ()
-          | _, None ->
-              Lwt.return_error
-                (Fault.json
-                   {
-                     (Fault.coded Binary_mismatch) with
-                     local = Some (Bundle.Platform.to_string local);
-                     remote = Some (Option.map Bundle.Platform.to_string platform);
-                     fix =
-                       Some
-                         (Printf.sprintf "build TeaIDE on a %s machine, run `teaide bundle FILE` there, and put the file at %s"
-                            (Option.fold ~none:"matching" ~some:Bundle.Platform.to_string platform)
-                            (Option.value ~default:(Home.bundles t.home) foreign));
-                   })))
+          | None, _, Some installed when String.equal installed Version.number -> kept ()
+          | None, Ok platform, _ -> Option.fold ~none:(kept ()) ~some:(fun published -> released published platform) (Published.of_platform ~version:Version.number platform)
+          | None, Error _, _ -> kept ()))
 
 and channel t host upgrade =
   let home = remote_home host in
@@ -699,6 +777,7 @@ let made t (remote : Cli.remote) =
     forwarding = Lwt_mutex.create ();
     proxies = Hashtbl.create 4;
     installed = None;
+    installing = None;
   }
 
 let release host =
@@ -716,11 +795,11 @@ let rec handle t (request : Control.request) =
         (status_to_json
            {
              protocol = Control.version;
-             version = Release.version;
+             version = Version.number;
              build = t.build;
              pid = Unix.getpid ();
              home = t.home.root;
-             platform = Bundle.Platform.to_string (Bundle.Platform.local ());
+             platform = Result.fold ~ok:Platform.to_string ~error:(fun (`Platform error) -> Platform.explained error) (Platform.local ());
              projects = List.length (Registry.entries t.registry);
              hosts = Hashtbl.length t.hosts;
            }

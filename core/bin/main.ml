@@ -285,7 +285,7 @@ let () =
           let answering by session =
             Result.map_error (fun plan -> Protocol.Plan_owner_only { report = Backing.owner_only plan ~owner:(shown_owner ()) }) (backed by session)
           in
-          let platform = Node.Bundle.Platform.local () in
+          let platform = Node.Platform.local () in
           let enrolled () =
             match Cloud.Account.standing account with
             | Unconfigured | Signed_out _ -> []
@@ -301,9 +301,9 @@ let () =
                       name = Cloud_wire.Name.to_string device.name;
                       here = here device;
                       form =
-                        (match (device.kind, here device, platform.os) with
+                        (match (device.kind, here device, platform) with
                         | Some Phone, _, _ -> Phone
-                        | Some Computer, This_device, "darwin" -> Mac
+                        | Some Computer, This_device, Ok { os = Darwin; _ } -> Mac
                         | Some Computer, (This_device | Elsewhere), _ -> Computer
                         | None, _, _ -> Unrecorded);
                     })

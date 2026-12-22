@@ -128,7 +128,6 @@ core/mcp/api/said.ml 0 7 0 0 0
 core/model/model.ml 4 2 0 3 0
 core/model/model_profile.ml 2 0 0 0 0
 core/native_session/native_session.ml 0 2 0 0 1
-core/node/bundle.ml 1 0 0 0 0
 core/node/cli.ml 0 2 0 1 0
 core/node/discovery.ml 1 0 0 2 0
 core/node/lifetime.ml 0 0 1 0 0

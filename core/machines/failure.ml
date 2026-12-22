@@ -23,7 +23,13 @@ let of_json ~host json =
       No_build
         { remote = Option.join fault.remote; fix = Option.value ~default:"build TeaIDE on a machine like it, run `teaide bundle FILE` there, and put the file in ~/.teaide/bundles" fault.fix }
   | Some (Install_failed | Checksum_mismatch | Build_incomplete) ->
-      No_build { remote = None; fix = "copying this build there failed (" ^ fault.code ^ (match report with "" -> "" | report -> ": " ^ report) ^ "); connect again, or install it there with `teaide bundle`" }
+      No_build { remote = None; fix = "installing TeaIDE there failed (" ^ fault.code ^ (match report with "" -> "" | report -> ": " ^ report) ^ "); connect again, or install it there with `teaide bundle`" }
+  | Some Download_failed ->
+      No_build
+        {
+          remote = None;
+          fix = "neither this machine nor the host could download the release (" ^ report ^ "); connect again once one of them reaches the internet, or put a bundle in ~/.teaide/bundles";
+        }
   | Some Auth_failed -> No_key { host }
   | Some (No_daemon | Daemon_unreachable) -> No_daemon
   | Some

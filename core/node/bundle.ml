@@ -1,23 +1,10 @@
-module Platform = struct
-  type t = { os : string; arch : string }
-
-  let of_uname text =
-    match String.split_on_char ' ' (String.lowercase_ascii (String.trim text)) with
-    | [ os; arch ] when os <> "" && arch <> "" -> Some { os; arch }
-    | _ -> None
-
-  let local () =
-    let channel = Unix.open_process_in "uname -sm" in
-    let line = Option.value ~default:"" (In_channel.input_line channel) in
-    ignore (Unix.close_process_in channel);
-    Option.value ~default:{ os = "unknown"; arch = "unknown" } (of_uname line)
-
-  let to_string t = t.os ^ "-" ^ t.arch
-end
-
 type t = { files : (string * string) list; manifest : string; build : string }
 type error = Part_missing of string | Unreadable of { path : string; report : string }
 type part = Shell | Packs | Skills
+
+type probed = { platform : (Platform.t, [ `Platform of Platform.error ]) result; version : string option; manifest : string option }
+type source = Fetched | Piped
+type outcome = Installed [@name "installed"] | Unfetched [@name "unfetched"] | Mismatched [@name "mismatched"] [@@deriving json] [@@compact_variants]
 
 let folder ~executable part =
   let up = Filename.parent_dir_name in
@@ -86,27 +73,93 @@ let stage t =
   Out_channel.with_open_bin (Filename.concat root "MANIFEST") (fun channel -> output_string channel t.manifest);
   root
 
+let settled =
+  [
+    "chmod 755 \"$incoming/bin/teaide\" \"$incoming/bin/teaide-mcp\"";
+    "rm -rf \"$home/versions/$build\"";
+    "mv \"$incoming\" \"$home/versions/$build\"";
+    "ln -sfn \"versions/$build\" \"$home/current\"";
+    "echo " ^ Derived.Word.said outcome_to_json Installed;
+  ]
+
+let checksum = "checksum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum \"$@\"; else shasum -a 256 \"$@\"; fi; }"
+
 let install_script ~home ~build =
   String.concat "\n"
-    [
-      "set -e";
-      "home=" ^ home;
-      "build=" ^ build;
-      "mkdir -p \"$home/versions\"";
-      "incoming=\"$home/versions/.incoming-$$\"";
-      "rm -rf \"$incoming\"";
-      "mkdir -p \"$incoming\"";
-      "tar -x -f - -C \"$incoming\"";
-      "(cd \"$incoming\" && if command -v sha256sum >/dev/null 2>&1; then sha256sum -c MANIFEST; else shasum -a 256 -c MANIFEST; fi) >/dev/null";
-      "chmod 755 \"$incoming/bin/teaide\" \"$incoming/bin/teaide-mcp\"";
-      "rm -rf \"$home/versions/$build\"";
-      "mv \"$incoming\" \"$home/versions/$build\"";
-      "ln -sfn \"versions/$build\" \"$home/current\"";
-      "echo installed";
-    ]
+    ([
+       "set -e";
+       "home=" ^ home;
+       "build=" ^ build;
+       checksum;
+       "mkdir -p \"$home/versions\"";
+       "incoming=\"$home/versions/.incoming-$$\"";
+       "rm -rf \"$incoming\"";
+       "mkdir -p \"$incoming\"";
+       "tar -x -f - -C \"$incoming\"";
+       "(cd \"$incoming\" && checksum -c MANIFEST) >/dev/null";
+     ]
+    @ settled)
+
+let release_script ~home ~(published : Published.t) ~digest source =
+  let unfetched = "{ rm -rf \"$work\"; echo " ^ Derived.Word.said outcome_to_json Unfetched ^ "; exit 0; }" in
+  let given = function
+    | Fetched ->
+        [
+          "if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 15 -o \"$archive\" \"$url\" || " ^ unfetched;
+          "elif command -v wget >/dev/null 2>&1; then wget -q -T 15 -O \"$archive\" \"$url\" || " ^ unfetched;
+          "else " ^ unfetched ^ "; fi";
+        ]
+    | Piped -> [ "cat > \"$archive\"" ]
+  in
+  String.concat "\n"
+    ([
+       "set -e";
+       "home=" ^ home;
+       "url=\"" ^ published.url ^ "\"";
+       checksum;
+       "mkdir -p \"$home/versions\"";
+       "work=\"$home/versions/.release-$$\"";
+       "archive=\"$work/release.tar.gz\"";
+       "rm -rf \"$work\"";
+       "mkdir -p \"$work/tree\"";
+     ]
+    @ given source
+    @ [
+        Printf.sprintf "echo \"%s  $archive\" | checksum -c - >/dev/null 2>&1 || { rm -rf \"$work\"; echo %s; exit 0; }" digest (Derived.Word.said outcome_to_json Mismatched);
+        "tar -x -z -f \"$archive\" -C \"$work/tree\"";
+        "incoming=\"$work/tree/" ^ published.folder ^ "\"";
+        "(cd \"$incoming\" && find bin/teaide bin/teaide-mcp www -type f | LC_ALL=C sort | while IFS= read -r path; do checksum \"$path\"; done > MANIFEST)";
+        "build=$(cd \"$incoming\" && checksum MANIFEST | cut -d \" \" -f 1)";
+      ]
+    @ settled
+    @ [ "rm -rf \"$work\"" ])
+
+let separator = "---teaide---"
 
 let probe_script ~home =
-  String.concat "; " [ "uname -sm"; "echo ---"; Printf.sprintf "cat %s/current/MANIFEST 2>/dev/null || true" home ]
+  String.concat "; "
+    [ "uname -s"; "uname -m"; "echo " ^ separator; Printf.sprintf "cat %s/current/VERSION 2>/dev/null || true" home; "echo " ^ separator; Printf.sprintf "cat %s/current/MANIFEST 2>/dev/null || true" home ]
+
+let probed out =
+  let rec parts current done_ = function
+    | [] -> List.rev (String.concat "\n" (List.rev current) :: done_)
+    | line :: rest when String.equal line separator -> parts [] (String.concat "\n" (List.rev current) :: done_) rest
+    | line :: rest -> parts (line :: current) done_ rest
+  in
+  match parts [] [] (String.split_on_char '\n' out) with
+  | [ uname; version; manifest ] -> (
+      match List.rev (List.filter_map Derived.Words.of_string (String.split_on_char '\n' uname)) with
+      | machine :: os :: _ ->
+          Some
+            {
+              platform = Platform.of_uname ~os:(Derived.Words.said os) ~machine:(Derived.Words.said machine);
+              version = Option.map Derived.Words.said (Derived.Words.of_string version);
+              manifest = Option.map (fun _ -> manifest) (Derived.Words.of_string manifest);
+            }
+      | [ _ ] | [] -> None)
+  | _ -> None
+
+let outcome out = List.find_map (Derived.Word.read outcome_of_json) (List.rev (String.split_on_char '\n' (String.trim out)))
 
 let json_of_error error =
   Fault.json

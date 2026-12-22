@@ -18,8 +18,8 @@ core/assist/glob.ml 1 2 0
 core/assist/rules.ml 10 9 0
 core/attachments/attachments.ml 16 3 0
 core/bin/app_verbs.ml 7 0 0
-core/bin/cloud_verbs.ml 1 1 0
-core/bin/main.ml 10 2 3
+core/bin/cloud_verbs.ml 0 1 0
+core/bin/main.ml 9 2 3
 core/bin/mcp_verb.ml 8 2 0
 core/bin/seen.ml 3 2 0
 core/bin/verbs.ml 24 1 3
@@ -135,11 +135,11 @@ core/model/model.ml 12 5 2
 core/model/model_profile.ml 1 2 1
 core/model/recording.ml 1 0 0
 core/native_session/native_session.ml 0 1 0
-core/node/bundle.ml 0 4 0
+core/node/bundle.ml 0 2 0
 core/node/cli.ml 2 1 0
 core/node/client.ml 1 0 0
 core/node/control.ml 2 0 4
-core/node/daemon.ml 3 0 0
+core/node/daemon.ml 2 0 0
 core/node/discovery.ml 1 6 0
 core/node/files.ml 2 4 0
 core/node/home.ml 1 0 0
@@ -151,7 +151,7 @@ core/node/remote_variable.ml 0 1 0
 core/node/served.ml 9 13 0
 core/node/suggestion.ml 0 4 4
 core/node/target.ml 4 7 0
-core/node/window.ml 2 1 0
+core/node/window.ml 1 1 0
 core/node/wire.ml 2 0 0
 core/older/older.ml 1 0 0
 core/onboarding/access.ml 0 1 0

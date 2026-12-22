@@ -88,7 +88,7 @@ module Read = struct
   type thread = { id : string option; [@option] title : string option; [@option] turns : int option; [@option] origin : origin option [@option] } [@@deriving of_json]
   type threads = { threads : thread list option [@option] } [@@deriving of_json]
   type usage = { tokens : int option; [@option] goals : goal list option [@option] } [@@deriving of_json]
-  type host = { id : string option; [@option] state : string option [@option] } [@@deriving of_json]
+  type host = { id : string option; [@option] state : string option; [@option] installing : Node.Installing.t option [@option] } [@@deriving of_json]
   type connected = { host : Derived.Foreign.t option [@option] } [@@deriving of_json]
   type hosts = { hosts : host list option [@option] } [@@deriving of_json]
 
@@ -156,7 +156,7 @@ let ending_of failure =
       | _ -> Refused)
   | Some (Ssh_failed | Host_unreachable | Core_unreachable | Core_closed) -> Ssh_failed
   | Some (Host_key_unknown | Host_key_changed) -> Host_key_unknown
-  | Some (Binary_mismatch | Install_failed | Checksum_mismatch | Build_incomplete) -> Binary_mismatch
+  | Some (Binary_mismatch | Install_failed | Download_failed | Checksum_mismatch | Build_incomplete) -> Binary_mismatch
   | Some Auth_failed -> Auth_failed
   | Some (Missing_argument | Bad_request) -> Usage
   | Some
@@ -546,7 +546,21 @@ let run (command : Node.Cli.t) =
                        (Read.rows usage.goals))))
   | Remote { remote; output } ->
       started output (fun () ->
-          let* connected = ask (Connect remote) in
+          let key = Node.Target.key remote.target in
+          let rec told last =
+            let* () = Duration.sleep (Duration.of_ms 300) in
+            let* listed = ask Hosts in
+            let now =
+              Option.bind
+                (List.find_opt (fun (host : Read.host) -> Option.equal String.equal host.id (Some key))
+                   (Read.rows (Option.bind (Result.to_option listed) (Read.field Read.hosts_of_json (fun listed -> listed.hosts)))))
+                (fun host -> host.installing)
+            in
+            Option.iter (fun installing -> prerr_endline ("teaide: " ^ Node.Installing.said ~host:(Node.Target.host_text remote.target) installing))
+              (match (now, last) with Some now, Some last when Node.Installing.equal now last -> None | now, _ -> now);
+            told now
+          in
+          let* connected = Lwt.pick [ ask (Connect remote); told None ] in
           match (connected, remote.target.path) with
           | Error failure, _ -> fail output failure
           | Ok json, None -> shown output json (fun json -> [ "connected to " ^ Read.text (Option.bind (Read.field Read.connected_of_json (fun connected -> connected.host) json) (fun host -> Read.field Read.host_of_json (fun host -> host.id) (Derived.Foreign.given host))) ])
@@ -577,10 +591,10 @@ let run (command : Node.Cli.t) =
   | Version output -> (
       match Node.Bundle.local ~executable with
       | Ok bundle ->
-          let platform = Node.Bundle.Platform.to_string (Node.Bundle.Platform.local ()) in
+          let platform = Result.fold ~ok:Node.Platform.to_string ~error:(fun (`Platform error) -> Node.Platform.explained error) (Node.Platform.local ()) in
           shown output
-            (Reply.version_to_json { version = Node.Release.version; protocol = Node.Control.version; build = bundle.build; platform } :> Yojson.Safe.t)
-            (fun _ -> [ Printf.sprintf "teaide %s, build %s, protocol %d, %s" Node.Release.version (String.sub bundle.build 0 12) Node.Control.version platform ])
+            (Reply.version_to_json { version = Node.Version.number; protocol = Node.Control.version; build = bundle.build; platform } :> Yojson.Safe.t)
+            (fun _ -> [ Printf.sprintf "teaide %s, build %s, protocol %d, %s" Node.Version.number (String.sub bundle.build 0 12) Node.Control.version platform ])
       | Error (`Bundle error) -> fail output (Node.Bundle.json_of_error error))
   | Bundle { out } -> (
       match Node.Bundle.local ~executable with
@@ -590,5 +604,5 @@ let run (command : Node.Cli.t) =
           let status = Sys.command (Printf.sprintf "COPYFILE_DISABLE=1 tar -c -h -f %s -C %s ." (Filename.quote (absolute out)) (Filename.quote stage)) in
           ignore (Sys.command ("rm -rf " ^ Filename.quote stage));
           match status with
-          | 0 -> shown Text `Null (fun _ -> [ Printf.sprintf "%s: build %s for %s" out bundle.build (Node.Bundle.Platform.to_string (Node.Bundle.Platform.local ())) ])
+          | 0 -> shown Text `Null (fun _ -> [ Printf.sprintf "%s: build %s for %s" out bundle.build (Result.fold ~ok:Node.Platform.to_string ~error:(fun (`Platform error) -> Node.Platform.explained error) (Node.Platform.local ())) ])
           | _ -> fail Text (Node.Fault.json { (Node.Fault.coded Bundle_failed) with file = Some out })))

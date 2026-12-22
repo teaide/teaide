@@ -7,3 +7,8 @@
  (name pbt_remote_files)
  (modules pbt_remote_files)
  (libraries pbt node unix yojson qcheck-core lwt lwt.unix teagent.scheme teagent.tools teagent.os))
+
+(test
+ (name pbt_platform)
+ (modules pbt_platform)
+ (libraries pbt node release digestif.c unix qcheck-core))

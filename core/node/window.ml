@@ -23,8 +23,8 @@ let open_ address =
       (Option.map launched
          (Option.fold ~none:(Option.map (fun path -> Default_browser path) (on_path opener)) ~some:(fun chrome -> Some (App_window chrome)) chrome))
   in
-  match ((Bundle.Platform.local ()).os, List.find_map set [ "WAYLAND_DISPLAY"; "DISPLAY" ]) with
-  | "darwin", _ -> found (Design.Browser.chrome ()) "open"
+  match (Platform.local (), List.find_map set [ "WAYLAND_DISPLAY"; "DISPLAY" ]) with
+  | Ok { os = Darwin; _ }, _ -> found (Design.Browser.chrome ()) "open"
   | _, None -> Error (`Window No_display)
   | _, Some _ ->
       found (Option.bind (Design.Browser.chrome ()) (fun path -> match String.starts_with ~prefix:"/Applications/" path with true -> None | false -> Some path)) "xdg-open"

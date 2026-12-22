@@ -1,5 +1,6 @@
 let domain = "teaide.dev"
-let download_base = "https://" ^ domain ^ "/download/latest"
+let download version = "https://" ^ domain ^ "/download/" ^ version
+let download_base = download "latest"
 let cloud_host = "cloud." ^ domain
 let cloud_origin = "https://" ^ cloud_host
 let app_host = "app." ^ domain

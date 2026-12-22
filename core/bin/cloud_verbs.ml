@@ -41,7 +41,7 @@ let browse url =
   let program, arguments =
     match Sys.getenv_opt "TEAIDE_BROWSER" with
     | Some program -> (program, [ url ])
-    | None -> ((match (Node.Bundle.Platform.local ()).os with "darwin" -> "open" | _ -> "xdg-open"), [ url ])
+    | None -> ((match Node.Platform.local () with Ok { os = Darwin; _ } -> "open" | Ok { os = Linux; _ } | Error _ -> "xdg-open"), [ url ])
   in
   Lwt.catch (fun () -> Lwt.map ignore (Lwt_process.exec ~stdout:`Dev_null ~stderr:`Dev_null (program, Array.of_list (program :: arguments)))) (fun _ -> Lwt.return_unit)
 
@@ -199,7 +199,7 @@ let phones pairing (started : Listener.started) =
         (fun door ->
           let id = Cloud_wire.Door.Id.to_string door in
           Option.map (fun invite -> (invite, started.invited id)) (Option.bind (started.keyed id) Cloud_seal.Invited.of_digest));
-      version = Node.Release.version;
+      version = Node.Version.number;
       origin = Option.value (Sys.getenv_opt "TEAIDE_APP_ORIGIN") ~default:Release.app_origin;
     }
 

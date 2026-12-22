@@ -535,7 +535,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
            repository = checkout.branch;
            model = Model_status.read ~project:root;
            environment = Model_status.environment ();
-           version = Release.version;
+           version = Version.number;
            missing =
              List.filter_map missing
                [

@@ -46,6 +46,7 @@ module Code = struct
     | Daemon_failed [@name "daemon_failed"]
     | Daemon_unreachable [@name "daemon_unreachable"]
     | Disconnected [@name "disconnected"]
+    | Download_failed [@name "download_failed"]
     | Extra_argument [@name "extra_argument"]
     | Failed [@name "failed"]
     | Folder_missing [@name "folder_missing"]
