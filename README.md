@@ -12,7 +12,7 @@
 
 ## See it
 
-<img src="docs/readme/demo.gif" alt="A recorded run in four parts. Chat: “Fix CTE with UNION”, the agent reads two files, writes two, and says infer_schema now takes both sides of a UNION. Review: Changes lists schema.ml and syntax.ml, the diff of syntax.ml, Accept all, nothing left to decide. Widgets: “Add a break timer to my top bar”, TeaIDE asks to install Eye Break, its countdown lands in the top bar with its panel open, then Snake from the Store. Together: Share invites Asya to drive the agents, her face appears, she writes “Nice. I'll add a UNION test for it.” and the agent answers her" width="100%">
+<img src="docs/readme/demo.gif" alt="A 44-second recording of TeaIDE. Max types “Make a widget with my service's error rate and p95 latency from Grafana” into a chat; the agent builds a live Service health widget in the thread, with a 5xx rate, a p95 latency, two area charts and a 1 h / 2 h / 6 h range, and Max adds it to Home. Max shares a link to the storefront project; Asya opens it in her own browser and joins. Both windows show the same chat side by side, and when Asya picks 6 h, Max's copy switches too. Max reviews a two-line retry change to lib/posts.ml and accepts it. It ends on Home: Waiting for you, two working agents, and the Tests, Branch and Service health tiles." width="100%">
 
 <img src="docs/readme/made.png" alt="Apps from the Store. Not only dashboards. Snake, a game, at length 4; Lane Hop, a runner on three lanes of track with a train beside the runner; and Eye Break's panel from the top bar" width="100%">
 
