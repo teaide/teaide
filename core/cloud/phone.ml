@@ -36,7 +36,6 @@ type t = Host : 'device host -> t
 (** What opened a stream: a request for a code, a code, or a proof that lets it reach the core. *)
 type held = Asks | Coded of string | Bridged of (Lwt_unix.file_descr -> unit Lwt.t)
 
-let protocol = 1
 let stretching = Atomic.make 0
 
 module Target = struct
@@ -201,17 +200,18 @@ let answered (host : _ host) (carrier : Tunnel.carrier) ~pair channel plain held
     Option.bind (Result.to_option (Derived.parsed Wire.opening_of_json plain)) (fun (opening : Wire.opening) ->
         Option.map (fun target -> (opening, target)) (Option.fold opening.path ~none:(Some Target.root) ~some:Target.of_string))
   in
-  match (read, held) with
+  let skew (opening : Wire.opening) = Skew.between ~mac:{ release = host.version; protocol = Skew.protocol } ~app:{ release = opening.shell; protocol = opening.v } in
+  match (Option.map (fun ((opening, _) as read) -> (skew opening, read)) read, held) with
   | None, _ -> refused Opening
-  | Some (opening, _), _ when opening.v <> protocol || not (String.equal opening.shell host.version) -> refused Version
-  | Some ({ opens = Ask; name; _ }, _), Asks ->
+  | Some ((Mac_older | App_older), _), _ -> refused Version
+  | Some (Matched, ({ opens = Ask; name; _ }, _)), Asks ->
       Result.fold (host.asked ~name:(Option.value name ~default:"Phone")) ~ok:(fun () -> Lwt.bind (replied (Wire.answer Asked)) carrier.close) ~error:refused
-  | Some ({ opens = Pair; name; _ }, _), Coded code -> (
+  | Some (Matched, ({ opens = Pair; name; _ }, _)), Coded code -> (
       match pair ~code ~name:(Option.value name ~default:"Phone") with
       | Ok { device; name; credential } ->
           Lwt.bind (replied { (Wire.answer Paired) with device = Some device; name = Some name; credential = Some credential }) carrier.close
       | Error refusal -> refused refusal)
-  | Some (({ opens = Socket | Fetch; _ } as opening), target), Bridged serve -> (
+  | Some (Matched, (({ opens = Socket | Fetch; _ } as opening), target)), Bridged serve -> (
       let ours, theirs = Lwt_unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
       Lwt.async (fun () -> Lwt.catch (fun () -> serve theirs) (fun _ -> Lwt.return_unit));
       let input = Lwt_io.of_fd ~mode:Lwt_io.input ours and output = Lwt_io.of_fd ~mode:Lwt_io.output ours in
@@ -261,7 +261,7 @@ let answered (host : _ host) (carrier : Tunnel.carrier) ~pair channel plain held
                 })
             closed
       | (Fetch | Pair | Ask), _, None -> Lwt.finalize (fun () -> refused Socket) closed)
-  | Some ({ opens = Ask | Pair | Socket | Fetch; _ }, _), (Asks | Coded _ | Bridged _) -> refused Opening
+  | Some (Matched, ({ opens = Ask | Pair | Socket | Fetch; _ }, _)), (Asks | Coded _ | Bridged _) -> refused Opening
 
 let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.t) (carrier : Tunnel.carrier) =
   let said message = carrier.send (Yojson.Safe.to_string message) in

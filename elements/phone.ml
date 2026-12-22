@@ -452,13 +452,15 @@ let stream wire (mac : mac) ~claim ~paired ~proof opening =
                  | Error _ -> Error (Option.value (parsed (Phone_seal.words octets)) ~default:Js.Json.null))
                first)
 
-let opening kind extra = obj (("v", Js.Json.number 1.) :: ("shell", str shell) :: ("open", str kind) :: extra)
+let opening kind extra = obj (("v", Js.Json.number (float_of_int Skew.protocol)) :: ("shell", str shell) :: ("open", str kind) :: extra)
 let refusal said = Option.value (text "refusal" said) ~default:(Option.value (text "refused" said) ~default:"")
 
 let versioned (mac : mac) said =
   match (refusal said, text "core" said) with
-  | "version", Some core when core < shell -> Some (Older { mac; core })
-  | "version", Some core -> Some (Newer { mac; core })
+  | "version", Some core -> (
+      match Skew.between ~mac:{ release = core; protocol = Skew.protocol } ~app:{ release = shell; protocol = Skew.protocol } with
+      | Mac_older -> Some (Older { mac; core })
+      | App_older | Matched -> Some (Newer { mac; core }))
   | _ -> None
 
 let pair_record (mac : mac) : paired option Js.Promise.t = read ("paired:" ^ mac.device)

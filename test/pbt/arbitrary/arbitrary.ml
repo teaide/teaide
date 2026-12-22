@@ -1,16 +1,17 @@
 open QCheck2
 
-let rec value (ty : Schema.ty) : Yojson.Safe.t Gen.t =
+let rec drawn ~ids (ty : Schema.ty) : Yojson.Safe.t Gen.t =
   let open Gen in
   let fields (fields : Schema.field list) =
-    flatten_list (List.map (fun (field : Schema.field) -> map (fun json -> (field.name, json)) (value field.ty)) fields)
+    flatten_list (List.map (fun (field : Schema.field) -> map (fun json -> (field.name, json)) (drawn ~ids field.ty)) fields)
   in
   match ty with
-  | String | Id _ -> map (fun text -> `String text) Pbt.utf8
+  | String -> map (fun text -> `String text) Pbt.utf8
+  | Id kind -> map (fun text -> `String text) (ids kind)
   | Int -> map (fun number -> `Int number) (oneof [ int_small; int ])
   | Float -> map (fun number -> `Float number) (oneof [ float_range (-1e9) 1e9; oneof_list [ 0.; -0.; 0.1; 1e300; 5e-324 ] ])
-  | Option inner -> map (Option.value ~default:`Null) (option (value inner))
-  | List inner -> map (fun items -> `List items) (list_size (int_range 0 4) (value inner))
+  | Option inner -> map (Option.value ~default:`Null) (option (drawn ~ids inner))
+  | List inner -> map (fun items -> `List items) (list_size (int_range 0 4) (drawn ~ids inner))
   | Json -> Pbt.json
   | Record name ->
       let record = List.find (fun (record : Schema.record) -> record.name = name) Schema.protocol.records in
@@ -22,17 +23,21 @@ let rec value (ty : Schema.ty) : Yojson.Safe.t Gen.t =
       let carrying payload = `List [ `String case.tag; payload ] in
       (match case.carries with
        | Bare -> pure (`String case.tag)
-       | Value carried -> map carrying (value carried)
+       | Value carried -> map carrying (drawn ~ids carried)
        | Fields (first, rest) -> map (fun members -> carrying (`Assoc members)) (fields (first :: rest)))
 
+let value ty = drawn ~ids:(fun _ -> Pbt.utf8) ty
+
+let payload ~ids (message : Schema.message) =
+  Gen.map
+    (fun members -> `Assoc members)
+    (Gen.flatten_list (List.map (fun (field : Schema.field) -> Gen.map (fun json -> (field.name, json)) (drawn ~ids field.ty)) message.fields))
+
 let message (messages : Schema.message list) =
-  let open Gen in
-  oneof_list messages
-  >>= fun message ->
-  map
-    (fun payload -> (message.kind, `Assoc payload))
-    (flatten_list
-       (List.map (fun (field : Schema.field) -> map (fun json -> (field.name, json)) (value field.ty)) message.fields))
+  Gen.(oneof_list messages >>= fun message -> map (fun payload -> (message.kind, payload)) (payload ~ids:(fun _ -> Pbt.utf8) message))
+
+let every ~ids (messages : Schema.message list) =
+  Gen.flatten_list (List.map (fun (message : Schema.message) -> Gen.map (fun payload -> (message.kind, payload)) (payload ~ids message)) messages)
 
 let rec tagged (ty : Schema.ty) (json : Yojson.Safe.t) : Yojson.Safe.t =
   let members (fields : Schema.field list) json =

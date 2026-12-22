@@ -1,0 +1,3 @@
+(test
+ (name pbt_skew)
+ (libraries pbt skew qcheck-core))

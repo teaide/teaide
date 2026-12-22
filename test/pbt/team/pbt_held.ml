@@ -345,4 +345,114 @@ let made_here =
       && passed (Team.Asks.command held (Widget_event { widget = sketch; version = None; path = `Null; text = None })) = ours
       && List.length (feed key (made @ [ Desked "Sketch" ])) - List.length (feed key made) = if ours then 1 else 0)
 
-let () = Pbt.run [ made_here; only_hers; touched_only; quiet_elsewhere; refused; narrowed; crew_hers; crew_quiet_elsewhere ]
+let pooled = function
+  | "goal" -> Gen.oneof_list goals
+  | "conversation" -> Gen.oneof_list threads
+  | "diff" -> id "d"
+  | "decision" -> id "q"
+  | "agent" -> id "a"
+  | "consent" -> id "c"
+  | "comment" -> id "m"
+  | "question" -> id "u"
+  | _ -> Pbt.utf8
+
+let schema = List.map Schema.message_of_command Schema.protocol.commands
+
+let read (kind, payload) =
+  Result.fold ~ok:Fun.id ~error:(fun (`Protocol _) -> Test.fail_reportf "%s %s does not read" kind (Yojson.Safe.to_string payload)) (Protocol.command_of_kind ~kind payload)
+
+let every = Gen.map (List.map read) (Arbitrary.every ~ids:pooled schema)
+let print_commands commands = String.concat "\n" (List.map (fun command -> Yojson.Safe.to_string (Protocol.command_to_json command)) commands)
+
+let person role = Team.Member.seated { handle = Team.Handle.of_name "Gleb"; name = "Gleb"; email = "gleb@example.invalid"; team = ""; title = ""; layer = None; github = None } role
+
+let classified =
+  Test.make ~name:"every kind of command is classified for a guest held to one chat: it passes as itself, its surfaces and sources narrowed at most, or is refused as beyond the chat"
+    ~count:(Pbt.count 100) ~print:(fun (key, _, commands) -> key ^ "\n" ^ print_commands commands)
+    Gen.(triple key acts every)
+    (fun (key, acts, commands) ->
+      let held = Team.Sight.seen (room key) (events acts) in
+      let within asked kept = List.for_all (fun item -> List.mem item asked) kept in
+      List.for_all
+        (fun (command : Protocol.command) ->
+          List.mem (Team.Right.needed command) Team.Right.all
+          &&
+          match (command, Team.Asks.command held command) with
+          | Display_attach { surfaces = asked }, Ok (Display_attach { surfaces = kept }) -> within asked kept
+          | Source_watch { sources = asked }, Ok (Source_watch { sources = kept }) -> within asked kept
+          | _, Ok passed -> passed = command
+          | _, Error (Outside_chat _) -> true
+          | _, Error _ -> false)
+        commands)
+
+let owner_all =
+  Test.make ~name:"the owner sends every kind of command, as it is" ~count:(Pbt.count 100) ~print:print_commands every (fun commands ->
+      List.for_all (fun command -> Result.map snd (Team.Admission.command (person Approver) None Owner command) = Ok command) commands)
+
+let held_within_project =
+  Test.make ~name:"a guest held to one chat never sends a command a guest of the whole project with the same role could not"
+    ~count:(Pbt.count 100) ~print:(fun (key, _, _, commands) -> key ^ "\n" ^ print_commands commands)
+    Gen.(quad key acts (oneof_list Team.Role.all) every)
+    (fun (key, acts, role, commands) ->
+      let held = Team.Sight.seen (room key) (events acts) in
+      List.for_all
+        (fun command ->
+          Result.is_error (Team.Admission.command (person role) (Some held) Guest command)
+          || Result.is_ok (Team.Admission.command (person role) None Guest command))
+        commands)
+
+(** What a command naming one of a chat's things does for a guest held to that chat. *)
+type reach =
+  | Hers  (** It passes exactly when the thing it names is her chat's. *)
+  | Never  (** It is refused even for her own chat. *)
+
+let reaches =
+  [
+    ("diff.accept", Hers); ("diff.return", Hers); ("diff.reject", Hers); ("diff.file_rule", Hers); ("merge.resolve", Hers);
+    ("decision.answer", Hers); ("run.answer", Hers); ("capability.answer", Hers);
+    ("goal.stop", Hers); ("goal.continue", Hers); ("question.stop", Hers);
+    ("agent.stop", Hers); ("agent.retry", Hers); ("consent.answer", Hers); ("consent.revoke", Hers);
+    ("comment.reply", Hers); ("thread.resolve", Hers);
+    ("room.agent_pause", Hers); ("room.agent_remove", Hers); ("room.bring", Hers); ("room.offers", Hers); ("room.owner_answer", Hers);
+    ("conversation.reply", Hers); ("spend.read", Hers); ("plan.read", Hers); ("plan.write", Hers); ("plan.retitle", Hers); ("plan.give", Hers);
+    ("room.agents_rule", Never); ("conversation.fork", Never); ("chat.start", Never); ("conversation.set", Never); ("widget.undo", Never);
+  ]
+
+let named (message : Schema.message) =
+  let things = [ "diff"; "decision"; "agent"; "consent"; "comment"; "question"; "goal"; "conversation" ] in
+  List.find_map (fun (field : Schema.field) -> match field.ty with Id kind when List.mem kind things -> Some (kind, field.name) | _ -> None) message.fields
+
+let reaches_every =
+  Test.make ~name:"every command that names one of a chat's things has its reach for a held guest spelled out here" ~count:1 (Gen.pure ())
+    (fun () ->
+      let naming = List.filter_map (fun (message : Schema.message) -> Option.map (fun _ -> message.kind) (named message)) schema in
+      List.sort compare naming = List.sort compare (List.map fst reaches) || Test.fail_reportf "named: %s" (String.concat " " naming))
+
+let hers_only =
+  Test.make ~name:"a held guest's command that names one of a chat's things passes exactly when the log made that thing her chat's"
+    ~count:(Pbt.count 1000)
+    ~print:(fun (key, _, (kind, payload)) -> key ^ " " ^ kind ^ " " ^ Yojson.Safe.to_string payload)
+    Gen.(
+      triple key (list_size (int_range 20 60) (act ~goals ~threads ~files ~prefix:""))
+        (oneof_list (List.filter (fun (message : Schema.message) -> List.mem_assoc message.kind reaches) schema) >>= fun message ->
+         map (fun payload -> (message.kind, payload)) (Arbitrary.payload ~ids:pooled message)))
+    (fun (key, acts, (kind, payload)) ->
+      let model, _ = oracle key acts in
+      let held = Team.Sight.seen (room key) (events acts) in
+      let chat = List.hd (String.split_on_char '@' key) in
+      let message = List.find (fun (message : Schema.message) -> message.kind = kind) schema in
+      let thing, field = Option.get (named message) in
+      let id = Yojson.Safe.Util.to_string (Yojson.Safe.Util.member field payload) in
+      let theirs = List.mem (thing ^ ":" ^ id) model.ids || (thing = "goal" && "goal:" ^ id = chat) || (thing = "conversation" && "thread:" ^ id = chat) in
+      let expected =
+        match (List.assoc kind reaches, kind, Yojson.Safe.Util.member "keep" payload) with
+        | Never, _, _ -> false
+        | Hers, "question.stop", `Null -> theirs
+        | Hers, "question.stop", _ -> false
+        | Hers, _, _ -> theirs
+      in
+      Result.is_ok (Team.Asks.command held (read (kind, payload))) = expected)
+
+let () =
+  Pbt.run
+    [ made_here; only_hers; touched_only; quiet_elsewhere; refused; narrowed; crew_hers; crew_quiet_elsewhere; classified; owner_all; held_within_project; reaches_every; hers_only ]

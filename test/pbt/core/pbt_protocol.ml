@@ -44,6 +44,28 @@ let () =
           let json = command message in
           decoded "reply" (Protocol.reply_parsed json) (fun reply ->
               Yojson.Safe.equal (Protocol.inbound_to_json (Replied reply)) (`Assoc [ ("reply", json) ])));
+      Test.make ~name:"every kind of command, each in one run, reads as that kind and back as the same value from its printed JSON"
+        ~count:(Pbt.count 100) ~print:(fun messages -> String.concat "\n" (List.map print messages))
+        (Arbitrary.every ~ids:(fun _ -> Pbt.utf8) (List.map Schema.message_of_command Schema.protocol.commands))
+        (List.for_all (fun (kind, payload) ->
+             decoded kind (Protocol.command_of_kind ~kind payload) (fun command ->
+                 String.equal (Protocol.command_kind command) kind
+                 && Protocol.command_parsed (textually (Protocol.command_to_json command)) = Ok command
+                 && Yojson.Safe.equal (Protocol.command_payload command) payload)));
+      Test.make ~name:"every kind of reply, each in one run, reads back as the same value from its printed JSON"
+        ~count:(Pbt.count 100) ~print:(fun messages -> String.concat "\n" (List.map print messages))
+        (Arbitrary.every ~ids:(fun _ -> Pbt.utf8) Schema.protocol.replies)
+        (List.for_all (fun message ->
+             decoded (fst message) (Protocol.reply_parsed (command message)) (fun reply ->
+                 Protocol.reply_parsed (textually (Protocol.reply_to_json reply)) = Ok reply
+                 && Yojson.Safe.equal (Protocol.reply_payload reply) (snd message))));
+      Test.make ~name:"every kind of event, each in one run, reads as that kind and back as the same value from its printed JSON"
+        ~count:(Pbt.count 100) ~print:(fun messages -> String.concat "\n" (List.map print messages))
+        (Arbitrary.every ~ids:(fun _ -> Pbt.utf8) Schema.protocol.events)
+        (List.for_all (fun message ->
+             decoded (fst message) (Protocol.event_parsed (event message)) (fun parsed ->
+                 String.equal (Protocol.event_kind parsed) (fst message)
+                 && Protocol.event_parsed (textually (Protocol.event_to_json parsed)) = Ok parsed)));
       Test.make ~name:"an event and any named type written before 2026-12-14 read as today's, byte for byte, and today's stay as they are" ~count
         ~print:(fun ((event, _), (_, value)) -> print event ^ " " ^ Yojson.Safe.to_string value)
         Gen.(

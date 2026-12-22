@@ -1,0 +1,5 @@
+; Protocol messages generated from the schema, for the property tests of the core and of the team.
+
+(library
+ (name arbitrary)
+ (libraries pbt protocol protocol_schema yojson qcheck-core))

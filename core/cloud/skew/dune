@@ -1,0 +1,7 @@
+; Which of a phone's shell and a Mac's core is older (docs/cloud.md, "Version skew"): the core refuses a stream with it,
+; and the phone's page (elements/phone.ml, Melange) names the older side with it, so both sides read one rule.
+
+(library
+ (name skew)
+ (public_name teaide.skew)
+ (modes native melange))
