@@ -4590,6 +4590,17 @@ startEvent event model =
                         else
                             opened key
 
+                    Start.IndicatorTapped ->
+                        startEvent
+                            (case session.switching of
+                                Start.Switching _ ->
+                                    Start.SwitchEnded
+
+                                Start.Resting ->
+                                    Start.WentHome
+                            )
+                            model
+
                     Start.SwitchEnded ->
                         case session.switching of
                             Start.Switching at ->

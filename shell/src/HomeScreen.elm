@@ -1265,15 +1265,7 @@ view config drawn =
         ++ Maybe.withDefault
             [ Ui.Os.indicator
                 { label = Maybe.withDefault "Hold to switch apps" (Maybe.map (\_ -> "Home (hold to switch apps)") drawn.app)
-                , onTap =
-                    event
-                        (case session.switching of
-                            Start.Switching _ ->
-                                Start.SwitchEnded
-
-                            Start.Resting ->
-                                Start.WentHome
-                        )
+                , onTap = event Start.IndicatorTapped
                 , onHold = event (Start.Switched 1)
                 }
             ]

@@ -13,7 +13,8 @@ import { start } from "./harness.mjs";
 // nothing on Home or in Chats sits under the status bar or the home indicator; in light mode Home, a chat, the page
 // and the status bar stay dark, a chat's header sits right under the status bar (390 and an iPhone 17's 402x874) and
 // inline code is light on a dark chip. Chrome cannot take display-mode:
-// standalone, so the installed iOS layout is proven in the iOS Simulator (docs/collaboration.md, Installing TeaIDE).
+// standalone, so the installed iOS layout is proven in the iOS Simulator (docs/collaboration.md, Installing TeaIDE). A tap on the
+// home indicator goes Home even when it lands before the page redraws after a pick in the switcher.
 // Usage: node pwa.mjs [build]
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -201,15 +202,25 @@ await switcher.waitFor();
 const chatsCard = switcher.locator(".hs-card", { hasText: "Chats" }).first();
 check("swiping up from the indicator opens the switcher with Chats", await chatsCard.isVisible());
 await chatsCard.tap();
+check("a tap on the Chats card closes the switcher", await switcher.waitFor({ state: "hidden", timeout: 5000 }).then(() => true, () => false));
 await phone.locator(".ch-main .ch-thread-back").first().waitFor();
 await indicator.tap();
-await phone.locator(".hs-tray").waitFor();
-check("a tap on the indicator still returns home", !(await switcher.isVisible()));
+const returned = await phone.locator(".hs-tray").waitFor({ timeout: 10000 }).then(() => true, () => false);
+check("a tap on the indicator still returns home", returned && !(await switcher.isVisible()), (await phone.evaluate(() => document.body.innerText)).slice(0, 300));
 await touch("touchStart", [{ x, y }]);
 await switcher.waitFor({ timeout: 3000 });
 await touch("touchEnd", []);
 await phone.waitForTimeout(250);
 check("holding the indicator on Home keeps the switcher open after release", await chatsCard.isVisible());
+await phone.evaluate(() => {
+  [...document.querySelectorAll(".hs-switcher .hs-card")].find((card) => card.textContent.includes("Chats")).click();
+  document.querySelector(".hs-indicator").click();
+});
+check(
+  "a tap on the indicator before the page redraws after a pick still returns home",
+  await phone.locator(".hs-tray").waitFor({ timeout: 5000 }).then(() => true, () => false) && !(await switcher.isVisible()),
+  (await phone.evaluate(() => document.body.innerText)).slice(0, 300),
+);
 check("no page errors", errors.length === 0, errors.join("; "));
 
 await browser.close();

@@ -170,7 +170,7 @@ type alias Entry =
     { key : String, title : String, detail : String, icon : String }
 
 
-{-| What the person did on the home screen: an app opened or left, the commands, the switcher stepped, a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill, its tray's other apps, the account's sheet opened or closed, an app in the bar opened or all of them shut, the Share sheet opened on a tab or shut, who is here now told; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
+{-| What the person did on the home screen: an app opened or left, the commands, the switcher stepped, the home indicator tapped (it ends a switch under way, or else goes Home), a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill, its tray's other apps, the account's sheet opened or closed, an app in the bar opened or all of them shut, the Share sheet opened on a tab or shut, who is here now told; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
 -}
 type Event
     = Opened String
@@ -182,6 +182,7 @@ type Event
     | Switched Int
     | SwitchedTo String
     | SwitchEnded
+    | IndicatorTapped
     | UnpinnedKey String
     | PinnedKey String
     | Paged Int
