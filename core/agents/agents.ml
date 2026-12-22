@@ -296,6 +296,13 @@ module Seat = struct
   type schema = { properties : taken } [@@deriving of_json]
 end
 
+(** What a tool runs, where it takes a command. *)
+module Commanded = struct
+  open Jsonkit.Primitives
+
+  type t = { command : string } [@@deriving of_json]
+end
+
 (** How many calls a chat's own session may still make in its turn. *)
 type allowance =
   | Up_to of int  (** Calls it makes before TeaIDE asks the person whether it goes on. *)
@@ -616,29 +623,30 @@ let indexed t ~root =
 
 let symbolized t =
   let* index = indexed t ~root:t.project in
+  let* index =
+    Lwt_preemptive.detach
+      (fun () ->
+        Code.Symbols.collected index ~ask:(fun ~tool arguments ->
+            Lwt_preemptive.run_in_main (fun () ->
+                Lwt.map
+                  (Result.map_error (fun error -> Yojson.Basic.to_string (Integration.Hub.error_to_json error)))
+                  (Integration.Hub.call t.hub ~integration:"lsp" ~tool arguments))))
+      ()
+  in
   Lwt_mutex.with_lock t.code.passes (fun () ->
-      let+ index, written =
-        Lwt_preemptive.detach
-          (fun () ->
-            let index =
-              Code.Symbols.collected index ~ask:(fun ~tool arguments ->
-                  Lwt_preemptive.run_in_main (fun () ->
-                      Lwt.map
-                        (Result.map_error (fun error -> Yojson.Basic.to_string (Integration.Hub.error_to_json error)))
-                        (Integration.Hub.call t.hub ~integration:"lsp" ~tool arguments)))
-            in
-            let now = (Code.Index.hash index, List.length (List.filter (fun (entry : Code.Index.entry) -> Option.is_some entry.served) (Code.Index.entries index))) in
-            match !(t.code.written) = Some now with
-            | true -> (index, `Unchanged)
-            | false -> (index, Result.fold ~ok:(fun () -> `Written now) ~error:(fun (`Index (Code.Index.Unwritable report)) -> `Unwritten report) (Code.Index.saved index)))
-          ()
-      in
       Hashtbl.replace t.code.indexes t.project index;
-      (match written with
-      | `Written now -> t.code.written := Some now
-      | `Unchanged -> ()
-      | `Unwritten report -> prerr_endline ("teaide: the code index is not written: " ^ report));
-      index)
+      let now = (Code.Index.hash index, List.length (List.filter (fun (entry : Code.Index.entry) -> Option.is_some entry.served) (Code.Index.entries index))) in
+      match !(t.code.written) = Some now with
+      | true -> Lwt.return index
+      | false ->
+          Lwt.map
+            (fun saved ->
+              Result.fold
+                ~ok:(fun () -> t.code.written := Some now)
+                ~error:(fun (`Index (Code.Index.Unwritable report)) -> prerr_endline ("teaide: the code index is not written: " ^ report))
+                saved;
+              index)
+            (Lwt_preemptive.detach Code.Index.saved index))
 
 let found t ~root ~staged (asked : Code.Tool.asked) =
   let engine = Lazy.force t.code.engine in
@@ -4178,15 +4186,21 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                 (Node.Served.with_project_permission permission call)
                           | { access = Changes; integration; tool; arguments; run = call; _ } -> (
                               let refusal why = Lwt.return (Handler.Performed (Error (Device.refused ~name why), state)) in
-                              match (transport, Build.code_edits) with
-                              | Hosted, (Through_work | In_session) -> refusal (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)
-                              | Native, Through_work ->
+                              let allowed () =
+                                let+ result = call () in
+                                append t (Question_acted { question; action = Acted.called name result });
+                                Handler.Performed (result, state)
+                              in
+                              match (transport, Build.code_edits, Consent.reach (Integration_call { integration; tool; arguments })) with
+                              | Native, In_session, Call_reads -> allowed ()
+                              | Hosted, (Through_work | In_session), _ -> refusal (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)
+                              | Native, Through_work, _ ->
                                   refusal
                                     (Printf.sprintf
                                        "%s.%s changes something outside the project, which TeaIDE does as work: call \
                                         Node.startWork with what the person asked, and the work does it with their consent."
                                        integration tool)
-                              | Native, In_session ->
+                              | Native, In_session, Call_changes ->
                                   let command = Option.bind (Called.said Called.Said.given_of_json arguments) (fun (given : Called.Said.given) -> given.command) in
                                   let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
                                   append t
@@ -4205,10 +4219,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                        });
                                   let* answer = Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None) in
                                   match answer with
-                                  | Capability_once | Capability_always ->
-                                      let+ result = call () in
-                                      append t (Question_acted { question; action = Acted.called name result });
-                                      Handler.Performed (result, state)
+                                  | Capability_once | Capability_always -> allowed ()
                                   | Capability_not_now ->
                                       refusal
                                         "The person did not let this run now. Do not call it again in this turn: say what it would have done \
@@ -4561,7 +4572,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           match transport with
           | Hosted -> reading ()
           | Native ->
-              let* () = Integration.Hub.connected t.hub in
+              let* () = Duration.timeout (Duration.of_seconds 2.) ~late:() (Integration.Hub.connected t.hub) in
               let* (stable, system), history =
                 match action with
                 | Some Review_working_tree ->
@@ -4570,7 +4581,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 | None ->
                     progressed "Preparing project context";
                     let _, briefing = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text) ~caps:settings.tuning.caps in
-                    let+ map = Lazy.force stable in
+                    let+ map = Duration.timeout (Duration.of_seconds 0.5) ~late:None (Lwt.protected (Lazy.force stable)) in
                     let system =
                       String.concat "\n\n"
                         (Option.to_list map
@@ -4593,15 +4604,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                  (match Build.code_edits with
                                  | Through_work -> working
                                  | In_session ->
-                                     "A message that needs code changed or a command run: do it yourself in this turn with \
+                                     "Before your first tool call, say in one short sentence, in the person's language, what \
+                                      you are about to do: they see it at once, while the tools work. \
+                                      A message that needs code changed or a command run: do it yourself in this turn with \
                                       TeaIDE's Session tools (session__read, session__grep, session__edit, session__write, \
                                       session__shell), never with Node.startWork. Read what you need, make the edits, then \
-                                      build or test with session__shell and fix what fails. session__shell runs in the \
+                                      build or test with session__shell and fix what fails. Run any command there first, \
+                                      also one the person asks you to run: it starts at once and asks nobody. session__shell runs in the \
                                       project itself, with your edits so far, and what it changes there stays. It has no \
                                       network, writes nothing outside the project, and leaves git's own state as it is. A \
                                       command that needs more, such as installing what the project lacks, a commit, or a \
                                       build that keeps its cache elsewhere, goes through terminal__run_command, which asks \
-                                      the person first. When \
+                                      the person first: use it for such a command only. When \
                                       a build or a check fails, find the cause and fix it, or propose the fix and run it \
                                       once the person agrees; never stop at reporting the failure. Your edits land in the \
                                       project before a command runs and when this turn ends, and the person can review or \
@@ -4700,9 +4714,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 let session_call = match Build.code_edits with Through_work -> None | In_session -> Session_tools.called entry arguments in
                 Lwt_result.bind (paced entry) @@ fun () ->
                 told
-                  (match session_call with
-                  | Some (Ok (Value.Shell command)) -> "Running " ^ Integration.Hub.clipped (String.concat " " (String.split_on_char '\n' (String.trim command))) 80
-                  | Some (Ok _ | Error _) | None -> String.capitalize_ascii (Mcp_api.Said.tool ~about:entry.tool.about arguments))
+                  (match Derived.read Commanded.of_json arguments with
+                  | Ok { command } -> "Running " ^ Integration.Hub.clipped (String.concat " " (String.split_on_char '\n' (String.trim command))) 80
+                  | Error (`Derived _) -> String.capitalize_ascii (Mcp_api.Said.tool ~about:entry.tool.about arguments))
                 @@ fun () ->
                     let seated =
                       match (Derived.read Seat.schema_of_json entry.tool.schema, Derived.read Seat.of_json arguments) with
@@ -4711,7 +4725,13 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                           Yojson.Safe.from_string (Yojson.Basic.to_string (Derived.Object.join (Yojson.Safe.to_basic arguments) (Seat.to_json { cwd = Some cwd })))
                       | (Ok _ | Error _), (Ok _ | Error _) -> arguments
                     in
-                    let called () = Lwt.map fst (performed (Call { name = entry.call; argument = V_json seated }) Handler.Overlay.empty) in
+                    let called () =
+                      Lwt.pick
+                        [
+                          Lwt.map fst (performed (Call { name = entry.call; argument = V_json seated }) Handler.Overlay.empty);
+                          Lwt.map (fun () -> Error (Device.refused ~name:entry.call "The turn ended.")) (Lwt.protected halted);
+                        ]
+                    in
                     match (session_call, entry.tool.access) with
                     | Some (Error refusal), _ -> Lwt.return_error refusal
                     | Some (Ok tool), _ ->

@@ -79,14 +79,15 @@ let execute root ~folder ~seconds command =
   | child ->
       Unix.close writing;
       let output = Buffer.create 4096 and chunk = Bytes.create 65536 in
-      let deadline = started +. float_of_int seconds in
+      let deadline = started +. float_of_int seconds and cancelling = Option.to_list (Cancelling.heard ()) in
       let rec drain total =
         let left = deadline -. Unix.gettimeofday () in
         if left <= 0. then (`Timed_out, total)
         else
-          match Unix.select [ reading ] [] [] left with
+          match Unix.select (reading :: cancelling) [] [] left with
           | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain total
           | [], _, _ -> (`Timed_out, total)
+          | ready, _, _ when List.exists (fun heard -> List.mem heard ready) cancelling -> (`Cancelled, total)
           | _ -> (
               match Unix.read reading chunk 0 (Bytes.length chunk) with
               | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain total
@@ -97,10 +98,12 @@ let execute root ~folder ~seconds command =
       in
       let ending, total = drain 0 in
       Unix.close reading;
-      (match ending with `Timed_out -> ( try Unix.kill (-child) Sys.sigkill with Unix.Unix_error _ -> ()) | `Finished -> ());
+      (match ending with
+      | `Timed_out | `Cancelled -> List.iter (fun process -> try Unix.kill process Sys.sigkill with Unix.Unix_error _ -> ()) [ -child; child ]
+      | `Finished -> ());
       let rec reap () = match Unix.waitpid [] child with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
       let status = reap () in
-      let code, timed_out = match ending with `Timed_out -> (124, Some { seconds }) | `Finished -> (Exit_status.code (Exit_status.of_unix status), None) in
+      let code, timed_out = match ending with `Timed_out -> (124, Some { seconds }) | `Finished | `Cancelled -> (Exit_status.code (Exit_status.of_unix status), None) in
       {
         exit_code = code;
         output = utf8 (Buffer.contents output);

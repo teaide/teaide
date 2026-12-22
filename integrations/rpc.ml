@@ -19,6 +19,12 @@ type message = {
 }
 [@@deriving of_json]
 
+(** What a client says without waiting for an answer, where a server acts on it. *)
+type notice = Cancelled [@name "notifications/cancelled"] [@@deriving of_json] [@@compact_variants]
+
+(** Which request the client cancels. *)
+type cancelled = { request : Derived.Foreign.t [@key "requestId"] } [@@deriving of_json]
+
 type 'result answered = { jsonrpc : string; id : Derived.Foreign.t; result : 'result } [@@deriving to_json]
 
 (** The fault for a program: a stable code and what it concerns. *)
@@ -136,7 +142,13 @@ let serve ~name ~calls tools =
         | json -> (
             match Derived.read message_of_json json with
             | Error (`Derived _) -> failed (Derived.Foreign.of_json `Null) No_method
-            | Ok { id = None; _ } -> ()
+            | Ok { id = None; meth; params } ->
+                Option.iter
+                  (fun meth ->
+                    match (Derived.read notice_of_json (string_to_json meth :> Yojson.Safe.t), Option.map (fun params -> Derived.read cancelled_of_json (Derived.Foreign.given params)) params) with
+                    | Ok Cancelled, Some (Ok { request }) -> Cancelling.cancelled request
+                    | Ok Cancelled, (Some (Error (`Derived _)) | None) | Error (`Derived _), _ -> ())
+                  meth
             | Ok { id = Some id; meth; params } -> (
                 match meth with
                 | Some "initialize" ->
@@ -149,7 +161,7 @@ let serve ~name ~calls tools =
                 | Some "ping" -> respond id nothing_to_json { meta = None }
                 | Some "tools/list" -> respond id listed_to_json (Lazy.force listed)
                 | Some "tools/call" -> (
-                    match calls with Sequential -> called id params | Concurrent -> ignore (Thread.create (called id) params))
+                    match calls with Sequential -> called id params | Concurrent -> ignore (Thread.create (fun () -> Cancelling.within id (fun () -> called id params)) ()))
                 | Some other -> failed id (Unknown_method other)
                 | None -> failed id No_method)));
         loop ()

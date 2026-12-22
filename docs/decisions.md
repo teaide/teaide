@@ -4906,5 +4906,15 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
   (`setsid`) escapes the group.
 - **Still in a copy**: a folder with no git commit, a changing command of a model on a key in a question, goals'
   workers and widgets' commands. Stop now ends the first two.
+- **Stop reaches integrations too.** A call the turn no longer waits for sends MCP's `notifications/cancelled`; TeaIDE's
+  own servers (`integrations/cancelling.ml`) end the command it runs. Before, the chat said Stopped and
+  `terminal__run_command` went on.
+- **A line that only reads asks nobody**, in `terminal__run_command` as elsewhere (`Consent.reach`); private files
+  still ask. The agent is told to run every command with `session__shell` first, and to say in one sentence what it is
+  about to do before its first tool call.
+- **Nothing holds a message back.** The first message in this repository waited 42 s: the code index's pass held its lock
+  while a language server listed every file's symbols. The pass asks the server outside the lock now. A turn of the
+  chat's own agent waits at most 2 s for integrations that still connect and 0.5 s for the code map, then goes on
+  without them; the map is there by a later message.
 - Tests: `test/pbt/core/pbt_checkout_shell.ml` (generated scripts: the record equals the disk and putting it back restores
   it; the sandbox's edges; Stop, the time limit and leftovers), `test/e2e/chat-shell.mjs`.

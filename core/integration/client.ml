@@ -81,6 +81,21 @@ let events text =
       in
       (List.rev (emitted parsed current), String.sub text (at + 1) (String.length text - at - 1))
 
+let notify ?params t meth =
+  let message = Yojson.Basic.to_string (Json_rpc.to_json Versioned (Json_rpc.notification ?params meth)) in
+  let posted url headers = Lwt.map ignore (Http.request ~headers:("Content-Type: application/json" :: headers) ~body:message Api.Post url) in
+  match t.channel with
+  | Pipe { process; _ } -> Lwt.catch (fun () -> Lwt_io.write_line process#stdin message) (fun _ -> Lwt.return_unit)
+  | Post { url; bearer; session; version } ->
+      posted url
+        ([ "Accept: application/json, text/event-stream"; "MCP-Protocol-Version: " ^ !version ]
+        @ authorization bearer
+        @ Option.fold ~none:[] ~some:(fun id -> [ "Mcp-Session-Id: " ^ id ]) !session)
+  | Stream { post; bearer; _ } -> posted post (authorization bearer)
+
+(** The request a client no longer waits for, as [notifications/cancelled] names it. *)
+type cancelled = { request : int [@key "requestId"] } [@@deriving to_json]
+
 (** How long an answer is awaited: a while, or for as long as the server answers a ping. *)
 type patience = Briefly | While_alive
 
@@ -118,8 +133,11 @@ let rec request t patience meth params =
                         Lwt.return_error (`Client Silent))
               in
               settled ()))
-      (fun _ ->
+      (fun problem ->
         Hashtbl.remove waiting id;
+        (match problem with
+        | Lwt.Canceled -> Lwt.async (fun () -> notify ~params:(cancelled_to_json { request = id }) t "notifications/cancelled")
+        | _ -> ());
         Lwt.return_error (`Client Closed))
   in
   let message = Yojson.Basic.to_string (Json_rpc.to_json Versioned (Json_rpc.request ~id ~params meth)) in
@@ -187,18 +205,6 @@ let connect endpoint =
     let pending = List.of_seq (Hashtbl.to_seq_values waiting) in
     Hashtbl.reset waiting;
     List.iter (fun resolver -> Lwt.wakeup_later_exn resolver Exit) pending
-  in
-  let notify t meth =
-    let message = Yojson.Basic.to_string (Json_rpc.to_json Versioned (Json_rpc.notification meth)) in
-    let posted url headers = Lwt.map ignore (Http.request ~headers:("Content-Type: application/json" :: headers) ~body:message Api.Post url) in
-    match t.channel with
-    | Pipe { process; _ } -> Lwt.catch (fun () -> Lwt_io.write_line process#stdin message) (fun _ -> Lwt.return_unit)
-    | Post { url; bearer; session; version } ->
-        posted url
-          ([ "Accept: application/json, text/event-stream"; "MCP-Protocol-Version: " ^ !version ]
-          @ authorization bearer
-          @ Option.fold ~none:[] ~some:(fun id -> [ "Mcp-Session-Id: " ^ id ]) !session)
-    | Stream { post; bearer; _ } -> posted post (authorization bearer)
   in
   let open Lwt_result.Syntax in
   let* channel =

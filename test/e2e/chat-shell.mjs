@@ -1,7 +1,8 @@
 // A chat's own Claude Code (fake-claude-work.mjs, no tokens) runs commands in the project itself: a read answers at once
 // though a folder git ignores holds thousands of files; what a command changes is on disk, listed in Changes, and
 // Discard all puts the files back; Stop kills a command that would not end, with its children, keeps what it wrote in Changes,
-// and the chat's next message is answered.
+// and the chat's next message is answered. terminal__run_command asks only for a line that changes something, and Stop
+// kills its command too. A language server that never answers holds no message back.
 // Usage: node chat-shell.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import assert from "node:assert/strict";
@@ -48,11 +49,16 @@ const works = [
   { words: "what does the readme say", files: {}, done: "It says:", shell: "head -c 4 README.md" },
   { words: "generate the prices", files: {}, done: "Generated.", shell: "echo 'let price = 2' > lib/prices.ml; echo 'let made = ()' > lib/made.ml" },
   { words: "watch it forever", files: {}, done: "Never said.", shell: `echo half > lib/half.ml; (${marker}; echo) & ${marker}` },
+  { words: "wait in the terminal", files: {}, done: "Never said.", runs: marker },
+  { words: "wait and write in the terminal", files: {}, done: "Never said.", runs: `echo asked > lib/asked.ml; ${marker}` },
 ].map((work) => ({ work: "new", brief: work.words + " (brief)", ...work }));
 const claude = join(scratch, "bin", "claude");
 mkdirSync(dirname(claude));
 writeFileSync(claude, `#!/bin/sh\nFAKE_WORK='${JSON.stringify(works).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"\n`, { mode: 0o755 });
 writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: claude }));
+// A language server that never answers must not hold a message back
+writeFileSync(join(scratch, "bin", "ocamllsp"), "#!/bin/sh\nexec cat > /dev/null\n", { mode: 0o755 });
+env.PATH = join(scratch, "bin") + ":" + env.PATH;
 const running = () => spawnSync("pgrep", ["-f", `^${marker}$`]).status === 0;
 const until = async (what, holds) => {
   for (let tries = 0; tries < 100; tries++) {
@@ -81,8 +87,12 @@ try {
 
   const asked = Date.now();
   await say(works[0].words);
-  await thread.getByText("It says:", { exact: false }).waitFor();
+  await thread.getByText("It says:", { exact: false }).waitFor().catch(async (error) => {
+    await shot("chat-shell-failed-1440.png");
+    throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await page.locator(".ch-main").innerText()).slice(-400).replace(/\s+/g, " "));
+  });
   assert.match(await thread.innerText(), /Shop/);
+  assert.ok(Date.now() - asked < 9000, `the first message took ${Date.now() - asked} ms`);
   console.log(`A read was answered in ${Date.now() - asked} ms, beside 20000 ignored files.`);
 
   await say(works[1].words);
@@ -112,6 +122,19 @@ try {
   await thread.getByText("It says:", { exact: false }).nth(1).waitFor();
   assert.equal(await thread.locator(".ch-live").count(), 0);
   console.log("After Stop the chat answers the next message.");
+
+  for (const [words, step] of [[works[3].words, "runs unasked"], [works[4].words, "runs once allowed"]]) {
+    await say(words);
+    if (step === "runs once allowed") {
+      await thread.locator(".ch-decision").getByRole("button", { name: "Run it", exact: true }).click();
+    }
+    await until(`the terminal's command did not start: ${words}`, running);
+    await thread.locator(".ch-live").getByText("Running ", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).first().click();
+    await until(`Stop left the terminal's command running: ${words}`, () => !running());
+    await thread.locator(".ch-live").waitFor({ state: "detached" });
+  }
+  console.log("A terminal command that only reads runs unasked, one that writes asks, and Stop kills both.");
 } finally {
   await browser?.close();
 }
