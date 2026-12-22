@@ -84,6 +84,7 @@ const leaf = (name, ca, extensions) => {
 authority("ca");
 authority("stranger-ca");
 let carried = 0;
+const broke = [];
 const front = (identity) =>
   new Promise((done) => {
     const server = tlsServer(identity, (client) => {
@@ -92,7 +93,7 @@ const front = (identity) =>
       client.pipe(upstream);
       upstream.pipe(client);
       client.on("error", () => upstream.destroy());
-      upstream.on("error", () => client.destroy());
+      upstream.on("error", (error) => (broke.push(`the front could not reach the server: ${error.message}`), client.destroy()));
     });
     server.on("tlsClientError", () => {});
     server.listen(0, "127.0.0.1", () => done(`https://127.0.0.1:${server.address().port}`));
@@ -138,7 +139,8 @@ const rootless = await run(rootlessEnv, ["cloud", "login", "--name", "Gleb", "--
 check("without the test root the system's roots refuse the throwaway CA", rootless.status !== 0 && /certificate is not trusted/.test(rootless.stderr + rootless.stdout), rootless.stderr + rootless.stdout);
 
 const first = await run(mac, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "Mac"]);
-check("the first sign-in creates Gleb's account and enrols the Mac", first.status === 0, first.stderr + first.stdout);
+const why = (said) => [said.stderr + said.stdout, ...broke.splice(0), "the server said: " + (serverLog.out + serverLog.err).slice(-800)].join("\n");
+check("the first sign-in creates Gleb's account and enrols the Mac", first.status === 0, why(first));
 const second = await run(iphone, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "iPhone"]);
 check("signing in again as the same person enrols the iPhone", second.status === 0, second.stderr + second.stdout);
 const stranger = await run(laptop, ["cloud", "login", "--name", "Mallory", "--server", cloud, "--device", "Laptop"]);
