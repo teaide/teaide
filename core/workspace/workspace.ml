@@ -15,7 +15,8 @@ module Path = struct
       | ".teaide" :: _ -> `Private
       | _ -> `Shared
     in
-    if text = "" || not (Filename.is_relative text) || List.mem ".." parts || String.contains text '\000' then Error (`Path Outside)
+    if text = "" || not (Filename.is_relative text) || List.mem ".." parts || String.contains text '\000' || standing (String.concat "/" parts) = `Private
+    then Error (`Path Outside)
     else
       let absolute = List.fold_left Filename.concat project.root parts in
       match Unix.realpath absolute with

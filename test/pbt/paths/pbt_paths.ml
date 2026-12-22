@@ -42,6 +42,19 @@ let paths =
              | ".teaide" :: _ -> false
              | _ -> true))
 
+let private_unprobed =
+  Test.make ~name:"a path into .git or .teaide's private state is refused as outside whether or not it exists, in any case"
+    ~count:(Pbt.count 1000) ~print:Fun.id
+    Gen.(
+      map3
+        (fun top second rest -> String.concat "/" ((top :: second) @ rest))
+        (oneof_list [ ".git"; ".GIT"; ".Git"; ".teaide"; ".TEAIDE"; ".TeaIDE" ])
+        (oneof_list [ [ "team" ]; [ "log" ]; [ "secrets" ]; [ "nowhere" ]; [ "TEAM"; "secrets" ] ])
+        (list_size (int_range 0 3) (oneof_list [ "scim"; "events.jsonl"; "config"; "missing"; "."; "" ])))
+    (fun text ->
+      let workspace, _ = Lazy.force tree in
+      match Workspace.Path.parse workspace text with Error (`Path Workspace.Path.Outside) -> true | Error (`Path Missing) | Ok _ -> false)
+
 let shared =
   Test.make ~name:"the project's own files and shared settings still open" ~count:1 Gen.unit (fun () ->
       let workspace, _ = Lazy.force tree in
@@ -99,4 +112,4 @@ let checkout_tree =
           in
           listed = List.sort_uniq compare clean && tree.more = 0 && placed [] tree.entries)
 
-let () = Pbt.run [ paths; shared; checkout_reads; checkout_tree ]
+let () = Pbt.run [ paths; private_unprobed; shared; checkout_reads; checkout_tree ]
