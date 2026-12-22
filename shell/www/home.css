@@ -306,6 +306,8 @@
 .hs-press-medium { block-size: 40px; }
 .hs-press-small { block-size: 32px; }
 .hs-presses .hs-press-quiet { block-size: 32px; }
+.hs-presses:not(:has(> :not(.hs-press-quiet))) { margin-inline-start: -12px; }
+.hs-sec > cds-button[kind="ghost"] { margin-inline-start: -16px; }
 .hs-press-lead { background: #0f62fe; color: #fff; }
 .hs-press-lead:hover { background: #0353e9; }
 .hs-press-plain { background: #6f6f6f; }
@@ -352,7 +354,7 @@
 .hs-cs > button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: center; flex: 1 1 auto; block-size: 40px; padding: 0 12px; margin-inline-start: -1px; border: 1px solid #6f6f6f; font-size: 14px; line-height: 20px; color: #c6c6c6; white-space: nowrap; }
 .hs-cs > button:first-child { margin-inline-start: 0; }
 .hs-cs > button:hover { background: #333; color: #f4f4f4; }
-.hs-cs > button[aria-checked="true"] { position: relative; z-index: 1; background: #f4f4f4; border-color: #f4f4f4; color: #161616; }
+.hs-cs > button[aria-checked="true"] { position: relative; z-index: 1; background: #262626; border-color: #f4f4f4; color: #f4f4f4; }
 .hs-cs > button:disabled { cursor: not-allowed; background: transparent; color: #8d8d8d; }
 .hs-radios { display: flex; flex-wrap: wrap; gap: 4px 24px; }
 .hs-radio { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 12px; padding: 6px 0; font-size: 14px; line-height: 20px; color: #f4f4f4; }
