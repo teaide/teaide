@@ -655,23 +655,17 @@ view : Widget msg -> Html msg
 view widget =
     let
         columnScale kept =
-            case
-                List.filterMap
-                    (\child ->
-                        case peek child of
-                            Stack Column ((Label title) :: _) ->
-                                Just title
-
-                            _ ->
-                                Nothing
-                    )
-                    kept
-            of
-                _ :: _ ->
-                    Ui.Spacing06
-
+            case kept of
                 [] ->
                     Ui.Spacing03
+
+                child :: rest ->
+                    case peek child of
+                        Stack Column ((Label _) :: _) ->
+                            Ui.Spacing06
+
+                        _ ->
+                            columnScale rest
 
         stack direction children =
             let
@@ -1323,11 +1317,25 @@ view widget =
             table data.density data.columns data.rows
 
         Keyed items ->
-            let
-                kept =
-                    List.concatMap (\( itemKey, body ) -> List.map (\shown -> ( itemKey, shown )) (present [ body ])) items
-            in
-            Ui.blockHtml (Ui.keyedStack Ui.Vertical (columnScale (List.map Tuple.second kept)) (List.map (\( itemKey, body ) -> ( itemKey, Ui.embed (view body) )) kept))
+            Ui.blockHtml
+                (Ui.keyedStack Ui.Vertical
+                    (columnScale (List.map Tuple.second items))
+                    (List.map
+                        (\( itemKey, body ) ->
+                            ( itemKey
+                            , Ui.embed
+                                (case body of
+                                    Wired wiring path json ->
+                                        Html.Lazy.lazy8 wiredItem wiring.hooks wiring.widget wiring.scope wiring.local wiring.embeds wiring.compositor (Encode.encode 0 (Encode.list identity path)) json
+
+                                    _ ->
+                                        keyedItem body
+                                )
+                            )
+                        )
+                        items
+                    )
+                )
 
         Code code ->
             Ui.blockHtml
@@ -3076,6 +3084,16 @@ afterFirst widget =
 
                 other ->
                     other
+
+
+wiredItem : Hooks msg -> String -> String -> Local -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
+wiredItem hooks widget scope local embeds compositor path json =
+    keyedItem (Wired { hooks = hooks, widget = widget, scope = scope, local = local, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json)
+
+
+keyedItem : Widget msg -> Html msg
+keyedItem body =
+    Maybe.withDefault (Html.text "") (Maybe.map view (List.head (present [ body ])))
 
 
 wiredAfterFirst : Hooks msg -> String -> String -> Local -> Dict String Hosted -> Maybe (Compositor msg) -> String -> Decode.Value -> Html msg
