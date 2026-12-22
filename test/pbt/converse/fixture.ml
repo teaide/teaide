@@ -3,8 +3,7 @@ type t = { dir : string; log : Log.t; hub : Integration.Hub.t; skills : Skills.C
 let session = Protocol.Session_id "s"
 
 let make ~before =
-  let dir = Filename.temp_dir "teaide-pbt-converse" "" in
-  at_exit (fun () -> ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; dir ])));
+  let dir = Pbt.temp_dir "teaide-pbt-converse" in
   List.iter (fun folder -> Unix.mkdir (Filename.concat dir folder) 0o755) [ ".teaide"; "data"; "config"; "general" ];
   Out_channel.with_open_bin (List.fold_left Filename.concat dir [ ".teaide"; "model.json" ]) (fun channel -> Out_channel.output_string channel {|{"provider": "replay"}|});
   let log = Result.get_ok (Log.open_ ~dir) in

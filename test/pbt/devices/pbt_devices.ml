@@ -25,7 +25,7 @@ let contains text needle =
   from 0
 
 let pairing_in ?log home =
-  let log = Option.value log ~default:(Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-pairing-log" ""))) in
+  let log = Option.value log ~default:(Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-pairing-log"))) in
   (log, Devices.Pairing.create ~log ~session:(Protocol.Session_id "pbt") ~dir:home ~project:home)
 
 let minted pairing = match Devices.Pairing.offer pairing ~base:"http://127.0.0.1" ~replaces:None with Ok minted -> minted | Error (`Pairing _) -> Test.fail_report "no offer"
@@ -72,7 +72,7 @@ let () =
       Test.make ~name:"every wrong code is kept: a core that starts on the same home locks after the rest" ~count:(Pbt.count 20)
         Gen.(int_range 1 (Devices.Registry.misses - 1))
         (fun before ->
-          let home = Filename.temp_dir "teaide-pbt-pairing" "" in
+          let home = Pbt.temp_dir "teaide-pbt-pairing" in
           let _, first = pairing_in home in
           let offer = minted first in
           let answer pairing = match Devices.Pairing.redeem pairing ~master:"m" ~code:(wrong offer) ~name:"Phone" with Error (`Registry refusal) -> Some refusal | Ok _ | Error _ -> None in
@@ -83,7 +83,7 @@ let () =
       Test.make ~name:"only a phone paired through the cloud is bonded, to the bond its pairing wrote, across restarts" ~count:(Pbt.count 20)
         Gen.(pair (string_size ~gen:printable (int_range 1 40)) (string_size ~gen:printable (int_range 1 40)))
         (fun (peer, box) ->
-          let home = Filename.temp_dir "teaide-pbt-bond" "" in
+          let home = Pbt.temp_dir "teaide-pbt-bond" in
           let _, first = pairing_in home in
           let bond credential = { Devices.Registry.peer; box; key = "k:" ^ Devices.Credential.to_string credential } in
           let through = minted first and beside = minted first in
@@ -98,7 +98,7 @@ let () =
       Test.make ~name:"one asked code is live at a time, an ask moments after another is turned down, and a name must be a name" ~count:(Pbt.count 20)
         Gen.(pair (string_size ~gen:(char_range 'a' 'z') (int_range 1 20)) (string_size ~gen:(char_range 'a' 'z') (int_range 1 20)))
         (fun (one, other) ->
-          let home = Filename.temp_dir "teaide-pbt-ask" "" in
+          let home = Pbt.temp_dir "teaide-pbt-ask" in
           let log, first = pairing_in home in
           let _, second = pairing_in ~log home in
           let asked pairing name = Result.map (fun (minted : Devices.Pairing.minted) -> minted.pairing) (Devices.Pairing.ask pairing ~base:"http://127.0.0.1" ~name) in

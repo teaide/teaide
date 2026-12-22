@@ -408,8 +408,7 @@ let queue_tests =
   ]
 
 let shared () =
-  let dir = Filename.temp_dir "teaide-pbt-inbox" "" in
-  at_exit (fun () -> ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; dir ])));
+  let dir = Pbt.temp_dir "teaide-pbt-inbox" in
   let log = Result.get_ok (Log.open_ ~dir) in
   let hub = Integration.Hub.start ~project:dir ~path:[] in
   (log, hub, Inbox.Pulls.create log ~session:(Session_id "s") hub, ref 0)

@@ -69,7 +69,7 @@ let () =
                   | Error { code = "missing_argument"; id = Named key; _ } -> key = first || Test.fail_reportf "%s names %s, not %s" tool.name key first
                   | Ok _ | Error _ -> Test.fail_reportf "%s answers a call without %s" tool.name (String.concat ", " required)))
             (List.concat_map (fun (name, tools) -> if List.mem name [ "pagerduty"; "grafana"; "stripe" ] then [] else tools ()) (Demo_ops.servers world)
-            @ List.concat_map (fun (_, tools) -> tools ()) (Demo_github.servers ~root:(Filename.temp_dir "teaide-pbt-demos" "") world)));
+            @ List.concat_map (fun (_, tools) -> tools ()) (Demo_github.servers ~root:(Pbt.temp_dir "teaide-pbt-demos") world)));
       Test.make ~name:"a malformed argument is refused as malformed_arguments, never taken" ~count:(Pbt.count 50)
         Gen.(pair (oneof_list [ "vercel"; "kubernetes"; "postgres"; "aws"; "cloudflare"; "actions"; "docker" ]) (oneof_list ([ `List [ `Null ]; `Assoc [ ("x", `Null) ] ] : Yojson.Basic.t list)))
         (fun (server, bad) ->

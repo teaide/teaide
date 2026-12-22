@@ -284,8 +284,7 @@ let bookkeeping =
         (oneof_weighted
            [ (3, pure Asked); (3, map (fun runtime -> Answered_natively runtime) (oneof_list [ Native_session.Claude_code; Codex ])); (1, pure Answered_hosted); (1, map (fun n -> Fork_at n) (int_range 0 30)) ]))
     (fun steps ->
-      let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-pbt-native-%d-%d" (Unix.getpid ()) (Random.bits ())) in
-      Sys.mkdir home 0o700;
+      let home = Pbt.temp_dir "teaide-pbt-native" in
       let opened () = match Chat.Store.open_ ~home with Ok store -> store | Error _ -> Test.fail_report "the store did not open" in
       let store = opened () in
       let counter = ref 0 in

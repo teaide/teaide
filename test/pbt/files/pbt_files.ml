@@ -125,7 +125,7 @@ let () =
         ~count ~print:(fun changes -> String.concat "; " (List.map print_change changes))
         Gen.(list_size (int_range 1 14) change)
         (fun changes ->
-          let root = Filename.temp_dir "teaide-pbt-files" "" in
+          let root = Pbt.temp_dir "teaide-pbt-files" in
           let tools = Files.tools root in
           Fun.protect
             ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root)))
@@ -151,7 +151,7 @@ let () =
         ~print:Print.(triple int bool (list string))
         Gen.(triple (int_range 0 30) bool (list_size (int_range 1 3) (oneof_list [ "a.txt"; "b/c.txt"; "b"; "missing.txt" ])))
         (fun (limit, caseless, paths) ->
-          let root = Filename.temp_dir "teaide-pbt-arguments" "" in
+          let root = Pbt.temp_dir "teaide-pbt-arguments" in
           Fun.protect
             ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root)))
             (fun () ->
@@ -195,12 +195,12 @@ let () =
                   match tool.run (`Assoc []) with
                   | Error { code = "missing_argument"; id = Named key; _ } -> key = first || Test.fail_reportf "%s names %s, not %s" tool.name key first
                   | Ok _ | Error _ -> Test.fail_reportf "%s answers a call without %s" tool.name (String.concat ", " required)))
-            (Files.tools (Filename.temp_dir "teaide-pbt-required" "")));
+            (Files.tools (Pbt.temp_dir "teaide-pbt-required")));
       Test.make ~name:"no reading tool follows a symlink in the project out of it: grep, search and the tree keep to the project"
         ~count:(Pbt.count 30)
         Gen.(pair (oneof_list [ "grep"; "search_files"; "directory_tree"; "read_file" ]) (oneof_list [ `File; `Folder ]))
         (fun (name, linked) ->
-          let outside = Filename.temp_dir "teaide-pbt-outside" "" and root = Filename.temp_dir "teaide-pbt-linked" "" in
+          let outside = Pbt.temp_dir "teaide-pbt-outside" and root = Pbt.temp_dir "teaide-pbt-linked" in
           let mark = "TEAIDE_LINK_MARK" in
           Fun.protect
             ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root ^ " " ^ Filename.quote outside)))

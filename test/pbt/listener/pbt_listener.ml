@@ -19,8 +19,7 @@ type heard = Heard of Protocol.inbound | Closed | Silent
 type reader = Owner | Guest of Team.Invite.Scope.t
 
 let started acts =
-  let dir = Filename.temp_dir "teaide-pbt-listener" "" in
-  at_exit (fun () -> ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; dir ])));
+  let dir = Pbt.temp_dir "teaide-pbt-listener" in
   Unix.mkdir (Filename.concat dir "org") 0o700;
   let log = Result.get_ok (Log.open_ ~dir) in
   List.iter (fun act -> ignore (Log.append log ~session (body act))) acts;

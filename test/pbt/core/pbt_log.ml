@@ -3,7 +3,7 @@ open QCheck2
 let session = Protocol.Session_id "s"
 
 let opened () =
-  let dir = Filename.temp_dir "teaide-pbt-log" "" in
+  let dir = Pbt.temp_dir "teaide-pbt-log" in
   (dir, Result.get_ok (Log.open_ ~dir))
 
 let file dir = List.fold_left Filename.concat dir [ ".teaide"; "log"; "events.jsonl" ]

@@ -101,7 +101,7 @@ let print_provider = function
   | Replay_on -> "replay"
 
 let () =
-  let scratch = Filename.temp_dir "teaide-pbt-backing-" "" in
+  let scratch = Pbt.temp_dir "teaide-pbt-backing-" in
   Unix.putenv "TEAIDE_CONFIG" (Filename.concat scratch "config");
   Unix.putenv "ANTHROPIC_API_KEY" "";
   let project = Filename.concat scratch "project" in

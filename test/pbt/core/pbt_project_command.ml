@@ -10,7 +10,7 @@ let () =
      "gen.write": {"program": "tools/gen.sh", "arguments": ["-write"], "parameters": {"sql": {"input": "your query"}}}}}|}
   in
   let project () =
-    let dir = Unix.realpath (Filename.temp_dir "teaide-pbt-command" "") in
+    let dir = Unix.realpath (Pbt.temp_dir "teaide-pbt-command") in
     let written path text ~mode =
       let file = Filename.concat dir path in
       ignore (Sys.command (Filename.quote_command "mkdir" [ "-p"; Filename.dirname file ]));
@@ -86,7 +86,7 @@ let () =
         (fun (gen, dialect, name, sql) ->
           let real = project () in
           let before = tree real in
-          let log = Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-command-log" "")) in
+          let log = Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-command-log")) in
           let arguments = `Assoc [ ("gen", `String gen); ("dialect", `String dialect); ("name", `String name); ("sql", `String sql) ] in
           match Project_command.called (found real "gen.generate") arguments with
           | Error why -> Test.fail_report why
@@ -135,7 +135,7 @@ let () =
         (fun sql ->
           let real = project () in
           let before = tree real in
-          let log = Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-command-log" "")) in
+          let log = Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-command-log")) in
           let command = found real "gen.write" in
           match Project_command.called command (`Assoc [ ("sql", `String sql) ]) with
           | Error why -> Test.fail_report why
@@ -166,7 +166,7 @@ let () =
                    && ((one.schema, one.about) = (proposed.schema, proposed.about) || Test.fail_report "what reads back is not what was proposed")
                    && (match Project_command.written ~project:real proposal with Error _ -> true | Ok _ -> Test.fail_report "the same name was written twice")
                    &&
-                   let fresh = Unix.realpath (Filename.temp_dir "teaide-pbt-proposal" "") in
+                   let fresh = Unix.realpath (Pbt.temp_dir "teaide-pbt-proposal") in
                    match Project_command.written ~project:fresh proposal with
                    | Ok _ -> List.map (fun (name, _, _) -> name) (tools fresh) = [ name_of json ] || Test.fail_report "a project with no file did not get one"
                    | Error why -> Test.fail_reportf "a project with no file: %s" why));

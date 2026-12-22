@@ -79,7 +79,7 @@ let () =
         ~print:(fun ((_, words), composer) -> words ^ " — in " ^ shown composer)
         (Gen.pair summons composers)
         (fun ((view, words), composer) ->
-          let dir = Filename.temp_dir "teaide-pbt-summon" "" in
+          let dir = Pbt.temp_dir "teaide-pbt-summon" in
           Unix.mkdir (Filename.concat dir ".teaide") 0o755;
           Out_channel.with_open_bin (List.fold_left Filename.concat dir [ ".teaide"; "model.json" ]) (fun channel -> Out_channel.output_string channel {|{"provider": "replay"}|});
           let log = Result.get_ok (Log.open_ ~dir) in

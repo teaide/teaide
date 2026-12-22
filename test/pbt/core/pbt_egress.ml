@@ -1,7 +1,7 @@
 open QCheck2
 
 let project =
-  let dir = Filename.temp_dir "teaide-pbt-egress" "" in
+  let dir = Pbt.temp_dir "teaide-pbt-egress" in
   let teaide = Filename.concat dir ".teaide" in
   Sys.mkdir teaide 0o755;
   let spec = Filename.concat dir "chat.json" in
@@ -111,7 +111,7 @@ let print (call, carried) =
 
 let swagger =
   Test.make ~name:"Swagger conversion preserves a referenced query parameter and a required body" ~count:1 Gen.unit (fun () ->
-      let folder = Filename.temp_dir "teaide-pbt-swagger" "" in
+      let folder = Pbt.temp_dir "teaide-pbt-swagger" in
       let spec = Filename.concat folder "swagger.json" in
       Out_channel.with_open_text spec (fun channel ->
           Out_channel.output_string channel

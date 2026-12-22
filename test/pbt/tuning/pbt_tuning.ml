@@ -1,6 +1,6 @@
 open QCheck2
 
-let folder = Filename.temp_dir "teaide-pbt-tuning" ""
+let folder = Pbt.temp_dir "teaide-pbt-tuning"
 
 let guidance =
   Gen.(

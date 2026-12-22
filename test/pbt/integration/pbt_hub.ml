@@ -11,10 +11,10 @@ let mcp = Filename.concat (Sys.getcwd ()) "../../../integrations/teaide_mcp.exe"
 
 let () =
   Unix.putenv "TEAIDE_KEYCHAIN" "memory";
-  Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-hub-config-" "")
+  Unix.putenv "TEAIDE_CONFIG" (Pbt.temp_dir "teaide-pbt-hub-config-")
 
 let project entries =
-  let dir = Filename.temp_dir "teaide-pbt-hub-" "" in
+  let dir = Pbt.temp_dir "teaide-pbt-hub-" in
   Sys.mkdir (Filename.concat dir ".teaide") 0o755;
   Yojson.Safe.to_file (List.fold_left Filename.concat dir [ ".teaide"; "integrations.json" ]) (`Assoc [ ("integrations", `List entries) ]);
   Result.iter_error (fun _ -> failwith "trust") (Trust.grant ~project:dir);
@@ -192,7 +192,7 @@ let vault =
     ~count:(Pbt.count 200)
     Gen.(list_size (int_range 1 8) (pair (oneof [ oneof_list [ "secret:GITHUB_TOKEN"; "oauth:https://mcp.linear.app/mcp"; "../x"; "a/b"; "" ]; string_size (int_range 0 12) ]) (string_size (int_range 0 40))))
     (fun writes ->
-      let root = Filename.temp_dir "teaide-pbt-vault-" "" in
+      let root = Pbt.temp_dir "teaide-pbt-vault-" in
       let folder = Filename.concat root "secrets" in
       let vault = Integration.Vault.Folder folder in
       let stored = List.for_all (fun (account, secret) -> Result.is_ok (Lwt_main.run (Integration.Vault.store vault account secret))) writes in
@@ -213,7 +213,7 @@ let brought_secret =
       let dir = project [] in
       let hub = Integration.Hub.start ~project:dir ~path:[] in
       let app name =
-        let folder = Filename.temp_dir ("teaide-pbt-app-" ^ name) "" in
+        let folder = Pbt.temp_dir ("teaide-pbt-app-" ^ name) in
         Integration.Hub.bring hub
           {
             name;
@@ -227,7 +227,7 @@ let brought_secret =
       in
       let mine = app "mine" in
       let theirs = app "theirs" in
-      let remote = Filename.temp_dir "teaide-pbt-app-remote" "" in
+      let remote = Pbt.temp_dir "teaide-pbt-app-remote" in
       Integration.Hub.bring hub
         {
           name = "remote";

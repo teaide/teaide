@@ -1,7 +1,7 @@
 open QCheck2
 
 let project =
-  let dir = Filename.temp_dir "teaide-pbt-withheld" "" in
+  let dir = Pbt.temp_dir "teaide-pbt-withheld" in
   let written path text =
     let file = Filename.concat dir path in
     ignore (Sys.command (Filename.quote_command "mkdir" [ "-p"; Filename.dirname file ]));

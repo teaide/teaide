@@ -14,7 +14,7 @@ type act = Start | Reply of int | Reply_to_reply of int | Resolve of int
 
 let session = Protocol.Session_id "s_pbt"
 let name text = Result.get_ok (Collab.Person.Name.of_string text)
-let fresh () = Filename.temp_dir "teaide-pbt-collab" ""
+let fresh () = Pbt.temp_dir "teaide-pbt-collab"
 let opened dir = Result.get_ok (Log.open_ ~dir)
 
 let unit_test name check = Test.make ~name ~count:1 Gen.unit (fun () -> check ())

@@ -5,10 +5,10 @@ type hosted = { name : string; tools : (string * Integration.Client.access * str
 
 let () =
   Unix.putenv "TEAIDE_KEYCHAIN" "memory";
-  Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-surface-config-" "")
+  Unix.putenv "TEAIDE_CONFIG" (Pbt.temp_dir "teaide-pbt-surface-config-")
 
 let stub =
-  let file = Filename.temp_file "teaide-pbt-surface-web" ".json" in
+  let file = Filename.concat (Pbt.temp_dir "teaide-pbt-surface-web") "web.json" in
   Yojson.Safe.to_file file
     (`Assoc
       [
@@ -18,7 +18,7 @@ let stub =
   file
 
 let hub integrations =
-  let project = Filename.temp_dir "teaide-pbt-surface-" "" in
+  let project = Pbt.temp_dir "teaide-pbt-surface-" in
   let hub = Integration.Hub.start ~project ~path:[] in
   Result.iter_error (fun _ -> failwith "the web did not host") (Web.host hub (Web.Stubbed (Some ("file://" ^ stub))));
   List.iter

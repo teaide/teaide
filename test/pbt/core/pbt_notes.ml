@@ -36,7 +36,7 @@ let () =
             (map2 (fun reason count -> Printf.sprintf "%s %d" reason count) (oneof_list [ "it stopped after"; "it stopped at"; "files over 1 MiB were skipped:" ]) (int_range 1 99))
             (int_range 0 3) (oneof_list [ "app.exe"; "out.o"; "cli.bin" ]))
         (fun (why, matches, built) ->
-          let dir = Filename.temp_dir "teaide-pbt-notes" "" in
+          let dir = Pbt.temp_dir "teaide-pbt-notes" in
           let program body = String.concat "\n" ([ "Looking."; ""; "```elm"; "module Main exposing (main)"; ""; "import Agent exposing (..)"; ""; ""; "main : Task String String"; "main =" ] @ body @ [ "```" ]) in
           let turn reply = `Assoc [ ("reply", `String reply); ("input", `Int 50); ("output", `Int 10) ] in
           Unix.mkdir (Filename.concat dir ".teaide") 0o755;
@@ -131,7 +131,7 @@ let () =
         ~print:(fun allowed -> String.concat "," (List.map Self.Ref.word allowed))
         Gen.(map (fun picks -> List.filteri (fun at _ -> List.nth picks at) kinds) (list_size (return (List.length kinds)) bool))
         (fun allowed ->
-          let dir = Filename.temp_dir "teaide-pbt-ui" "" in
+          let dir = Pbt.temp_dir "teaide-pbt-ui" in
           let seen =
             {
               Self.Catalogue.unseen with

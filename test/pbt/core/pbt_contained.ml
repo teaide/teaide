@@ -1,7 +1,7 @@
 open QCheck2
 
 let project () =
-  let dir = Unix.realpath (Filename.temp_dir "teaide-pbt-contained" "") in
+  let dir = Unix.realpath (Pbt.temp_dir "teaide-pbt-contained") in
   let written path text ~mode =
     let file = Filename.concat dir path in
     ignore (Sys.command (Filename.quote_command "mkdir" [ "-p"; Filename.dirname file ]));
@@ -73,7 +73,7 @@ let () =
         Gen.(list_size (int_range 1 4) piece)
         (fun pieces ->
           let real = project () in
-          let before = tree real and log = Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-contained-log" "")) in
+          let before = tree real and log = Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-contained-log")) in
           let script = String.concat "\n" (List.map (line ~real) pieces) in
           let json = answered (Lwt_main.run (Widgets.Terminal_call.run log ~session ~widget ~project:real Call_reads (order script))) in
           let output = Yojson.Safe.Util.(to_string (member "output" json)) in
@@ -96,7 +96,7 @@ let () =
         Gen.(pair (oneof_list [ "src/a.ml"; "NOTES.md" ]) (oneof_list [ `Accept; `Reject ]))
         (fun (file, verdict) ->
           let real = project () in
-          let before = tree real and log = Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-contained-log" "")) in
+          let before = tree real and log = Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-contained-log")) in
           let json = answered (Lwt_main.run (Widgets.Terminal_call.run log ~session ~widget ~project:real Call_changes (order ("echo changed > " ^ file)))) in
           let staged = List.filter_map (fun (event : Protocol.event) -> match event.body with Diff_staged { diff; author = By_widget known; hunks; _ } when known = widget -> Some (diff, hunks) | _ -> None) (Log.since log 0) in
           let untouched = tree real = before in

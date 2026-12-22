@@ -14,7 +14,7 @@ let cues =
   ]
 
 let project script =
-  let folder = Filename.temp_dir "teaide-pbt-tape" "" in
+  let folder = Pbt.temp_dir "teaide-pbt-tape" in
   Sys.mkdir (Filename.concat folder ".teaide") 0o755;
   Out_channel.with_open_bin (List.fold_left Filename.concat folder [ ".teaide"; "model.json" ]) (fun channel ->
       Out_channel.output_string channel (Yojson.Safe.to_string (`Assoc [ ("provider", `String "replay"); ("script", `String script) ])));
@@ -44,13 +44,13 @@ let numbered session =
 let replayed model (cue, turn) = Lwt_main.run (Model.turn model ~cue ~limit:Model.longest ~system:"the system" (history turn))
 
 let () =
-  Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-tape-config" "");
+  Unix.putenv "TEAIDE_CONFIG" (Pbt.temp_dir "teaide-pbt-tape-config");
   Pbt.run
     [
       Test.make ~name:"tape: a recording replays every turn it heard, by the cue and the turn, with its usage" ~count:(Pbt.count 60) session (fun session ->
           let turns = numbered session in
           let source =
-            let folder = Filename.temp_dir "teaide-pbt-source" "" in
+            let folder = Pbt.temp_dir "teaide-pbt-source" in
             let script = Filename.concat folder "source.json" in
             let listed cue =
               `List
@@ -105,7 +105,7 @@ let () =
                        ])));
             script
           in
-          let tape = Filename.concat (Filename.temp_dir "teaide-pbt-tape-out" "") "tape.json" in
+          let tape = Filename.concat (Pbt.temp_dir "teaide-pbt-tape-out") "tape.json" in
           Unix.putenv "TEAIDE_RECORD" tape;
           let heard = Result.get_ok (Model.read ~project:(project source)) in
           Unix.putenv "TEAIDE_RECORD" "";
@@ -122,7 +122,7 @@ let () =
       Test.make ~name:"tape: a turn heard again replaces the one it heard before, and nothing else" ~count:(Pbt.count 60)
         Gen.(pair (pair reply usage) (pair reply usage))
         (fun ((first, spent), (second, spent_again)) ->
-          let folder = Filename.temp_dir "teaide-pbt-again" "" in
+          let folder = Pbt.temp_dir "teaide-pbt-again" in
           let script = Filename.concat folder "source.json" in
           let planner text spent = `Assoc [ ("reply", `String text); ("input", `Int spent.Llm.input); ("output", `Int spent.output); ("cached", `Int spent.cached); ("written", `Int spent.written) ] in
           let write turns =

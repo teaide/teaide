@@ -2,14 +2,14 @@ open Protocol
 open QCheck2
 
 let () =
-  let config = Filename.temp_dir "teaide-pbt-model-config-" "" in
+  let config = Pbt.temp_dir "teaide-pbt-model-config-" in
   Unix.putenv "TEAIDE_CONFIG" config;
   Pbt.run
     [
       Test.make ~name:"changing a project default leaves each chat's choice intact until it follows the default again" ~count:(Pbt.count 35)
         Gen.(pair (int_range 1 50) (int_range 51 100))
         (fun (first, second) ->
-          let project = Filename.temp_dir "teaide-pbt-model-" "" in
+          let project = Pbt.temp_dir "teaide-pbt-model-" in
           let a = "first-" ^ string_of_int first ^ ".json" in
           let b = "second-" ^ string_of_int second ^ ".json" in
           List.iter
@@ -44,7 +44,7 @@ let () =
         ~count:(Pbt.count 40)
         Gen.(quad (int_range 0 2) (int_range 0 2) (option (int_range 0 2)) (option (int_range 0 2)))
         (fun (first, second, own, there) ->
-          let from = Filename.temp_dir "teaide-pbt-carry-from-" "" and into = Filename.temp_dir "teaide-pbt-carry-into-" "" in
+          let from = Pbt.temp_dir "teaide-pbt-carry-from-" and into = Pbt.temp_dir "teaide-pbt-carry-into-" in
           let script = "recorded-" ^ Filename.basename from ^ ".json" in
           Out_channel.with_open_bin (Filename.concat from script) (fun output -> output_string output "{}");
           Out_channel.with_open_bin (Filename.concat into "there.json") (fun output -> output_string output "{}");
@@ -74,7 +74,7 @@ let () =
         (fun (default, later, own, moves) ->
           let models = [| Claude_model { model = "claude-opus-5-5" }; Codex_model { model = "gpt-6.2-astra"; effort = "high" } |] in
           let session = Thread_session { conversation = Conversation_id "c1" } in
-          let folder () = Filename.temp_dir "teaide-pbt-follow-" "" in
+          let folder () = Pbt.temp_dir "teaide-pbt-follow-" in
           let configured project choice = ignore (Model.settings_command ~project (Model_configure { choice; key = None })) in
           let kept project =
             match Model.settings_command ~project (Model_settings { session = Some session }) with Some (Model_settings_read { choice; _ }) -> choice | _ -> None
@@ -98,7 +98,7 @@ let () =
       Test.make ~name:"saving the model settings keeps a trusted project trusted, so the next turn asks nothing" ~count:(Pbt.count 20)
         Gen.(oneof_list [ Claude_model { model = "claude-sonnet-5-5" }; Codex_model { model = "gpt-6.2-astra"; effort = "medium" } ])
         (fun choice ->
-          let project = Filename.temp_dir "teaide-pbt-rewrite-" "" in
+          let project = Pbt.temp_dir "teaide-pbt-rewrite-" in
           let () = Result.get_ok (Trust.grant ~project) in
           match Model.settings_command ~project (Model_configure { choice; key = None }) with
           | Some (Model_configured _) -> (match (Trust.standing ~project, Model.read ~project) with Trusted, Ok _ -> true | _ -> false)
@@ -109,7 +109,7 @@ let () =
             (shuffle_list [ ("открой", "ОТКРОЙ"); ("проект", "Проект"); ("sqlgg", "SQLGG"); ("ёлка", "Ёлка"); ("now", "Now") ])
             (pair (list_size (int_range 5 5) bool) (int_range 1 5)))
         (fun (words, (upper, kept)) ->
-          let project = Filename.temp_dir "teaide-pbt-replay-words-" "" in
+          let project = Pbt.temp_dir "teaide-pbt-replay-words-" in
           let words = List.filteri (fun index _ -> index < kept) words in
           let recorded = String.concat " " (List.map fst (List.rev words)) in
           let asked = String.concat " " (List.mapi (fun index (low, high) -> if List.nth upper index then high else low) words) in
@@ -126,7 +126,7 @@ let () =
       Test.make ~name:"a Claude step model cannot replace the configured Codex model" ~count:(Pbt.count 20)
         Gen.(oneof_list [ "gpt-6-luna"; "gpt-6.2-sol"; "gpt-6.2-astra" ])
         (fun chosen ->
-          let project = Filename.temp_dir "teaide-pbt-codex-" "" in
+          let project = Pbt.temp_dir "teaide-pbt-codex-" in
           let choice = Codex_model { model = chosen; effort = "medium" } in
           match Model.settings_command ~project (Model_configure { choice; key = None }) with
           | Some (Model_configured _) ->
@@ -152,7 +152,7 @@ let () =
          Gen.(list_size (int_range 1 6) source)
          (fun saved ->
            List.iter (fun brand -> Unix.putenv (Model_brand.variable brand) "") all_of_model_brand;
-           let project = Filename.temp_dir "teaide-pbt-sources-" "" in
+           let project = Pbt.temp_dir "teaide-pbt-sources-" in
            let () = Result.get_ok (Trust.grant ~project) in
            let answers = List.filter_map (fun (choice, key) -> match Model.settings_command ~project (Model_configure { choice; key }) with Some (Model_configured { settings; _ }) -> Some settings | _ -> None) saved in
            let expected = List.fold_left (fun kept (choice, _) -> choice :: List.filter (fun old -> not (Model_file.equal_source (Model_file.source old) (Model_file.source choice))) kept) [] saved in

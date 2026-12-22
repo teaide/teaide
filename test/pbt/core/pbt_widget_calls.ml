@@ -42,7 +42,7 @@ let () =
         ~count:(Pbt.count 200) ~print:Print.(list print)
         Gen.(list_size (int_range 1 12) call)
         (fun calls ->
-          let dir = Filename.temp_dir "teaide-pbt-widget-calls" "" in
+          let dir = Pbt.temp_dir "teaide-pbt-widget-calls" in
           let log = Result.get_ok (Log.open_ ~dir) in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "ShopTables" in
           let key call = match call.integration with "terminal" -> Some ("terminal " ^ call.command) | _ -> Some call.integration in
@@ -113,7 +113,7 @@ let () =
           list_size (int_range 1 24)
             (oneof_weighted [ (3, map (fun nth -> `Press nth) (int_range 0 2)); (2, map2 (fun nth grant -> `Answer (nth, grant)) (int_range 0 2) (oneof_list [ Protocol.Once; Deny ])) ]))
         (fun steps ->
-          let log = Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-twins" "")) in
+          let log = Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-twins")) in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "Devices" in
           let questions =
             [| "sign this computer in to your TeaIDE account as Gleb"; "remove the device d_1 from your TeaIDE account"; "remove the device d_2 from your TeaIDE account" |]
@@ -167,7 +167,7 @@ let () =
         ~print:Print.(list (pair string string))
         Gen.(list_size (int_range 1 8) (pair (oneof_list [ "sqlgg.generate"; "sqlite.query" ]) (oneof_list [ "sha256:a"; "sha256:b" ])))
         (fun calls ->
-          let log = Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-shape" "")) in
+          let log = Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-shape")) in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "QueryLab" in
           snd
             (List.fold_left
@@ -218,7 +218,7 @@ let () =
                  ("files", "delete_path", `Assoc [ ("path", `String "src") ], ("wants to call files.delete_path", `Executes));
                ]))
         (fun ((provenance, cause, steering, answer), (integration, tool, arguments, (wants, harm))) ->
-          let dir = Filename.temp_dir "teaide-pbt-d103" "" in
+          let dir = Pbt.temp_dir "teaide-pbt-d103" in
           let log = Result.get_ok (Log.open_ ~dir) in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "IdeSourceControl" in
           let person = { Protocol.person = "gleb"; name = "Gleb" } and control = `List [ `Int 2; `Int 2; `Int 2; `Int 0 ] in

@@ -63,3 +63,19 @@ let json =
                ]))
 
 let development () = match Build.current with Development development -> development | Release -> failwith "the property tests run in a development build"
+
+let temp_dir =
+  let made = ref [] in
+  let rec removed = function
+    | [] -> ()
+    | folders ->
+        ignore (Sys.command (Filename.quote_command "rm" ("-rf" :: List.filteri (fun at _ -> at < 200) folders)));
+        removed (List.filteri (fun at _ -> at >= 200) folders)
+  in
+  fun prefix ->
+    let folder = Filename.temp_dir prefix "" in
+    if !made = [] then (
+      let owner = Unix.getpid () in
+      at_exit (fun () -> if Unix.getpid () = owner then removed !made));
+    made := folder :: !made;
+    folder

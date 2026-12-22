@@ -112,7 +112,7 @@ let unknown_kept reply events =
     reply.unknown
 
 let project ~command ~args ~output =
-  let folder = Filename.temp_dir "teaide-pbt-streaming" "" in
+  let folder = Pbt.temp_dir "teaide-pbt-streaming" in
   Sys.mkdir (Filename.concat folder ".teaide") 0o755;
   Yojson.Safe.to_file
     (List.fold_left Filename.concat folder [ ".teaide"; "model.json" ])
@@ -159,7 +159,7 @@ let within text piece =
 let worded fault = (Widgets.Fault.of_fault (Model_unreachable { fault })).said
 
 let () =
-  Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-streaming-config" "");
+  Unix.putenv "TEAIDE_CONFIG" (Pbt.temp_dir "teaide-pbt-streaming-config");
   let total (usage : Llm.usage) = usage.input + usage.written + usage.output + ((usage.cached + 9) / 10) in
   Pbt.run
     [

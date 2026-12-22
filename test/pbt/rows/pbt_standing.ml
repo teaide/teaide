@@ -13,7 +13,7 @@ type step =
   | Live
   | Dropped_by of [ `Mine | `Other | `Everyone ]
 
-let scratch = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-pbt-standing-%d" (Unix.getpid ()))
+let scratch = Pbt.temp_dir "teaide-pbt-standing"
 let project = Filename.concat scratch "project"
 
 let fresh =

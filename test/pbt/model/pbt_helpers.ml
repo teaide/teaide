@@ -4,7 +4,7 @@ open QCheck2
 type setup = Configured of configured_model * string option | Program of string
 
 let () =
-  let config = Filename.temp_dir "teaide-pbt-helpers-config-" "" in
+  let config = Pbt.temp_dir "teaide-pbt-helpers-config-" in
   Unix.putenv "TEAIDE_CONFIG" config;
   let word = Gen.(string_size ~gen:(char_range 'a' 'z') (int_range 1 12)) in
   let setup =
@@ -26,7 +26,7 @@ let () =
     | Program program -> "the command " ^ program
   in
   let read setup =
-    let project = Filename.temp_dir "teaide-pbt-helpers-" "" in
+    let project = Pbt.temp_dir "teaide-pbt-helpers-" in
     Out_channel.with_open_bin (Filename.concat project "recorded.json") (fun output -> output_string output "{}");
     (match setup with
     | Configured (choice, key) -> (

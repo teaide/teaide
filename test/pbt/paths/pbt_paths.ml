@@ -72,8 +72,7 @@ let checkout_tree =
     ~count:(Pbt.count 500) ~print:(String.concat ", ")
     Gen.(list_size (int_range 0 30) (map (String.concat "/") (list_size (int_range 1 4) (oneof_list [ "a"; "b"; "lib"; "x.ml"; "y.ml" ]))))
     (fun added ->
-      let empty = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-pbt-tree-%d" (Unix.getpid ())) in
-      (try Unix.mkdir empty 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+      let empty = Pbt.temp_dir "teaide-pbt-tree" in
       let files = List.sort_uniq compare added in
       let clean =
         List.filter (fun path -> not (List.exists (fun other -> String.starts_with ~prefix:(path ^ "/") other) files)) files

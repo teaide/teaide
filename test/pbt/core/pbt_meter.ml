@@ -13,7 +13,7 @@ type halt = Goal_at of int | Part_then_goal of { at : int; part : int }
 let session = Protocol.Session_id "s"
 
 let project name script =
-  let dir = Filename.temp_dir name "" in
+  let dir = Pbt.temp_dir name in
   Unix.mkdir (Filename.concat dir ".teaide") 0o755;
   Out_channel.with_open_bin (List.fold_left Filename.concat dir [ ".teaide"; "model.json" ]) (fun channel ->
       Out_channel.output_string channel {|{"provider": "replay", "script": "replay.json"}|});

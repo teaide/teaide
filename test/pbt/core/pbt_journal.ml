@@ -44,7 +44,7 @@ let journal shapes =
     shapes
 
 let loads given =
-  let dir = Filename.temp_dir "teaide-pbt-journal" "" in
+  let dir = Pbt.temp_dir "teaide-pbt-journal" in
   ignore (Log.open_ ~dir);
   Out_channel.with_open_bin (file dir) (fun channel -> List.iter (fun line -> output_string channel (line ^ "\n")) given);
   match Log.open_ ~dir with
@@ -75,7 +75,7 @@ let () =
           || Test.fail_report "a hunk is binary, over a cap, or a file is lost");
       Test.make ~name:"no journal line is ever invalid UTF-8 or over the cap, for any agent output, and the journal reopens" ~count:(Pbt.count 60) ~print outputs
         (fun (changes, texts) ->
-          let dir = Filename.temp_dir "teaide-pbt-journal" "" in
+          let dir = Pbt.temp_dir "teaide-pbt-journal" in
           let log = Result.get_ok (Log.open_ ~dir) in
           let agent = Protocol.Agent_id "a1" in
           let staged = Staging.of_changes changes in

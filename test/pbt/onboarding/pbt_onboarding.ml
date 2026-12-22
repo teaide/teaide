@@ -171,7 +171,7 @@ let recorded =
     ~print:Print.(list (triple string int (option int)))
     Gen.(list_size (int_range 0 8) (triple (oneof_list [ "ann"; "bob"; "cy" ]) (int_range 0 1000) (option (int_range 1 1000))))
     (fun attempts ->
-      let folder = Filename.concat (Filename.temp_dir "teaide-pbt-onboarding" "") "onboarding" in
+      let folder = Filename.concat (Pbt.temp_dir "teaide-pbt-onboarding") "onboarding" in
       let held =
         List.for_all
           (fun (person, joined, merged) ->
@@ -202,7 +202,7 @@ let granting =
         (list_size (int_range 0 3) (oneof_list [ "sentry"; "jira" ]))
         (pair handle (oneof_list [ "sentry"; "jira"; "notion"; "github" ])))
     (fun (capabilities, earlier, (by, wanted)) ->
-      let folder = Filename.temp_dir "teaide-pbt-org" "" in
+      let folder = Pbt.temp_dir "teaide-pbt-org" in
       let before = List.map (fun capability -> { person = "sam-okafor"; capability; by = "maya-chen"; access = "x" }) earlier in
       written (Filename.concat folder "policy.json")
         (policy_to_json
@@ -238,14 +238,14 @@ let granting =
 let sheets =
   Test.make ~name:"access requests appended to their sheets in any order read back as the requests of those events" ~count:(Pbt.count 100) Gen.(pair access int)
     (fun (events, seed) ->
-      let folder = Filename.concat (Filename.temp_dir "teaide-pbt-access" "") "access" in
+      let folder = Filename.concat (Pbt.temp_dir "teaide-pbt-access") "access" in
       List.for_all (fun event -> Result.is_ok (Onboarding.Access.append ~folder event)) (shuffled seed events)
       && Onboarding.Access.read ~folder = Onboarding.Access.requests events)
 
 let units =
   [
     unit_test "profile: a missing file means not joined; a missing field is named; a file that is no object is unreadable" (fun () ->
-        let config = Filename.temp_dir "teaide-pbt-profile" "" in
+        let config = Pbt.temp_dir "teaide-pbt-profile" in
         let path = Filename.concat config "profile.json" in
         let refused () = match Onboarding.Profile.read ~config with Error (`Profile error) -> Some error | Ok _ -> None in
         let missing = refused () in
@@ -260,7 +260,7 @@ let units =
         && (match not_object with Some (Unreadable _) -> true | Some _ | None -> false)
         && match Onboarding.Profile.read ~config with Ok profile -> String.equal profile.person "sam-okafor" | Error _ -> false);
     unit_test "organization: a member without a handle is left out, one without a name goes by the handle, and no folder is an empty organization" (fun () ->
-        let folder = Filename.temp_dir "teaide-pbt-people" "" in
+        let folder = Pbt.temp_dir "teaide-pbt-people" in
         written (Filename.concat folder "people.json")
           (people_to_json { members = [ { handle = Some "maya-chen"; name = None; team = Some "web" }; { handle = None; name = Some "Nobody"; team = None }; { handle = Some "lena"; name = Some "Lena"; team = None } ] });
         let org = Onboarding.Org.read ~folder in
@@ -269,7 +269,7 @@ let units =
         && String.equal (Onboarding.Org.name org "lena") "Lena" && String.equal (Onboarding.Org.name org "stranger") "stranger"
         && nowhere.members = [] && nowhere.capabilities = [] && nowhere.grants = []);
     unit_test "organization: a capability without a side runs on demo data, and its title is its name" (fun () ->
-        let folder = Filename.temp_dir "teaide-pbt-policy" "" in
+        let folder = Pbt.temp_dir "teaide-pbt-policy" in
         written (Filename.concat folder "policy.json") (policy_to_json { access = Keyed [ ("sentry", { title = None; approvers = []; side = None }); ("jira", { title = Some "Jira"; approvers = []; side = Some "LIVE" }) ]; grants = []; locks = [] });
         List.map (fun (found : Onboarding.Org.capability) -> (found.title, found.side)) (Onboarding.Org.read ~folder).capabilities = [ ("sentry", Onboarding.Org.Demo); ("Jira", Demo) ]);
     unit_test "progress: someone who never joined has reached nothing, however much happened" (fun () ->

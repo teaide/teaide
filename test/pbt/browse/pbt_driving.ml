@@ -17,7 +17,7 @@ let agents = [| "claude"; "codex" |]
 
 let opened past =
   let journal = ref [] in
-  let folder = Filename.temp_dir "teaide-pbt-browse" "" in
+  let folder = Pbt.temp_dir "teaide-pbt-browse" in
   (Browse.Page.create ~profile:(Filename.concat folder "profile") ~console:(Filename.concat folder "console.log") ~journal:(fun body -> journal := body :: !journal) ~past, journal)
 
 let unit_test name check = Test.make ~name ~count:1 Gen.unit (fun () -> check ())
