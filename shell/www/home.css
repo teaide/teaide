@@ -503,8 +503,9 @@
   .hs-agent-step { font-size: 12px; }
   .hs-track, .hs-bar { block-size: 3px; border-radius: 2px; }
 
-  .hs-dots { inset-block-end: calc(114px + var(--hs-safe-bottom)); gap: 0; }
-  .hs-dot { inline-size: 44px; block-size: 44px; border-radius: 22px; }
+  .hs-dots { inset-block-end: calc(126px + var(--hs-safe-bottom)); gap: 2px; }
+  .hs-dot { inline-size: 20px; block-size: 20px; border-radius: 10px; }
+  .hs-dot::after { content: ""; position: absolute; inset: -12px -2px; }
   .hs-dot > span { inline-size: 7px; block-size: 7px; background: #6f6f6f; }
   .hs-dot-current > span { background: #f4f4f4; }
 
