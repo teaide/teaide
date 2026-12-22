@@ -32,6 +32,9 @@ const { results } = await stylelint.lint({
   configBasedir: here,
 });
 
+// A sheet that does not parse is skipped by every rule, so its findings would count as none.
+const unread = results.flatMap((result) => result.warnings.filter((warning) => warning.rule === "CssSyntaxError").map((warning) => `${relative(root, result.source)}:${warning.line} ${warning.text}`));
+for (const problem of unread) console.log(`FAIL  does not parse, so nothing in it is checked: ${problem}`);
 const counts = new Map();
 for (const result of results)
   for (const warning of result.warnings) {
@@ -65,4 +68,4 @@ if (process.argv.includes("--lower")) {
     console.log(`carbon tokens: wrote ${lines.length} counts to carbon-tokens.baseline`);
   }
 } else if (fallen.length) console.log(`carbon tokens: ${fallen.length} count${fallen.length === 1 ? "" : "s"} fell below the baseline; lower it with \`node carbon-tokens.mjs --lower\``);
-process.exit(risen.length > 0 && !(process.argv.includes("--lower") && baseline.size === 0) ? 1 : 0);
+process.exit(unread.length > 0 || (risen.length > 0 && !(process.argv.includes("--lower") && baseline.size === 0)) ? 1 : 0);
