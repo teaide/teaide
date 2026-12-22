@@ -47,7 +47,7 @@ let step model (action, number) =
       | None -> model)
   | 4, `Live -> (
       match model.waiting with
-      | key :: rest -> told (Decision_answered { decision = Decision_id key; choice = "Keep" }) { model with waiting = rest }
+      | key :: rest -> told (Decision_answered { decision = Decision_id key; choice = "Keep"; by = None }) { model with waiting = rest }
       | [] -> model)
   | 5, (`Written | `Live) ->
       let ending = List.nth endings (number mod List.length endings) in

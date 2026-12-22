@@ -1189,7 +1189,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   Lwt.map
                     (fun choice -> match String.equal choice yes with true -> Integration.Touch.Allowed | false -> Declined)
                     (awaited
-                       (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                       (function Decision_answered { decision = answered; choice; _ } when answered = decision -> Some choice | _ -> None)
                        (Decision_asked { decision; agent; question; options = [ yes; "Not now" ]; elsewhere = None; command })));
             }
           @@ fun () ->
@@ -1389,7 +1389,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                             Lwt.map
                               (fun choice -> `Chose choice)
                               (awaited
-                                 (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                                 (function Decision_answered { decision = answered; choice; _ } when answered = decision -> Some choice | _ -> None)
                                  (Decision_asked { decision; agent; question; options; elsewhere; command = None })))
                           ~allow:(fun arguments -> consent (steered sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
                           ~step:ignore ~host ~path ~access
@@ -1412,7 +1412,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                         Lwt.map
                           (function "Allow search" -> Protocol.Once | _ -> Protocol.Deny)
                           (awaited
-                             (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                             (function Decision_answered { decision = answered; choice; _ } when answered = decision -> Some choice | _ -> None)
                              (Decision_asked { decision; agent; question; options = [ "Allow search"; "Not now" ]; elsewhere = None; command = None })))
                       perform
                   in
@@ -1453,7 +1453,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                       let asked question options =
                         let decision = Protocol.Decision_id (fresh t "q") in
                         awaited
-                          (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                          (function Decision_answered { decision = answered; choice; _ } when answered = decision -> Some choice | _ -> None)
                           (Decision_asked { decision; agent; question; options; elsewhere = None; command = None })
                       in
                       let allowed question yes =
@@ -1830,7 +1830,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
             Lwt.map Option.some
               (awaited
                  (function
-                   | Decision_answered { decision = answered; choice } when answered = decision -> Some choice
+                   | Decision_answered { decision = answered; choice; _ } when answered = decision -> Some choice
                    | _ -> None)
                  (Decision_asked { decision; agent; question; options = answers; elsewhere = None; command = None })))
           (guarded t budget (bound own (Handler.channelled steer.channels (Handler.staged workspace Contained))));
@@ -2435,7 +2435,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
       (Lwt.pick
          [
            Log.awaited t.log ~from (function
-             | Decision_answered { decision = answered; choice } when answered = decision -> Some (`Chose choice)
+             | Decision_answered { decision = answered; choice; _ } when answered = decision -> Some (`Chose choice)
              | _ -> None);
            Lwt.map (fun cause -> `Stopped cause) (Lwt.no_cancel cancelled);
          ])
@@ -3447,7 +3447,7 @@ let set t ~by goal setting =
               Lwt.async (fun () ->
                   Lwt.map
                     (function "Allow" -> append t (Session_set { goal; setting; by }) | _ -> ())
-                    (Log.awaited t.log ~from (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)));
+                    (Log.awaited t.log ~from (function Decision_answered { decision = answered; choice; _ } when answered = decision -> Some choice | _ -> None)));
               Ok (Asked { goal; decision })))
 
 let undo_setting t ~by goal =

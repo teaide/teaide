@@ -98,7 +98,7 @@ let events ops =
            | Ask a ->
                incr asked;
                [ Decision_asked { decision = Decision_id (Printf.sprintf "d%d" !asked); agent = agent a; question = "which?"; options = [ "yes"; "no" ]; elsewhere = None; command = None } ]
-           | Answer back -> [ Decision_answered { decision = Decision_id (Printf.sprintf "d%d" (if !asked = 0 then 99 else max 1 (!asked - back))); choice = "yes" } ]
+           | Answer back -> [ Decision_answered { decision = Decision_id (Printf.sprintf "d%d" (if !asked = 0 then 99 else max 1 (!asked - back))); choice = "yes"; by = None } ]
            | Finish a -> [ Agent_finished { agent = agent a; summary = "done" } ]
            | Fail (a, reason) -> [ Agent_failed { agent = agent a; reason; report = None } ]
            | Stop a -> [ Agent_stopped { agent = agent a; cause = Person_stopped } ]
@@ -375,7 +375,7 @@ let () =
           let t = Chats.of_events events threads in
           List.for_all
             (fun decision ->
-              let answer seq : Protocol.event = { seq; ts = 9000. +. float_of_int seq; session = Session_id "s"; body = Decision_answered { decision; choice = "yes" } } in
+              let answer seq : Protocol.event = { seq; ts = 9000. +. float_of_int seq; session = Session_id "s"; body = Decision_answered { decision; choice = "yes"; by = None } } in
               let once = Chats.of_events (events @ [ answer 1000 ]) threads and twice = Chats.of_events (events @ [ answer 1000; answer 1001 ]) threads in
               (not (List.mem decision (needing (Chats.rows once))))
               && Chats.rows once = Chats.rows twice
@@ -746,7 +746,7 @@ let () =
             | [] -> false
           in
           (not (List.mem (Protocol.Chat_asked { question; command }) (entries asked)))
-          && adjacent (entries (asked @ [ Decision_answered { decision; choice } ])));
+          && adjacent (entries (asked @ [ Decision_answered { decision; choice; by = None } ])));
       Test.make ~name:"chats: every step an agent records shows once, in order: in the work activity, or as the live line while it is the newest"
         ~count:(Pbt.count 300)
         Gen.(pair (list_size (int_range 0 12) (oneof_weighted [ (3, return `Step); (1, map (fun action -> `Acted action) action) ])) (oneof_list [ `Working; `Ended ]))

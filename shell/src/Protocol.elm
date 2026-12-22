@@ -9973,7 +9973,7 @@ type Body
     | DiffFileRuled { diff : DiffId, file : String, ruling : FileRuling }
     | DiffApplied { diff : DiffId, checkout : String, files : List AppliedFile }
     | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String, elsewhere : Maybe Elsewhere, command : Maybe String }
-    | DecisionAnswered { decision : DecisionId, choice : String }
+    | DecisionAnswered { decision : DecisionId, choice : String, by : Maybe Steerer }
     | WidgetInstalled { widget : WidgetId, title : String, source : String, path : Maybe String, config : Maybe String }
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
     | WidgetKept { widget : WidgetId, failure : WidgetFailure }
@@ -10422,10 +10422,11 @@ bodyDecoder kind =
                 (Decode.oneOf [ Decode.field "elsewhere" (Decode.nullable elsewhereDecoder), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "command" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "decision.answered" ->
-            Decode.map2
-                (\decision choice -> DecisionAnswered { decision = decision, choice = choice })
+            Decode.map3
+                (\decision choice by -> DecisionAnswered { decision = decision, choice = choice, by = by })
                 (Decode.field "decision" (Decode.map DecisionId Decode.string))
                 (Decode.field "choice" Decode.string)
+                (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
         "widget.installed" ->
             Decode.map5
                 (\widget title source path config -> WidgetInstalled { widget = widget, title = title, source = source, path = path, config = config })

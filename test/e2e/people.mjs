@@ -12,11 +12,11 @@
 // the owner moves one up and she removes another, each page following with no error; once the agent is free the rest land in the
 // thread in that order, each under its author, never looking like the reader's own. Here now lists the chat's agent
 // after the people: once the chat's model is Claude, "Claude · agent" with Claude's mark. No page errors. Replay only,
-// a scratch home.
+// a scratch home. With Asya in the project, an agent's question she answers is hers on both screens and in the log.
 // Usage: node people.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -70,11 +70,33 @@ const mine = "Then add a test for both.";
 const third = "And EXCEPT too?";
 const asks = [request, asked, second, slow, first, mine, third];
 const answers = [answer, told, secondAnswer, slowAnswer, later, later, later];
+const cache = "Cache parsed modules between builds";
+const question = "Keep the module cache in memory or on disk?";
+const cached = "Parsed modules are cached in memory now.";
+const elmTask = (words, lines, imports = []) => [words, "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", ...imports.map((name) => "import " + name), "", "", "main : Task String String", "main =", ...lines, "```"];
+const readme = elmTask("Reading the README.", ['    read "README.md"', '        |> mapErr (\\_ -> "unreadable")']);
 const replies = (at, words) => Array.from({ length: 8 }, () => (asks[at] === slow ? { reply: words(answers[at]), wait: 25 } : { reply: words(answers[at]) }));
 writeFileSync(replay, JSON.stringify({
   questions: asks.map((question, at) => ({ question, turns: replies(at, (words) => words) })),
-  goals: asks.map((goal, at) => ({ goal, planner: replies(at, said) })),
+  goals: [
+    ...asks.map((goal, at) => ({ goal, planner: replies(at, said) })),
+    {
+      goal: cache,
+      planner: [{ reply: readme }, { reply: ["One task.", "```json", JSON.stringify({ target: "project", tasks: [{ title: "Cache parsed modules", brief: "Keep each parsed module by its digest" }] }), "```"] }],
+      parts: [
+        {
+          part: "Keep each parsed module by its digest",
+          turns: [
+            { reply: readme },
+            { reply: elmTask("One choice first.", [`    Person.ask ${JSON.stringify(question)}`, '        [ "In memory", "On disk" ]', '        |> mapErr (\\_ -> "nobody answered")'], ["Person"]) },
+            { reply: [cached] },
+          ],
+        },
+      ],
+    },
+  ],
 }));
+const events = () => readFileSync(join(repo, ".teaide/log/events.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
 
 let browser;
@@ -223,6 +245,33 @@ try {
   await guest.locator("#ch-say").fill(asked);
   await guest.locator("#ch-say").press("Enter");
   check("her message reaches the owner's thread", await inThread(owner, asked));
+  await inThread(owner, told, 60000);
+
+  await owner.getByRole("button", { name: "New chat in sqlgg", exact: true }).click();
+  await owner.locator("#ch-say").fill(cache);
+  await owner.locator("#ch-say").press("Enter");
+  const option = (page) => page.locator(".ch-thread").getByRole("button", { name: "In memory", exact: true }).first();
+  check("the agent asks in the new chat", await option(owner).waitFor({ timeout: 60000 }).then(() => true, () => false));
+  await guest.locator("[data-chat]").filter({ hasText: cache }).first().click();
+  check("Asya sees the question in that chat", await option(guest).waitFor({ timeout: 30000 }).then(() => true, () => false));
+  await option(guest).click();
+  const answered = (page, voice, who) =>
+    settled(
+      page,
+      ([voice, who]) =>
+        [...document.querySelectorAll(".ch-thread .ch-you-wrap[data-voice]")].some(
+          (wrap) => wrap.dataset.voice === voice && wrap.querySelector(".ch-who")?.lastChild?.textContent.trim() === who && wrap.querySelector(".ch-you")?.textContent === "In memory",
+        ),
+      [voice, who],
+    );
+  check("she answers it: the owner's thread shows the answer under Asya, on the left", await answered(owner, "theirs", "Asya"));
+  check("and hers under You, on the right", await answered(guest, "yours", "You"));
+  const credited = events().find((event) => event.kind === "decision.answered");
+  check("the log credits the answer to her", credited?.payload.by?.name === "Asya" && credited?.payload.choice === "In memory", JSON.stringify(credited));
+  check("the agent goes on with her answer", await inThread(owner, cached, 60000));
+  await shoot(owner, "e2e-answered-owner-1440");
+  await shoot(guest, "e2e-answered-guest-1440");
+
 
   await owner.locator(".hs-appbar [data-share]").click();
   const row = sheet.locator(".hs-row").filter({ hasText: "Asya" });
@@ -249,7 +298,7 @@ try {
   await owner.locator(".ch-thread").getByText(secondAnswer, { exact: true }).first().waitFor({ timeout: 60000 });
   const title = (await owner.locator(".ch-title h1").innerText()).trim();
   const keys = await owner.locator(".ch-list [data-chat]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-chat")));
-  check("the owner now has two chats in sqlgg", keys.length === 2 && keys.includes(firstKey), JSON.stringify(keys));
+  check("the owner now has three chats in sqlgg", keys.length === 3 && keys.includes(firstKey), JSON.stringify(keys));
 
   await owner.locator(".hs-appbar [data-share]").click();
   check(

@@ -332,7 +332,7 @@ let fold events =
           waiting = folded.waiting @ [ { key; agent; title = question; kind = `Question options } ];
           asked = { decision = key; asker = agent; question } :: folded.asked;
         }
-    | Decision_answered { decision = Decision_id key; choice } ->
+    | Decision_answered { decision = Decision_id key; choice; _ } ->
         let answered = settled key in
         Option.fold ~none:answered
           ~some:(fun (asked : asked) ->

@@ -1825,7 +1825,7 @@ let protocol =
         };
         {
           kind = "decision.answered";
-          fields = [ field "decision" (Id "decision"); field "choice" String ];
+          fields = [ field "decision" (Id "decision"); field "choice" String; field "by" (Option (Record "steerer")) ];
         };
         {
           kind = "widget.installed";

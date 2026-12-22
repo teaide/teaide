@@ -336,7 +336,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
             | Protocol.Decision_answered answered when answered.decision = decision -> `Settles
             | _ -> `Other)
       with
-      | Open () -> append (Decision_answered { decision; choice })
+      | Open () -> append (Decision_answered { decision; choice; by = Some by })
       | Closed Settled -> problem (Decision_settled { decision })
       | Closed Missing -> problem (Decision_not_found { decision }))
   | Run_answer { ask; answer } -> (

@@ -349,7 +349,7 @@ let of_events events threads =
               (fun (q : question) -> { q with wants = Option.bind q.wants (fun (wanting : wanting) -> match wanting.ask = ask with true -> None | false -> Some wanting) })
               answered.questions;
         }
-    | Decision_answered { decision; choice } ->
+    | Decision_answered { decision; choice; by } ->
         Option.fold ~none:t
           ~some:(fun (w : waiting) ->
             let answered = unwaited (fun (other : waiting) -> other.decision <> decision) t in
@@ -360,7 +360,7 @@ let of_events events threads =
                   | Decision { question; command; _ } -> goal within (fun g -> { g with items = { at = w.asked; turn = g.turn; said = Asked { question; command } } :: g.items }) answered
                   | Run _ | Capability _ -> answered
                 in
-                said within (Words { text = choice; attachments = []; by = None }) kept)
+                said within (Words { text = choice; attachments = []; by }) kept)
               (goal_of w.asker))
           (List.find_opt (fun (w : waiting) -> w.decision = decision) t.waiting)
     | Workspace_suggested { goal; project; choices; direct } -> said goal (Workspaces { project; choices; direct }) t

@@ -1,3 +1,3 @@
 (tests
- (names pbt_team pbt_held pbt_veil)
- (libraries pbt arbitrary protocol_schema team brought layers log protocol chat yojson base64 digestif.c unix lwt lwt.unix qcheck-core))
+ (names pbt_team pbt_held pbt_veil pbt_answers)
+ (libraries pbt arbitrary protocol_schema team brought layers log protocol chat chats commands workspace toolchain yojson base64 digestif.c unix lwt lwt.unix qcheck-core))
