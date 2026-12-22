@@ -73,6 +73,142 @@ let edited folder changes =
   let bodies = List.map (fun name -> (name, Option.value ~default:("\"" ^ name ^ "\"") (List.assoc_opt name changes))) definitions in
   write folder "lib.ml" (source bodies)
 
+(** What becomes of one definition in a three-way merge. *)
+type fate =
+  | Kept  (** Neither side touches it. *)
+  | Ours_changed
+  | Theirs_changed
+  | Ours_dropped
+  | Theirs_dropped
+  | Both_alike  (** Both sides change it the same way. *)
+  | Both_apart  (** Both sides change it, differently. *)
+  | Ours_added
+  | Theirs_added
+
+(** What happens in a room, as the tests drive it. *)
+type happening =
+  | Joined of string
+  | Left of string
+  | Began of string
+  | Stepped of string
+  | Ended of string
+  | Merged of { agent : string; rebased : string list }
+  | Conflicted of string
+  | Caught_up of { agent : string; current : [ `Current | `Old ] }
+  | Wrote of string
+
+let rendered language definitions =
+  String.concat ""
+    (List.map
+       (fun (name, body, commented) ->
+         let comment = match (commented, language) with `Commented, Lanes.Definitions.Ocaml -> "(* About " ^ name ^ ". *)\n" | `Commented, Elm -> "-- About " ^ name ^ ".\n" | `Bare, _ -> "" in
+         match language with
+         | Ocaml -> Printf.sprintf "%slet %s () =\n  %s\n" comment name body
+         | Elm -> Printf.sprintf "%s%s : String\n%s =\n    %s\n" comment name name body)
+       definitions)
+
+let fates =
+  Gen.(
+    pair (oneof_list [ Lanes.Definitions.Ocaml; Elm ])
+      (flatten_list
+         (List.map
+            (fun name ->
+              map2
+                (fun fate commented -> (name, fate, commented))
+                (oneof_weighted
+                   [ (4, pure Kept); (2, pure Ours_changed); (2, pure Theirs_changed); (1, pure Ours_dropped); (1, pure Theirs_dropped); (1, pure Both_alike); (1, pure Both_apart); (1, pure Ours_added); (1, pure Theirs_added) ])
+                (oneof_list [ `Commented; `Bare ]))
+            [ "alpha"; "beta"; "gamma"; "delta"; "epsilon"; "zeta" ])))
+
+let print_fates (language, named) =
+  (match language with Lanes.Definitions.Ocaml -> "ocaml: " | Elm -> "elm: ")
+  ^ String.concat ", "
+      (List.map
+         (fun (name, fate, _) ->
+           name ^ " "
+           ^
+           match fate with
+           | Kept -> "kept" | Ours_changed -> "ours" | Theirs_changed -> "theirs" | Ours_dropped -> "ours drops" | Theirs_dropped -> "theirs drops"
+           | Both_alike -> "both alike" | Both_apart -> "both apart" | Ours_added -> "ours adds" | Theirs_added -> "theirs adds")
+         named)
+
+let sides (language, named) =
+  let side pick = rendered language (List.filter_map (fun (name, fate, commented) -> Option.map (fun body -> (name, body, commented)) (pick fate)) named) in
+  let base = side (function Ours_added | Theirs_added -> None | _ -> Some "\"base\"") in
+  let ours =
+    side (function
+      | Kept | Theirs_changed | Theirs_dropped -> Some "\"base\""
+      | Ours_changed | Both_alike | Both_apart | Ours_added -> Some "\"ours\""
+      | Ours_dropped | Theirs_added -> None)
+  in
+  let theirs =
+    side (function
+      | Kept | Ours_changed | Ours_dropped -> Some "\"base\""
+      | Theirs_changed | Theirs_added | Both_apart -> Some "\"theirs\""
+      | Both_alike -> Some "\"ours\""
+      | Theirs_dropped | Ours_added -> None)
+  in
+  (base, ours, theirs)
+
+
+let room_events conversation happenings =
+  let agent key : Protocol.room_agent =
+    { key; name = String.capitalize_ascii key; brand = key; owner = { person = "p1"; name = "Gleb" }; lane = "teaide/lane/" ^ key; model = key; roles = [ Room_builder ]; allowed = None; host = None }
+  in
+  let opened = Protocol.Room_opened { conversation; branch = "fix"; head = "h0"; owner = { person = "p1"; name = "Gleb" } } in
+  let bodies =
+    List.mapi
+      (fun at happening ->
+        match happening with
+        | Joined key -> Protocol.Room_joined { conversation; agent = agent key }
+        | Left key -> Room_agent_left { conversation; agent = key; by = { person = "p1"; name = "Gleb" } }
+        | Began key -> Room_turn_began { conversation; agent = key; answering = Party_person { by = { person = "p1"; name = "Gleb" } }; hops = 0 }
+        | Stepped key -> Room_stepped { conversation; agent = key; step = Printf.sprintf "step %d" at }
+        | Ended key -> Room_turn_ended { conversation; agent = key; failure = None }
+        | Merged { agent; rebased } ->
+            Room_checkpoint
+              { conversation; agent; number = at; commit = Printf.sprintf "c%d" at; files = 1; turn = 1; outcome = Checkpoint_merged { head = Printf.sprintf "h%d" (at + 1); definitions = []; rebased }; git = [] }
+        | Conflicted key -> Room_checkpoint { conversation; agent = key; number = at; commit = ""; files = 1; turn = 1; outcome = Checkpoint_conflicted { files = [ "lib.ml" ] }; git = [] }
+        | Caught_up { agent; current } ->
+            let head =
+              List.fold_left (fun head (index, happening) -> match happening with Merged _ when index < at -> Printf.sprintf "h%d" (index + 1) | _ -> head) "h0" (List.mapi (fun index happening -> (index, happening)) happenings)
+            in
+            Room_caught_up { conversation; agent; head = (match current with `Current -> head | `Old -> "h-old") }
+        | Wrote title -> Room_task_written { conversation; title; by = Party_agent { agent = "claude" } })
+      happenings
+  in
+  opened :: bodies
+
+let happening =
+  Gen.(
+    let key = oneof_list agents in
+    oneof_weighted
+      [
+        (3, map (fun key -> Joined key) key);
+        (1, map (fun key -> Left key) key);
+        (3, map (fun key -> Began key) key);
+        (2, map (fun key -> Stepped key) key);
+        (3, map (fun key -> Ended key) key);
+        (2, map2 (fun agent rebased -> Merged { agent; rebased }) key (list_size (int_range 0 2) key));
+        (1, map (fun key -> Conflicted key) key);
+        (2, map2 (fun agent current -> Caught_up { agent; current }) key (oneof_list [ `Current; `Old ]));
+        (1, map (fun title -> Wrote title) (oneof_list [ "Tests"; " " ]));
+      ])
+
+let print_happenings happenings =
+  String.concat "; "
+    (List.map
+       (function
+         | Joined key -> key ^ " joins" | Left key -> key ^ " leaves" | Began key -> key ^ " begins" | Stepped key -> key ^ " steps" | Ended key -> key ^ " ends"
+         | Merged { agent; rebased } -> Printf.sprintf "%s merges, moving up %s" agent (String.concat "," rebased)
+         | Conflicted key -> key ^ " conflicts"
+         | Caught_up { agent; current = `Current } -> agent ^ " catches up"
+         | Caught_up { agent; current = `Old } -> agent ^ " catches up to an old head"
+         | Wrote title -> Printf.sprintf "write %S" title)
+       happenings)
+
+let stamped bodies = List.mapi (fun seq body : Protocol.event -> { seq; ts = float_of_int seq; session = Session_id "s"; body }) bodies
+
 let () =
   let count = Pbt.count 200 in
   let repos = Pbt.count 6 in
@@ -142,6 +278,164 @@ let () =
               | Open, Ok (next, _) -> List.length (List.filter (fun (t : Lanes.Tasks.task) -> t.claim <> Open) (Lanes.Tasks.tasks next)) = List.length (leases plan) + 1
               | (Held _ | Open), (Ok _ | Error _) -> false)
             (Lanes.Tasks.tasks plan));
+      Test.make ~name:"merging by definition: what one side changed, added or dropped takes that side, what both changed alike is kept once, the rest stays"
+        ~count:(Pbt.count 500) ~print:print_fates fates
+        (fun ((language, named) as given) ->
+          let base, ours, theirs = sides given in
+          let expected =
+            rendered language
+              (List.filter_map
+                 (fun (name, fate, commented) ->
+                   Option.map
+                     (fun body -> (name, body, commented))
+                     (match fate with
+                     | Kept -> Some "\"base\""
+                     | Ours_changed | Both_alike | Ours_added -> Some "\"ours\""
+                     | Theirs_changed | Theirs_added -> Some "\"theirs\""
+                     | Ours_dropped | Theirs_dropped -> None
+                     | Both_apart -> Some "\"apart\""))
+                 named)
+          in
+          let brought fates = List.sort String.compare (List.filter_map (fun (name, fate, _) -> if List.mem fate fates then Some name else None) named) in
+          match (Lanes.Definitions.merged language ~base ~ours ~theirs, brought [ Both_apart ]) with
+          | Merged { text; ours = mine; theirs = yours }, [] ->
+              (Lanes.Definitions.changed ~before:(Lanes.Definitions.of_text language expected) ~after:(Lanes.Definitions.of_text language text) = [] || Test.fail_reportf "merged:\n%s" text)
+              && mine = brought [ Ours_changed; Ours_dropped; Ours_added; Both_alike ]
+              && yours = brought [ Theirs_changed; Theirs_dropped; Theirs_added; Both_alike ]
+          | Conflicted names, (_ :: _ as apart) -> names = apart
+          | Merged _, _ :: _ | Conflicted _, [] -> false);
+      Test.make ~name:"merging by definition comes out the same whichever lane is ours" ~count:(Pbt.count 300) ~print:print_fates fates (fun ((language, _) as given) ->
+          let base, ours, theirs = sides given in
+          match (Lanes.Definitions.merged language ~base ~ours ~theirs, Lanes.Definitions.merged language ~base ~ours:theirs ~theirs:ours) with
+          | Merged one, Merged other ->
+              Lanes.Definitions.changed ~before:(Lanes.Definitions.of_text language one.text) ~after:(Lanes.Definitions.of_text language other.text) = []
+              && one.ours = other.theirs && one.theirs = other.ours
+          | Conflicted one, Conflicted other -> one = other
+          | Merged _, Conflicted _ | Conflicted _, Merged _ -> false);
+      Test.make ~name:"the definitions a change touches are exactly those whose text it changed, added or dropped" ~count:(Pbt.count 300) ~print:print_fates fates
+        (fun ((language, named) as given) ->
+          let base, ours, _ = sides given in
+          Lanes.Definitions.changed ~before:(Lanes.Definitions.of_text language base) ~after:(Lanes.Definitions.of_text language ours)
+          = List.sort String.compare (List.filter_map (fun (name, fate, _) -> match fate with Ours_changed | Ours_dropped | Ours_added | Both_alike | Both_apart -> Some name | _ -> None) named));
+      Test.make ~name:"a file cut at its definitions reads back to the very same text" ~count:(Pbt.count 500) ~print:Print.(pair (fun _ -> "") string)
+        Gen.(
+          pair (oneof_list [ Lanes.Definitions.Ocaml; Elm ])
+            (map (String.concat "")
+               (list_size (int_range 0 12)
+                  (oneof_list [ "let f () =\n"; "  1\n"; "(* note *)\n"; "-- note\n"; "type t = int\n"; "\n"; "f : Int\n"; "f =\n"; "    2\n"; "open Foo\n"; "end\n"; "x"; "\r\n"; "é" ]))))
+        (fun (language, text) -> String.equal (Lanes.Definitions.to_text (Lanes.Definitions.of_text language text)) text);
+      Test.make ~name:"plan: a name held by a task is held by that task's agent at its lease, a name no task holds has no holder" ~count ~print:print_steps steps
+        (fun steps ->
+          let plan = replayed steps in
+          List.for_all
+            (fun name ->
+              Lanes.Tasks.holder plan name
+              = List.find_map
+                  (fun (task : Lanes.Tasks.task) -> match task.claim with Held held when List.mem name held.holds -> Some (held.agent, held.lease) | Held _ | Open -> None)
+                  (Lanes.Tasks.tasks plan))
+            [ "infer_schema"; "parse_cte"; "test/cte.sql"; "unheld" ]
+          && Lanes.Tasks.holder plan "unheld" = None);
+      Test.make ~name:"plan: only the agent that holds a task, by its current lease, may act on it" ~count
+        ~print:(fun (steps, agent) -> print_steps steps ^ " then " ^ agent)
+        Gen.(pair steps (oneof_list agents))
+        (fun (steps, agent) ->
+          let plan = replayed steps in
+          List.for_all
+            (fun (task : Lanes.Tasks.task) ->
+              match task.claim with
+              | Open -> Result.is_error (Lanes.Tasks.acting task.number ~agent ~lease:Lanes.Lease.first plan)
+              | Held held -> (
+                  match Lanes.Tasks.acting task.number ~agent ~lease:held.lease plan with
+                  | Ok evidence -> String.equal held.agent agent && Lanes.Tasks.held_lease evidence = held.lease
+                  | Error (Held_by { agent = holder; _ }) -> (not (String.equal held.agent agent)) && String.equal holder held.agent
+                  | Error _ -> false))
+            (Lanes.Tasks.tasks plan)
+          && Result.is_error (Lanes.Tasks.acting 99 ~agent ~lease:Lanes.Lease.first plan));
+      Test.make ~name:"plan: a new task is numbered one above the highest, a blank title is refused, and retitling moves no claim" ~count
+        ~print:(fun (steps, title) -> print_steps steps ^ " then " ^ title)
+        Gen.(pair steps (oneof_list [ "Docs"; "  "; ""; " Review "; "\n" ]))
+        (fun (steps, title) ->
+          let plan = replayed steps in
+          let highest = List.fold_left (fun top (task : Lanes.Tasks.task) -> max top task.number) 0 (Lanes.Tasks.tasks plan) in
+          (match (Lanes.Tasks.written ~title plan, String.trim title) with
+          | Error Untitled, "" -> true
+          | Ok (next, number), trimmed ->
+              number = highest + 1
+              && List.exists (fun (task : Lanes.Tasks.task) -> task.number = number && String.equal task.title trimmed && task.claim = Open) (Lanes.Tasks.tasks next)
+              && Lanes.Tasks.last next = Lanes.Tasks.last plan
+          | Error _, _ -> false)
+          && List.for_all
+               (fun (task : Lanes.Tasks.task) ->
+                 match Lanes.Tasks.retitled task.number ~title:"Renamed" plan with
+                 | Ok next ->
+                     List.map (fun (task : Lanes.Tasks.task) -> (task.number, task.claim)) (Lanes.Tasks.tasks next) = List.map (fun (task : Lanes.Tasks.task) -> (task.number, task.claim)) (Lanes.Tasks.tasks plan)
+                     && Lanes.Tasks.last next = Lanes.Tasks.last plan
+                 | Error _ -> false)
+               (Lanes.Tasks.tasks plan));
+      Test.make ~name:"rooms: a room folds the same whatever another room's events are interleaved with its own" ~count:(Pbt.count 300)
+        ~print:(fun (mine, others, _) -> print_happenings mine ^ " | " ^ print_happenings others)
+        Gen.(triple (list_size (int_range 0 25) happening) (list_size (int_range 0 25) happening) (list_size (int_range 0 50) bool))
+        (fun (mine, others, coin) ->
+          let room = Protocol.Conversation_id "room" and other = Protocol.Conversation_id "other" in
+          let rec mixed coin mine others =
+            match (coin, mine, others) with
+            | _, [], rest | _, rest, [] -> rest
+            | `Mine :: coin, first :: mine, others -> first :: mixed coin mine others
+            | (`Others :: coin | ([] as coin)), mine, first :: others -> first :: mixed coin mine others
+          in
+          let alone = Lanes.Room.find (Lanes.Room.of_events (stamped (room_events room mine))) room in
+          let together = Lanes.Room.of_events (stamped (mixed (List.map (function true -> `Mine | false -> `Others) coin) (room_events room mine) (room_events other others))) in
+          Option.map Lanes.Room.shown alone = Option.map Lanes.Room.shown (Lanes.Room.find together room)
+          && Option.map (fun (found : Lanes.Room.t) -> List.map snd found.lines) alone = Option.map (fun (found : Lanes.Room.t) -> List.map snd found.lines) (Lanes.Room.find together room));
+      Test.make ~name:"rooms: an agent is listed once however often it joins, works from its turn's start to its end, and is behind after another's merge until it catches up to that head"
+        ~count:(Pbt.count 500) ~print:print_happenings
+        Gen.(list_size (int_range 0 40) happening)
+        (fun happenings ->
+          let room = Protocol.Conversation_id "room" in
+          let joined, working, behind, head, turns =
+            List.fold_left
+              (fun (joined, working, behind, head, turns) (at, happening) ->
+                let without key = List.filter (fun known -> not (String.equal known key)) in
+                match happening with
+                | Joined key -> (without key joined @ [ key ], working, behind, head, turns)
+                | Left key -> (without key joined, working, behind, head, turns)
+                | Began key -> (joined, without key working @ [ key ], behind, head, turns + 1)
+                | Ended key -> (joined, without key working, behind, head, turns)
+                | Merged { agent; rebased } -> (joined, working, List.filter (fun key -> not (List.mem key (agent :: rebased))) joined, Printf.sprintf "h%d" (at + 1), turns)
+                | Caught_up { agent; current = `Current } -> (joined, working, without agent behind, head, turns)
+                | Stepped _ | Conflicted _ | Caught_up { current = `Old; _ } | Wrote _ -> (joined, working, behind, head, turns))
+              ([], [], [], "h0", 0)
+              (List.mapi (fun at happening -> (at, happening)) happenings)
+          in
+          match Lanes.Room.find (Lanes.Room.of_events (stamped (room_events room happenings))) room with
+          | Some found ->
+              List.map (fun (agent : Protocol.room_agent) -> agent.key) found.agents = joined
+              && List.map (fun (work : Protocol.room_work) -> work.agent) found.working = working
+              && found.behind = behind && String.equal found.head head && found.turns = turns
+          | None -> false);
+      Test.make ~name:"definitions: OCaml and Elm sources merge by definition, nothing else does" ~count:1 Gen.unit (fun () ->
+          List.map Lanes.Definitions.language [ "lib/a.ml"; "lib/a.mli"; "src/Main.elm"; "README.md"; "a.ml.orig"; "Makefile" ]
+          = [ Some Lanes.Definitions.Ocaml; Some Ocaml; Some Elm; None; None; None ]);
+      Test.make ~name:"definitions: an Elm signature and its equation are one definition, and a comment goes with what follows it" ~count:1 Gen.unit (fun () ->
+          let before = Lanes.Definitions.of_text Elm "-- The view.\nview : Model -> Html Msg\nview model =\n    text \"a\"\n\nupdate : Msg -> Model -> Model\nupdate msg model =\n    model\n" in
+          let retyped = Lanes.Definitions.of_text Elm "-- The view.\nview : Model -> Html msg\nview model =\n    text \"a\"\n\nupdate : Msg -> Model -> Model\nupdate msg model =\n    model\n" in
+          let recommented = Lanes.Definitions.of_text Elm "-- The page.\nview : Model -> Html Msg\nview model =\n    text \"a\"\n\nupdate : Msg -> Model -> Model\nupdate msg model =\n    model\n" in
+          let base = Lanes.Definitions.to_text before in
+          let retyping = Lanes.Definitions.to_text retyped in
+          let rewritten = "-- The view.\nview : Model -> Html Msg\nview model =\n    text \"b\"\n\nupdate : Msg -> Model -> Model\nupdate msg model =\n    model\n" in
+          Lanes.Definitions.changed ~before ~after:retyped = [ "view" ]
+          && Lanes.Definitions.changed ~before ~after:recommented = [ "view" ]
+          && Lanes.Definitions.merged Elm ~base ~ours:retyping ~theirs:rewritten = Conflicted [ "view" ]);
+      Test.make ~name:"definitions: two same-named OCaml definitions are told apart by their order" ~count:1 Gen.unit (fun () ->
+          let before = Lanes.Definitions.of_text Ocaml "let x = 1\nlet x = x + 1\n" and after = Lanes.Definitions.of_text Ocaml "let x = 1\nlet x = x + 2\n" in
+          Lanes.Definitions.changed ~before ~after = [ "x" ]
+          &&
+          match Lanes.Definitions.merged Ocaml ~base:"let x = 1\nlet x = x + 1\n" ~ours:"let x = 2\nlet x = x + 1\n" ~theirs:"let x = 1\nlet x = x + 2\n" with
+          | Merged { text; _ } -> String.equal text "let x = 2\nlet x = x + 2\n"
+          | Conflicted _ -> false);
+      Test.make ~name:"leases: a lease from the wire is a positive number" ~count:1 Gen.unit (fun () ->
+          List.map (fun n -> Option.map (fun (lease : Lanes.Lease.t) -> (lease :> int)) (Lanes.Lease.of_int n)) [ -1; 0; 1; 7 ] = [ None; None; Some 1; Some 7 ]
+          && (Lanes.Lease.next Lanes.Lease.first :> int) = 2);
       Test.make ~name:"merging two lanes by definition never loses either lane's commit" ~count:repos
         ~print:(fun (ours, theirs) -> Printf.sprintf "claude changes %s; codex changes %s" (String.concat "," ours) (String.concat "," theirs))
         Gen.(
