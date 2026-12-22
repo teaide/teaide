@@ -14,6 +14,8 @@ import Browser.Events
 import Chrome
 import Cloud
 import FirstRun
+import Folder
+import FolderFacts
 import Home
 import Rules
 import Code
@@ -68,7 +70,6 @@ import Ui.Editor
 import Ui.Notification
 import Ui.ModelSettings
 import Ui.Os
-import Ui.Sheet
 import Ui.Products
 import Ui.Tag
 import Ui.Text
@@ -484,6 +485,7 @@ type alias Model =
     , room : Room
     , home : Home.Model
     , homeTurn : Int
+    , folder : Maybe Folder.Model
     , firstRun : FirstRun.Facts
     , askedLayout : String
     , fileVisits : Visits { path : String, line : Int }
@@ -630,6 +632,7 @@ type Msg
     | FromStore Store.Msg
     | ShowStore Store.Showing
     | FromHome Home.Msg
+    | FromFolder Folder.Msg
     | FromFirstRun FirstRun.Msg
     | PointSuggestion Int
     | Unpointed
@@ -1125,6 +1128,7 @@ main =
                             InProject
                   , home = Home.empty
                   , homeTurn = 0
+                  , folder = Nothing
                   , firstRun = FirstRun.unread
                   , askedLayout = flag "layout" ""
                   , fileVisits = Visits.none
@@ -2362,6 +2366,9 @@ update msg model =
             else if String.startsWith "home:" answered.call then
                 homeDid (\home -> Home.answered answered.call (Ok answered.result) home) model
 
+            else if String.startsWith "folder:" answered.call then
+                folderAnswered answered.call (Ok answered.result) model
+
             else if String.startsWith "firstrun:" answered.call then
                 case ( answered.call, Decode.decodeValue (Decode.field "kind" Decode.string) answered.result, model.room ) of
                     ( "firstrun:here", Ok "launcher", InProject ) ->
@@ -2686,6 +2693,9 @@ update msg model =
                             ( model, Cmd.none )
                     Nothing ->
                         ( model, Cmd.none )
+
+            else if String.startsWith "folder:" refused.call then
+                folderAnswered refused.call (Err (problemText (ownerName model) refused.problem)) model
 
             else if String.startsWith "home:" refused.call then
                 homeDid
@@ -4013,6 +4023,23 @@ update msg model =
         FromHome message ->
             homeDid (Home.update message) model
 
+        FromFolder message ->
+            Maybe.withDefault ( model, Cmd.none )
+                (Maybe.map
+                    (\sheet ->
+                        case Folder.update message sheet of
+                            ( Folder.Stays next, orders ) ->
+                                ( { model | folder = Just next }, folderOrders orders )
+
+                            ( Folder.Leaves, _ ) ->
+                                ( { model | folder = Nothing }, focus "hs-ask-top" )
+
+                            ( Folder.Hands, _ ) ->
+                                update Submitted { model | folder = Nothing, composer = Composer.setMode GoalMode model.composer }
+                    )
+                    model.folder
+                )
+
         HomeAged ->
             case ( deskTree model, model.homeWait ) of
                 ( Just _, _ ) ->
@@ -4616,7 +4643,17 @@ startEvent event model =
                         update (Drafted text) model
 
                     Start.Prompting ->
-                        update Submitted { model | composer = Composer.setMode GoalMode model.composer }
+                        Maybe.withDefault (update Submitted { model | composer = Composer.setMode GoalMode model.composer })
+                            (Maybe.map
+                                (\path ->
+                                    let
+                                        ( sheet, orders ) =
+                                            Folder.opened (Home.known model.home) path
+                                    in
+                                    ( { model | folder = Just sheet }, folderOrders orders )
+                                )
+                                (FolderFacts.asked model.draft)
+                            )
 
                     Start.Answered decision option ->
                         update (Answer (Protocol.DecisionId decision) option) model
@@ -6340,7 +6377,7 @@ packView model toasting =
                                             , decisions = decisions
                                             , project = Maybe.andThen (\here -> if String.isEmpty here.name then Nothing else Just here.name) model.hosts.here
                                             , draft = model.draft
-                                            , below = []
+                                            , below = Maybe.withDefault [] (Maybe.map (\sheet -> List.map (Html.map FromFolder) (Folder.view sheet)) model.folder)
                                             , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome Nothing model.models
                                             , commandsKey = CommandKeys.keys model.keyboard "⌘K"
                                             , app =
@@ -8525,6 +8562,40 @@ homeOrders orders =
                         browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "value", Encode.string text ) ])
             )
             orders
+        )
+
+
+folderOrders : List Folder.Order -> Cmd Msg
+folderOrders orders =
+    Cmd.batch
+        (List.map
+            (\order ->
+                case order of
+                    Folder.Call command ->
+                        send command
+
+                    Folder.Go url ->
+                        browser (Encode.object [ ( "action", Encode.string "go" ), ( "url", Encode.string url ) ])
+
+                    Folder.Focus name ->
+                        focus name
+            )
+            orders
+        )
+
+
+folderAnswered : String -> Result String Decode.Value -> Model -> ( Model, Cmd Msg )
+folderAnswered key outcome model =
+    Maybe.withDefault ( model, Cmd.none )
+        (Maybe.map
+            (\sheet ->
+                let
+                    ( next, orders ) =
+                        Folder.answered key outcome sheet
+                in
+                ( { model | folder = Just next }, folderOrders orders )
+            )
+            model.folder
         )
 
 

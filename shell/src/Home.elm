@@ -1,4 +1,4 @@
-module Home exposing (Listing(..), Model, Msg(..), Order(..), Refusal, answered, empty, keys, listed, opened, projects, prompt, refresh, setup, update, workspacePrompt)
+module Home exposing (Listing(..), Model, Msg(..), Order(..), Refusal, answered, empty, keys, known, listed, opened, projects, prompt, refresh, setup, update, workspacePrompt)
 
 {-| The start surface's parts that know this machine: with no project open, the prompt that opens, clones or connects; in any window, the recent projects, the ways to start and the machines.
 -}
@@ -271,6 +271,23 @@ home model =
 
         Broken _ ->
             ""
+
+
+known : Model -> { home : String, now : Float, recents : List { name : String, path : String } }
+known model =
+    { home = home model
+    , now = model.now
+    , recents =
+        case model.projects of
+            Loaded projects ->
+                List.map (\project -> { name = project.name, path = project.path }) projects
+
+            Loading ->
+                []
+
+            Broken _ ->
+                []
+    }
 
 
 shown : Model -> String -> String

@@ -1,8 +1,6 @@
 module Ui.Sheet exposing (Chosen(..), Fact, Git(..), Entry, Key(..), Language, Place, Preview, Row, Sheet, Size(..), entries, field, group, places, preview, row, view, wide)
 
-{-| A command's own screen under Home's prompt (board O): the agent's line, then a sheet with a title, its fields and
-rows, a help line and its actions. Compact, it sits under the prompt above the dock (a bottom sheet on a phone); roomy,
-it is a dialog over Home (full screen on a phone). Either way its content scrolls inside and its actions stay in view.
+{-| A command's own screen under Home's prompt (board O): compact above the dock, or roomy over Home.
 -}
 
 import Html exposing (Html)
@@ -287,7 +285,7 @@ places groups =
                             rows
                     )
             )
-            groups
+            (List.filter (\( _, rows ) -> not (List.isEmpty rows)) groups)
         )
 
 

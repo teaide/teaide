@@ -33,6 +33,7 @@ run lock
 run maker-hang
 run model-settings
 run native-widgets
+run open-folder
 run pbt
 run people
 run person-path

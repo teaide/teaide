@@ -34,3 +34,11 @@
  (action
   (run %{test} ../../../shell/src/Trail.elm ../../../shell/src/Unified.elm))
  (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_folder_facts)
+ (modules pbt_folder_facts)
+ (deps ../../../shell/src/FolderFacts.elm ../../../shell/src/Asked.elm)
+ (action
+  (run %{test} ../../../shell/src/FolderFacts.elm ../../../shell/src/Asked.elm))
+ (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))

@@ -1870,7 +1870,10 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 }
 
 /* A command's own screen under Home's prompt (board O, Ui.Sheet): above the dock, its list scrolling inside, its actions in view */
-.hs-prompt:has(> .cs-sheet) { --cs-clear: calc(136px + var(--hs-safe-bottom)); inset-block-end: var(--cs-clear); z-index: 7; }
+.hs-prompt:has(> .cs-sheet) { inset-block-end: calc(136px + var(--hs-safe-bottom)); z-index: 7; }
+@media (min-width: 768px) { .hs-prompt:has(> .cs-sheet) { inline-size: min(560px, calc(100% - 48px)); } }
+.hs-prompt:has(> .cs-sheet) > .ms-chip { display: none; }
+.hs-page:has(.cs-sheet) .hs-grid { visibility: hidden; }
 .hs-prompt > .cs-say, .hs-prompt > .cs-sheet { inline-size: 100%; box-sizing: border-box; }
 .cs-glyph { display: inline-grid; flex: none; inline-size: 16px; block-size: 16px; }
 .cs-glyph svg { inline-size: 100%; block-size: 100%; }
@@ -1911,7 +1914,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .cs-secondary:hover { background: #333; }
 .cs-x:focus-visible, .cs-row:focus-visible, .cs-ask:focus-visible, .cs-primary:focus-visible, .cs-secondary:focus-visible, .cs-place:focus-visible, .cs-entry:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .cs-scrim { position: fixed; inset: 0; z-index: 20; background: rgba(22, 22, 22, .6); }
-.cs-roomy { position: fixed; inset: 32px 48px calc(136px + var(--hs-safe-bottom)); z-index: 21; gap: 12px; }
+.hs-prompt > .cs-roomy { position: fixed; inset: 32px 48px calc(136px + var(--hs-safe-bottom)); z-index: 21; inline-size: auto; gap: 12px; }
 .cs-roomy > .cs-say { padding: 0; }
 .cs-roomy .cs-field input { block-size: 48px; font-size: 16px; }
 .cs-roomy > .cs-wide { flex: 1 1 auto; min-block-size: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 360px; border: 1px solid #393939; }
@@ -1959,7 +1962,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .cs-ask { order: 3; inline-size: 100%; justify-content: center; block-size: 48px; }
   .cs-primary, .cs-secondary { block-size: 48px; flex: 1; justify-content: center; min-inline-size: 0; }
   .cs-x { inline-size: 44px; block-size: 44px; }
-  .cs-roomy { inset: 0; border-radius: 0; border: 0; padding: 12px; gap: 8px; overflow: auto; }
+  .hs-prompt > .cs-roomy { inset: 0; max-block-size: none; border-radius: 0; border: 0; padding: 12px; gap: 8px; overflow: auto; }
   .cs-roomy > .cs-wide { display: flex; flex-direction: column; border: 0; min-block-size: auto; flex: none; }
   .cs-side { flex-direction: row; padding: 0 0 8px; gap: 8px; border: 0; overflow-x: auto; overflow-y: hidden; }
   .cs-side .cs-group { flex-direction: row; gap: 8px; }
