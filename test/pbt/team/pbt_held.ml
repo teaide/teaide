@@ -225,7 +225,7 @@ let classified =
 
 let owner_all =
   Test.make ~name:"the owner sends every kind of command, as it is" ~count:(Pbt.count 100) ~print:print_commands every (fun commands ->
-      List.for_all (fun command -> Result.map snd (Team.Admission.command (person Approver) None Owner command) = Ok command) commands)
+      List.for_all (fun command -> Result.map snd (Team.Admission.command (person Approver) None Owner ~owners:(fun _ -> None) command) = Ok command) commands)
 
 let held_within_project =
   Test.make ~name:"a guest held to one chat never sends a command a guest of the whole project with the same role could not"
@@ -235,8 +235,8 @@ let held_within_project =
       let held = Team.Sight.seen (room key) (events acts) in
       List.for_all
         (fun command ->
-          Result.is_error (Team.Admission.command (person role) (Some held) Guest command)
-          || Result.is_ok (Team.Admission.command (person role) None Guest command))
+          Result.is_error (Team.Admission.command (person role) (Some held) Guest ~owners:(fun _ -> None) command)
+          || Result.is_ok (Team.Admission.command (person role) None Guest ~owners:(fun _ -> None) command))
         commands)
 
 (** What a command naming one of a chat's things does for a guest held to that chat. *)

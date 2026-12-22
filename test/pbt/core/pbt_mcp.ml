@@ -54,7 +54,7 @@ let print_person { role; held; reader } =
   Team.Role.to_string role ^ " held=" ^ Option.value ~default:"-" held ^ " reader=" ^ match reader with Owner -> "owner" | Guest -> "guest"
 
 let admitted { role; held; reader } command =
-  Team.Admission.command (member role) (Option.map (fun key -> Team.Sight.hold (Result.get_ok (Team.Room.of_key key))) held) reader command
+  Team.Admission.command (member role) (Option.map (fun key -> Team.Sight.hold (Result.get_ok (Team.Room.of_key key))) held) reader ~owners:(fun _ -> None) command
 
 let message =
   let id = Gen.(map (fun json -> Derived.Foreign.Foreign json) (oneof [ map (fun n -> `Int n) nat; map (fun text -> `String text) Pbt.utf8 ])) in

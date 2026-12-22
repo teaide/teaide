@@ -221,6 +221,7 @@ let shown reader (event : Protocol.event) =
         | Device_paired _ | Device_asked _ | Device_declined _ | Device_revoked _ | Clip_changed _ | Question_widget _ | Question_widget_undone _ | Question_widget_preview _
         | Chat_appeared _ | Chat_vanished _ | Chat_access_granted _ | Chat_access_removed _ | Bar_placed _ ->
             None
+        | Consent_asked { asker = For_widget _; call = App_rights _; _ } -> None
         | Widget_installed { widget; _ }
         | Widget_failed { widget; _ }
         | Widget_kept { widget; _ }
@@ -234,5 +235,11 @@ let shown reader (event : Protocol.event) =
   | Held held ->
       let held, reach = step held event.body in
       (Held held, match reach with In -> Some event | Out -> None)
+
+let owners_ask events consent =
+  List.find_map
+    (fun (event : Protocol.event) ->
+      match event.body with Consent_asked { consent = asked; asker = For_widget _; call = App_rights _; _ } when asked = consent -> Some asked | _ -> None)
+    events
 
 let seen room events = List.fold_left (fun held (event : Protocol.event) -> fst (step held event.body)) (hold room) events

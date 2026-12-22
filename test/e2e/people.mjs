@@ -15,7 +15,7 @@
 // a scratch home. With Asya in the project, an agent's question she answers is hers on both screens and in the log;
 // when the owner rests with Eye Break (his widget, allowed by him) the cover is his alone: her screen stays as it was;
 // and the owner's top bar and the chat's head keep their centred titles clear of the faces, Share and the rest at 960,
-// 1024, 1180, 1440 and 390.
+// 1024, 1180, 1440 and 390. Bo, invited to run and approve, neither sees the owner's own Eye Break ask nor can answer it.
 // Usage: node people.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -219,6 +219,21 @@ try {
   await shoot(guest, "e2e-guest-waiting-1440");
   await narrow(guest, "e2e-guest-waiting");
 
+  await owner.locator(".hs-appbar [data-share]").click();
+  await sheet.locator('[data-press="Invite someone else"]').click();
+  await owner.locator(".hs-sheet-blocks .hs-entry-input").fill("Bo");
+  await sheet.locator("[role=radio]", { hasText: "Run and approve" }).click();
+  await sheet.locator('[data-press="Create link"]').click();
+  const linked = async () => (await owner.locator(".hs-link-text").inputValue().catch(() => "")).replace(tailnet, url.origin);
+  check("a second link lets Bo run and approve", await allowIfAsked(async () => { const made = await linked(); return made.includes("token=") && made !== link; }));
+  const boLink = await linked();
+  await closeSheet();
+  const { page: bo, seen: bos, send: sendBo } = await visitor("bo");
+  await bo.goto(`${boLink}&workspace=home`);
+  await bo.locator("[data-join]").waitFor({ timeout: 60000 });
+  await bo.locator("#guest-join").click();
+  await says(bo, `${host} hasn’t opened a chat yet. You’ll land in it when they do.`);
+
   await owner.getByRole("button", { name: "New chat in sqlgg", exact: true }).click();
   await owner.locator("#ch-say").fill(request);
   await owner.locator("#ch-say").press("Enter");
@@ -226,8 +241,25 @@ try {
   check("the owner starts a chat in sqlgg and the agent answers", true);
   const eyeAsks = owner.getByRole("region", { name: "Allow Eye Break to remind you?" });
   await eyeAsks.waitFor({ timeout: 30000 });
+  await inThread(bo, answer);
+  const eyeAsk = events().find((event) => event.kind === "consent.asked" && JSON.stringify(event.payload.call).includes("eye-break"));
+  check(
+    "Bo, who may run and approve, never sees the owner's own Eye Break ask",
+    (await bo.getByRole("region", { name: "Allow Eye Break to remind you?" }).count()) === 0 && !bos.frames.some((frame) => frame.includes('"consent.asked"') && frame.includes("eye-break")),
+  );
+  sendBo("consent.answer", { consent: eyeAsk.payload.consent, grant: "once" });
+  check("nor can Bo answer it: it is the owner’s", await says(bo, `Only ${host} can do that.`));
+  check("so it stays open for him", !events().some((event) => event.kind === "consent.answered" && event.payload.consent === eyeAsk.payload.consent) && (await eyeAsks.isVisible()));
+  await bo.context().close();
   await eyeAsks.getByRole("button", { name: "Allow access", exact: true }).click();
   check("the owner allows his Eye Break and it waits in his bar", await owner.locator(".hs-extra-item[data-extra=EyeBreak]").waitFor({ timeout: 30000 }).then(() => true, () => false));
+  await owner.locator(".hs-appbar [data-share]").click();
+  await sheet.locator(".hs-row").filter({ hasText: "Bo" }).locator('[data-press="Revoke"]').click();
+  await sheet.locator('.hs-row-confirm [data-press="Revoke"]').click();
+  check("the owner revokes Bo's link", await allowIfAsked(async () => (await sheet.locator(".hs-row").filter({ hasText: "Bo" }).count()) === 0));
+  await sheet.locator("[role=radio]", { hasText: "Drive the agents" }).click();
+  await closeSheet();
+  await sheet.waitFor({ state: "detached", timeout: 10000 });
   check("she lands in it live, without a reload", await inThread(guest, answer));
   check(
     "her composer says what she may do, without the owner's model chip",

@@ -527,8 +527,60 @@ let appearances =
          = List.filter
              (fun (event : Protocol.event) ->
                match event.body with
-               | Chat_appeared _ | Chat_vanished _ | Chat_access_granted _ | Chat_access_removed _ | Bar_placed _ -> false
+               | Chat_appeared _ | Chat_vanished _ | Chat_access_granted _ | Chat_access_removed _ | Bar_placed _ | Consent_asked { call = App_rights _; _ } -> false
                | _ -> true)
              events)
 
-let () = Pbt.run [ matrix_total; monotone; settled; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight; appearances ]
+let owners_asks =
+  let ask n (asker : Protocol.asker) call : Protocol.event =
+    {
+      seq = n + 1;
+      ts = float_of_int n;
+      session = Protocol.Session_id "s";
+      body = Consent_asked { consent = Protocol.Consent_id (Printf.sprintf "c%d" n); asker; call; steered = None; reach = None; said = None; control = None; binds = None; question = None };
+    }
+  in
+  let kind =
+    Gen.oneof_list
+      [
+        `Widget (Protocol.Widget_id "EyeBreak");
+        `Widget (Protocol.Widget_id "Pomodoro");
+        `Widget_call (Protocol.Widget_id "WhosHere");
+        `Agent (Protocol.Agent_id "a1");
+      ]
+  in
+  Test.make
+    ~name:"a widget's ask for its rights is the owner's: no guest sees it or answers it, whatever their role, while the owner answers every ask and a guest who may still answers an agent's"
+    ~count:(Pbt.count 300)
+    Gen.(triple (list_size (int_range 1 8) kind) (int_range 0 7) (pair role (oneof_list [ "once"; "always"; "deny" ])))
+    (fun (kinds, pick, (role, grant)) ->
+      let events =
+        List.mapi
+          (fun n kind ->
+            match kind with
+            | `Widget (Protocol.Widget_id name as widget) ->
+                ask n (For_widget widget)
+                  (App_rights { app = name; title = name; version = "1"; author = "a"; standing = Unknown_author; reach = None; rights = [ "chats" ]; access = None })
+            | `Widget_call widget -> ask n (For_widget widget) (Integration_call { integration = "github"; tool = "push"; arguments = `Null })
+            | `Agent agent -> ask n (For_agent agent) (Integration_call { integration = "github"; tool = "push"; arguments = `Null }))
+          kinds
+      in
+      let n = pick mod List.length kinds in
+      let consent = Protocol.Consent_id (Printf.sprintf "c%d" n) in
+      let owners consent = Team.Sight.owners_ask events consent in
+      let member = Team.Member.seated (profile "ada") role in
+      let answered reader command = Result.map snd (Team.Admission.command member None reader ~owners command) in
+      let commands = [ Protocol.Consent_answer { consent; grant }; Consent_revoke { consent } ] in
+      let shown = List.filter_map (fun event -> snd (Team.Sight.shown (Guest (fun _ -> Anyones)) event)) events in
+      List.for_all
+        (fun command ->
+          match (List.nth kinds n, Team.Permit.grant member Answer_consent) with
+          | `Widget _, Ok _ -> answered Guest command = Error Protocol.Owner_only && answered Owner command = Ok command
+          | (`Widget_call _ | `Agent _), Ok _ -> answered Guest command = Ok command && answered Owner command = Ok command
+          | _, Error _ -> Result.is_error (answered Guest command) && Result.is_error (answered Owner command))
+        commands
+      && List.for_all2
+           (fun kind (event : Protocol.event) -> match kind with `Widget _ -> not (List.memq event shown) | `Widget_call _ | `Agent _ -> List.memq event shown)
+           kinds events)
+
+let () = Pbt.run [ matrix_total; monotone; settled; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight; appearances; owners_asks ]

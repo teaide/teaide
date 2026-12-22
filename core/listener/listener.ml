@@ -473,6 +473,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
         | Member { entry = By_invite { scope = Project; _ } | Launch | By_sso _; _ } | Launch | Phone _ -> None
       in
       let sees : _ -> Team.Veil.reader = function Launch | Phone _ -> Owner | Member _ -> Guest in
+      let owners consent = Team.Sight.owners_ask (Log.since log 0) consent in
       let guest = Team.Sight.Guest (fun widget -> match commands.reaches widget with Withheld -> Owners | Sent -> Anyones) in
       let latest = Hashtbl.create 4 in
       let now room =
@@ -535,7 +536,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
               match doc with
               | Collab.Doc.Session -> Ok doc
               | File { path; _ } -> Result.map (fun _ -> doc) (Team.Veil.opens commands.team.veil (sees principal) (Workspace.Path.relative path)));
-          may = (fun command -> Result.map ignore (Team.Admission.command member (Option.map now (held principal)) (sees principal) command));
+          may = (fun command -> Result.map ignore (Team.Admission.command member (Option.map now (held principal)) (sees principal) ~owners command));
           reach =
             Option.fold (held principal) ~none:Collab.Relay.Whole ~some:(fun room ->
                 Collab.Relay.Held
@@ -753,7 +754,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
           Duration.timeout patience ~late:(Error (Protocol.Cloud_unreachable { report = "no answer in " ^ Duration.said patience })) answer
         in
         let rec runs asked =
-          match Team.Admission.command member (Option.map now chat) (sees principal) asked with
+          match Team.Admission.command member (Option.map now chat) (sees principal) ~owners asked with
           | Error refused -> Lwt.return_error refused
           | Ok (_, command) -> (
           match (command, principal, cloud) with
@@ -1010,7 +1011,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                      say reply))
           | _ -> None
         and dispatched command =
-          match may member command with
+          match Result.bind (may member command) (fun _ -> Team.Admission.theirs (sees principal) ~owners command) with
           | Error refused -> problem refused
           | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~by:speaker ~runs ~reply:say command)
         and relay () =
@@ -1211,7 +1212,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                     Result.bind
                       (Option.fold acts.chat ~none:(Ok ()) ~some:(fun room ->
                            Result.map (Hashtbl.replace acts.called call) (Team.Asks.call (now room) ~integration ~tool arguments)))
-                      (fun () -> Result.map snd (Team.Admission.command acts.member (Option.map now acts.chat) (sees principal) command))
+                      (fun () -> Result.map snd (Team.Admission.command acts.member (Option.map now acts.chat) (sees principal) ~owners command))
                   with
                   | Error problem -> refused problem
                   | Ok command ->

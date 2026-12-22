@@ -27,7 +27,8 @@ val room : held -> Room.t
 (** Whose a widget is: the owner's own sheet (Your devices, People with its fresh link), or one anyone in the project sees. *)
 type whose = Owners | Anyones
 
-(** Who reads the feed; a guest never hears of the owner's own widgets, of their asks, nor of any widget appearing in chats. *)
+(** Who reads the feed; a guest never hears of the owner's own widgets, of their asks, nor of any widget appearing in chats,
+    and never of a widget's ask for its rights, which is the owner's. *)
 type reader = Owner | Guest of (Protocol.widget_id -> whose) | Held of held
 
 val shown : reader -> Protocol.event -> reader * Protocol.event option
@@ -36,6 +37,7 @@ val shown : reader -> Protocol.event -> reader * Protocol.event option
 val seen : Room.t -> Protocol.event list -> held
 (** The chat as these events, read in order, show it. *)
 
+val owners_ask : Protocol.event list -> Protocol.consent_id -> Protocol.consent_id option
 val holds : held -> id -> id option
 val desk : Protocol.widget_id -> Protocol.widget_id option
 val shows : held -> Protocol.widget_id -> Protocol.widget_id option
