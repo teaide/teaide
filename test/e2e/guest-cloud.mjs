@@ -288,10 +288,22 @@ for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
   });
   const one = await held.newPage();
   one.on("pageerror", (e) => errors.push(`one-chat guest (${engine}): ${e}`));
+  const said = [];
+  one.on("console", (message) => said.push(`${message.type()}: ${message.text()}`));
   const onOne = (fn, arg, timeout = 20000) => one.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
   const words = async () => (await one.evaluate(() => document.body.innerText)).slice(0, 500);
+  const since = serverOut.text.length;
   await one.goto(chatLink);
-  check(`${engine} 390: Vera reads the Join card for one chat`, await onOne(() => !!document.querySelector("[data-join]"), null, 60000), await words());
+  const card = await onOne(() => !!document.querySelector("[data-join]"), null, 60000);
+  check(
+    `${engine} 390: Vera reads the Join card for one chat`,
+    card,
+    `${await words()}\nthe cloud meanwhile:\n${serverOut.text.slice(since).split("\n").filter((line) => /link:|relay:|refus/.test(line)).slice(-20).join("\n")}\nthe page's console:\n${said.slice(-20).join("\n")}`,
+  );
+  if (!card) {
+    await held.close();
+    continue;
+  }
   await one.locator("#guest-join").click();
   const joined = Date.now();
   check(`${engine} 390: the chat's thread loads within a few seconds, over a 3000+ event log`, await onOne((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), answered, 8000), `${Date.now() - joined} ms: ${await words()}`);
