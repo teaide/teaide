@@ -13,7 +13,9 @@
 // thread in that order, each under its author, never looking like the reader's own. Here now lists the chat's agent
 // after the people: once the chat's model is Claude, "Claude · agent" with Claude's mark. No page errors. Replay only,
 // a scratch home. With Asya in the project, an agent's question she answers is hers on both screens and in the log;
-// when the owner rests with Eye Break (his widget, allowed by him) the cover is his alone: her screen stays as it was.
+// when the owner rests with Eye Break (his widget, allowed by him) the cover is his alone: her screen stays as it was;
+// and the owner's top bar and the chat's head keep their centred titles clear of the faces, Share and the rest at 960,
+// 1024, 1180, 1440 and 390.
 // Usage: node people.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -241,6 +243,35 @@ try {
   check("and Asya is viewing the chat", await settled(owner, () => document.querySelector("[data-viewing]")?.textContent.trim().endsWith("Asya is viewing")));
   await shoot(owner, "e2e-owner-viewing-1440");
   await narrow(owner, "e2e-owner-viewing");
+  const crossing = () =>
+    owner.evaluate(() => {
+      const box = (element) => element.getBoundingClientRect();
+      const shown = (element) => box(element).width > 0 && box(element).height > 0 && getComputedStyle(element).visibility !== "hidden";
+      return [
+        [".hs-appbar-title", ".hs-appbar-trail > *, .hs-appbar-trail .hs-people > *, .hs-appbar-lead > *"],
+        [".ch-title h1, .ch-title .ch-workspace", ".ch-head-trail > *, .ch-head-trail .ch-here > *, .ch-head-trail .hs-people > *, .ch-head-lead > *"],
+      ].flatMap(([titles, around]) =>
+        [...document.querySelectorAll(titles)].filter(shown).flatMap((title) => {
+          const t = box(title);
+          return [...document.querySelectorAll(around)]
+            .filter(shown)
+            .filter((control) => {
+              const c = box(control);
+              return c.left < t.right && t.left < c.right && c.top < t.bottom && t.top < c.bottom;
+            })
+            .map((control) => `${control.className || control.tagName} [${Math.round(box(control).left)}–${Math.round(box(control).right)}] over ${title.className || title.tagName} [${Math.round(t.left)}–${Math.round(t.right)}]`);
+        }),
+      );
+    });
+  for (const width of [960, 1024, 1180, 1440, 390]) {
+    await owner.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await owner.waitForTimeout(400);
+    const crossed = await crossing();
+    check(`at ${width} with Asya here the bars' titles and their controls never overlap`, crossed.length === 0, crossed.join("; "));
+    if ([1440, 1024, 390].includes(width)) await shoot(owner, `e2e-owner-bar-guest-${width}`);
+  }
+  await owner.setViewportSize({ width: 1440, height: 900 });
+  await owner.waitForTimeout(400);
   await shoot(guest, "e2e-guest-in-1440");
   await narrow(guest, "e2e-guest-in");
 
