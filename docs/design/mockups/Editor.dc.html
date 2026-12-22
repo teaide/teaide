@@ -469,9 +469,8 @@ body.cmd .sym { text-decoration: underline; cursor: pointer; }
 .cf-acts { position: absolute; top: 4px; right: 8px; display: none; gap: 4px; }
 .cf-row:hover .cf-acts, .cf-row.on .cf-acts { display: flex; }
 .cf-row.acts:hover .cnt, .cf-row.acts.on .cnt { visibility: hidden; }
-.cf-acts button { min-height: 24px; padding: 0 8px; border: 1px solid var(--line1); background: var(--l2); color: var(--text); font-size: 12px; line-height: 16px; }
+.cf-acts button { min-height: 24px; padding: 0 8px; border: 1px solid var(--text); background: var(--l1); color: var(--text); font-size: 12px; line-height: 16px; }
 .cf-acts button:hover { background: var(--strong); }
-.cf-acts button[data-arg="accepted"] { border-color: var(--primary); background: var(--primary); color: #fff; }
 .cf.done .nm, .cf.done .st { color: var(--sec); }
 .cf-group { padding: 12px 16px 4px; color: var(--help); font-size: 12px; line-height: 16px; }
 .rbar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 12px; line-height: 16px; }
@@ -484,7 +483,7 @@ body.cmd .sym { text-decoration: underline; cursor: pointer; }
 .btn1.sm, .btn2.sm { min-height: 24px; padding: 0 12px; font-size: 12px; line-height: 16px; white-space: nowrap; }
 .phone .btn1.sm, .phone .btn2.sm { min-height: 36px; }
 .phone .rbar { padding-left: 8px; }
-.sfbar { padding-left: 16px; }
+.sfbar { padding-inline: 16px; }
 .phone .sfbar { padding-left: 8px; gap: 4px; }
 .sfbar .seg button { min-height: 24px; height: 24px; padding: 0 10px; font-size: 12px; line-height: 16px; }
 .phone .seg button { height: 36px; min-height: 36px; padding: 0 12px; }
@@ -1226,7 +1225,7 @@ const renderHome = () => `<div class="app">${appBar('<div class="title"><strong>
     </nav></div></div>`;
 
 /* Chats. */
-const counts = (plus, minus) => `<span class="plus">+${plus}</span> <span class="minus">−${minus}</span>`;
+const counts = (plus, minus) => [plus ? `<span class="plus">+${plus}</span>` : '', minus ? `<span class="minus">−${minus}</span>` : ''].filter(Boolean).join(' ');
 const looking = (ch, path, view) => { const t = tabNow(); return S.b.shown && S.b.from === ch.id && t && t.p === ch.p && t.c === ch.c && t.path === path && t.view === view; };
 const renderTurn = (ch, k) => {
   const t = TURNS[ch.id][k];
@@ -1416,12 +1415,12 @@ const renderPanel = (pl, t) => {
       : x.decision === 'accepted'
       ? `<span class="cf-acts"><button data-act="undecide" data-path="${esc(x.path)}">Undo</button></span>`
       : `<span class="cf-acts"><button data-act="decide" data-arg="discarded" data-path="${esc(x.path)}" aria-label="Discard ${esc(baseName(x.path))}">Discard</button><button data-act="decide" data-arg="accepted" data-path="${esc(x.path)}" aria-label="Accept ${esc(baseName(x.path))}">Accept</button></span>`;
-    return `<div class="cf-row ${on ? 'on' : ''} ${phone() ? '' : 'acts'}"><button class="cf ${on ? 'on' : ''} ${x.decision ? 'done' : ''}" role="option" aria-selected="${!!on}" data-act="open-change" data-arg="${esc(x.path)}"><span class="st" aria-label="${x.status === 'A' ? 'Added' : 'Modified'}">${x.status}</span><span class="nm"><span>${esc(baseName(x.path))}</span><span class="dir">${esc(dirName(x.path))}</span></span><span class="cnt">${justNow.has(x.path) ? '<span class="dot" aria-label="Just changed"></span>' : ''}<span class="plus">+${x.plus}</span><span class="minus">−${x.minus}</span></span></button>${phone() ? '' : acts}</div>`;
+    return `<div class="cf-row ${on ? 'on' : ''} ${phone() ? '' : 'acts'}"><button class="cf ${on ? 'on' : ''} ${x.decision ? 'done' : ''}" role="option" aria-selected="${!!on}" data-act="open-change" data-arg="${esc(x.path)}"><span class="st" aria-label="${x.status === 'A' ? 'Added' : 'Modified'}">${x.status}</span><span class="nm"><span>${esc(baseName(x.path))}</span><span class="dir">${esc(dirName(x.path))}</span></span><span class="cnt">${justNow.has(x.path) ? '<span class="dot" aria-label="Just changed"></span>' : ''}${x.plus ? `<span class="plus">+${x.plus}</span>` : ''}${x.minus ? `<span class="minus">−${x.minus}</span>` : ''}</span></button>${phone() ? '' : acts}</div>`;
   };
   const open = all.filter((x) => !x.decision);
   const acc = all.filter((x) => x.decision === 'accepted');
   const undo = S.b.undo && S.b.undo.chat === ch.id ? `<p class="psub">${esc(S.b.undo.text)} <button class="lnk" data-act="undo">Undo</button></p>` : '';
-  const ask = S.trust === 'ask' && all.length ? `<div class="trust" role="group" aria-label="Review or trust"><p><b>These edits are on disk already.</b> The agent did not wait for you. Review them file by file, or trust its edits?</p><div class="trust-acts"><button class="btn2 sm" data-act="trust" data-arg="review">Review each</button><button class="btn2 sm" data-act="trust" data-arg="chat">Trust this chat</button><button class="btn1 sm" data-act="trust" data-arg="all">Trust all chats</button></div></div>` : '';
+  const ask = S.trust === 'ask' && all.length ? `<div class="trust" role="group" aria-label="Review or trust"><p><b>These edits are on disk already.</b> The agent did not wait for you. Review them file by file, or trust its edits?</p><div class="trust-acts"><button class="btn2 sm" data-act="trust" data-arg="review">Review each</button><button class="btn2 sm" data-act="trust" data-arg="chat">Trust this chat</button><button class="btn2 sm" data-act="trust" data-arg="all">Trust all chats</button></div></div>` : '';
   const kept = all.filter((x) => x.decision !== 'discarded');
   const list = trusted ? (kept.length ? kept.map(row).join('') : `<p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : `No changes against ${esc(ch.base)} yet.`}</p>`) : ((open.length ? open.map(row).join('') : `<p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : all.length ? 'Nothing left to decide.' : `No changes against ${esc(ch.base)} yet.`}</p>`)
     + (acc.length ? `<div class="cf-group">Accepted · ${acc.length}</div>${acc.map(row).join('')}` : ''));
