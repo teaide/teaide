@@ -153,9 +153,6 @@ try {
   await summary.waitFor({ timeout: 60000 });
   assert.match(await summary.innerText(), /^Changed 3 files · (\+\d+ ?)?(−\d+)?/);
   assert.deepEqual(await thread.locator(":is(.ch-plus, .ch-minus)").evaluateAll((counts) => counts.map((count) => count.textContent).filter((text) => /^[+−]0$/.test(text))), [], "A zero count is left out, never a red −0.");
-  const row = page.locator(".ch-row.ch-on");
-  await row.click();
-  assert.equal(await row.evaluate((picked) => document.activeElement === picked), true, "Opening a chat keeps focus on its row.");
   assert.equal(await page.evaluate(() => !!(document.querySelector(".hs-appbar").compareDocumentPosition(document.querySelector(".ch-main")) & Node.DOCUMENT_POSITION_FOLLOWING)), true, "Home, Share and Commands come before the thread in the tab order.");
   console.log("The agent's edit shows one Edited line per file and the turn ends with Changed 3 files.");
 

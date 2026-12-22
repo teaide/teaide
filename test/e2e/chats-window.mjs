@@ -125,6 +125,8 @@ try {
   await folder("Without a workspace").locator(".ch-row[data-chat]").filter({ hasText: general }).click();
   await page.locator(".ch-thread").getByText(generalAnswer).waitFor({ timeout: 20000 });
   check("picking the General chat again shows its thread from General's core", true);
+  check("the pressed row keeps focus as its chat opens", await folder("Without a workspace").locator(".ch-row[data-chat]").filter({ hasText: general }).evaluate((row) => document.activeElement === row));
+  check("Home, Share and Commands come before the thread in the tab order", await page.evaluate(() => !!(document.querySelector(".hs-appbar").compareDocumentPosition(document.querySelector(".ch-main")) & Node.DOCUMENT_POSITION_FOLLOWING)));
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce", isMobile: true, hasTouch: true });
   await phone.goto(address.href);
