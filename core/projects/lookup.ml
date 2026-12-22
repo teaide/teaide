@@ -9,6 +9,8 @@ type worktree = { base : base; name : branch_name }
 type t =
   | Find of { name : string; under : Scope.place option }
   | Listing of Scope.place
+  | Preview of Scope.place
+  | Changes of Scope.place
   | Run of string
   | Open of Scope.place
   | Clone of { url : string; into : Scope.place }
@@ -30,6 +32,7 @@ type finding = {
 [@@deriving json, jsonschema]
 
 type entering = { path : string option [@option] [@description "A folder; ~ is the home folder. The home folder when left out."] } [@@deriving json, jsonschema]
+type looking = { path : Derived.Words.t [@description "A folder; ~ is the home folder."] } [@@deriving json, jsonschema]
 type running = { line : Derived.Words.t [@description "The command line."] } [@@deriving json, jsonschema]
 type asking = { question : Derived.Words.t [@description "The question, in the person's language."] } [@@deriving json, jsonschema]
 type opening = { path : Derived.Words.t [@description "The folder; ~ is the home folder."] } [@@deriving json, jsonschema]
@@ -69,6 +72,8 @@ type placing = {
 type asked =
   | Finding of finding
   | Entering of entering
+  | Previewing of looking
+  | Counting of looking
   | Running of running
   | Asking of asking
   | Opening of opening
@@ -80,11 +85,12 @@ type asked =
 
 type reach = Discovery | Scoped
 
-let reach = function Finding _ | Entering _ | Opening _ -> Discovery | _ -> Scoped
+let reach = function Finding _ | Entering _ | Previewing _ | Counting _ | Opening _ -> Discovery | _ -> Scoped
 
 let touches : asked -> Integration.Touch.t = function
   | Finding { under; _ } -> Names (Option.to_list under)
   | Entering { path } -> Names (Option.to_list path)
+  | Previewing { path } | Counting { path } -> Names [ Derived.Words.said path ]
   | Running { line } -> Script (Derived.Words.said line)
   | Opening { path } -> Root [ Derived.Words.said path ]
   | Moving { project } -> Root [ Derived.Words.said project ]
@@ -110,6 +116,23 @@ let offers : asked Integration.Offer.t list =
         access = Reads;
         arguments = { schema = entering_jsonschema; of_json = entering_of_json };
         call = (fun asked -> Entering asked);
+      };
+    Offer
+      {
+        name = "folder_preview";
+        about =
+          "One folder in detail: its git state (branch, changed files, last commit), its languages, how many files and bytes it holds, its chats in TeaIDE and its README's first lines.";
+        access = Reads;
+        arguments = { schema = looking_jsonschema; of_json = looking_of_json };
+        call = (fun asked -> Previewing asked);
+      };
+    Offer
+      {
+        name = "folder_changes";
+        about = "How many files are changed in each git repository directly inside a folder.";
+        access = Reads;
+        arguments = { schema = looking_jsonschema; of_json = looking_of_json };
+        call = (fun asked -> Counting asked);
       };
     Offer
       {
@@ -214,6 +237,8 @@ let resolved scope ~projects asked =
       | false, None -> Ok (Find { name; under = None })
       | false, Some under -> Result.map (fun under -> Find { name; under = Some under }) (folder under))
   | Entering { path } -> Result.map (fun place -> Listing place) (placed (Option.value ~default:"~" (Derived.Words.spoken path)))
+  | Previewing { path } -> Result.map (fun place -> Preview place) (folder (Derived.Words.said path))
+  | Counting { path } -> Result.map (fun place -> Changes place) (folder (Derived.Words.said path))
   | Running { line } -> Ok (Run (Derived.Words.said line))
   | Asking { question } -> Ok (Ask (Derived.Words.said question))
   | Moving { project } -> (

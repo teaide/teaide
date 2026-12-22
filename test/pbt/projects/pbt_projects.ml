@@ -656,7 +656,7 @@ let confined =
             @ List.concat_map
                 (fun (tool, key) ->
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
-                  | Ok (Find { under = Some place; _ } | Listing place | Open place | Move (Folder place)) -> [ place ]
+                  | Ok (Find { under = Some place; _ } | Listing place | Preview place | Changes place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
                   | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]

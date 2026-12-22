@@ -19,6 +19,8 @@ type t =
   | Find of { name : string; under : Scope.place option }
       (** Projects whose folder, or whose git remote, is called [name] (a glob, any case): under [under], or where the scope starts. *)
   | Listing of Scope.place  (** The folders inside one. *)
+  | Preview of Scope.place  (** One folder in detail: git, languages, size, chats, README. *)
+  | Changes of Scope.place  (** The changed files of each repository inside a folder. *)
   | Run of string  (** One command line, run on this computer. *)
   | Open of Scope.place  (** A folder to open as a project in this window. *)
   | Clone of { url : string; into : Scope.place }  (** A repository to clone into a new folder, then open. *)

@@ -184,3 +184,16 @@ let since t seen = List.init (max 0 (Dynarray.length t.arrived - seen)) (fun at 
 
 let rec grown t seen =
   if Dynarray.length t.arrived > seen then Lwt.return_unit else Lwt.bind (Lwt_condition.wait t.grew) (fun () -> grown t seen)
+
+let conversations ~home =
+  let folder = Filename.concat home ".teaide" in
+  let journal = List.fold_left Filename.concat folder [ "chat"; "journal.jsonl" ] in
+  let sheets = Filename.concat folder "threads" in
+  let read path text = match In_channel.with_open_bin path In_channel.input_all with exception Sys_error _ -> [] | read -> fst (Sheet.read (text read)) in
+  let shared =
+    match Sys.readdir sheets with
+    | exception Sys_error _ -> []
+    | names -> List.concat_map (fun name -> if Filename.check_suffix name ".jsonl" then read (Filename.concat sheets name) today else []) (Array.to_list names)
+  in
+  let events = read journal (Older.journal ~path:journal Event.of_json ~convert:converted) @ shared in
+  List.length (Ledger.conversations (List.fold_left (fun ledger event -> Ledger.add event ledger) Ledger.empty events))

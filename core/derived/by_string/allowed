@@ -8,3 +8,4 @@ core/model_brand/model_brand.ml each provider's own API address and the variable
 core/streaming/failure.ml Claude Code's words as it prints a failed result: its limit, its resets clause and its sign-in hint
 core/node/takeover.ml ps's output: the line a process table prints for another TeaIDE's core, its executable and its core verb
 core/widgets/optimised.ml Elm's own module name Debug, as Dartea's lexer gives it in an import and a qualified name
+core/node/linguist.ml other programs' file names: the extensions languages give their files, and README

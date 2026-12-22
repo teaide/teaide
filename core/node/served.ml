@@ -82,7 +82,31 @@ type worktrees = { project : hosted_project; threads : threads; worktrees : work
 type found = { path : string; name : string; branch : Recent.branch; remote : string option } [@@deriving to_json]
 type searched = { searched : string list; projects : found list } [@@deriving to_json]
 type folder_kind = A_project [@name "project"] | A_repository [@name "repository"] | A_folder [@name "folder"] [@@deriving to_json] [@@compact_variants]
-type folder = { name : string; path : string; kind : folder_kind } [@@deriving to_json]
+type folder = { name : string; path : string; kind : folder_kind; branch : Recent.branch; changed : float } [@@deriving to_json]
+type changed = { path : string; changes : int } [@@deriving to_json]
+type folder_changes = { path : string; repositories : changed list } [@@deriving to_json]
+
+(** Whether a folder's files were all counted, or the count stopped at its limit. *)
+type extent = Whole [@name "whole"] | Partial [@name "partial"] [@@deriving to_json] [@@compact_variants]
+
+type written = { language : Linguist.t; bytes : int } [@@deriving to_json]
+type commit = { subject : string; time : float } [@@deriving to_json]
+type readme = { name : string; lines : string list } [@@deriving to_json]
+
+type preview = {
+  path : string;
+  name : string;
+  branch : Recent.branch;
+  changes : int option; [@option] [@drop_default]
+  commit : commit option; [@option] [@drop_default]
+  languages : written list;
+  files : int;
+  bytes : int;
+  extent : extent;
+  chats : int;
+  readme : readme option; [@option] [@drop_default]
+}
+[@@deriving to_json]
 type folders = { path : string; folders : folder list } [@@deriving to_json]
 type ran = { line : string; code : int; output : string } [@@deriving to_json]
 type missing = { tool : string; used_for : string [@key "for"] } [@@deriving to_json]
@@ -332,6 +356,98 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
           ~ok:(fun () -> daemon (Open { folder }))
           cloned
   in
+  let hidden name = match String.starts_with ~prefix:"." name with true -> `Hidden | false -> `Shown in
+  let changes_in path =
+    Lwt.catch
+      (fun () ->
+        Lwt.map
+          (function
+            | Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> Some (List.length (lines out))
+            | Ok _ | Error (`Git_program _) -> None)
+          (Git_program.run ~cwd:path ~env:[ ("GIT_OPTIONAL_LOCKS", "0") ] [ "status"; "--porcelain" ]))
+      (fun _ -> Lwt.return_none)
+  in
+  let previewed path =
+    let branch = (Recent.read path).branch in
+    let repository = match branch with On _ | Detached _ | Unborn _ -> `Repository | No_repository -> `Plain in
+    let* tracked =
+      match repository with
+      | `Repository -> Lwt.map (fun out -> List.filter (fun file -> String.length file > 0) (String.split_on_char '\000' out)) (git path [ "ls-files"; "-z" ])
+      | `Plain -> Lwt.return []
+    in
+    let walked, extent =
+      match tracked with
+      | _ :: _ -> (tracked, Whole)
+      | [] ->
+          let rec walk (found, left) relative =
+            match Sys.readdir (Option.fold ~none:path ~some:(Filename.concat path) relative) with
+            | exception Sys_error _ -> (found, left)
+            | names ->
+                Array.fold_left
+                  (fun (found, left) name ->
+                    let inner = Option.fold ~none:name ~some:(fun relative -> Filename.concat relative name) relative in
+                    match (left, hidden name, Sys.is_directory (Filename.concat path inner)) with
+                    | 0, _, _ | _, `Hidden, _ -> (found, left)
+                    | _, `Shown, true -> walk (found, left) (Some inner)
+                    | _, `Shown, false -> (inner :: found, left - 1)
+                    | exception Sys_error _ -> (found, left))
+                  (found, left) names
+          in
+          let found, left = walk ([], 20_000) None in
+          (found, match left with 0 -> Partial | _ -> Whole)
+    in
+    let sized = List.filter_map (fun file -> match Unix.lstat (Filename.concat path file) with { Unix.st_size; _ } -> Some (file, st_size) | exception Unix.Unix_error _ -> None) walked in
+    let languages =
+      List.filteri
+        (fun at _ -> at < 6)
+        (List.sort
+           (fun (left : written) right -> Int.compare right.bytes left.bytes)
+           (List.map
+              (fun (language, bytes) -> { language; bytes })
+              (List.fold_left
+                 (fun sums (file, size) ->
+                   Option.fold ~none:sums
+                     ~some:(fun language -> (language, size + Option.value ~default:0 (List.assoc_opt language sums)) :: List.remove_assoc language sums)
+                     (Linguist.of_path file))
+                 [] sized)))
+    in
+    let* changes = match repository with `Repository -> changes_in path | `Plain -> Lwt.return_none in
+    let* commit =
+      match branch with
+      | On _ | Detached _ ->
+          Lwt.map
+            (fun out ->
+              match String.index_opt out '\n' with
+              | Some at -> Option.map (fun time -> { time; subject = String.trim (String.sub out (at + 1) (String.length out - at - 1)) }) (Float.of_string_opt (String.sub out 0 at))
+              | None -> None)
+            (git path [ "log"; "-1"; "--format=%ct%n%s" ])
+      | Unborn _ | No_repository -> Lwt.return_none
+    in
+    let readme =
+      Option.bind
+        (match Sys.readdir path with exception Sys_error _ -> None | names -> Linguist.readme (Array.to_list names))
+        (fun name ->
+          match In_channel.with_open_bin (Filename.concat path name) (fun channel -> List.filteri (fun at _ -> at < 8) (In_channel.input_lines channel)) with
+          | exception Sys_error _ -> None
+          | read -> Some { name; lines = List.rev (List.drop_while (fun line -> String.length (String.trim line) = 0) (List.rev read)) })
+    in
+    Lwt.return_ok
+      (preview_to_json
+         {
+           path;
+           name = Filename.basename path;
+           branch;
+           changes;
+           commit;
+           languages;
+           files = List.length sized;
+           bytes = List.fold_left (fun sum (_, size) -> sum + size) 0 sized;
+           extent;
+           chats = Chat.Store.conversations ~home:path;
+           readme;
+         }
+        :> Yojson.Safe.t)
+  in
   let project_approvals = Hashtbl.create 4 in
   let rec looked tried asked ~given =
     let scope =
@@ -396,7 +512,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     | Error (Not_a_folder path) -> refused (make_refusal ~code:Not_a_folder ~path ())
     | Error (Not_a_name name) -> refused (make_refusal ~code:Not_a_name ~name ())
     | Error (Not_a_branch name) -> refused (make_refusal ~code:Not_a_branch ~name ())
-    | Ok (Listing folder | Open folder | Find { under = Some folder; _ }) when access folder = `Ask ->
+    | Ok (Listing folder | Preview folder | Changes folder | Open folder | Find { under = Some folder; _ }) when access folder = `Ask ->
         let* answer = allowed folder in
         (match answer with
         | `Allowed -> looked tried asked ~given
@@ -454,16 +570,21 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
         | names ->
             let entered name =
               let full = Filename.concat path name in
-              match String.starts_with ~prefix:"." name || not (try Sys.is_directory full with Sys_error _ -> false) with
-              | true -> None
-              | false ->
+              match (hidden name, try Sys.is_directory full with Sys_error _ -> false) with
+              | `Hidden, _ | `Shown, false -> None
+              | `Shown, true ->
                   let kind =
                     match (Sys.file_exists (Filename.concat full ".teaide"), Sys.file_exists (Filename.concat full ".git")) with
                     | true, _ -> A_project
                     | false, true -> A_repository
                     | false, false -> A_folder
                   in
-                  Some { name; path = full; kind }
+                  let changed =
+                    List.fold_left
+                      (fun latest path -> match Unix.stat path with { Unix.st_mtime; _ } -> Float.max latest st_mtime | exception Unix.Unix_error _ -> latest)
+                      0. [ full; Filename.concat full ".git/index"; Filename.concat full ".git/logs/HEAD" ]
+                  in
+                  Some { name; path = full; kind; branch = (Recent.read full).branch; changed }
             in
             Lwt.return_ok
               (folders_to_json
@@ -476,6 +597,36 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
                           (List.sort (fun left right -> compare (String.lowercase_ascii left) (String.lowercase_ascii right)) (Array.to_list names)));
                  }
                 :> Yojson.Safe.t))
+    | Ok (Preview place) -> previewed (Projects.Scope.path place)
+    | Ok (Changes place) -> (
+        let path = Projects.Scope.path place in
+        match Sys.readdir path with
+        | exception Sys_error _ -> Lwt.return_error (Registry.Folder.json_of_error (Registry.Folder.Missing path))
+        | names ->
+            let repositories =
+              List.filteri
+                (fun at _ -> at < 200)
+                (List.filter_map
+                   (fun name ->
+                     let full = Filename.concat path name in
+                     match (hidden name, Sys.file_exists (Filename.concat full ".git")) with
+                     | `Shown, true -> Some full
+                     | `Hidden, _ | `Shown, false -> None)
+                   (List.sort String.compare (Array.to_list names)))
+            in
+            let rec batched = function
+              | [] -> Lwt.return []
+              | rest ->
+                  let* counted =
+                    Lwt_list.map_p
+                      (fun full -> Lwt.map (Option.map (fun changes -> { path = full; changes })) (changes_in full))
+                      (List.filteri (fun at _ -> at < 16) rest)
+                  in
+                  let+ more = batched (List.filteri (fun at _ -> at >= 16) rest) in
+                  counted @ more
+            in
+            let+ counted = batched repositories in
+            Ok (folder_changes_to_json { path; repositories = List.filter_map Fun.id counted } :> Yojson.Safe.t))
     | Ok (Run line) -> (
         let answered code output = Ok (ran_to_json { line; code; output } :> Yojson.Safe.t) in
         match scope with

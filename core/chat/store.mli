@@ -12,6 +12,8 @@ type error =
 (** How publishing a conversation went: written, or which events redaction held back and why. *)
 type published = Written | Held of (Ulid.t * Redaction.refusal) list
 
+val conversations : home:string -> int
+
 val open_ : home:string -> (t, [> `Store of error ]) result
 val ledger : t -> Ledger.t
 val record : t -> Event.t list -> (unit, [> `Store of error ]) result
