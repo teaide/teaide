@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 · 2026-12-22
+
+- **A widget's sound plays for whoever pressed play,** guests and phones included. If a widget has to ask first, the ask names who pressed, and once you allow it the sound plays for them. If the browser holds it back, the player says "Press play to hear it."
+- A guest sees a widget's sounds and videos instead of an error.
+
 ## 0.1.6 · 2026-12-22
 
 - **Say it, get its screen.** Type "connect ssh" or a folder's path on Home and its own screen opens at once: your hosts from ~/.ssh/config, or the folder with its git state. Cancel stops a connect for real.
