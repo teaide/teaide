@@ -84,7 +84,9 @@ const docs = await listening((request, response) => {
   response.end("<!doctype html><title>sqlgg docs</title><h1>sqlgg</h1><p>SQL query parser and binding generator.</p>");
 });
 const docsUrl = `http://localhost:${docs.address().port}/docs/`;
+let fetched = 0;
 const registry = await listening((request, response) => {
+  fetched += 1;
   response.writeHead(200, { "content-type": "application/json" });
   response.end(JSON.stringify({ name: "fixture-pkg", version: "1.0.0", from: request.url }));
 });
@@ -100,7 +102,7 @@ const codexWords = { joined: "Here, in Gleb’s lane.", docs: "The docs are open
 writeFileSync(codexScenario, JSON.stringify({
   asks: [
     { words: "start the dev docs", calls: [{ mcp: ["terminal__start_process", { name: "dev docs", command: `node ${serveScript}` }] }, { mcp: ["capabilities__request", { capability: "browser", why: `localhost:${servePort}` }] }, { mcp: ["browsertools__open", { url: serveUrl }] }], say: codexWords.served },
-    { words: "fetch the fixture package", calls: [{ mcp: ["lane__run", { command: `curl -sS ${registryUrl}` }] }], say: codexWords.fetched },
+    { words: "fetch the fixture package", calls: [{ mcp: ["lane__run", { command: `curl -sSi ${registryUrl}` }] }], say: codexWords.fetched },
     { words: "open the docs", calls: [{ mcp: ["capabilities__request", { capability: "browser", why: `localhost:${docs.address().port}` }] }, { mcp: ["browsertools__open", { url: docsUrl }] }], say: codexWords.docs },
     { words: "join us here", calls: [], say: codexWords.joined },
   ],
@@ -421,7 +423,7 @@ try {
   const network = await answerSheet("wants to reach", "Allow once");
   check("the blocked run raises the network card naming the host and the command", network.includes("Codex wants to reach localhost to run curl -sS"), network);
   check("its card offers Always for this host here", network.includes("Always for this host here"), network);
-  check("after Allow the run reaches the fixture registry", await inThread(gleb, codexWords.fetched, 60000) && JSON.stringify(turn("fetch the fixture package")?.results ?? []).includes("fixture-pkg"), JSON.stringify(turn("fetch the fixture package")?.results ?? []).slice(0, 800));
+  check("after Allow the run reaches the fixture registry", await inThread(gleb, codexWords.fetched, 60000) && JSON.stringify(turn("fetch the fixture package")?.results ?? []).includes("fixture-pkg"), `the registry was asked ${fetched} times; ` + JSON.stringify(turn("fetch the fixture package")?.results ?? []).slice(0, 800));
 
   await say("@Codex start the dev docs");
   await settled(gleb, () => [...document.querySelectorAll(".hs-held-text")].some((shown) => shown.textContent.includes("wants to start")), undefined, 60000);
