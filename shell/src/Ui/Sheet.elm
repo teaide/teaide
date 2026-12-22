@@ -1,0 +1,373 @@
+module Ui.Sheet exposing (Chosen(..), Fact, Git(..), Entry, Key(..), Language, Place, Preview, Row, Sheet, Size(..), entries, field, group, places, preview, row, view, wide)
+
+{-| A command's own screen under Home's prompt (board O): the agent's line, then a sheet with a title, its fields and
+rows, a help line and its actions. Compact, it sits under the prompt above the dock (a bottom sheet on a phone); roomy,
+it is a dialog over Home (full screen on a phone). Either way its content scrolls inside and its actions stay in view.
+-}
+
+import Html exposing (Html)
+import Html.Attributes exposing (attribute, class, id, property)
+import Html.Events
+import Json.Decode as Decode
+import Json.Encode as Encode
+
+
+{-| The sheet under the prompt, or the roomy dialog over Home.
+-}
+type Size
+    = Compact
+    | Roomy
+
+
+{-| Whether a row is the one Enter acts on.
+-}
+type Chosen
+    = Chosen
+    | Unchosen
+
+
+{-| The keys a sheet answers while focus is inside it.
+-}
+type Key
+    = Escape
+    | Enter
+    | CommandEnter
+    | Tab
+    | Up
+    | Down
+
+
+type alias Sheet msg =
+    { icon : String
+    , title : String
+    , said : String
+    , size : Size
+    , resize : Maybe msg
+    , close : msg
+    , keys : List ( Key, msg )
+    , body : List (Html msg)
+    , help : String
+    , ask : Maybe msg
+    , cancel : msg
+    , primary : { label : String, onPress : msg }
+    }
+
+
+type alias Row msg =
+    { icon : String, title : String, detail : String, aside : String, chosen : Chosen, onPress : msg, onOpen : msg }
+
+
+{-| A place at the left of the roomy view: a recent project or a folder.
+-}
+type alias Place msg =
+    { icon : String, title : String, chosen : Chosen, onPress : msg }
+
+
+{-| How a folder stands in git: a clean repository, one with changes, or no repository.
+-}
+type Git
+    = Clean
+    | Changed
+    | NoGit
+
+
+{-| A folder in the roomy view's listing: its name, its git state in words, and when it last changed.
+-}
+type alias Entry msg =
+    { icon : String, name : String, git : String, tone : Git, when : String, chosen : Chosen, onPress : msg, onOpen : msg }
+
+
+{-| A language of the previewed folder and its share in percent.
+-}
+type alias Language =
+    { name : String, share : Int }
+
+
+type alias Fact =
+    { term : String, value : String }
+
+
+type alias Preview =
+    { title : String, line : String, languages : List Language, facts : List Fact, readme : Maybe { name : String, text : String } }
+
+
+glyph : String -> Html msg
+glyph name =
+    Html.node "x-icon" [ property "glyph" (Encode.string name), class "cs-glyph", attribute "aria-hidden" "true" ] []
+
+
+view : Sheet msg -> List (Html msg)
+view sheet =
+    let
+        said =
+            Html.p [ class "cs-say", attribute "role" "status" ] [ glyph "chat", Html.span [] [ Html.text sheet.said ] ]
+
+        keyed =
+            Html.Events.preventDefaultOn "keydown"
+                (Decode.map3
+                    (\key command shift ->
+                        case ( key, command, shift ) of
+                            ( "Escape", _, _ ) ->
+                                Just Escape
+
+                            ( "Enter", True, _ ) ->
+                                Just CommandEnter
+
+                            ( "Enter", False, _ ) ->
+                                Just Enter
+
+                            ( "Tab", _, False ) ->
+                                Just Tab
+
+                            ( "ArrowUp", _, _ ) ->
+                                Just Up
+
+                            ( "ArrowDown", _, _ ) ->
+                                Just Down
+
+                            _ ->
+                                Nothing
+                    )
+                    (Decode.field "key" Decode.string)
+                    (Decode.map2 (||) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool))
+                    (Decode.field "shiftKey" Decode.bool)
+                    |> Decode.andThen
+                        (\pressed ->
+                            Maybe.withDefault (Decode.fail "not a sheet key")
+                                (Maybe.map (\msg -> Decode.succeed ( msg, True ))
+                                    (Maybe.andThen (\key -> List.head (List.filterMap (\( wanted, msg ) -> if wanted == key then Just msg else Nothing) sheet.keys)) pressed)
+                                )
+                        )
+                )
+
+        resize =
+            Maybe.withDefault []
+                (Maybe.map
+                    (\msg ->
+                        [ Html.button
+                            [ class
+                                (case sheet.size of
+                                    Compact ->
+                                        "cs-x cs-expand"
+
+                                    Roomy ->
+                                        "cs-x cs-collapse"
+                                )
+                            , attribute "type" "button"
+                            , attribute "aria-label"
+                                (case sheet.size of
+                                    Compact ->
+                                        "Larger view (⌘↩)"
+
+                                    Roomy ->
+                                        "Smaller view (⌘↩)"
+                                )
+                            , Html.Events.onClick msg
+                            ]
+                            [ Html.span [ class "cs-mask", attribute "aria-hidden" "true" ] [] ]
+                        ]
+                    )
+                    sheet.resize
+                )
+
+        header =
+            Html.header [ class "cs-head" ]
+                ([ glyph sheet.icon, Html.h2 [] [ Html.text sheet.title ] ]
+                    ++ resize
+                    ++ [ Html.button [ class "cs-x", attribute "type" "button", attribute "aria-label" "Close", Html.Events.onClick sheet.close ] [ glyph "close" ] ]
+                )
+
+        help =
+            Html.p [ class "cs-help" ] [ Html.text sheet.help ]
+
+        grow =
+            Html.span [ class "cs-grow" ] []
+
+        ask =
+            Maybe.withDefault [] (Maybe.map (\msg -> [ Html.button [ class "cs-ask", attribute "type" "button", Html.Events.onClick msg ] [ Html.text "Ask an agent instead" ] ]) sheet.ask)
+
+        footer =
+            Html.footer [ class "cs-foot" ]
+                ((case sheet.size of
+                    Compact ->
+                        ask ++ [ grow ]
+
+                    Roomy ->
+                        help :: grow :: ask
+                 )
+                    ++ [ Html.button [ class "cs-secondary", attribute "type" "button", Html.Events.onClick sheet.cancel ] [ Html.text "Cancel" ]
+                       , Html.button [ class "cs-primary", attribute "type" "button", Html.Events.onClick sheet.primary.onPress ] [ Html.text sheet.primary.label ]
+                       ]
+                )
+    in
+    case sheet.size of
+        Compact ->
+            [ said
+            , Html.section [ class "cs-sheet", attribute "role" "dialog", attribute "aria-label" sheet.title, keyed ]
+                (header :: sheet.body ++ [ help, footer ])
+            ]
+
+        Roomy ->
+            [ Html.div [ class "cs-scrim", Html.Events.onClick sheet.close ] []
+            , Html.section [ class "cs-sheet cs-roomy", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" sheet.title, keyed ]
+                ([ header
+                , said
+                 ]
+                    ++ sheet.body
+                    ++ [ footer ]
+                )
+            ]
+
+
+field : { id : String, label : String, value : String, placeholder : String, onInput : String -> msg } -> Html msg
+field config =
+    Html.div [ class "cs-field" ]
+        [ Html.label [ attribute "for" config.id ] [ Html.text config.label ]
+        , Html.input
+            [ id config.id
+            , attribute "placeholder" config.placeholder
+            , attribute "autocomplete" "off"
+            , attribute "spellcheck" "false"
+            , property "value" (Encode.string config.value)
+            , Html.Events.onInput config.onInput
+            ]
+            []
+        ]
+
+
+group : String -> List (Html msg) -> Html msg
+group title rows =
+    Html.div [ class "cs-group" ] (Html.h3 [] [ Html.text title ] :: rows)
+
+
+chosenClass : String -> Chosen -> String
+chosenClass base chosen =
+    case chosen of
+        Chosen ->
+            base ++ " cs-on"
+
+        Unchosen ->
+            base
+
+
+row : Row msg -> Html msg
+row config =
+    Html.button
+        [ class (chosenClass "cs-row" config.chosen)
+        , attribute "type" "button"
+        , attribute "aria-current"
+            (case config.chosen of
+                Chosen ->
+                    "true"
+
+                Unchosen ->
+                    "false"
+            )
+        , Html.Events.onClick config.onPress
+        , Html.Events.onDoubleClick config.onOpen
+        ]
+        [ glyph config.icon
+        , Html.span [ class "cs-row-t" ] [ Html.b [] [ Html.text config.title ], Html.small [] [ Html.text config.detail ] ]
+        , Html.span [ class "cs-row-x" ] [ Html.text config.aside ]
+        ]
+
+
+places : List ( String, List (Place msg) ) -> Html msg
+places groups =
+    Html.nav [ class "cs-side", attribute "aria-label" "Places" ]
+        (List.map
+            (\( title, rows ) ->
+                Html.div [ class "cs-group" ]
+                    (Html.h3 [] [ Html.text title ]
+                        :: List.map
+                            (\place ->
+                                Html.button [ class (chosenClass "cs-place" place.chosen), attribute "type" "button", Html.Events.onClick place.onPress ]
+                                    [ glyph place.icon, Html.span [] [ Html.text place.title ] ]
+                            )
+                            rows
+                    )
+            )
+            groups
+        )
+
+
+entries : { label : String, status : Maybe String, rows : List (Entry msg) } -> Html msg
+entries listing =
+    Html.div [ class "cs-list", attribute "role" "table", attribute "aria-label" listing.label ]
+        (Html.div [ class "cs-entry cs-entry-head", attribute "role" "row" ]
+            [ Html.span [ attribute "role" "columnheader" ] [ Html.text "Name" ]
+            , Html.span [ attribute "role" "columnheader" ] [ Html.text "Git" ]
+            , Html.span [ attribute "role" "columnheader" ] [ Html.text "Changed" ]
+            ]
+            :: List.map
+                (\entry ->
+                    Html.button
+                        [ class (chosenClass "cs-entry" entry.chosen)
+                        , attribute "type" "button"
+                        , attribute "role" "row"
+                        , attribute "aria-current"
+                            (case entry.chosen of
+                                Chosen ->
+                                    "true"
+
+                                Unchosen ->
+                                    "false"
+                            )
+                        , Html.Events.onClick entry.onPress
+                        , Html.Events.onDoubleClick entry.onOpen
+                        ]
+                        [ Html.span [ attribute "role" "cell", class "cs-name" ] [ glyph entry.icon, Html.span [] [ Html.text entry.name ] ]
+                        , Html.span
+                            [ attribute "role" "cell"
+                            , class
+                                (case entry.tone of
+                                    Clean ->
+                                        "cs-git"
+
+                                    Changed ->
+                                        "cs-git cs-changed"
+
+                                    NoGit ->
+                                        "cs-git cs-nogit"
+                                )
+                            ]
+                            [ Html.text entry.git ]
+                        , Html.span [ attribute "role" "cell", class "cs-when" ] [ Html.text entry.when ]
+                        ]
+                )
+                listing.rows
+            ++ Maybe.withDefault [] (Maybe.map (\status -> [ Html.p [ class "cs-help cs-status" ] [ Html.text status ] ]) listing.status)
+        )
+
+
+preview : Maybe Preview -> Html msg
+preview shown =
+    Html.aside [ class "cs-preview", attribute "aria-label" (Maybe.withDefault "Preview" (Maybe.map .title shown)) ]
+        (Maybe.withDefault []
+            (Maybe.map
+                (\folder ->
+                    [ Html.h3 [ class "cs-preview-title" ] [ Html.text folder.title ]
+                    , Html.p [ class "cs-preview-line" ] [ Html.text folder.line ]
+                    ]
+                        ++ (case folder.languages of
+                                [] ->
+                                    []
+
+                                languages ->
+                                    [ Html.div [ class "cs-langs", attribute "aria-hidden" "true" ]
+                                        (List.indexedMap (\at language -> Html.span [ class ("cs-lang-" ++ String.fromInt (modBy 6 at)), attribute "style" ("flex:" ++ String.fromInt (max 1 language.share)) ] []) languages)
+                                    , Html.p [ class "cs-lang-names" ]
+                                        (List.indexedMap (\at language -> Html.span [] [ Html.i [ class ("cs-lang-" ++ String.fromInt (modBy 6 at)) ] [], Html.text (language.name ++ " " ++ String.fromInt language.share ++ "%") ]) languages)
+                                    ]
+                           )
+                        ++ [ Html.dl [ class "cs-facts" ] (List.concatMap (\fact -> [ Html.dt [] [ Html.text fact.term ], Html.dd [] [ Html.text fact.value ] ]) folder.facts) ]
+                        ++ Maybe.withDefault [] (Maybe.map (\readme -> [ Html.div [ class "cs-readme" ] [ Html.span [] [ Html.text readme.name ], Html.pre [] [ Html.text readme.text ] ] ]) folder.readme)
+                )
+                shown
+            )
+        )
+
+
+wide : List (Html msg) -> Html msg
+wide children =
+    Html.div [ class "cs-wide" ] children

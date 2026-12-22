@@ -68,6 +68,7 @@ import Ui.Editor
 import Ui.Notification
 import Ui.ModelSettings
 import Ui.Os
+import Ui.Sheet
 import Ui.Products
 import Ui.Tag
 import Ui.Text
@@ -6339,6 +6340,7 @@ packView model toasting =
                                             , decisions = decisions
                                             , project = Maybe.andThen (\here -> if String.isEmpty here.name then Nothing else Just here.name) model.hosts.here
                                             , draft = model.draft
+                                            , below = []
                                             , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome Nothing model.models
                                             , commandsKey = CommandKeys.keys model.keyboard "⌘K"
                                             , app =

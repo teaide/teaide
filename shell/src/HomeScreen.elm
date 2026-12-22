@@ -48,6 +48,7 @@ view :
         , decisions : List Decision
         , place : Maybe String
         , draft : String
+        , below : List (Html msg)
         , modelChip : String -> Html msg
         , commandsKey : String
         , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
@@ -292,7 +293,19 @@ view config drawn =
                 }
 
         prompt where_ =
-            Ui.Os.prompt where_ { draft = drawn.draft, model = drawn.modelChip, onInput = \text -> event (Start.Prompted text), onEnter = event Start.Prompting }
+            Ui.Os.prompt where_
+                { draft = drawn.draft
+                , model = drawn.modelChip
+                , onInput = \text -> event (Start.Prompted text)
+                , onEnter = event Start.Prompting
+                , below =
+                    case where_ of
+                        Ui.Os.OnWidgets _ ->
+                            []
+
+                        _ ->
+                            drawn.below
+                }
 
         agentsHere =
             List.filterMap (\key -> Maybe.map (\activity -> ( key, activity )) (drawn.activity key)) (List.concatMap (Springboard.tiles >> List.map .key) drawn.pages)

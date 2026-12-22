@@ -139,6 +139,7 @@ type alias HomeParts msg =
     , decisions : List HomeScreen.Decision
     , project : Maybe String
     , draft : String
+    , below : List (Html msg)
     , modelChip : String -> Html msg
     , commandsKey : String
     , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
@@ -1051,6 +1052,7 @@ view handlers parts arrangement layout desktop =
                                     found.project
                                 )
                         , draft = found.draft
+                        , below = found.below
                         , modelChip = found.modelChip
                         , commandsKey = found.commandsKey
                         , app = found.app

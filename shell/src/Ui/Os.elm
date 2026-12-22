@@ -1339,7 +1339,7 @@ pill line shown =
         )
 
 
-prompt : Where -> { draft : String, model : String -> Html msg, onInput : String -> msg, onEnter : msg } -> Html msg
+prompt : Where -> { draft : String, model : String -> Html msg, onInput : String -> msg, onEnter : msg, below : List (Html msg) } -> Html msg
 prompt where_ field =
     let
         named =
@@ -1359,7 +1359,7 @@ prompt where_ field =
             OverWidgets -> "hs-prompt hs-widget-prompt"
             OnWidgets _ -> "hs-prompt hs-widget-prompt"
         ) ]
-        [ Html.label [ class "hs-sr", attribute "for" ("hs-ask-" ++ named) ] [ Html.text "Ask TeaIDE" ]
+        ([ Html.label [ class "hs-sr", attribute "for" ("hs-ask-" ++ named) ] [ Html.text "Ask TeaIDE" ]
         , Html.input
             [ id ("hs-ask-" ++ named)
             , class "hs-ask"
@@ -1382,6 +1382,8 @@ prompt where_ field =
             []
         , field.model ("ms-home-" ++ named)
         ]
+            ++ field.below
+        )
 
 
 pages : { page : Int, onTurn : Int -> msg } -> List (Html msg) -> Html msg
