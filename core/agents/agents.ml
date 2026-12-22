@@ -4664,7 +4664,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 told
                   (match session_call with
                   | Some (Ok (Value.Shell command)) -> "Running " ^ Integration.Hub.clipped (String.concat " " (String.split_on_char '\n' (String.trim command))) 80
-                  | Some (Ok _ | Error _) | None -> "Using " ^ entry.call)
+                  | Some (Ok _ | Error _) | None -> String.capitalize_ascii (Mcp_api.Said.tool ~about:entry.tool.about arguments))
                 @@ fun () ->
                     let seated =
                       match (Derived.read Seat.schema_of_json entry.tool.schema, Derived.read Seat.of_json arguments) with

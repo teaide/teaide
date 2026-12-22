@@ -437,6 +437,7 @@ try {
       throw new Error(error.message.split("\n")[0] + " — asked to change the computer the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
     });
     check("8", "a command that changes this computer asks the person first, showing the command", (await main.innerText()).includes(ownWork[4].runs) && !existsSync(join(owned, "lacks.txt")));
+    check("8", "and the thread names the step in plain words, never by its tool's name", !/\b[a-z]+\.[a-z]+_[a-z_]+\b/.test(await main.innerText()), (await main.innerText()).match(/\b[a-z]+\.[a-z]+_[a-z_]+\b/)?.[0]);
     await run.click();
     await main.getByText(ownWork[4].done).waitFor({ timeout: 60000 }).catch(async (error) => {
       throw new Error(error.message.split("\n")[0] + " — after Run it the chat says: " + (await main.innerText()).slice(-500).replace(/\s+/g, " "));
