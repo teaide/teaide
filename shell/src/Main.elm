@@ -10225,7 +10225,7 @@ drawn drawing scope hosted =
                         , density = Widget.Dense
                         }
 
-        waited integration =
+        waited integration failure =
             let
                 found =
                     List.head
@@ -10292,11 +10292,15 @@ drawn drawing scope hosted =
 
                         ( Board.Overdue, _ ) ->
                             integration ++ " has not connected in 20 seconds, so " ++ hosted.title ++ " has not drawn yet. Its card in Integrations says what it waits for."
+
+                said =
+                    Maybe.withDefault { kind = Widget.NoNotifications, title = "Waiting for " ++ integration, text = why }
+                        (Maybe.map (\report -> { kind = Widget.Unexpected, title = integration ++ " did not connect", text = hosted.title ++ " needs " ++ integration ++ ", which did not connect: " ++ report }) failure)
             in
             EmptyState
-                { kind = Widget.NoNotifications
-                , title = "Waiting for " ++ integration
-                , text = why
+                { kind = said.kind
+                , title = said.title
+                , text = said.text
                 , actions = [ Button { label = "Turn on", tone = Normal, onPress = turnOn }, drop "Hide" ]
                 , density = Widget.Dense
                 }
@@ -10340,13 +10344,13 @@ drawn drawing scope hosted =
                     building
 
                 ( Board.Here, Board.Waiting integration, _ ) ->
-                    waited integration
+                    waited integration Nothing
 
                 ( Board.Here, Broken (Protocol.IntegrationOff off), _ ) ->
-                    waited off.integration
+                    waited off.integration Nothing
 
                 ( Board.Here, Broken (Protocol.IntegrationFailed unlinked), _ ) ->
-                    waited unlinked.integration
+                    waited unlinked.integration (Just unlinked.report)
 
                 ( Board.Here, Kept failure, Just tree ) ->
                     Stack Column

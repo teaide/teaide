@@ -6,7 +6,8 @@
 // it (open the local page, click Sign in, see Welcome back) runs against a static page this test serves on 127.0.0.1
 // and passes with its screenshot and accessibility snapshot, with no card for the person's own run; a check that looks
 // for missing text fails at its step. At 1440 the other MCP apps (Library docs, Web reader, World clock) install and
-// open under their titles; World clock shows the times its offline server tells. Then GitHub installs and opens on Connect with no token kept, and
+// open under their titles; World clock shows the times its offline server tells. At 390 the core has no uv on its
+// PATH, and World clock opens on why its server did not start instead of waiting for it. Then at 1440 GitHub installs and opens on Connect with no token kept, and
 // Linear's card asks to connect to mcp.linear.app and sign in there, and is not allowed. No internet: the page is local,
 // @playwright/mcp comes from npx's cache, and no other server is asked anything (GitHub waits for its token).
 // Usage: node store-mcp.mjs [build dir] [shots dir]; MCP_WIDTHS=1440 runs one width. Needs npx and uv's uvx on the PATH.
@@ -14,7 +15,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,7 +84,18 @@ const journey = async (width) => {
   mkdirSync(join(config, "workspace"), { recursive: true });
   cpSync(join(root, "examples/store"), store, { recursive: true });
   writeFileSync(join(config, "workspace/settings.json"), JSON.stringify({ "store.sources": [{ name: "examples", at: store, key: publicKey }] }));
-  const env = { ...process.env, TEAIDE_CONFIG: config, TEAIDE_NAME: "Dev", TEAIDE_KEY_STORE: "file", TEAIDE_DEMO_WORLD: "taxonomy", GITHUB_PERSONAL_ACCESS_TOKEN: "" };
+  const withoutUv = () => {
+    const kept = join(scratch, "bin-without-uv");
+    mkdirSync(kept);
+    const dirs = (process.env.PATH ?? "").split(":").map((dir) => {
+      if (!existsSync(join(dir, "uvx"))) return dir;
+      for (const name of readdirSync(dir)) if (!["uv", "uvx", "uvw"].includes(name) && !existsSync(join(kept, name))) symlinkSync(join(dir, name), join(kept, name));
+      return kept;
+    });
+    return [...new Set(dirs)].join(":");
+  };
+  const path = phone ? withoutUv() : process.env.PATH;
+  const env = { ...process.env, PATH: path, TEAIDE_LOGIN_PATH: path, TEAIDE_CONFIG: config, TEAIDE_NAME: "Dev", TEAIDE_KEY_STORE: "file", TEAIDE_DEMO_WORLD: "taxonomy", GITHUB_PERSONAL_ACCESS_TOKEN: "" };
   const child = start(teaide, [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { stdio: ["ignore", "pipe", "inherit"], env });
   const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
   const events = () => {
@@ -100,16 +112,19 @@ const journey = async (width) => {
 
   const storeOpen = async () => {
     if (await page.locator("[data-start-home]:visible").count()) await page.locator("[data-start-home]:visible").first().click();
+    else if (await page.locator(".hs-indicator:visible").count()) await page.locator(".hs-indicator:visible").first().click();
     await page.locator('[data-dock][aria-label^="Store"]:visible').first().click();
     return settled(() => !!document.querySelector("#store"), null, 15000);
   };
   const reviewInstall = async (consent) => {
-    const key = `consent:${consent}`;
-    if (phone && !(await page.locator(".hs-island-open").count())) {
-      await page.locator(".hs-island-line").click();
-    }
-    const card = phone ? ".hs-island-held" : ".hs-banner";
-    await page.locator(`${card}[data-held="${key}"] [data-answer="Review"]`).click();
+    const review = page.locator(`${phone ? ".hs-island-held" : ".hs-banner"}[data-held="consent:${consent}"] [data-answer="Review"]`);
+    if (phone)
+      await until(async () => {
+        if (await review.count()) return true;
+        if (!(await page.locator(".hs-island-open").count())) await page.locator(".hs-island-line").click({ timeout: 5000 });
+        return false;
+      }, 30000, 1000);
+    await review.click();
   };
   const confirmInstall = () => page.locator('.hs-sheet [data-press="Install"]').click();
 
@@ -224,12 +239,24 @@ const journey = async (width) => {
   const failed = await settled(() => /Check failed at step 2/.test(document.body.innerText), null, 120000);
   check(`${at} a check for text the page does not hold fails at its step`, failed, await page.evaluate(() => document.body.innerText.slice(0, 600)));
 
-  if (!phone) {
-    for (const [name, entry, drawn] of [
-      ["library-docs", "Library docs", "Library docs"],
-      ["web-reader", "Web reader", "Web reader"],
-      ["world-clock", "World clock", "Europe/London\\s+20\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d"],
-    ]) {
+  {
+    const drew = (entry, words) => settled(([app, words]) => (document.querySelector(".hs-appbar")?.innerText ?? "").includes(app) && new RegExp(words).test(document.body.innerText), [entry, words], 90000);
+    const told = (title, words) =>
+      Promise.all([page.getByText(title, { exact: true }).first().waitFor({ timeout: 90000 }), page.getByText(words).first().waitFor({ timeout: 90000 })]).then(() => true, () => false);
+    const opens = phone
+      ? [
+          {
+            name: "world-clock",
+            said: "with no uv on this machine, it opens on why its server did not start, not on a wait",
+            shown: () => told("World clock did not connect", /WorldClock needs World clock, which did not connect: the program uvx is neither on the PATH nor next to TeaIDE\./),
+          },
+        ]
+      : [
+          { name: "library-docs", said: "it opens full screen and draws", shown: () => drew("Library docs", "Library docs") },
+          { name: "web-reader", said: "it opens full screen and draws", shown: () => drew("Web reader", "Web reader") },
+          { name: "world-clock", said: "it opens full screen and draws, the times told by its server", shown: () => drew("World clock", "Europe/London\\s+20\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d") },
+        ];
+    for (const { name, said, shown } of opens) {
       await storeOpen();
       await page.locator(`#store .store-row[data-app="${name}"] .store-row-main`).click();
       await settled((app) => !!document.querySelector(`#store-page[data-app="${app}"] [data-store="install"]`), name, 15000);
@@ -242,10 +269,10 @@ const journey = async (width) => {
       check(`${at} ${name}: Allow installs it`, !!done);
       await settled(() => document.querySelector('#store-page [data-store="open"]') !== null, null, 30000);
       await page.locator('#store-page [data-store="open"]').click();
-      const shown = await settled(([app, words]) => (document.querySelector(".hs-appbar")?.innerText ?? "").includes(app) && new RegExp(words).test(document.body.innerText), [entry, drawn], 90000);
+      const drawn = await shown();
       await page.waitForTimeout(600);
       await shoot(`mcp-${name}`);
-      check(`${at} ${name}: it opens full screen and draws${name === "world-clock" ? ", the times told by its server" : ""}`, shown, await page.evaluate(() => document.body.innerText.slice(0, 300)));
+      check(`${at} ${name}: ${said}`, drawn, await page.evaluate(() => document.body.innerText.slice(0, 300)));
     }
   }
   if (!phone) {
