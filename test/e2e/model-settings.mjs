@@ -69,7 +69,8 @@ createInterface({ input: process.stdin }).on("line", async line => {
       if (prompt.includes("Проверишь?") && (prompt.includes("Which files are in this project?") || prompt.includes("The project contains README.md."))) {
         process.exit(8);
       }
-      if (tools && prompt.includes("открой sqlgg в отдельном worktree")) {
+      const planning = prompt.includes("You are teagent");
+      if (tools && !planning && prompt.includes("открой sqlgg в отдельном worktree")) {
         reply({ turn: { id: turnId } });
         notify("turn/started", { turn: { id: turnId } });
         const { results } = await mcpCall(tools, [["node__start_work", { work: "new" }]]);
@@ -493,7 +494,9 @@ try {
   await conversation.getByText(/Waiting for the model/).waitFor();
   await draft.fill(correction);
   await draft.press("Enter");
-  await draft.press("Enter");
+  const early = queue.getByText(correction, { exact: true });
+  await early.or(conversation.getByText(correction, { exact: true })).first().waitFor();
+  if (await early.isVisible()) await draft.press("Enter");
   await conversation.getByText("The project contains README.md.", { exact: true }).waitFor();
   assert.equal(await conversation.getByText(correction, { exact: true }).count(), 1);
   await page.locator('.ch-row.ch-on[data-standing=""]').waitFor();
