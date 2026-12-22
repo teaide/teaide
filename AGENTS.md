@@ -29,6 +29,7 @@ These rules are for every coding agent (Codex, Claude Code, Cursor, Gemini) and 
 - Prefer `Option.map`/`bind`/`value`/`fold` and `List.find_map` to a `match` on an option.
 - Never comment functions. Only types, constructors, fields and modules get a comment: one short line.
 - Property-based tests (qcheck, fast-check) come with serious code. Test in proportion: e2e and live runs are costly, so keep them few.
+- Every bug fix comes with the test that would have caught it: a unit test or a property test, plus an e2e step when the bug is on a person's path. Coverage may only rise.
 - All JSON goes through `[@@deriving json]` from jsonkit, read with `Derived.read`. No hand-written codecs: no `Yojson.Safe.Util`, no `` `Assoc `` built by hand. `@runtest` counts what is left per file (`core/derived/by_hand`), and the counts may only fall.
 - No code a ppx can write. Derive it instead: `equal`, `compare`, `show`, lists of every constructor and their index (`[@@deriving eq, ord, show, enum]`, `enumerate`), `[@@deriving variants, fields]`, and `[@@deriving string]` for a type without JSON. A type with JSON takes its words from jsonkit's `[@name]` (`Derived.word`), so each value has one spelling.
 - Everything a model sees (tool arguments, structured answers) takes its schema from `[@@deriving jsonschema]` on the same type that reads the answer.
