@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5 · 2026-12-22
+
+- A greeting or a question gets a direct answer in your language, and a follow-up stays in its chat.
+
 ## 0.1.4 · 2026-12-22
 
 - **Linux servers over SSH.** Connect to a host over SSH… installs TeaIDE on the server as you, no sudo, and opens its projects on your Mac.
