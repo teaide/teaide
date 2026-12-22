@@ -12,13 +12,15 @@
 // the owner moves one up and she removes another, each page following with no error; once the agent is free the rest land in the
 // thread in that order, each under its author, never looking like the reader's own. Here now lists the chat's agent
 // after the people: once the chat's model is Claude, "Claude · agent" with Claude's mark. No page errors. Replay only,
-// a scratch home. With Asya in the project, an agent's question she answers is hers on both screens and in the log.
+// a scratch home. With Asya in the project, an agent's question she answers is hers on both screens and in the log;
+// when the owner rests with Eye Break (his widget, allowed by him) the cover is his alone: her screen stays as it was.
 // Usage: node people.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const build = resolve(process.argv[2] ?? "../../_build/default");
@@ -96,6 +98,7 @@ writeFileSync(replay, JSON.stringify({
     },
   ],
 }));
+cpSync(join(dirname(fileURLToPath(import.meta.url)), "../../examples/apps/eye-break"), join(env.TEAIDE_CONFIG, "widgets/eye-break"), { recursive: true });
 const events = () => readFileSync(join(repo, ".teaide/log/events.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
 
@@ -219,6 +222,10 @@ try {
   await owner.locator("#ch-say").press("Enter");
   await owner.locator(".ch-thread").getByText(answer, { exact: true }).first().waitFor({ timeout: 60000 });
   check("the owner starts a chat in sqlgg and the agent answers", true);
+  const eyeAsks = owner.getByRole("region", { name: "Allow Eye Break to remind you?" });
+  await eyeAsks.waitFor({ timeout: 30000 });
+  await eyeAsks.getByRole("button", { name: "Allow access", exact: true }).click();
+  check("the owner allows his Eye Break and it waits in his bar", await owner.locator(".hs-extra-item[data-extra=EyeBreak]").waitFor({ timeout: 30000 }).then(() => true, () => false));
   check("she lands in it live, without a reload", await inThread(guest, answer));
   check(
     "her composer says what she may do, without the owner's model chip",
@@ -272,6 +279,24 @@ try {
   await shoot(owner, "e2e-answered-owner-1440");
   await shoot(guest, "e2e-answered-guest-1440");
 
+  const frames = seen.frames.length;
+  await owner.locator(".hs-extra-item[data-extra=EyeBreak]").click();
+  await owner.locator(".hs-extra-pop").getByRole("button", { name: "Rest now" }).click();
+  const cover = owner.locator(".ch-cover[data-cover=EyeBreak]");
+  check("the owner rests: Eye Break covers his screen", await cover.waitFor({ timeout: 10000 }).then(() => true, () => false));
+  await guest.waitForTimeout(2000);
+  check("her screen stays as it was: no cover, no banner, no Eye Break", (await guest.locator(".ch-cover, .hs-extra-banner, [data-extra=EyeBreak], [data-extra-card=EyeBreak]").count()) === 0);
+  check("the core never sent her his widget's appearance", !seen.frames.slice(frames).some((frame) => frame.includes('"chat.appeared"')) && !seen.frames.some((frame) => frame.includes('"chat.access_granted"')));
+  await shoot(owner, "e2e-rest-owner-1440");
+  await shoot(guest, "e2e-rest-guest-1440");
+  const skip = await cover.locator(".ch-cover-skip").boundingBox();
+  await owner.mouse.move(skip.x + skip.width / 2, skip.y + skip.height / 2);
+  await owner.mouse.down();
+  await owner.waitForTimeout(1400);
+  await owner.mouse.up();
+  await cover.waitFor({ state: "detached", timeout: 10000 });
+  if (await owner.locator(".hs-extra-pop").count()) await owner.keyboard.press("Escape");
+  await owner.locator(".hs-extra-pop").waitFor({ state: "detached", timeout: 5000 });
 
   await owner.locator(".hs-appbar [data-share]").click();
   const row = sheet.locator(".hs-row").filter({ hasText: "Asya" });

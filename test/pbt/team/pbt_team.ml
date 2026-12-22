@@ -463,4 +463,72 @@ let sight =
       shown Owner = events
       && shown (Guest whose) = List.filteri (fun at _ -> match fst (List.nth tagged at) with `Owners -> false | `Anyones -> true) events)
 
-let () = Pbt.run [ matrix_total; monotone; settled; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight ]
+let appearances =
+  let session = Protocol.Session_id "s" in
+  let apps = [ ("eye-break", Protocol.Widget_id "EyeBreak"); ("pomodoro", Protocol.Widget_id "Pomodoro") ] in
+  let act =
+    Gen.(
+      oneof_weighted
+        [
+          (2, map (fun app -> `Ask app) (oneof_list apps));
+          (3, map3 (fun ask person grant -> `Answer (ask, person, grant)) (int_range 0 5) (oneof_list [ "max"; "asya"; "bo" ]) (oneof_list [ Protocol.Once; Always; Deny; Grant_revoked ]));
+          ( 4,
+            map2
+              (fun app place -> `Appear (app, place))
+              (oneof_list apps)
+              (oneof_list [ Protocol.Appears_inline; Appears_banner; Appears_cover { seconds = 20 }; Appears_in_bar; Appears_above ]) );
+          (1, map (fun app -> `Vanish app) (oneof_list apps));
+          (1, map (fun app -> `Granted app) (oneof_list apps));
+          (1, map (fun app -> `Removed app) (oneof_list apps));
+          (1, map (fun app -> `Placed app) (oneof_list apps));
+          (1, return `Other);
+        ])
+  in
+  let body asks = function
+    | `Ask (name, widget) ->
+        Protocol.Consent_asked
+          {
+            consent = Protocol.Consent_id (Printf.sprintf "c%d" asks);
+            asker = For_widget widget;
+            call =
+              App_rights { app = name; title = name; version = "1"; author = "a"; standing = Unknown_author; reach = None; rights = [ "chats" ]; access = None };
+            steered = None;
+            reach = None;
+            said = None;
+            control = None;
+            binds = None;
+            question = None;
+          }
+    | `Answer (ask, person, grant) ->
+        Consent_answered { consent = Protocol.Consent_id (Printf.sprintf "c%d" (ask mod max 1 asks)); grant; by = Some { person; name = String.capitalize_ascii person } }
+    | `Appear ((_, widget), place) -> Chat_appeared { widget; place }
+    | `Vanish (_, widget) -> Chat_vanished { widget }
+    | `Granted (name, widget) -> Chat_access_granted { app = name; widget; title = name; rights = []; opens = [] }
+    | `Removed (name, _) -> Chat_access_removed { app = name }
+    | `Placed (name, _) -> Bar_placed { app = name; standing = In_bar }
+    | `Other -> Chat_queue_started { number = 1 }
+  in
+  Test.make
+    ~name:"a widget's appearance in chats (inline, banner, cover, bar), its access and its place reach the owner who installed and allowed it, never a guest, whoever answered its ask"
+    ~count:(Pbt.count 300) (Gen.list_size (Gen.int_range 0 30) act)
+    (fun acts ->
+      let events =
+        List.rev
+          (snd
+             (List.fold_left
+                (fun (asks, events) act ->
+                  ( (match act with `Ask _ -> asks + 1 | _ -> asks),
+                    { Protocol.seq = List.length events + 1; ts = float_of_int (List.length events); session; body = body asks act } :: events ))
+                (0, []) acts))
+      in
+      let read reader = List.filter_map (fun event -> snd (Team.Sight.shown reader event)) events in
+      read Owner = events
+      && read (Guest (fun _ -> Anyones))
+         = List.filter
+             (fun (event : Protocol.event) ->
+               match event.body with
+               | Chat_appeared _ | Chat_vanished _ | Chat_access_granted _ | Chat_access_removed _ | Bar_placed _ -> false
+               | _ -> true)
+             events)
+
+let () = Pbt.run [ matrix_total; monotone; settled; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight; appearances ]
