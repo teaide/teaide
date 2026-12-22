@@ -21,34 +21,36 @@ let print_sides (mac, app) = "Mac " ^ print_side mac ^ ", app " ^ print_side app
 let () =
   Pbt.run
     [
-      Test.make ~name:"the same release and protocol on both sides always connect" ~count:(Pbt.count 300) ~print:print_side side (fun side ->
-          Skew.between ~mac:side ~app:side = Matched);
-      Test.make ~name:"only the same release and protocol connect" ~count:(Pbt.count 1000) ~print:print_sides (Gen.pair side side) (fun (mac, app) ->
-          (Skew.between ~mac ~app = Matched) = (mac = app));
-      Test.make ~name:"a newer Mac beside an older app says This app is older, an older Mac says Your Mac's TeaIDE is older, by major, minor and patch as numbers"
+      Test.make ~name:"the same release and protocol on both sides always connect, with nothing to offer" ~count:(Pbt.count 300) ~print:print_side side (fun side ->
+          Skew.between ~mac:side ~app:side = Speaks Same);
+      Test.make ~name:"phone and Mac of any releases that speak one protocol always connect; only a different protocol refuses, naming the lower one"
+        ~count:(Pbt.count 1000)
+        ~print:(fun (app, mac, (app_v, mac_v)) -> Printf.sprintf "app %S v%d, Mac %S v%d" app app_v mac mac_v)
+        (Gen.triple release release (Gen.pair protocol protocol))
+        (fun (app, mac, (app_v, mac_v)) ->
+          match (Int.compare mac_v app_v, Skew.between ~mac:{ release = mac; protocol = mac_v } ~app:{ release = app; protocol = app_v }) with
+          | 0, Speaks _ -> true
+          | order, Mac_older -> order < 0
+          | order, App_older -> order > 0
+          | _, Speaks _ -> false);
+      Test.make ~name:"between one protocol, a newer Mac's release beside an older app's is App_behind, an older Mac's Mac_behind, by major, minor and patch as numbers"
         ~count:(Pbt.count 1000)
         ~print:(fun (mac, app, protocol) -> Printf.sprintf "Mac %s, app %s, v%d" (written mac) (written app) protocol)
         (Gen.triple numbered numbered protocol)
         (fun (mac, app, protocol) ->
-          let expected : Skew.t = match Stdlib.compare mac app with 0 -> Matched | order when order < 0 -> Mac_older | _ -> App_older in
-          Skew.between ~mac:{ release = written mac; protocol } ~app:{ release = written app; protocol } = expected);
-      Test.make ~name:"between the same release, the side with the lower protocol is the older one" ~count:(Pbt.count 300)
-        ~print:(fun (release, mac, app) -> Printf.sprintf "%S, Mac v%d, app v%d" release mac app)
-        (Gen.triple release protocol protocol)
-        (fun (release, mac, app) ->
-          let expected : Skew.t = match Int.compare mac app with 0 -> Matched | order when order < 0 -> Mac_older | _ -> App_older in
-          Skew.between ~mac:{ release; protocol = mac } ~app:{ release; protocol = app } = expected);
-      Test.make ~name:"swapping the Mac and the app swaps which side is older" ~count:(Pbt.count 1000) ~print:print_sides (Gen.pair side side) (fun (mac, app) ->
-          let swapped : Skew.t -> Skew.t = function Matched -> Matched | Mac_older -> App_older | App_older -> Mac_older in
+          let expected : Skew.drift = match Stdlib.compare mac app with 0 -> Same | order when order < 0 -> Mac_behind | _ -> App_behind in
+          Skew.between ~mac:{ release = written mac; protocol } ~app:{ release = written app; protocol } = Speaks expected);
+      Test.make ~name:"swapping the Mac and the app swaps which side is older or behind" ~count:(Pbt.count 1000) ~print:print_sides (Gen.pair side side) (fun (mac, app) ->
+          let swapped : Skew.t -> Skew.t = function
+            | Speaks Same -> Speaks Same
+            | Speaks App_behind -> Speaks Mac_behind
+            | Speaks Mac_behind -> Speaks App_behind
+            | Mac_older -> App_older
+            | App_older -> Mac_older
+          in
           Skew.between ~mac:app ~app:mac = swapped (Skew.between ~mac ~app));
-      Test.make ~name:"older is transitive: a side older than one older than a third is older than the third" ~count:(Pbt.count 1000)
-        ~print:(fun (one, two, three) -> String.concat ", " (List.map print_side [ one; two; three ]))
-        (Gen.triple side side side)
-        (fun (one, two, three) ->
-          match (Skew.between ~mac:one ~app:two, Skew.between ~mac:two ~app:three) with
-          | Mac_older, Mac_older -> Skew.between ~mac:one ~app:three = Mac_older
-          | (Matched | Mac_older | App_older), _ -> true);
-      Test.make ~name:"0.1.10 is newer than 0.1.9, and 1.0.0 newer than 0.99.99" ~count:1 (Gen.pure ()) (fun () ->
-          Skew.between ~mac:{ release = "0.1.10"; protocol = Skew.protocol } ~app:{ release = "0.1.9"; protocol = Skew.protocol } = App_older
-          && Skew.between ~mac:{ release = "0.99.99"; protocol = Skew.protocol } ~app:{ release = "1.0.0"; protocol = Skew.protocol } = Mac_older);
+      Test.make ~name:"an app of 0.1.3 reaches a Mac of 0.1.6 on the same protocol; 0.1.10 is newer than 0.1.9, 1.0.0 than 0.99.99" ~count:1 (Gen.pure ()) (fun () ->
+          Skew.between ~mac:{ release = "0.1.6"; protocol = Skew.protocol } ~app:{ release = "0.1.3"; protocol = Skew.protocol } = Speaks App_behind
+          && Skew.between ~mac:{ release = "0.1.10"; protocol = Skew.protocol } ~app:{ release = "0.1.9"; protocol = Skew.protocol } = Speaks App_behind
+          && Skew.between ~mac:{ release = "0.99.99"; protocol = Skew.protocol } ~app:{ release = "1.0.0"; protocol = Skew.protocol } = Speaks Mac_behind);
     ]

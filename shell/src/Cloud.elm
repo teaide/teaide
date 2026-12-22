@@ -89,6 +89,7 @@ type Standing
     | Offline Mac
     | Older { mac : Mac, core : String, shell : String }
     | Newer { mac : Mac, core : String, shell : String }
+    | Stale { mac : Mac, core : String, shell : String }
     | Visiting { mac : Mac, by : Maybe String }
     | Unvisited { mac : Mac, by : Maybe String }
     | Ended { mac : Mac, by : Maybe String }
@@ -305,6 +306,9 @@ heard =
 
                 "newer" ->
                     versions Newer
+
+                "stale" ->
+                    versions Stale
 
                 "visiting" ->
                     visited Visiting
@@ -848,6 +852,15 @@ view wrap cloud =
                         [ Ui.Os.pageTitle Ui.Os.Bare "This app is older than your Mac’s TeaIDE"
                         , Ui.Os.said (newer.mac.name ++ " has TeaIDE " ++ newer.core ++ ". This app is " ++ newer.shell ++ ". Reload to get the new one; nothing on the phone is lost.")
                         , press "cloud-reload" Ui.Os.Lead "Reload" Reload
+                        ]
+
+                Stale stale ->
+                    page "This app hasn’t been updated yet"
+                        Ui.Os.FromTop
+                        [ Ui.Os.pageTitle Ui.Os.Bare "This app hasn’t been updated yet"
+                        , Ui.Os.said ("Reloading brought back TeaIDE " ++ stale.shell ++ " again, and " ++ stale.mac.name ++ " has " ++ stale.core ++ ", which this app can’t talk to. The new app isn’t published yet; that’s on our side, not yours. Nothing on the phone is lost.")
+                        , Ui.Os.helper ("Until then, open TeaIDE on " ++ stale.mac.name ++ " itself.")
+                        , press "cloud-reload" Ui.Os.Outlined "Check again" Reload
                         ]
     in
     case cloud of

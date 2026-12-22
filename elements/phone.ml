@@ -132,6 +132,7 @@ type state =
   | Offline of mac
   | Older of { mac : mac; core : string }
   | Newer of { mac : mac; core : string }
+  | Stale of { mac : mac; core : string }  (** Newer still after a reload: the app's host serves this same release. *)
   | Visiting of guest  (** A guest's link opens the invite's door. *)
   | Unvisited of guest  (** The cloud opened no door: the Mac is away, or the invite ended. *)
   | Ended of guest  (** The Mac or the cloud said the invite was revoked or ran out. *)
@@ -224,6 +225,7 @@ let told () =
     | Offline found -> ("state", str "offline") :: mac found
     | Older { mac = found; core } -> ("state", str "older") :: ("core", str core) :: ("shell", str shell) :: mac found
     | Newer { mac = found; core } -> ("state", str "newer") :: ("core", str core) :: ("shell", str shell) :: mac found
+    | Stale { mac = found; core } -> ("state", str "stale") :: ("core", str core) :: ("shell", str shell) :: mac found
     | Visiting visit -> (("state", str "visiting") :: mac visit.mac) @ inviter visit
     | Unvisited visit -> (("state", str "unvisited") :: mac visit.mac) @ inviter visit
     | Ended visit -> (("state", str "ended") :: mac visit.mac) @ inviter visit
@@ -458,9 +460,12 @@ let refusal said = Option.value (text "refusal" said) ~default:(Option.value (te
 let versioned (mac : mac) said =
   match (refusal said, text "core" said) with
   | "version", Some core -> (
-      match Skew.between ~mac:{ release = core; protocol = Skew.protocol } ~app:{ release = shell; protocol = Skew.protocol } with
-      | Mac_older -> Some (Older { mac; core })
-      | App_older | Matched -> Some (Newer { mac; core }))
+      let protocol = Option.fold (Option.bind (field "v" said) Js.Json.decodeNumber) ~none:Skew.protocol ~some:Float.to_int in
+      match Skew.between ~mac:{ release = core; protocol } ~app:{ release = shell; protocol = Skew.protocol } with
+      | Mac_older | Speaks Mac_behind -> Some (Older { mac; core })
+      | App_older | Speaks (App_behind | Same) ->
+          Some (Option.fold (Js.Nullable.toOption (session_get "teaide-reloaded")) ~none:(Newer { mac; core }) ~some:(fun reloaded ->
+                    match String.equal reloaded shell with true -> Stale { mac; core } | false -> Newer { mac; core })))
   | _ -> None
 
 let pair_record (mac : mac) : paired option Js.Promise.t = read ("paired:" ^ mac.device)
@@ -564,7 +569,7 @@ let pair typed name =
               | _ -> resolved (moved (Option.value (versioned mac said) ~default:(Pairing { mac; refused = Some (match refusal said with "expired" | "used" -> Expired | "locked" -> Locked | _ -> Unknown) }))))
           | Some (Error said) -> resolved (moved (Pairing { mac; refused = Some (match refusal said with "locked" -> Locked | "busy" -> Unknown | _ -> Wrong) }))
           | None -> resolved (moved (Offline mac))))
-  | (Direct | Starting | Signed_out _ | Turned_away _ | Signing _ | Sign_in_failed _ | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _ | Visiting _ | Unvisited _ | Ended _), _ -> resolved ()
+  | (Direct | Starting | Signed_out _ | Turned_away _ | Signing _ | Sign_in_failed _ | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _ | Stale _ | Visiting _ | Unvisited _ | Ended _), _ -> resolved ()
 
 let choosing begun (device : enrolled) =
   let* wire = wired () in
@@ -677,7 +682,7 @@ let act order =
             (List.find_opt (fun (mac : mac) -> mac.device = given "device") macs)
       | _ -> ())
   | Some "pair", Some _ -> ignore (pair (given "code") (given "name"))
-  | Some "ask", Some _ -> (match !state with Pairing { mac; _ } | Offline mac | Older { mac; _ } | Newer { mac; _ } -> ignore (ask mac) | _ -> ())
+  | Some "ask", Some _ -> (match !state with Pairing { mac; _ } | Offline mac | Older { mac; _ } | Newer { mac; _ } | Stale { mac; _ } -> ignore (ask mac) | _ -> ())
   | Some "retry", Some _ -> (
       match !state with
       | Offline mac | Older { mac; _ } | Connecting mac -> ignore (connect mac)
@@ -690,7 +695,9 @@ let act order =
          Option.fold device ~none:(resolved ()) ~some:(fun device ->
              let* wire = wired () in
              resolved (moved (Choosing { who = device; macs = Option.fold wire ~none:[] ~some:(fun wire -> wire.peers) }))))
-  | Some "reload", Some _ -> reload location
+  | Some "reload", Some _ ->
+      session_set "teaide-reloaded" shell;
+      reload location
   | Some "sign-out", Some _ ->
       ignore
         (let* () = forget "enrolment" in

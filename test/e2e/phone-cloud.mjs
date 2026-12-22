@@ -1,7 +1,7 @@
 // A phone on another network reaches its Mac through the cloud, sealed end to end (docs/cloud.md, "The phone's
 // browser through the cloud"; board L, People.dc.html, the w-* states). On loopback: fake GitHub (fake-providers.mjs),
 // a cloud server that serves the app's origin, a stand-in for app.teaide.dev serving the shell packaged by
-// scripts/package-app.sh, and a Mac's core signed in with GitHub and linked. The phone (headless WebKit at 390, as an
+// scripts/package-app.sh and stamped an older release than the Mac's, and a Mac's core signed in with GitHub and linked. The phone (headless WebKit at 390, as an
 // iPhone, so its keys must survive WebKit's IndexedDB) opens the app: it offers the fake cloud's providers and SSO by work email (a domain with no company is
 // refused under the field; one with a company starts with {email, back: "app"} and comes back to Signing you in), then
 // Continue with GitHub, back from GitHub, Choose your Mac, the Mac shows a code under Waiting
@@ -59,6 +59,13 @@ const origin = `http://127.0.0.1:${app.address().port}`;
 const packaged = join(scratch, "app");
 execFileSync(join(root, "scripts/package-app.sh"), [join(build, "shell/www"), packaged, cloud], { stdio: "inherit" });
 check("the packaged app names its cloud", readFileSync(join(packaged, "index.html"), "utf8").includes(`<meta name="teaide-cloud" content="${cloud}">`));
+// The phone runs an older release than the Mac, on the same stream protocol, as app.teaide.dev did when a release
+// skipped scripts/publish-app.sh: it must sign in and land on Home as a matched one does.
+const release = readFileSync(join(root, "VERSION"), "utf8").trim();
+const phoneScript = join(packaged, "phone.js");
+const stamped = readFileSync(phoneScript, "utf8");
+writeFileSync(phoneScript, stamped.replaceAll(`"${release}"`, '"0.0.1"'));
+check("the packaged phone app is an older release than the Mac's", stamped.includes(`"${release}"`) && readFileSync(phoneScript, "utf8").includes('"0.0.1"'));
 
 const serverOut = { text: "" };
 const server = start(join(build, "cloud/server/main.exe"), ["--port", String(port), "--db", join(scratch, "cloud.sqlite"), "--config", fakes.config, "--app-origin", origin], { stdio: ["ignore", "pipe", "pipe"] });

@@ -91,12 +91,13 @@ module Wire = struct
     credential : string option; [@option] [@drop_default]
     refusal : refusal option; [@option] [@drop_default]
     core : string option; [@option] [@drop_default]
+    v : int option; [@option] [@drop_default]
   }
   [@@deriving json]
 
   type turned = { refused : refusal } [@@deriving json]
 
-  let answer answer = { answer; status = None; media = None; body = None; device = None; name = None; credential = None; refusal = None; core = None }
+  let answer answer = { answer; status = None; media = None; body = None; device = None; name = None; credential = None; refusal = None; core = None; v = None }
 end
 
 let request (opening : Wire.opening) ~(target : Target.t) ~origin =
@@ -195,7 +196,7 @@ let answered (host : _ host) (carrier : Tunnel.carrier) ~pair channel plain held
     | Error (`Seal _) -> Lwt.return_unit
   in
   let replied answer = sent (Yojson.Safe.to_string (Wire.answer_to_json answer :> Yojson.Safe.t)) in
-  let refused refusal = Lwt.bind (replied { (Wire.answer Refused) with refusal = Some refusal; core = Some host.version }) carrier.close in
+  let refused refusal = Lwt.bind (replied { (Wire.answer Refused) with refusal = Some refusal; core = Some host.version; v = Some Skew.protocol }) carrier.close in
   let read =
     Option.bind (Result.to_option (Derived.parsed Wire.opening_of_json plain)) (fun (opening : Wire.opening) ->
         Option.map (fun target -> (opening, target)) (Option.fold opening.path ~none:(Some Target.root) ~some:Target.of_string))
@@ -204,14 +205,14 @@ let answered (host : _ host) (carrier : Tunnel.carrier) ~pair channel plain held
   match (Option.map (fun ((opening, _) as read) -> (skew opening, read)) read, held) with
   | None, _ -> refused Opening
   | Some ((Mac_older | App_older), _), _ -> refused Version
-  | Some (Matched, ({ opens = Ask; name; _ }, _)), Asks ->
+  | Some (Speaks _, ({ opens = Ask; name; _ }, _)), Asks ->
       Result.fold (host.asked ~name:(Option.value name ~default:"Phone")) ~ok:(fun () -> Lwt.bind (replied (Wire.answer Asked)) carrier.close) ~error:refused
-  | Some (Matched, ({ opens = Pair; name; _ }, _)), Coded code -> (
+  | Some (Speaks _, ({ opens = Pair; name; _ }, _)), Coded code -> (
       match pair ~code ~name:(Option.value name ~default:"Phone") with
       | Ok { device; name; credential } ->
           Lwt.bind (replied { (Wire.answer Paired) with device = Some device; name = Some name; credential = Some credential }) carrier.close
       | Error refusal -> refused refusal)
-  | Some (Matched, (({ opens = Socket | Fetch; _ } as opening), target)), Bridged serve -> (
+  | Some (Speaks _, (({ opens = Socket | Fetch; _ } as opening), target)), Bridged serve -> (
       let ours, theirs = Lwt_unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
       Lwt.async (fun () -> Lwt.catch (fun () -> serve theirs) (fun _ -> Lwt.return_unit));
       let input = Lwt_io.of_fd ~mode:Lwt_io.input ours and output = Lwt_io.of_fd ~mode:Lwt_io.output ours in
@@ -261,7 +262,7 @@ let answered (host : _ host) (carrier : Tunnel.carrier) ~pair channel plain held
                 })
             closed
       | (Fetch | Pair | Ask), _, None -> Lwt.finalize (fun () -> refused Socket) closed)
-  | Some (Matched, ({ opens = Ask | Pair | Socket | Fetch; _ }, _)), (Asks | Coded _ | Bridged _) -> refused Opening
+  | Some (Speaks _, ({ opens = Ask | Pair | Socket | Fetch; _ }, _)), (Asks | Coded _ | Bridged _) -> refused Opening
 
 let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.t) (carrier : Tunnel.carrier) =
   let said message = carrier.send (Yojson.Safe.to_string message) in
