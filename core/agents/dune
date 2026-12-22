@@ -3,6 +3,9 @@
  (public_name teaide.agents)
  (libraries
   chat_files
+  checkout_shell
+  duration
+  exit_status
   baseline
   build
   derived

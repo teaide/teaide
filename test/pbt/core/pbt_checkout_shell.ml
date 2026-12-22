@@ -1,0 +1,112 @@
+open QCheck2
+
+(** One line of a script, by what it does to the checkout. *)
+type step =
+  | Rewrites of string
+  | Removes of string
+  | Creates of string
+  | Builds  (** Writes a file git ignores. *)
+
+let sh dir line = ignore (Sys.command (Filename.quote_command "/bin/sh" [ "-c"; "cd " ^ Filename.quote dir ^ " && " ^ line ] ~stdout:"/dev/null" ~stderr:"/dev/null"))
+
+let text path = match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None
+
+let project () =
+  let dir = Unix.realpath (Pbt.temp_dir "teaide-pbt-checkout-shell") in
+  sh dir
+    "git init -q . && git config user.name t && git config user.email t@example.invalid && printf 'let a = 1\\n' > a.ml && mkdir -p src .teaide \
+     .vscode && printf 'b\\n' > src/b.ml && printf 'out/\\n.env\\n.teaide/\\n' > .gitignore && git add . && git commit -qm one && printf 'edited\\n' > \
+     src/b.ml && printf 'mine\\n' > new.txt && printf 'KEY=hidden\\n' > .env && printf 'hidden\\n' > .teaide/private";
+  dir
+
+let ran ?(within = Duration.of_seconds 30.) ?(halted = fst (Lwt.wait ())) dir writing line =
+  let open Lwt.Syntax in
+  let* checkout = Checkout_shell.Checkout.of_folder dir in
+  Lwt.map (function Ok ran -> ran | Error (`Checkout_shell Checkout_shell.No_sandbox) -> Test.fail_report "no sandbox") (Checkout_shell.run (Option.get checkout) writing { within; halted } line)
+
+let files = [ "a.ml"; "src/b.ml"; "new.txt"; "made.txt"; "src/made.ml" ]
+
+let line = function
+  | Rewrites file -> "mkdir -p src; echo changed >> " ^ file
+  | Removes file -> "rm -f " ^ file
+  | Creates file -> "mkdir -p src; echo made > " ^ file
+  | Builds -> "mkdir -p out; echo built > out/x"
+
+let alive marker = Sys.command (Filename.quote_command "pgrep" [ "-f"; marker ] ~stdout:"/dev/null") = 0
+
+let () =
+  let step = Gen.(oneof [ map (fun file -> Rewrites file) (oneof_list files); map (fun file -> Removes file) (oneof_list files); map (fun file -> Creates file) (oneof_list files); pure Builds ]) in
+  let case name check = Test.make ~name ~count:1 Gen.unit check in
+  Pbt.run
+    [
+      Test.make ~name:"what a command changed is told file by file, and putting each back restores the checkout" ~count:(Pbt.count 15)
+        ~print:Print.(list line)
+        Gen.(list_size (int_range 1 5) step)
+        (fun steps ->
+          let dir = project () in
+          let state () = List.map (fun file -> (file, text (Filename.concat dir file))) files in
+          let before = state () in
+          match (Lwt_main.run (ran dir Files (String.concat "\n" (List.map line steps)))).record with
+          | Untold -> Test.fail_report "git did not answer"
+          | Recorded changes ->
+              let told = List.map (fun (change : Tools.change) -> ((change.path :> string), change.before, change.after)) changes in
+              let changed =
+                List.filter_map
+                  (fun ((file, was), (_, is)) -> match Option.equal String.equal was is with true -> None | false -> Some (file, was, is))
+                  (List.combine before (state ()))
+              in
+              (match List.sort compare told = List.sort compare changed with true -> () | false -> Test.fail_report "the record differs from the disk");
+              Result.get_ok
+                (Lwt_main.run (Tools.commit (Tools.at dir) (List.map (fun (change : Tools.change) -> { change with before = change.after; after = change.before }) changes)));
+              state () = before);
+      case "a command that only reads changes nothing" (fun () ->
+          let dir = project () in
+          let ran = Lwt_main.run (ran dir Nothing "cat a.ml; echo x > a.ml; echo x > made.txt") in
+          String.starts_with ~prefix:"let a = 1\n" ran.output && text (Filename.concat dir "a.ml") = Some "let a = 1\n" && text (Filename.concat dir "made.txt") = None);
+      case "the sandbox keeps settings, secrets and everything outside the checkout" (fun () ->
+          let dir = project () in
+          let outside = Filename.concat (Filename.dirname dir) (Filename.basename dir ^ "-outside") in
+          let hidden = List.map (Filename.concat dir) [ ".git/config"; ".git/hooks/pre-commit"; ".vscode/tasks.json"; ".teaide/private"; ".mcp.json" ] in
+          let before = List.map text hidden in
+          let ran =
+            Lwt_main.run
+              (ran dir Files
+                 (String.concat "\n"
+                    ([ "cat .env .teaide/private"; "echo x > " ^ Filename.quote outside; "mv .git gone"; "git status --short" ] @ List.map (fun path -> "echo x >> " ^ Filename.quote path) hidden)))
+          in
+          List.map text hidden = before && text outside = None
+          && (not (List.exists (fun line -> String.ends_with ~suffix:"hidden" line) (String.split_on_char '\n' ran.output)))
+          && List.mem " M src/b.ml" (String.split_on_char '\n' ran.output));
+      case "files under a folder git ignores cost a command nothing" (fun () ->
+          let dir = project () in
+          sh dir "mkdir -p out && cd out && for d in $(seq 1 100); do mkdir $d; (cd $d && touch $(seq 1 200)); done";
+          let started = Unix.gettimeofday () in
+          let ran = Lwt_main.run (ran dir Files "head -c 3 a.ml") in
+          ran.output = "let" && ran.record = Recorded [] && Duration.compare (Duration.between started (Unix.gettimeofday ())) (Duration.of_seconds 3.) < 0);
+      case "a halted command leaves no process and still tells what it wrote" (fun () ->
+          let dir = project () in
+          let marker = string_of_int (700_000 + (Unix.getpid () mod 100_000)) in
+          let halted, halt = Lwt.wait () in
+          let work = ran ~halted dir Files (Printf.sprintf "echo half > made.txt; sleep %s & (sleep %s; echo) & sleep %s" marker marker marker) in
+          let ran =
+            Lwt_main.run
+              (Lwt.bind (Duration.sleep (Duration.of_seconds 1.)) (fun () ->
+                   Lwt.wakeup_later halt ();
+                   work))
+          in
+          let told = match ran.record with Recorded changes -> List.map (fun (change : Tools.change) -> (change.path :> string)) changes | Untold -> [] in
+          ran.ending = Halted && told = [ "made.txt" ] && not (alive ("sleep " ^ marker)));
+      case "a command over its time is killed, and one that ends leaves nothing behind" (fun () ->
+          let dir = project () in
+          let marker = string_of_int (800_000 + (Unix.getpid () mod 100_000)) in
+          let within = Duration.of_seconds 1. in
+          let over = Lwt_main.run (ran ~within dir Files ("sleep " ^ marker)) and left = Lwt_main.run (ran dir Files ("sleep " ^ marker ^ " & echo done")) in
+          over.ending = Overran within && left.ending = Exited (Exited 0) && left.output = "done\n" && not (alive ("sleep " ^ marker)));
+      case "a folder outside git is no checkout" (fun () -> Lwt_main.run (Checkout_shell.Checkout.of_folder (Pbt.temp_dir "teaide-pbt-plain")) |> Option.is_none);
+      case "a folder inside a repository and a worktree both record by their own paths" (fun () ->
+          let dir = project () in
+          sh dir "git worktree add -q ../$(basename $PWD)-tree -b tree";
+          let changed folder line = match (Lwt_main.run (ran folder Files line)).record with Recorded changes -> List.map (fun (change : Tools.change) -> ((change.path :> string), change.before)) changes | Untold -> [] in
+          changed (Filename.concat dir "src") "echo x > b.ml; echo x > ../a.ml" = [ ("b.ml", Some "edited\n") ]
+          && changed (dir ^ "-tree") "echo x > src/b.ml" = [ ("src/b.ml", Some "b\n") ]);
+    ]

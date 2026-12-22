@@ -37,17 +37,17 @@ let tools =
     offered "grep" "Finds the lines that match a regular expression in the project's files, with the edits of this turn." Reads
       { schema = searching_jsonschema; of_json = searching_of_json }
       (fun ({ pattern; glob } : searching) -> Value.Grep { pattern; glob });
-    offered "edit" "Replaces text the file holds exactly once. The edit lands in the project when your turn ends." Changes
+    offered "edit" "Replaces text the file holds exactly once. The edit lands in the project before a command runs, or when your turn ends." Changes
       { schema = editing_jsonschema; of_json = editing_of_json }
       (fun ({ path; old; new_ } : editing) -> Value.Edit { path; old; new_ });
-    offered "write" "Writes a file's whole text, making it when it is new. It lands in the project when your turn ends." Changes
+    offered "write" "Writes a file's whole text, making it when it is new. It lands in the project before a command runs, or when your turn ends." Changes
       { schema = writing_jsonschema; of_json = writing_of_json }
       (fun ({ path; content } : writing) -> Value.Write { path; content });
     offered "shell"
-      "Runs a shell command, such as a build or the tests, in a sealed copy of the project that has this turn's edits. \
-       Files it changes in the project land with your edits; anything else it changes is thrown away. Answers the exit \
-       code and the output. It has no network: a command that needs one, or that writes outside the project, goes to \
-       terminal__run_command, which asks the person first and runs on your edits so far."
+      "Runs a shell command, such as a build or the tests, in the project's folder, with this turn's edits. What it \
+       changes in the project stays, and the person can discard it file by file. Answers the exit code and the output. \
+       It has no network, writes nothing outside the project and cannot change git's state: a command that must goes to \
+       terminal__run_command, which asks the person first."
       Changes
       { schema = running_jsonschema; of_json = running_of_json }
       (fun ({ command } : running) -> Value.Shell command);

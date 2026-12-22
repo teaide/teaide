@@ -35,9 +35,11 @@ tests) a **development** build. No setting or environment variable changes it.
 
 Claude Code and Codex edit and run checks in the current chat via `session__read`, `session__grep`,
 `session__edit`, `session__write` and `session__shell`. TeaIDE disables their file and shell tools and runs
-its MCP calls through teagent. `session__shell` runs in a sealed project copy. Commands that need the network
-or act outside the project use `terminal__run_command`, which asks first. A chat turn pauses at 200 calls and
-can continue. Edits land as one diff at the end of the turn. In a project, `toolchain__set` asks before saving
+its MCP calls through teagent. `session__shell` runs in the chat's checkout under the system's
+sandbox (`core/checkout_shell`); a folder with no git commit still gets a sealed copy. Commands that need the network,
+act outside the project or change git's state use `terminal__run_command`, which asks first. A chat turn pauses at 200 calls and
+can continue. Edits land before a command runs and at the end of the turn;
+what a command changed is a diff of its own. In a project, `toolchain__set` asks before saving
 its build environment.
 
 The same native session builds widgets with `widget__build`, inspects them with `widget__look` and exercises

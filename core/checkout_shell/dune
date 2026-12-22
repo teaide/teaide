@@ -1,0 +1,6 @@
+(library
+ (name checkout_shell)
+ (public_name teaide.checkout_shell)
+ (libraries derived duration exit_status git_program jsonkit shell_reach teagent.tools toolchain lwt lwt.unix unix yojson)
+ (preprocess
+  (pps jsonkit.ppx ppx_enumerate)))

@@ -4886,3 +4886,25 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
 - Tests: `test/pbt/clips` (the address opens only for its widget and signature, and the veil leaves it whole),
   `test/pbt/listener` (the Mac's screen is redirected, a cloud side told the URL), `test/e2e/widget-sound.mjs` (the
   guest's press plays in her browser, the owner's copy stays paused, and a browser that holds it asks for her press).
+
+## 2026-12-23 · A chat's shell runs in its checkout
+
+- **The bug** (the maintainer's pass): a chat in this repository ran `head docs/roadmap.md` for over 12 minutes with no
+  answer. teagent's contained shell copies the whole project before every command, and the folder held 4.7 million
+  files, 4.5 million of them in agents' nested worktrees. Stop marked the turn stopped and the copying went on: a call
+  from the chat's own Claude Code or Codex arrives over MCP as a task of its own, which the turn's end did not reach.
+- **Widgets stay on teagent; a chat runs in its checkout**, as Paseo, Cursor and Zed do. `Checkout_shell` runs
+  `session__shell` in the chat's folder under Seatbelt, or bwrap on Linux: no network; writes only to the checkout and a
+  temp folder of its own; `.git`, `.teaide` and the settings of agents and editors read-only; secrets, `.env` and
+  TeaIDE's private state unreadable, as in the copy. A line `Shell_reach` reads as only reading may write nothing.
+- **The agent keeps TeaIDE's tools**, not its own Edit and Bash: one set of rights, one Stop and one diff for every model.
+- **git tells what a command changed**: the files that differ from `HEAD` are read before and after it, so nothing is
+  copied and ignored files cost nothing. Each command's changes are a diff of their own, and Discard works on them. git
+  gets 10 s; past that the command still runs and the agent says its changes cannot be discarded one by one. Changes
+  inside submodules are not told.
+- **Stop kills the command's process group** and still records what it wrote. A process that starts a session of its own
+  (`setsid`) escapes the group.
+- **Still in a copy**: a folder with no git commit, a changing command of a model on a key in a question, goals'
+  workers and widgets' commands. Stop now ends the first two.
+- Tests: `test/pbt/core/pbt_checkout_shell.ml` (generated scripts: the record equals the disk and putting it back restores
+  it; the sandbox's edges; Stop, the time limit and leftovers), `test/e2e/chat-shell.mjs`.

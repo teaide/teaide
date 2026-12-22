@@ -16,6 +16,7 @@ run chat-api
 run chat-move-order
 run chat-move-takeover
 run chat-moves
+run chat-shell
 run chats-window
 run cloud
 run command-proposal

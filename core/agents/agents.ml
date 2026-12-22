@@ -3958,10 +3958,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         | Running_preview -> "Widget preview is running · Waiting for the model"
       in
       let progress description =
-        if !step <> Some description then (
-          step := Some description;
-          incr steps;
-          append t (Question_step { question; step = !steps; description }))
+        match Lwt.state (Job.ended job) with
+        | Sleep when !step <> Some description ->
+            step := Some description;
+            incr steps;
+            append t (Question_step { question; step = !steps; description })
+        | Sleep | Return _ | Fail _ -> ()
       in
       let progressed description =
         if !waiting_for_command = 0 then
@@ -4387,7 +4389,67 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         }
       in
       let budget = ref (Budget.start (match transport with Hosted -> Program | Native -> Session)) in
-      let handler = guarded t budget (reading { Handler.perform = (fun tool sources state -> !staged.perform tool sources state) }) in
+      let applied = function
+        | [] -> ()
+        | changes ->
+            let diff = Protocol.Diff_id (fresh t "d") and staging = Staging.of_changes changes in
+            append t
+              (Diff_staged
+                 {
+                   diff;
+                   author = By_question question;
+                   claim = !latest;
+                   hunks = staging.hunks;
+                   unshown = (match staging.unshown with [] -> None | unshown -> Some unshown);
+                 });
+            append t (Diff_applied { diff; checkout = !here; files = Staging.Landed.files changes })
+      in
+      let landed overlay =
+        let* changes = Staging.trackable ~root:!here (Handler.Overlay.changes overlay) in
+        match changes with
+        | [] -> Lwt.return_ok ()
+        | _ :: _ -> Lwt.map (Result.map applied) (Staging.Landed.written ~checkout:!here changes)
+      in
+      let halted = Lwt.map ignore (Lwt.protected (Job.ended job)) and settling = ref Lwt.return_unit in
+      let shelled command sources state =
+        let refused reason after = Handler.Performed (Error (Device.refused ~name:"shell" reason), after) in
+        let sealed () = Lwt.pick [ !staged.perform (Value.Shell command) sources state; Lwt.map (fun () -> refused "The turn ended." state) halted ] in
+        let placed checkout writing after =
+          Lwt.map
+            (function
+              | Error (`Checkout_shell Checkout_shell.No_sandbox) -> refused "this computer has no sandbox to run it in: sandbox-exec on macOS, bwrap on Linux" after
+              | Ok (ran : Checkout_shell.t) ->
+                  let untold =
+                    match ran.record with
+                    | Recorded changes ->
+                        applied changes;
+                        ""
+                    | Untold -> "\nTeaIDE: git did not tell in time which files this command changed, so they cannot be discarded one by one. Tell the person."
+                  in
+                  let status, stopped =
+                    match ran.ending with
+                    | Exited status -> (status, "")
+                    | Overran limit -> (Exit_status.Signalled Kill, "\nTeaIDE: the command ran out of its " ^ Duration.said limit ^ " and was stopped")
+                    | Halted -> (Signalled Kill, "\nTeaIDE: the turn ended, so the command was stopped")
+                  in
+                  Handler.Performed (Ok (V_record [ ("code", V_number (Float.of_int (Exit_status.code status))); ("out", V_string (ran.output ^ stopped ^ untold)) ]), after))
+            (Checkout_shell.run checkout writing { within = Duration.of_seconds 1800.; halted } command)
+        in
+        let* checkout = Checkout_shell.Checkout.of_folder !here in
+        match (checkout, transport, Build.code_edits, Shell_reach.of_script command) with
+        | None, _, _, _ -> sealed ()
+        | Some checkout, Model.Native, In_session, reach ->
+            Lwt.bind (landed state) (function
+              | Error reason -> Lwt.return (refused ("your edits so far were not written: " ^ reason) state)
+              | Ok () -> placed checkout (match reach with Reads -> Nothing | Changes _ -> Files) Handler.Overlay.empty)
+        | Some checkout, (Native | Hosted), (Through_work | In_session), Reads when List.is_empty (Handler.Overlay.changes state) -> placed checkout Nothing state
+        | Some _, (Native | Hosted), (Through_work | In_session), (Reads | Changes _) -> sealed ()
+      in
+      let handler =
+        guarded t budget
+          (reading
+             { Handler.perform = (fun tool sources state -> match tool with Shell command -> shelled command sources state | _ -> !staged.perform tool sources state) })
+      in
       let world =
         {
           Driver.ask =
@@ -4534,14 +4596,16 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                      "A message that needs code changed or a command run: do it yourself in this turn with \
                                       TeaIDE's Session tools (session__read, session__grep, session__edit, session__write, \
                                       session__shell), never with Node.startWork. Read what you need, make the edits, then \
-                                      build or test with session__shell and fix what fails. session__shell is sealed: it has \
-                                      no network and writes only its copy of the project. A command that must reach the \
-                                      network or write outside the project, such as installing what the project lacks or \
-                                      a build that keeps its cache elsewhere, goes through terminal__run_command, which asks \
-                                      the person first and runs on your edits so far. When \
+                                      build or test with session__shell and fix what fails. session__shell runs in the \
+                                      project itself, with your edits so far, and what it changes there stays. It has no \
+                                      network, writes nothing outside the project, and leaves git's own state as it is. A \
+                                      command that needs more, such as installing what the project lacks, a commit, or a \
+                                      build that keeps its cache elsewhere, goes through terminal__run_command, which asks \
+                                      the person first. When \
                                       a build or a check fails, find the cause and fix it, or propose the fix and run it \
                                       once the person agrees; never stop at reporting the failure. Your edits land in the \
-                                      project when this turn ends, and the person sees them as one diff: end with a short \
+                                      project before a command runs and when this turn ends, and the person can review or \
+                                      discard each file: end with a short \
                                       plain summary of what you changed. "
                                      ^ (match widgets with
                                         | None -> "Use Node.startWork to make a widget or an app, or to clone a repository."
@@ -4614,30 +4678,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 in
                 match !allowance with Up_to limit when !made < limit -> Lwt.return (counted ()) | Up_to _ | Halted -> Lwt_mutex.with_lock pausing going
               in
-              let landed () =
-                let* changes = Staging.trackable ~root:!here (Handler.Overlay.changes !overlay) in
-                match changes with
-                | [] -> Lwt.return_ok ()
-                | _ :: _ ->
-                    Lwt.map
-                      (Result.map (fun landed ->
-                        overlay := Handler.Overlay.empty;
-                        match landed with
-                        | [] -> ()
-                        | taken ->
-                            let diff = Protocol.Diff_id (fresh t "d") and staging = Staging.of_changes taken in
-                            append t
-                              (Diff_staged
-                                 {
-                                   diff;
-                                   author = By_question question;
-                                   claim = !latest;
-                                   hunks = staging.hunks;
-                                   unshown = (match staging.unshown with [] -> None | unshown -> Some unshown);
-                                 });
-                            append t (Diff_applied { diff; checkout = !here; files = Staging.Landed.files taken })))
-                      (Staging.Landed.written ~checkout:!here changes)
-              in
+              let settled_edits () = Lwt.map (Result.map (fun () -> overlay := Handler.Overlay.empty)) (landed !overlay) in
               let performing (entry : Integration.Surface.entry) arguments =
                 let performed tool state =
                   Lwt.map
@@ -4675,14 +4716,16 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     | Some (Error refusal), _ -> Lwt.return_error refusal
                     | Some (Ok tool), _ ->
                         Lwt_mutex.with_lock editing (fun () ->
+                            let work = performed tool !overlay in
+                            settling := Lwt.catch (fun () -> Lwt.map ignore (Lwt.protected work)) (fun _ -> Lwt.return_unit);
                             Lwt.map
                               (fun (result, after) ->
                                 overlay := after;
                                 result)
-                              (performed tool !overlay))
+                              work)
                     | None, Reads -> called ()
                     | None, Changes ->
-                        Lwt.bind (Lwt_mutex.with_lock editing landed) (function
+                        Lwt.bind (Lwt_mutex.with_lock editing settled_edits) (function
                           | Ok () -> called ()
                           | Error reason -> Lwt.return_error (Device.refused ~name:entry.call ("your edits so far were not written: " ^ reason)))
               in
@@ -4734,7 +4777,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               | Ok (reply : Llm.reply) ->
                   Lwt.map
                     (Result.fold ~ok:(fun () -> Ok reply.text) ~error:(fun reason -> Error (Protocol.Ask_crashed { reason = "Your edits were not written: " ^ reason })))
-                    (landed ())
+                    (settled_edits ())
         in
         let+ result =
           Lwt.finalize
@@ -4748,6 +4791,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   widgets
               in
               let* result = Lwt.pick (worked :: Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) :: Option.to_list keep) in
+              let* () = Duration.timeout (Duration.of_seconds 3.) ~late:() !settling in
               Consent.withdraw_question t.log ~session:t.session question;
               let+ outcomes =
                 Option.fold ~none:(Lwt.return []) ~some:(fun widgets ->
