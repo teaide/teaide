@@ -58,7 +58,7 @@ let () =
         (fun (padding, question) ->
           Sessions.Words.read ~scope:Conversation (padding ^ question ^ padding) = Question question);
       Test.make
-        ~name:"a question typed into a widget or project chat that ended goes to Ask: no turn of the chat, no new goal, the question kept whole"
+        ~name:"a question typed into a widget or project chat that ended goes on in that chat: a turn of the same goal that plans, no new chat, the question kept whole"
         ~count:(Pbt.count 30)
         ~print:(fun (said, routed) -> said ^ " — in a chat routed " ^ match routed with `Widget -> "to a widget" | `Project -> "to the project")
         Gen.(pair (oneof_list questions) (oneof_list [ `Widget; `Project ]))
@@ -89,13 +89,19 @@ let () =
           in
           let before = Log.last log in
           match Agents.send agents ~by:"Tester" ~author:None ~context:[] ~to_:(Goal chat) ~mixed:Offer_new said with
-          | Ok (Questioned { goal; question }) ->
-              (goal = chat || Test.fail_report "the question names another goal")
-              && (question = said || Test.fail_report "the question is not kept whole")
-              && List.for_all
-                   (fun (event : Protocol.event) -> match event.body with Goal_followed _ | Goal_created _ | Agent_spawned _ -> false | _ -> true)
-                   (Log.since log before)
-              || Test.fail_report "the chat got a turn or a goal began"
-          | Ok (Followed _ | Interjected _ | Started _ | Changed _ | Asked _ | Elsewhere _) -> Test.fail_report "the question did not go to Ask"
+          | Ok (Followed { goal; turn }) ->
+              let since = Log.since log before in
+              (goal = chat || Test.fail_report "the question went to another goal")
+              && (turn = 1 || Test.fail_reportf "the question is turn %d" turn)
+              && (List.exists
+                    (fun (event : Protocol.event) -> match event.body with Goal_followed { goal; text; _ } -> goal = chat && text = said | _ -> false)
+                    since
+                 || Test.fail_report "the question is not kept whole as the chat's next turn")
+              && (List.for_all
+                    (fun (event : Protocol.event) ->
+                      match event.body with Goal_created _ | Question_asked _ -> false | _ -> true)
+                    since
+                 || Test.fail_report "a new goal or chat began")
+          | Ok _ -> Test.fail_report "the question did not go on in its chat"
           | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem)));
     ]

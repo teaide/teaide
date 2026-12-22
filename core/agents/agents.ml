@@ -969,6 +969,22 @@ let standing_rules =
    succeed, and a failed `main` writes none of its edits. \
    Never narrate which calls you are about to use."
 
+let in_their_language =
+  "Write everything the person reads in the language of their latest message, whatever language earlier messages, \
+   these instructions or any standing preference use."
+
+let placed t =
+  Result.fold
+    ~ok:(function
+      | Projects.Project.General _ ->
+          "This chat is in General, which is no project: its folder holds none of the person's files, so never search it for a \
+           project or a file the person names. A question with no project in it is about TeaIDE, the IDE the person talks to you \
+           in, or about anything else they ask: answer it from what you know."
+      | (Repository _ | Folder _) as project ->
+          "This chat is in the project " ^ Projects.Project.name project ^ " (" ^ Projects.Project.folder project ^ "). References to this project mean it.")
+    ~error:(fun (`Project _) -> "This chat is in the folder " ^ t.project ^ ".")
+    (Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project)
+
 let doubles hub =
   List.filter_map
     (fun (unconnected : Integration.Hub.unconnected) -> match unconnected.standing with Demo_double -> Some unconnected | No_calls -> None)
@@ -1045,7 +1061,21 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       waited_on_person t run.goal agent (Log.awaited t.log ~from pick)
   in
   let leave () = Option.iter Trace_core.exit_span !span in
+  let guesses =
+    match (cue, Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project) with
+    | Model.Planning _, Ok (General _) -> `Taken
+    | Model.Planning _, (Ok (Repository _ | Folder _) | Error _) | (Doing _ | Widget _ | Arranging _ | Resolving _ | Asking _ | Critiquing _), _ -> `Looked_into
+  in
+  let taken = ref None and ending = ref (fun (_ : string) -> ()) in
   let on (event : Session.event) =
+    (match (guesses, event.happened) with
+    | `Taken, Logged (Guessed text) ->
+        Result.iter
+          (fun (_ : Plan.t) ->
+            taken := Some text;
+            !ending "The planner answered; General has no project to look at.")
+          (Plan.read text)
+    | (`Taken | `Looked_into), _ -> ());
     (match event.happened with Logged (Ended _) -> () | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> noticed t agent Heard);
     (match event.happened with
     | Logged (Killed _) -> ()
@@ -1912,6 +1942,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     let own = run.child ~name:named (fun goal -> Result.map (fun os -> Os.calling (Named agent_key) (Os.only calls os)) (Os.moved (Worktree.directory tree) goal)) in
     Hashtbl.replace t.callers agent_key (Job.os own);
     let session = Result.value ~default:own (Job.child ~name:(named ^ ", session") own ~journal:Job.Journal.unkept (Job.os own) Job.Quota.unlimited) in
+    ending := Job.kill session;
     Lwt.on_success (Lwt.choose [ Lwt.map halted_by cancelled; Lwt.map (fun () -> "Retried by the person.") retried ]) (Job.kill session);
     let* ran =
       Lwt.finalize
@@ -1921,7 +1952,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               let made = world own in
               (keeping := fun changes -> Lwt.bind (made.approve changes) (function Driver.Apply -> made.commit changes | Discard -> Lwt.return_ok ()));
               let+ report = Session.within session { made with recorded } ~on task in
-              Reported { report; fault = !fault })
+              Reported { report = Option.fold ~none:report ~some:(fun guess -> { report with ending = Ok guess }) !taken; fault = !fault })
             (fun problem -> Lwt.return (Broke (Printexc.to_string problem))))
         (fun () ->
           Job.kill own "The agent's session ended.";
@@ -3159,8 +3190,12 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                            ([ "Plan this goal for a team of coding agents: " ^ text ]
                            @ told
                            @ [
-                               "Use the language of the person's request for anything they will read, including questions, answer choices, task titles and no-work reasons. When asking a question, offer two or three distinct, short answers that fit the question and the project, or leave the choices empty for a written reply.";
-                               "Before the plan, give one brief public update about the request in the person's terms. Keep the technical plan in its JSON block.";
+                               in_their_language ^ " That holds for questions, answer choices, task titles and replies in no_work. When asking a question, offer two or three distinct, short answers that fit the question and the project, or leave the choices empty for a written reply.";
+                               placed t;
+                               "A message that asks for no change, such as a greeting, a question or a request to stop, is answered, not planned: \
+                                put your reply to the person in no_work, as you would say it in a chat. Greet them back, or start with a \
+                                direct answer to the question; never tell them that there is no work or how you routed their message.";
+                               "Before a plan of tasks, give one brief public update about the request in the person's terms. Keep the technical plan in its JSON block.";
                                "You plan; the agents that do the tasks run commands and builds, so never say that a shell is unavailable or how you route the request.";
                                programs_in_replies;
                                standing_rules;
@@ -3187,8 +3222,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                                   short title of two to four words and a brief in Markdown that its agent can do alone: it \
                                   sees only its own brief, never the others', so write into every brief the whole of any \
                                   contract it shares with another task (names, formats, commands, paths), and never refer \
-                                  to \"above\", \"the first part\" or \"the other task\". When there is nothing to change, \
-                                  such as a request to stop, a greeting or a question, say there is no work.";
+                                  to \"above\", \"the first part\" or \"the other task\".";
                              ])
                            @ [
                                "Then reply without a program: one ```json block and nothing after it, one of\n\
@@ -3196,7 +3230,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                                 /health ...\"}]}\n\
                                 {\"target\": \"project\", \"tasks\": [ two to four tasks ], \"split\": \"why one agent is \
                                 not enough\"}\n\
-                                {\"target\": \"project\", \"no_work\": \"why there is nothing to do\"}\n\
+                                {\"target\": \"project\", \"no_work\": \"your reply to the person: the answer to their message, or why there is nothing to do\"}\n\
                                 {\"target\": \"workspace\", \"surface\": \"widget\" or \"layer\", \"tasks\": [{\"title\": \
                                 \"...\", \"brief\": \"what the person wants\"}]}\n\
                                 {\"target\": \"navigation\", \"project\": \"repository name or supplied path\", \"destination\": \"worktree\"}\n\
@@ -3381,7 +3415,6 @@ type sent =
   | Started of { goal : Protocol.goal_id }
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
-  | Questioned of { goal : Protocol.goal_id; question : string }
   | Elsewhere of { goal : Protocol.goal_id }
 
 type addressee = Goal of Protocol.goal_id | Agent of Protocol.agent_id
@@ -3474,7 +3507,7 @@ let steered t ~author goal ~agent source said =
           (List.find_index (fun (waits : Sessions.Wheel.interjection) -> waits.id = interjection) waiting);
     }
 
-let followed t ~context ~author ~comment goal ~target ~chosen said =
+let followed t ~context ~author ~comment ~heard goal ~target ~chosen said =
   let (Protocol.Goal_id key) = goal in
   let events = Log.since t.log 0 in
   match (Sessions.Standing.followable (Sessions.Standing.of_events goal events), Hashtbl.mem t.goals key) with
@@ -3535,16 +3568,17 @@ let followed t ~context ~author ~comment goal ~target ~chosen said =
           let routed = latest (function Protocol.Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> None) in
           let made = latest (function Protocol.Widget_made made when made.goal = goal -> Some (made.widget, made.path) | _ -> None) in
           let course =
-            match routed with
-            | Some (Workspace { place; surface = Widget }) ->
+            match (heard, routed) with
+            | `Question, _ -> Coding No_parts
+            | `Follow, Some (Workspace { place; surface = Widget }) ->
                 let place =
                   Option.value ~default:place
                     (latest (function Protocol.Session_set { goal = set; setting = Lands_in { place }; _ } when set = goal -> Some place | _ -> None))
                 in
                 Making { place; aim = Widgets.Aim.read (reach_of t ~place ~made:(Option.map fst made) events) said }
-            | Some (Workspace { surface = Layer; _ }) -> Layering
-            | Some (Workspace { surface = Arrangement; _ }) -> Arranging
-            | Some Project | None ->
+            | `Follow, Some (Workspace { surface = Layer; _ }) -> Layering
+            | `Follow, Some (Workspace { surface = Arrangement; _ }) -> Arranging
+            | `Follow, (Some Project | None) ->
                 Coding (match List.exists (fun (known : known) -> Option.is_some known.parent) spawned with true -> Parts_given | false -> No_parts)
           in
           let parent = match addressed with Some agent -> Some agent | None -> Option.map (fun (first : known) -> first.agent) (List.nth_opt spawned 0) in
@@ -3613,15 +3647,15 @@ let send t ~by ~author ~context ~to_ ~mixed text =
                 id = lowered || String.starts_with ~prefix:lowered (slug known.title))
               (List.rev (spawned_of events goal))
           with
-          | Some known -> followed t ~context ~author ~comment:None goal ~target:(To_agent { agent = known.agent }) ~chosen:None rest
+          | Some known -> followed t ~context ~author ~comment:None ~heard:`Follow goal ~target:(To_agent { agent = known.agent }) ~chosen:None rest
           | None -> Error (Agent_not_found { agent = Agent_id name }))
       | Question question when Option.is_none (summoned t events ~within:(Some goal) question) && not (Hashtbl.mem t.goals (let (Protocol.Goal_id key) = goal in key)) ->
-          Ok (Questioned { goal; question })
+          followed t ~context ~author ~comment:None ~heard:`Question goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None question
       | Follow said | Question said -> (
           let routed =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in
-          let follow () = followed t ~context ~author ~comment:None goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
+          let follow () = followed t ~context ~author ~comment:None ~heard:`Follow goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
           match (Self.Summoning.opening_project said, summoned t events ~within:(Some goal) said, routed) with
           | Some _, _, _ -> Result.map (fun started -> Started { goal = started }) (start t ~where:Core_folder ~context ~by:author said)
           | None, Some _, Some (Protocol.Workspace { surface = Arrangement; _ }) -> follow ()
@@ -3646,7 +3680,7 @@ let hand_off t ~context agent ~model text =
   in
   match (setup, model) with
   | Some fault, None -> Error (Protocol.Model_failed { fault })
-  | Some _, Some _ | None, _ -> Result.bind (goal_of events agent) (fun goal -> followed t ~context ~author:None ~comment:None goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
+  | Some _, Some _ | None, _ -> Result.bind (goal_of events agent) (fun goal -> followed t ~context ~author:None ~comment:None ~heard:`Follow goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
 
 let refused goal : Sessions.Wheel.refusal -> Protocol.problem = function
   | Not_at_wheel holder -> Not_at_wheel { goal; holder }
@@ -3689,7 +3723,7 @@ let instruct t ~by comment =
       with
       | Some _, _, _ -> Error (Protocol.Comment_instructed { comment })
       | None, _, Some known -> Error (Protocol.Interjection_settled { interjection = known.id })
-      | None, Ok _, None -> followed t ~context:[] ~author:(Some by) ~comment:(Some comment) goal ~target:(To_agent { agent }) ~chosen:None said.said
+      | None, Ok _, None -> followed t ~context:[] ~author:(Some by) ~comment:(Some comment) ~heard:`Follow goal ~target:(To_agent { agent }) ~chosen:None said.said
       | None, Error (Still_running | Opening_only), None -> Ok (steered t ~author:by goal ~agent:(Some agent) (From_comment { comment }) said.said)
       | None, Error Unknown, None -> Error (Goal_not_found { goal }))
     (List.find_map
@@ -4423,17 +4457,6 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           | Job.Spent _ | Overtime | Exhausted _ -> Protocol.Ask_stopped { cause = Budget_spent }
           | Killed _ -> Ask_stopped { cause = Person_stopped }
         in
-        let placed =
-          Result.fold
-            ~ok:(function
-              | Projects.Project.General _ ->
-                  "This chat is in General, which is no project: its folder holds none of the person's files, so never search it for a \
-                   project or a file the person names."
-              | (Repository _ | Folder _) as project ->
-                  "This chat is in the project " ^ Projects.Project.name project ^ " (" ^ Projects.Project.folder project ^ "). References to this project mean it.")
-            ~error:(fun (`Project _) -> "This chat is in the folder " ^ t.project ^ ".")
-            (Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project)
-        in
         let working =
           "A message that needs anything changed, a command run or a repository cloned here: call Node.startWork and let \
            the work do it; this turn changes nothing itself."
@@ -4449,7 +4472,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it, and its answer says how the rest of the request goes on. "
           ^ changing
           ^ " If the answer needs what this turn cannot reach, such as the web, ask the person for it with Capabilities.request. "
-          ^ standing_rules
+          ^ in_their_language ^ " " ^ standing_rules
         in
         let reading () =
           let* () = Integration.Hub.connected t.hub in
@@ -4458,7 +4481,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               (String.concat "\n\n"
                  (List.filter (fun part -> part <> "") [ recalled ]
                  @ [
-                     placed;
+                     placed t;
                      (match recalled with "" -> "Message: " | _ -> "Message, given the conversation above: ") ^ text;
                      instructed ~acting:"act with programs as usual" ~changing:working;
                    ]))
@@ -4493,7 +4516,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       String.concat "\n\n"
                         (Option.to_list map
                          @ [
-                             placed;
+                             placed t;
                              instructed
                                ~acting:
                                  "act as the agent inside TeaIDE, the IDE the person is looking at, with TeaIDE's tools, which \

@@ -172,6 +172,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       const entry = (planning ? scenario.plans : scenario.asks).find((known) => lower(said).includes(lower(known.words)));
       if (!entry) return answer("The fake has no turn for this request.");
       if (planning) {
+        record({ plan: entry.words, said: prompt });
         const told = Math.max(0, said.split("## You").length - 2);
         return answer(hosted(entry.turns[Math.min(told, entry.turns.length - 1)]));
       }

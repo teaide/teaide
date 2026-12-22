@@ -1,5 +1,7 @@
-// Every model is first-class: the same four chats run on each transport, from one scenario (fake-models.mjs), and
-// must end the same way. A general question is answered in General with no action lines; "Fix the typo in the sqlgg
+// Every model is first-class: the same five chats run on each transport, from one scenario (fake-models.mjs), and
+// must end the same way. "Hello, how does this work?" on Home is answered in its chat (its planner told that General
+// holds no project, to answer a greeting rather than say there is no work, in the language of the latest message), and
+// a follow-up in Russian goes on in that chat with a reply, in no new chat. A general question is answered in General with no action lines; "Fix the typo in the sqlgg
 // README" starts work (start_work), whose planner moves the chat (move_chat) and works in sqlgg; "открой sqlgg" in a
 // fresh chat moves it into sqlgg; a web question asks for the web (Capabilities.request), Allow once, then one search
 // and one page read, stubbed. Transports: replay (teagent), a fake Codex app server that calls TeaIDE's tools over
@@ -24,6 +26,8 @@ const words = {
   fix: "Fix the typo in the sqlgg README",
   open: "открой sqlgg",
   web: "How long should I boil eggs for a soft yolk?",
+  hello: "Hello, how does this work?",
+  why: "А почему ты отвечаешь мне на русском?",
 };
 const said = {
   general: "Paris is the capital of France.",
@@ -31,7 +35,10 @@ const said = {
   fixed: "Fixed the typo in README.md.",
   opened: "sqlgg is open in this chat.",
   web: "For a soft yolk, cook the eggs 6 to 7 minutes in water that already boils.",
+  hello: "Hello! I'm the agent inside TeaIDE: ask me anything, or tell me what to build, and I answer or do it here.",
+  why: "Я отвечаю на языке вашего последнего сообщения.",
 };
+const noWork = (text) => ["```json", JSON.stringify({ target: "project", no_work: text }), "```"].join("\n");
 const soft = "how long to boil eggs soft yolk";
 const scenario = {
   asks: [
@@ -49,6 +56,8 @@ const scenario = {
     },
   ],
   plans: [
+    { words: words.why, turns: [{ say: noWork(said.why) }] },
+    { words: words.hello, turns: [{ say: noWork(said.hello) }] },
     {
       words: words.fix,
       turns: [
@@ -135,18 +144,55 @@ const run = async (transport) => {
     page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    await page.goto(address.href);
+    const launcher = new URL(JSON.parse(invoke(["open", general, "--json"])).project.url);
+    launcher.searchParams.set("workspace", "home");
+    await page.goto(launcher.href);
+    const home = page.locator("#hs-ask-top");
+    await home.waitFor({ timeout: 30000 });
+    await home.fill(words.hello);
+    await home.press("Enter");
     await page.locator('.hs-dock [data-dock="view:threads"]').click();
     const say = page.locator("#ch-say");
     const thread = page.locator(".ch-thread");
     const header = page.locator(".ch-title .ch-workspace");
+    const rows = page.locator(".ch-row[data-chat]");
+    const shot = async (name) => screenshots && page.screenshot({ path: join(screenshots, `any-${transport}-${name}-1440.png`) });
+
+    await rows.filter({ hasText: words.hello }).first().click({ timeout: 30000 });
+    await thread.getByText(said.hello, { exact: true }).waitFor({ timeout: 60000 });
+    check(transport, "a greeting on Home gets a direct answer in its chat, with no Searched step and no word of no work",
+      (await thread.locator(".ch-act-verb").count()) === 0 && !/no work|nothing to (do|change)/i.test(await thread.innerText()), await thread.innerText());
+    const planned = () =>
+      transport === "replay"
+        ? (existsSync(join(general, ".teaide/replay/received.jsonl")) ? readFileSync(join(general, ".teaide/replay/received.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [])
+            .filter((turn) => /^planner: /.test(turn.cue)).map((turn) => turn.system + "\n\n" + turn.prompt + "\n\n" + turn.last)
+        : transport === "codex"
+          ? readFileSync(scenarioFile + ".heard.jsonl", "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((entry) => entry.plan).map((entry) => entry.said)
+          : heardOpenai.map((request) => request.body.messages.map((message) => (typeof message.content === "string" ? message.content : message.content.map((part) => part.text ?? "").join(""))).join("\n\n")).filter((prompt) => prompt.includes("Plan this goal"));
+    const greeted = planned().filter((prompt) => prompt.includes(words.hello));
+    check(transport, "its planner is told that General holds no project, to answer a greeting or a question, and to write in the language of the latest message",
+      greeted.length > 0 && greeted.every((prompt) => /This chat is in General, which is no project/.test(prompt) && /is answered, not planned/.test(prompt) && /language of their latest message/.test(prompt) && !/say there is no work/.test(prompt)),
+      greeted.join("\n----\n").slice(0, 600));
+    const chats = await rows.count();
+    const answers = await thread.locator(".ch-agent").count();
+    await say.fill(words.why);
+    await say.press("Enter");
+    await thread.getByText(words.why, { exact: true }).waitFor({ timeout: 30000 });
+    const replied = await page.waitForFunction((before) => document.querySelectorAll(".ch-thread .ch-agent").length > before && !/Sending/.test(document.querySelector(".ch-thread")?.innerText ?? ""), answers, { timeout: 60000 }).then(() => true, () => false);
+    check(transport, "a follow-up in another language goes on in the same chat and gets a reply there, never a stuck Sending",
+      replied && (await rows.count()) === chats && (await thread.getByText(words.hello, { exact: true }).count()) > 0 && (transport === "replay" || (await thread.getByText(said.why, { exact: true }).count()) === 1),
+      `${chats} → ${await rows.count()} chats; ` + (await thread.innerText()));
+    check(transport, "and it is a turn of the same goal, with no new chat asked",
+      logged(general).some((event) => event.kind === "goal.followed" && event.payload.text === words.why) && !logged(general).some((event) => event.kind === "question.asked" && event.payload.text === words.why));
+    await shot("greeting");
+    await page.goto(address.href);
+    await page.locator('.hs-dock [data-dock="view:threads"]').click();
     const ask = async (text) => {
       await page.locator("[data-chat-new]").click();
       await say.fill(text);
       await say.press("Enter");
       await thread.getByText(text, { exact: true }).waitFor({ timeout: 30000 });
     };
-    const shot = async (name) => screenshots && page.screenshot({ path: join(screenshots, `any-${transport}-${name}-1440.png`) });
 
     await ask(words.general);
     await thread.getByText(said.general, { exact: true }).waitFor({ timeout: 60000 });

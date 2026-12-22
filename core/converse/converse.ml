@@ -772,7 +772,7 @@ let worked t ~by ({ thread; kind; asked } : Agents.working) =
     let* context = resolved t (attached [] asked.attachments) in
     match Result.bind context (fun context -> Agents.send t.agents ~by:by.name ~author:(Some by) ~context ~to_:(Goal goal) ~mixed:Keep_here asked.text) with
     | Error problem -> Lwt.return_error problem
-    | Ok (Questioned _ | Elsewhere _) -> fresh ()
+    | Ok (Elsewhere _) -> fresh ()
     | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _) -> Lwt.return_ok ()
   in
   match kind with

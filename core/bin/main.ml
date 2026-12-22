@@ -682,7 +682,7 @@ let () =
                 | Steer goal -> (
                     match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                     | Error problem -> refused problem
-                    | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _ | Questioned _) -> opened session)
+                    | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
                 | Answer -> (
                   match (steering (), delivery, Converse.chat_state converse session) with
                   | Some sent, _, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
@@ -690,12 +690,10 @@ let () =
                       Converse.waits converse session { by; message = { text; attachments } };
                       opened session
                   | None, _, _ -> answered (Converse.reply converse ~author:writer ~context conversation text)))
-            | Some (Goal_session { goal = Goal_id key as goal } as session), _ ->
+            | Some (Goal_session { goal } as session), _ ->
                 owned @@ fun () -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem
-                | Ok (Questioned { question; _ }) ->
-                    answered (Converse.ask converse ~author:owner ~context:(`List [ (Wire.goal_to_json { kind = "goal"; goal = key } :> Yojson.Safe.t) ]) question)
                 | Ok (Started { goal }) -> opened (Goal_session { goal })
                 | Ok (Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
           in

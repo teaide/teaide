@@ -4820,3 +4820,20 @@ aim: close it without making the agent timid.
 - Tests: `test/e2e/person-path.mjs` step 8 (a doubtful question answered in words with no Do it; the person's yes in
   words writes the file through the session's own tools, no `start_work`, no goal, still no Do it; a command on the
   computer waits for Run it and runs after it).
+
+## 2026-12-22 · A greeting gets an answer, a follow-up stays in its chat, the reply follows the person's language
+
+A person's first words on Home ("Hello, how does work?") started a goal in General. Its planner was told that a greeting
+or a question is "no work", wrote that in its public update, was sent by the driver's guess check to look at General's
+empty folder (Searched "^# ", 0 matches), and ended with "nothing to change". The reply came in Russian; the person's
+question about it in the same chat went to Ask, which opened a second chat and left the first at "Sending".
+
+- The planner answers a message that asks for no change: its reply to the person goes in `no_work`, never "there is no
+  work". It is told where the chat is (General holds no project; a question there is about TeaIDE or anything else).
+- In General a planner's first reply that reads as a plan is taken as it is: there is no project to look at, so the
+  driver's "you have not looked yet" turn is cut short.
+- A question to a goal that is not running is a turn of the same goal, planned, in the same chat (`Agents.followed
+  ~heard:`Question`); `Agents.Questioned` is gone.
+- Every prompt the person's reply comes from (the chat's turn on every transport, the planner) says to write in the
+  language of the person's latest message, over any standing preference. A native Claude Code chat still reads the
+  person's own `~/.claude` settings and CLAUDE.md, which TeaIDE does not strip.

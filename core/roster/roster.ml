@@ -370,14 +370,6 @@ type interjected = { goal : string; interjection : string; queued : int option [
 type changed = { goal : string; setting : Protocol.session_setting } [@@deriving to_json]
 type asked = { goal : string; decision : string } [@@deriving to_json]
 
-type questioned = {
-  goal : string;
-  question : string;
-  thread : string option; [@option] [@drop_default]
-  turn : string option; [@option] [@drop_default]
-}
-[@@deriving to_json]
-
 type held = { goal : string; holder : string } [@@deriving to_json]
 type undone = { goal : string; undone : Protocol.session_setting } [@@deriving to_json]
 type progress = Finished [@name "finished"] | On_hold [@name "paused"] | Waiting [@name "waiting"] | Live [@name "active"] [@@deriving to_json] [@@compact_variants]
@@ -401,11 +393,9 @@ type code = { code : string } [@@deriving to_json]
 type timeline_header = { seq : int; time : string; kind : string } [@@deriving to_json]
 type journal_body = { payload : Derived.Foreign.t } [@@deriving of_json]
 type journal_file = { file : string } [@@deriving of_json]
-type sent_goal = { kind : string; goal : string } [@@deriving to_json]
 type roster_chats = { chats : Derived.Foreign.t list } [@@deriving of_json]
 
 type sent_reply = {
-  questioned : questioned option; [@option] [@drop_default]
   followed : followed option; [@option] [@drop_default]
   interjected : interjected option; [@option] [@drop_default]
   started : of_goal option; [@option] [@drop_default]
@@ -503,8 +493,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
   let steering given act =
     Lwt.return (Option.fold ~none:(missing "caller") ~some:(fun by -> Result.fold ~ok ~error:(fun refused -> Error (problem refused)) (act by)) (caller given))
   in
-  let sent = { questioned = None; followed = None; interjected = None; started = None; changed = None; asked = None; elsewhere = None } in
-  let questioned ~goal ~question ~thread ~turn = sent_reply_to_json { sent with questioned = Some { goal; question; thread; turn } } in
+  let sent = { followed = None; interjected = None; started = None; changed = None; asked = None; elsewhere = None } in
   let told : Agents.sent -> Yojson.Basic.t = function
     | Followed { goal = Goal_id goal; turn } -> sent_reply_to_json { sent with followed = Some { goal; turn } }
     | Interjected { goal = Goal_id goal; interjection = Interjection_id interjection; entry } ->
@@ -513,7 +502,6 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
     | Changed { goal = Goal_id goal; setting } -> sent_reply_to_json { sent with changed = Some { goal; setting } }
     | Asked { goal = Goal_id goal; decision = Decision_id decision } -> sent_reply_to_json { sent with asked = Some { goal; decision } }
     | Elsewhere { goal = Goal_id goal } -> sent_reply_to_json { sent with elsewhere = Some { goal } }
-    | Questioned { goal = Goal_id goal; question } -> questioned ~goal ~question ~thread:None ~turn:None
   in
   let answering found result = Result.fold ~ok:found ~error:(fun refused -> Error (problem refused)) result in
   let kept given session go = Result.fold ~ok:(fun (_ : Backing.answering) -> go ()) ~error:(fun refused -> Lwt.return_error (problem refused)) (answers (caller given) session) in
@@ -904,12 +892,6 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
               Agents.send agents ~by ~author:(caller given) ~context:resolved ~to_ ~mixed:(match keep with Some Here -> Agents.Keep_here | None -> Offer_new) text
             with
             | Error refused -> Lwt.return_error (problem refused)
-            | Ok (Questioned { goal = Goal_id goal; question }) ->
-                let items = match Pointers.read context with `List items -> items | _ -> [] in
-                Lwt.map
-                  (answering (fun ({ conversation = Conversation_id thread; turn; _ } : Converse.posted) ->
-                       ok (questioned ~goal ~question ~thread:(Some thread) ~turn:(Some turn))))
-                  (Converse.ask converse ~author:owner ~context:(`List (items @ [ (sent_goal_to_json { kind = "goal"; goal } :> Yojson.Safe.t) ])) question)
             | Ok sent -> Lwt.return (ok (told sent)))
           to_)
   in

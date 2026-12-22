@@ -7,7 +7,7 @@ cloud/wire/session.ml 1 0
 core/agents/agents.ml 10 0
 core/apps/app.ml 1 0
 core/assist/context.ml 0 7
-core/bin/main.ml 4 0
+core/bin/main.ml 3 0
 core/bin/verbs.ml 8 8
 core/bringing/guest.ml 0 2
 core/brought/wire.ml 0 2
@@ -48,7 +48,7 @@ core/node/ssh.ml 1 0
 core/node/wire.ml 1 0
 core/organization/organization.ml 3 2
 core/project_commands/project_command.ml 0 14
-core/roster/roster.ml 5 14
+core/roster/roster.ml 4 13
 core/route/route.ml 2 2
 core/runtimes/codex_server.ml 0 2
 core/self/catalogue.ml 2 8
