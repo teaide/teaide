@@ -586,10 +586,10 @@
 
 /* Touch: every target 44 px at least, and nothing that only hover shows */
 @media (pointer: coarse) {
-  :root { --cds-layout-size-height-min: 44px; }
+  * { --cds-layout-size-height-min: 44px; }
   .hs-edit, .hs-account, .hs-share, .hs-press, .hs-entry-input, .hs-select, .hs-link-text, .hs-radio, .hs-cs > button, .hs-bar-button, .hs-appbar-live, .hs-held-actions :is(.hs-primary, .hs-secondary, .hs-ghost) { min-block-size: 44px; }
   .hs-bar-step { min-inline-size: 44px; }
-  .hs-chip, .ch-row, .ch-decision-actions :is(.hs-primary, .hs-secondary), .ch-pin, .ch-steps > summary, .ch-act.ch-open, .ch-changed { min-block-size: 44px; }
+  .hs-chip, .ch-row, .ch-decision-actions :is(.hs-primary, .hs-secondary), .ch-pin { min-block-size: 44px; }
   .hs-dot::after { content: ""; position: absolute; inset: -10px -2px; }
   .hs-icon:hover { transform: none; }
   .hs-widget:hover { background: #262626; }
@@ -887,7 +887,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-act pre, .ch-act x-diff { display: block; max-block-size: 320px; margin: 6px 0 2px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: #0b0b0b; color: #c6c6c6; font: inherit; white-space: pre; }
 .ch-act .hs-ghost { min-block-size: 32px; padding-inline: 0; color: #78a9ff; font: 400 13px/20px "IBM Plex Sans", system-ui, sans-serif; }
 .ch-edits { gap: 14px; }
-.ch-steps > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-block-size: 24px; inline-size: max-content; max-inline-size: 100%; color: #a8a8a8; font-size: 14px; line-height: 20px; }
+.ch-steps > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-block-size: max(24px, var(--cds-layout-size-height-min)); inline-size: max-content; max-inline-size: 100%; color: #a8a8a8; font-size: 14px; line-height: 20px; }
 .ch-steps > summary::-webkit-details-marker { display: none; }
 .ch-steps > summary::before { content: ""; flex: none; border-inline-start: 5px solid #8d8d8d; border-block: 4px solid transparent; transition: transform 150ms cubic-bezier(0.2, 0, 0.38, 0.9); }
 .ch-steps > summary:hover { color: #f4f4f4; }
@@ -974,7 +974,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-surfaced .ed[data-width="full"] { grid-column: 1; border-inline-start: 0; }
 .ch-surfaced .ch-head { padding-inline: 16px; }
 .ch-surfaced .ch-panel-toggle { display: none; }
-.ch-act.ch-open { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; inline-size: 100%; min-block-size: 28px; padding: 2px 8px 2px 12px; border-inline-start: 2px solid #393939; color: #c6c6c6; font: 400 13px/20px "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+.ch-act.ch-open { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; inline-size: 100%; min-block-size: max(28px, var(--cds-layout-size-height-min)); padding: 2px 8px 2px 12px; border-inline-start: 2px solid #393939; color: #c6c6c6; font: 400 13px/20px "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
 .ch-act.ch-open:hover { background: #262626; border-inline-start-color: #6f6f6f; }
 .ch-act.ch-open[aria-current="true"] { background: #262626; border-inline-start-color: #4589ff; }
 .ch-act.ch-open:focus-visible, .ch-changed:focus-visible { outline: 2px solid #f4f4f4; outline-offset: -2px; }
@@ -982,7 +982,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-open-go .hs-glyph { inline-size: 16px; block-size: 16px; }
 .ch-plus { color: #42be65; }
 .ch-minus { color: #ff8389; }
-.ch-changed { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; inline-size: 100%; min-block-size: 28px; padding: 2px 8px 2px 12px; border-inline-start: 2px solid #6f6f6f; color: #f4f4f4; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; }
+.ch-changed { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; inline-size: 100%; min-block-size: max(28px, var(--cds-layout-size-height-min)); padding: 2px 8px 2px 12px; border-inline-start: 2px solid #6f6f6f; color: #f4f4f4; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; }
 .ch-changed:hover { background: #262626; }
 .ch-changed :is(.ch-plus, .ch-minus) { font: 400 13px/20px "IBM Plex Mono", monospace; }
 .ch-keys { margin-inline-start: auto; color: #a8a8a8; font-size: 12px; }
