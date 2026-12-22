@@ -88,6 +88,39 @@ body{margin:0;background:#161616}
 .pal .grp h3{padding:0 16px}
 .pal-foot{display:flex;gap:16px;padding:8px 16px;border-top:1px solid #393939;font-size:12px;color:#a8a8a8}
 .scrim{position:absolute;inset:0;background:rgba(22,22,22,.6)}
+.wd{position:absolute;inset:32px 48px;display:flex;flex-direction:column;gap:12px;background:#262626;border:1px solid #393939;border-radius:16px;padding:16px;box-shadow:0 24px 64px rgba(0,0,0,.5)}
+.wd-say{padding:0}
+.wd-path input{height:48px;font-size:16px}
+.wd-body{flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr) 360px;border:1px solid #393939}
+.wd-side{padding:16px;display:flex;flex-direction:column;gap:24px;border-right:1px solid #393939;overflow:auto}
+.wd-pl{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 8px;color:#f4f4f4;text-decoration:none}
+.wd-pl small{margin-left:auto;font-size:12px;color:#a8a8a8}
+.wd-pl:hover{background:#333}
+.wd-pl.on{background:#393939;box-shadow:inset 2px 0 0 #4589ff}
+.wd-list{overflow:auto}
+.wd-r{display:grid;grid-template-columns:minmax(0,1fr) 260px 120px;gap:16px;align-items:center;min-height:40px;padding:0 16px;border-bottom:1px solid #393939;color:#f4f4f4;text-decoration:none}
+.wd-r:hover{background:#333}
+.wd-r.on{background:#393939;box-shadow:inset 2px 0 0 #4589ff}
+.wd-rh{min-height:32px;font-size:12px;font-weight:600;color:#c6c6c6;background:#2e2e2e}
+.wd-rh:hover{background:#2e2e2e}
+.wd-when{font-size:12px;color:#c6c6c6}
+.git{font-size:12px;color:#c6c6c6}
+.git.clean{color:#c6c6c6}
+.git.changed{color:#f1c21b}
+.git.none{color:#a8a8a8}
+.wd-pre{padding:16px;border-left:1px solid #393939;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.wd-pt{margin:0;font-size:16px;font-weight:600}
+.wd-pp{margin:0;font-size:12px;color:#c6c6c6}
+.wd-langs{display:flex;height:8px;gap:2px}
+.wd-ll{margin:0;display:flex;gap:16px;font-size:12px;color:#c6c6c6}
+.wd-ll i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.wd-facts{margin:0;display:grid;grid-template-columns:96px 1fr;gap:8px 16px;font-size:12px}
+.wd-facts dt{color:#a8a8a8}.wd-facts dd{margin:0;color:#f4f4f4}
+.wd-readme{background:#161616;padding:12px 16px}
+.wd-rl{display:block;font-size:12px;color:#a8a8a8;margin-bottom:8px}
+.wd-readme pre{margin:0;font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:18px;color:#c6c6c6;white-space:pre-wrap}
+.wd-f .helper{max-width:60ch}
+@media (max-width:1100px){.wd-body{grid-template-columns:200px minmax(0,1fr)}.wd-pre{display:none}}
 .ov{max-width:1200px;margin:0 auto;padding:48px 24px 96px}
 .ov h1{margin:0 0 8px;font-size:28px;font-weight:400;line-height:36px}
 .ov>p{margin:0 0 32px;max-width:80ch;color:#c6c6c6}
@@ -98,6 +131,8 @@ body{margin:0;background:#161616}
 .ov-t a{color:#78a9ff;text-decoration:none}
 .ov-t a:hover{text-decoration:underline}
 .ov-also{display:block;font-size:12px;color:#a8a8a8}
+.ov-state{display:block;margin-top:4px;font-size:12px;color:#78a9ff}
+.ov-state.approved{color:#42be65}
 .tag{display:inline-block;font-size:12px;line-height:16px;padding:4px 8px;border-radius:12px;background:#393939;color:#f4f4f4}
 .tag.none{background:#750e13;color:#ffd7d9}
 .tag.part{background:#684e00;color:#fddc69}
@@ -121,6 +156,18 @@ body{margin:0;background:#161616}
   .pal{top:48px;left:12px;width:calc(100% - 24px);transform:none}
   .pal-foot{display:none}
   .st small{display:none}
+  .wd{inset:0;border-radius:0;border:0;padding:12px;gap:8px;overflow:auto}
+  .wd-body{display:flex;flex-direction:column;border:0;min-height:auto;flex:none}
+  .wd-side{flex-direction:row;padding:0 0 8px;gap:8px;border:0;overflow-x:auto}
+  .wd-side .grp{flex-direction:row;gap:8px}
+  .wd-side h3{display:none}
+  .wd-pl{flex:none;min-height:44px;padding:0 12px;border:1px solid #525252;border-radius:22px}
+  .wd-pl small{display:none}
+  .wd-r{grid-template-columns:minmax(0,1fr) auto;min-height:56px;padding:0 12px}
+  .wd-r .wd-when,.wd-rh{display:none}
+  .wd-pre{display:flex;border:1px solid #393939;margin-top:12px}
+  .wd-f{position:sticky;bottom:-12px;background:#262626;padding:12px 0}
+  .wd-f .helper{display:none}
   .ov{padding:24px 12px 64px}
   .ov-hd{display:none}
   .ov-r{grid-template-columns:1fr;gap:4px;padding:12px 0}
@@ -138,7 +185,7 @@ body{margin:0;background:#161616}
 <div class="ov-t" role="table" aria-label="Basic commands">
 <div class="ov-r ov-hd" role="row"><span role="columnheader">Say</span><span role="columnheader">Opens at once</span><span role="columnheader">Then</span><span role="columnheader">Today</span></div>
 <sc-for list="{{ rows }}" as="r">
-<div class="ov-r" role="row"><span role="cell"><a href="{{ r.href }}">“{{ r.words }}”</a><span class="ov-also">{{ r.also }}</span></span><span role="cell">{{ r.opens }}</span><span role="cell">{{ r.then }}</span><span role="cell"><span class="tag {{ r.tagCls }}">{{ r.tag }}</span><span class="ov-also">{{ r.today }}</span></span></div>
+<div class="ov-r" role="row"><span role="cell"><a href="{{ r.href }}">“{{ r.words }}”</a><span class="ov-also">{{ r.also }}</span><span class="ov-state {{ r.stateCls }}">{{ r.state }}</span></span><span role="cell">{{ r.opens }}</span><span role="cell">{{ r.then }}</span><span role="cell"><span class="tag {{ r.tagCls }}">{{ r.tag }}</span><span class="ov-also">{{ r.today }}</span></span></div>
 </sc-for>
 </div>
 <h2>No screen yet, CLI only</h2>
@@ -169,7 +216,7 @@ body{margin:0;background:#161616}
 <input id="ask" class="hp-field" value="{{ words }}">
 <p class="say" role="status"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span><span>{{ line }}</span></p>
 <section class="sheet" role="dialog" aria-label="{{ sheet.title }}">
-<header class="sh-h"><span class="chat-icon {{ sheet.icon }}" aria-hidden="true"></span><h2>{{ sheet.title }}</h2><a class="x" href="Commands.dc.html" aria-label="Close"><span class="chat-icon chat-icon--close" aria-hidden="true"></span></a></header>
+<header class="sh-h"><span class="chat-icon {{ sheet.icon }}" aria-hidden="true"></span><h2>{{ sheet.title }}</h2><sc-if value="{{ sheet.expand }}"><a class="x" href="{{ sheet.expand }}" aria-label="Larger view (⌘↩)"><span class="chat-icon chat-icon--expand" aria-hidden="true"></span></a></sc-if><a class="x" href="Commands.dc.html" aria-label="Close"><span class="chat-icon chat-icon--close" aria-hidden="true"></span></a></header>
 <sc-for list="{{ sheet.fields }}" as="f"><div class="fld {{ f.cls }}"><label for="{{ f.id }}">{{ f.label }}</label><input id="{{ f.id }}" value="{{ f.value }}" placeholder="{{ f.placeholder }}"></div></sc-for>
 <sc-for list="{{ sheet.groups }}" as="g">
 <div class="grp"><h3>{{ g.title }}</h3>
@@ -187,6 +234,38 @@ body{margin:0;background:#161616}
 </nav>
 </sc-if>
 
+<sc-if value="{{ wide }}">
+<div class="scrim"></div>
+<section class="wd" role="dialog" aria-label="Open a folder">
+<header class="sh-h wd-h"><span class="chat-icon chat-icon--folder" aria-hidden="true"></span><h2>Open a folder</h2><a class="x" href="{{ compact }}" aria-label="Smaller view (⌘↩)"><span class="chat-icon chat-icon--collapse" aria-hidden="true"></span></a><a class="x" href="Commands.dc.html" aria-label="Close"><span class="chat-icon chat-icon--close" aria-hidden="true"></span></a></header>
+<p class="say wd-say" role="status"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span><span>{{ line }}</span></p>
+<div class="fld wd-path"><label for="f-wide">Folder</label><input id="f-wide" value="~/dev/sqlgg" placeholder="A folder to open, such as ~/dev/project"></div>
+<div class="wd-body">
+<nav class="wd-side" aria-label="Places">
+<sc-for list="{{ side }}" as="g"><div class="grp"><h3>{{ g.title }}</h3><sc-for list="{{ g.rows }}" as="r"><a class="wd-pl {{ r.cls }}" href="#"><span class="chat-icon {{ r.icon }}" aria-hidden="true"></span><span>{{ r.title }}</span><small>{{ r.detail }}</small></a></sc-for></div></sc-for>
+</nav>
+<div class="wd-list" role="table" aria-label="~/dev">
+<div class="wd-r wd-rh" role="row"><span role="columnheader">Name</span><span role="columnheader">Git</span><span role="columnheader">Changed</span></div>
+<sc-for list="{{ entries }}" as="e"><a class="wd-r {{ e.cls }}" role="row" href="#"><span role="cell" class="ico"><span class="chat-icon {{ e.icon }}" aria-hidden="true"></span>{{ e.name }}</span><span role="cell"><span class="git {{ e.gitCls }}">{{ e.git }}</span></span><span role="cell" class="wd-when">{{ e.when }}</span></a></sc-for>
+</div>
+<aside class="wd-pre" aria-label="sqlgg">
+<h3 class="wd-pt">sqlgg</h3>
+<p class="wd-pp">~/dev/sqlgg · git repository · main · clean</p>
+<div class="wd-langs" aria-label="Languages"><span style="flex:92;background:#ee5396"></span><span style="flex:6;background:#4589ff"></span><span style="flex:2;background:#42be65"></span></div>
+<p class="wd-ll"><span><i style="background:#ee5396"></i>OCaml 92%</span><span><i style="background:#4589ff"></i>SQL 6%</span><span><i style="background:#42be65"></i>Shell 2%</span></p>
+<dl class="wd-facts"><dt>Last commit</dt><dd>Fix CTE with UNION · 2 days ago</dd><dt>Size</dt><dd>312 files · 4.1 MB</dd><dt>Chats</dt><dd>3 in TeaIDE</dd></dl>
+<div class="wd-readme"><span class="wd-rl">README.md</span><pre>sqlgg: SQL Guided (code) Generator
+
+Converts SQL queries to type-safe code
+in OCaml, C++, Java and more.
+
+    dune build
+    dune runtest</pre></div>
+</aside>
+</div>
+<footer class="sh-f wd-f"><span class="helper">Tab completes a folder, Enter opens it. A folder without git can become a repository once it is open.</span><span class="grow"></span><a class="ter" href="Chats.dc.html">Ask an agent instead</a><a class="sec" href="Commands.dc.html">Cancel</a><a class="pri" href="#">Open</a></footer>
+</section>
+</sc-if>
 <sc-if value="{{ terminal }}">
 <section class="term" aria-label="Terminal">
 <div class="term-bar"><span class="chat-icon chat-icon--terminal" aria-hidden="true"></span><span>Terminal</span><span class="ico" style="color:#c6c6c6"><span class="chat-icon chat-icon--worktree" aria-hidden="true"></span>sqlgg · main</span><span class="grow"></span><a class="ico" href="Commands.dc.html?s=folder"><span class="chat-icon chat-icon--home" aria-hidden="true"></span>Home</a></div>
@@ -218,11 +297,11 @@ class Component extends DCLogic {
     const hostRows = active => hosts.map(([title, detail, aside, asideCls], i) => ({ title, detail, aside, asideCls, icon: 'cmd-ic--virtual-machine', cls: i === active ? 'on' : '', href: go(title === 'devbox' ? 'ssh-folder' : 'ssh-host') }));
     const sec = (label, href) => ({ cls: 'sec', label, href: href || 'Commands.dc.html' });
     const pri = (label, href) => ({ cls: 'pri', label, href: href || '#' });
-    const sheet = o => Object.assign({ fields: [], groups: [], steps: [], notes: [], buttons: [], askInstead: true, hasSteps: false }, o);
+    const sheet = o => Object.assign({ expand: '', fields: [], groups: [], steps: [], notes: [], buttons: [], askInstead: true, hasSteps: false }, o);
     const S = {
       ssh: {
         words: 'connect ssh', also: 'ssh · connect to a server · open a remote machine',
-        line: 'Your 5 hosts from ~/.ssh/config. Pick one or type an address.',
+        line: 'Your 5 hosts from ~/.ssh/config. Pick one or type an address.', status: 'approved',
         sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Connect over SSH',
           fields: [{ id: 'f-host', label: 'Host', value: '', placeholder: 'user@host, user@host:port or a host from ~/.ssh/config' }],
           groups: [{ title: 'From ~/.ssh/config', rows: hostRows(2) }],
@@ -232,7 +311,7 @@ class Component extends DCLogic {
       },
       'ssh-host': {
         words: 'connect to work-container', also: 'ssh work-container · open work-container',
-        line: 'Connecting to work-container from your ~/.ssh/config, through devbox.',
+        line: 'Connecting to work-container from your ~/.ssh/config, through devbox.', status: 'approved',
         sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Connecting to work-container', hasSteps: true, askInstead: false,
           steps: [{ cls: 'done', text: 'Signed in with your SSH keys', aside: 'root@work-container' }, { cls: 'now', text: 'Installing TeaIDE 0.1.5 on work-container', aside: '12 MB of 31 MB' }, { cls: '', text: 'Opening its folders', aside: '' }],
           notes: ['Cancel stops here and leaves work-container as it was.'],
@@ -273,7 +352,7 @@ class Component extends DCLogic {
       folder: {
         words: 'open ~/dev/sqlgg', also: 'open folder · open a project from disk',
         line: '~/dev/sqlgg is a git repository on main. Enter opens it.',
-        sheet: sheet({ icon: 'chat-icon--folder', title: 'Open a folder',
+        status: 'approved', sheet: sheet({ icon: 'chat-icon--folder', title: 'Open a folder', expand: go('open-wide'),
           fields: [{ id: 'f-folder', label: 'Folder', value: '~/dev/sqlgg', placeholder: 'A folder to open, such as ~/dev/project' }],
           groups: [{ title: 'Matches', rows: [
             { icon: 'chat-icon--folder', title: 'sqlgg', detail: '~/dev/sqlgg · git repository · main', cls: 'on', href: '#', aside: 'Enter', asideCls: '' },
@@ -281,6 +360,11 @@ class Component extends DCLogic {
           notes: ['Tab completes a folder, Enter opens it. A folder without git can become a repository once it is open.'],
           buttons: [sec('Cancel'), pri('Open')] }),
         opens: 'Open a folder, the path filled in and its matches', then: 'Enter opens it as a project', tag: 'Partly', tagCls: 'part', today: 'Launcher field (⌘O) only'
+      },
+      'open-wide': {
+        words: 'open ~/dev/sqlgg', also: 'the larger view: ⌘↩ or the expand control', kind: 'wide',
+        line: '~/dev/sqlgg is a git repository on main. Enter opens it.',
+        opens: 'Open a folder, roomy: places, the folder\'s contents with git, a preview', then: 'Enter opens it; ⌘↩ goes back to the small sheet', tag: 'Partly', tagCls: 'part', today: 'Launcher field (⌘O) only'
       },
       clone: {
         words: 'clone github.com/ocaml/dune', also: 'clone a repository · git clone',
@@ -375,12 +459,12 @@ class Component extends DCLogic {
     };
     const s = params.get('s');
     const dock = [['Chats', 'chat', 'chats'], ['Code', 'editor', 'file'], ['Terminal', 'terminal', 'terminal'], ['Store', 'store', 'store']].map(([label, glyph, id]) => ({ label, glyph, href: go(id) }));
-    const off = { overview: false, home: false, sheeted: false, palette: false, terminal: false, app: false, dock, dockCls: '', rows: [], cliOnly: [], sheet: { groups: [] }, words: '', line: '', src: '', appTitle: '' };
+    const off = { wide: false, side: [], entries: [], compact: '', overview: false, home: false, sheeted: false, palette: false, terminal: false, app: false, dock, dockCls: '', rows: [], cliOnly: [], sheet: { groups: [] }, words: '', line: '', src: '', appTitle: '' };
     const st = S[s];
     if (!st) {
       return Object.assign(off, {
         overview: true,
-        rows: Object.keys(S).map(id => Object.assign({ href: go(id) }, S[id])),
+        rows: Object.keys(S).map(id => Object.assign({ href: go(id), state: S[id].status === 'approved' ? 'Approved 2026-12-22' : 'Awaiting approval', stateCls: S[id].status === 'approved' ? 'approved' : '' }, S[id])),
         cliOnly: [
           { verb: 'teaide new app NAME', what: '“make an app called Pomodoro”: an app\'s folder, loaded live' },
           { verb: 'teaide evidence export', what: '“export evidence for last month”: palette commands only, no screen' },
@@ -396,6 +480,22 @@ class Component extends DCLogic {
     if (kind === 'app') {
       const src = st.src + (phone ? (st.src.includes('?') ? '&' : '?') + 'device=phone' : '');
       return Object.assign(off, { app: true, src, appTitle: st.appTitle, line: st.line });
+    }
+    if (kind === 'wide') {
+      const dirIcon = 'chat-icon--folder', repo = 'chat-icon--worktree';
+      return Object.assign(off, { wide: true, line: st.line, compact: go('folder'),
+        side: [
+          { title: 'Recent projects', rows: [['TeaIDE', '~/dev/teaide'], ['sqlgg', '~/dev/sqlgg'], ['dune', '~/dev/dune']].map(([title, detail]) => ({ title, detail: '', icon: repo, cls: '' })) },
+          { title: 'Places', rows: [['Home', '~'], ['dev', '~/dev'], ['Documents', '~/Documents'], ['Desktop', '~/Desktop']].map(([title, detail]) => ({ title, detail: '', icon: dirIcon, cls: title === 'dev' ? 'on' : '' })) }
+        ],
+        entries: [
+          ['dune', 'repository · main · 2 changed', 'changed', 'today'],
+          ['notes', 'folder, no git', 'none', '3 days ago'],
+          ['ocaml-lsp', 'repository · master · clean', 'clean', 'last week'],
+          ['sqlgg', 'repository · main · clean', 'clean', '2 days ago'],
+          ['sqlgg-bench', 'folder, no git', 'none', 'last month'],
+          ['teaide', 'repository · fix-cte · 5 changed', 'changed', 'today']
+        ].map(([name, git, gitCls, when]) => ({ name, git, gitCls, when, icon: gitCls === 'none' ? dirIcon : repo, cls: name === 'sqlgg' ? 'on' : '' })) });
     }
     if (kind === 'terminal') return Object.assign(off, { terminal: true, line: st.line });
     if (kind === 'palette') return Object.assign(off, { home: true, palette: true, words: st.words, sheet: st.sheet, dockCls: 'hidden' });
