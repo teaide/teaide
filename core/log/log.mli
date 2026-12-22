@@ -17,6 +17,9 @@ val cap : int
 val open_ : dir:string -> (t, [> `Log of error ]) result
 val mended : t -> mend option
 
+(** Closes the file the log appends to; nothing may be appended after. *)
+val close : t -> unit
+
 (** Journals the body as valid UTF-8 (an invalid byte becomes U+FFFD) and returns the event as journaled. *)
 val append : t -> session:Protocol.session_id -> Protocol.body -> Protocol.event
 val last : t -> int

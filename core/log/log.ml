@@ -132,6 +132,7 @@ let open_ ~dir =
           | mended, channel -> Ok { events; channel; aside; grown = Lwt_condition.create (); mended }))
 
 let mended t = t.mended
+let close t = Out_channel.close_noerr t.channel
 
 let append t ~session body =
   let rec written json =

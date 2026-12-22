@@ -95,9 +95,14 @@ let print =
 let scratch = Filename.temp_dir "teaide-layout-" ""
 let () = at_exit (fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote scratch)))
 
-let fresh () =
-  let dir = Filename.temp_dir ~temp_dir:scratch "store-" "" in
-  match Log.open_ ~dir with Ok log -> (dir, log) | Error _ -> failwith "the log did not open"
+let folder () = Filename.temp_dir ~temp_dir:scratch "store-" ""
+
+let fresh run =
+  let dir = folder () in
+  match Log.open_ ~dir with
+  | Ok log -> Fun.protect ~finally:(fun () -> Log.close log) (fun () -> run dir log)
+  | Error (`Log (Log.Unreadable reason)) -> failwith ("the log did not open: " ^ reason)
+  | Error (`Log (Log.Out_of_order { line; _ })) -> failwith (Printf.sprintf "the log did not open: line %d is out of order" line)
 
 let session = Protocol.Session_id "s"
 let owner = Protocol.Person_id "owner"
@@ -129,13 +134,13 @@ let () =
     [
       Test.make ~name:"a viewer's arrangement is the fold of the commits of their person on their form (sheets) and their device (documents)"
         ~count:(Pbt.count 300) ~print steps (fun steps ->
-          let _, log = fresh () in
-          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          fresh @@ fun _ log ->
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(folder ()) in
           ran store steps;
           List.for_all (fun viewer -> Layout.Store.arrangement store viewer = reference steps viewer) viewers);
       Test.make ~name:"compaction preserves the fold: a store reopened from its snapshot and the log's tail reads what it held"
         ~count:(Pbt.count 200) ~print:Print.(pair print print) Gen.(pair steps steps) (fun (first, second) ->
-          let dir, log = fresh () in
+          fresh @@ fun dir log ->
           let store = Layout.Store.open_ log ~session ~owner ~dir in
           ran store first;
           ignore (Layout.Store.compact store);
@@ -148,11 +153,11 @@ let () =
               held = Layout.Store.arrangement reopened viewer && held = Layout.Store.arrangement again viewer && held = reference (first @ second) viewer)
             viewers);
       Test.make ~name:"a snapshot newer than the log is not trusted: the store folds the whole log" ~count:(Pbt.count 100) ~print steps (fun steps ->
-          let dir, log = fresh () in
+          fresh @@ fun dir log ->
           let store = Layout.Store.open_ log ~session ~owner ~dir in
           ran store steps;
           ignore (Layout.Store.compact store);
-          let _, other = fresh () in
+          fresh @@ fun _ other ->
           let elsewhere = Layout.Store.open_ other ~session ~owner ~dir in
           List.for_all (fun viewer -> Layout.Store.arrangement elsewhere viewer = Layout.Arrangement.loaded Layout.Arrangement.no_sheets None) viewers);
       Test.make ~name:"keys never leak: a gesture changes the sheets of its person on its form and the documents of its device, nobody else's"
@@ -160,8 +165,8 @@ let () =
         ~print:Print.(pair print (fun (viewer, layout, changes) -> print [ Gesture (viewer, layout, changes) ]))
         Gen.(pair steps (triple viewer layout (list_size (int_range 1 3) change)))
         (fun (steps, (by, layout, changes)) ->
-          let _, log = fresh () in
-          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          fresh @@ fun _ log ->
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(folder ()) in
           ran store steps;
           let before = List.map (fun viewer -> parts (Layout.Store.arrangement store viewer)) viewers in
           Layout.Store.commit store by ~by:0 ~layout changes;
@@ -177,8 +182,8 @@ let () =
         (fun (steps, pane) ->
           let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
           let store layouts =
-            let _, log = fresh () in
-            let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+            fresh @@ fun _ log ->
+            let store = Layout.Store.open_ log ~session ~owner ~dir:(folder ()) in
             ran store (List.map (function Gesture (_, layout, changes) -> Gesture (viewer, layout, changes) | Compaction -> Compaction) steps);
             List.iter (fun changes -> Layout.Store.commit store viewer ~by:0 ~layout:"Code" changes) layouts;
             Layout.Store.arrangement store viewer
@@ -190,8 +195,8 @@ let () =
       Test.make ~name:"reset drops the layout's sizes, docks, picks, placements, zoom, tiling and start screen and keeps its review marks and every other layout"
         ~count:(Pbt.count 500) ~print:Print.(pair print (fun layout -> layout)) Gen.(pair steps layout) (fun (steps, layout) ->
           let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
-          let _, log = fresh () in
-          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          fresh @@ fun _ log ->
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(folder ()) in
           ran store (List.map (function Gesture (_, layout, changes) -> Gesture (viewer, layout, changes) | Compaction -> Compaction) steps);
           let before = Layout.Store.arrangement store viewer in
           Layout.Store.commit store viewer ~by:0 ~layout [ Protocol.Layout_reset ];
@@ -206,8 +211,8 @@ let () =
         ~count:(Pbt.count 500) ~print Gen.(list_size (int_range 1 12) (map2 (fun layout changes -> Gesture ({ person = owner; device = "v1"; form = Desktop_form }, layout, changes)) (return "Tiles") (list_size (int_range 1 3) (oneof [ tiled; change ]))))
         (fun steps ->
           let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
-          let _, log = fresh () in
-          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          fresh @@ fun _ log ->
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(folder ()) in
           ran store steps;
           let latest =
             List.fold_left
@@ -235,8 +240,8 @@ let () =
         Gen.(list_size (int_range 1 12) (map (fun changes -> Gesture ({ person = owner; device = "v1"; form = Desktop_form }, "Start", changes)) (list_size (int_range 1 3) (oneof [ start; start; change ]))))
         (fun steps ->
           let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
-          let _, log = fresh () in
-          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          fresh @@ fun _ log ->
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(folder ()) in
           ran store steps;
           let latest =
             List.fold_left
@@ -268,8 +273,8 @@ let () =
         (fun steps ->
           let viewer : Layout.Store.viewer = { person = owner; device = "v1"; form = Desktop_form } in
           let steps = List.map (function Gesture (_, layout, changes) -> Gesture (viewer, layout, changes) | Compaction -> Compaction) steps in
-          let _, log = fresh () in
-          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          fresh @@ fun _ log ->
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(folder ()) in
           ran store steps;
           let placed = Option.fold ~none:[] ~some:(fun (sheet : Protocol.layout_sheet) -> sheet.placed) (sheet "Code" (Layout.Store.arrangement store viewer)) in
           let last view =
@@ -299,8 +304,8 @@ let () =
           && List.for_all (fun view -> match last view with `Unplaced -> not (List.exists (fun (place : Protocol.view_place) -> place.view = view) placed) | `Placed _ -> true) [ "explorer"; "search"; "terminal"; "agent"; "é \"quoted\"" ]);
       Test.make ~name:"the documents keep every tab once per group, the shown tab among them, and a focused group that exists" ~count:(Pbt.count 500)
         ~print steps (fun steps ->
-          let _, log = fresh () in
-          let store = Layout.Store.open_ log ~session ~owner ~dir:(fst (fresh ())) in
+          fresh @@ fun _ log ->
+          let store = Layout.Store.open_ log ~session ~owner ~dir:(folder ()) in
           ran store steps;
           List.for_all
             (fun viewer ->
@@ -314,7 +319,7 @@ let () =
         ~print:Print.(list (fun (viewer, _, _) -> viewer))
         Gen.(list_size (int_range 0 20) (triple (oneof_list [ "v1"; "v2" ]) layout change))
         (fun commits ->
-          let dir, log = fresh () in
+          fresh @@ fun dir log ->
           List.iter (fun (viewer, layout, change) -> ignore (Log.append log ~session (Layout_committed { viewer; layout; change }))) commits;
           let store = Layout.Store.open_ log ~session ~owner ~dir in
           List.for_all
