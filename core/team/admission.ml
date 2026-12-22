@@ -1,6 +1,8 @@
 let theirs (reader : Veil.reader) ~owners (command : Protocol.command) =
+  let settles owned = Option.fold ~none:(Ok command) ~some:(fun _ -> Error Protocol.Owner_only) (owners owned) in
   match (reader, command) with
-  | Guest, (Consent_answer { consent; _ } | Consent_revoke { consent }) -> Option.fold ~none:(Ok command) ~some:(fun _ -> Error Protocol.Owner_only) (owners consent)
+  | Guest, (Consent_answer { consent; _ } | Consent_revoke { consent }) -> settles (Sight.Rights_ask consent)
+  | Guest, (Chat_access_remove { app } | Bar_place { app; _ }) -> settles (Sight.Widget_app app)
   | (Owner | Guest), _ -> Ok command
 
 let command member held reader ~owners command =

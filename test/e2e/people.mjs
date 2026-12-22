@@ -15,7 +15,8 @@
 // a scratch home. With Asya in the project, an agent's question she answers is hers on both screens and in the log;
 // when the owner rests with Eye Break (his widget, allowed by him) the cover is his alone: her screen stays as it was;
 // and the owner's top bar and the chat's head keep their centred titles clear of the faces, Share and the rest at 960,
-// 1024, 1180, 1440 and 390. Bo, invited to run and approve, neither sees the owner's own Eye Break ask nor can answer it.
+// 1024, 1180, 1440 and 390. Bo, invited to run and approve, neither sees the owner's own Eye Break ask nor can answer it,
+// take its access to chats away or move it out of the owner's bar.
 // Usage: node people.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -250,9 +251,27 @@ try {
   sendBo("consent.answer", { consent: eyeAsk.payload.consent, grant: "once" });
   check("nor can Bo answer it: it is the owner’s", await says(bo, `Only ${host} can do that.`));
   check("so it stays open for him", !events().some((event) => event.kind === "consent.answered" && event.payload.consent === eyeAsk.payload.consent) && (await eyeAsks.isVisible()));
-  await bo.context().close();
   await eyeAsks.getByRole("button", { name: "Allow access", exact: true }).click();
   check("the owner allows his Eye Break and it waits in his bar", await owner.locator(".hs-extra-item[data-extra=EyeBreak]").waitFor({ timeout: 30000 }).then(() => true, () => false));
+  const eyeApp = events().find((event) => event.kind === "chat.access_granted").payload.app;
+  const refusals = () => bos.frames.filter((frame) => frame.includes('"owner_only"')).length;
+  const refusedBefore = refusals();
+  sendBo("chat.access_remove", { app: eyeApp });
+  sendBo("bar.place", { app: eyeApp, standing: "out_of_bar" });
+  const bothRefused = async () => {
+    for (const _ of Array.from({ length: 50 })) {
+      if (refusals() >= refusedBefore + 2) return true;
+      await bo.waitForTimeout(100);
+    }
+    return false;
+  };
+  check("nor can Bo take Eye Break's access to chats away or move it out of the bar: both are refused as the owner's", await bothRefused(), refusals() - refusedBefore);
+  check(
+    "so Eye Break keeps its access and its place in the owner's bar",
+    !events().some((event) => event.kind === "chat.access_removed" || (event.kind === "bar.placed" && event.payload.standing === "out_of_bar")) &&
+      (await owner.locator(".hs-extra-item[data-extra=EyeBreak]").isVisible()),
+  );
+  await bo.context().close();
   await owner.locator(".hs-appbar [data-share]").click();
   await sheet.locator(".hs-row").filter({ hasText: "Bo" }).locator('[data-press="Revoke"]').click();
   await sheet.locator('.hs-row-confirm [data-press="Revoke"]').click();

@@ -212,6 +212,8 @@ let step held (body : Protocol.body) =
   | Access_denied _ | Work_imported _ | Invite_issued _ | Invite_revoked _ | Member_signed_in _ | Member_departed _ | Github_connected _ | Log_repaired _ | Log_set_aside _ ->
       out
 
+type owned = Rights_ask of Protocol.consent_id | Widget_app of string
+
 let shown reader (event : Protocol.event) =
   match reader with
   | Owner -> (Owner, Some event)
@@ -236,10 +238,14 @@ let shown reader (event : Protocol.event) =
       let held, reach = step held event.body in
       (Held held, match reach with In -> Some event | Out -> None)
 
-let owners_ask events consent =
+let owners events owned =
   List.find_map
     (fun (event : Protocol.event) ->
-      match event.body with Consent_asked { consent = asked; asker = For_widget _; call = App_rights _; _ } when asked = consent -> Some asked | _ -> None)
+      match (owned, event.body) with
+      | Rights_ask consent, Consent_asked { consent = asked; asker = For_widget _; call = App_rights _; _ } when asked = consent -> Some owned
+      | Widget_app app, (Consent_asked { asker = For_widget _; call = App_rights { app = named; _ }; _ } | Chat_access_granted { app = named; _ }) when named = app ->
+          Some owned
+      | (Rights_ask _ | Widget_app _), _ -> None)
     events
 
 let seen room events = List.fold_left (fun held (event : Protocol.event) -> fst (step held event.body)) (hold room) events

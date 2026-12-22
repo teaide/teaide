@@ -473,7 +473,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
         | Member { entry = By_invite { scope = Project; _ } | Launch | By_sso _; _ } | Launch | Phone _ -> None
       in
       let sees : _ -> Team.Veil.reader = function Launch | Phone _ -> Owner | Member _ -> Guest in
-      let owners consent = Team.Sight.owners_ask (Log.since log 0) consent in
+      let owners owned = Team.Sight.owners (Log.since log 0) owned in
       let guest = Team.Sight.Guest (fun widget -> match commands.reaches widget with Withheld -> Owners | Sent -> Anyones) in
       let latest = Hashtbl.create 4 in
       let now room =

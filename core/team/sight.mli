@@ -37,7 +37,10 @@ val shown : reader -> Protocol.event -> reader * Protocol.event option
 val seen : Room.t -> Protocol.event list -> held
 (** The chat as these events, read in order, show it. *)
 
-val owners_ask : Protocol.event list -> Protocol.consent_id -> Protocol.consent_id option
+(** What only the owner settles: a widget's ask for its rights, and a widget's access to chats and place in the bar. *)
+type owned = Rights_ask of Protocol.consent_id | Widget_app of string
+
+val owners : Protocol.event list -> owned -> owned option
 val holds : held -> id -> id option
 val desk : Protocol.widget_id -> Protocol.widget_id option
 val shows : held -> Protocol.widget_id -> Protocol.widget_id option
