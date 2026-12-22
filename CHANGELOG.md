@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6 · 2026-12-22
+
+- **Say it, get its screen.** Type "connect ssh" or a folder's path on Home and its own screen opens at once: your hosts from ~/.ssh/config, or the folder with its git state. Cancel stops a connect for real.
+- An agent's question opens in its chat, is asked once, lists every choice that fits, and can be answered in your own words.
+- Every agent writes in the language of your latest message.
+- An older phone app signs in to a newer Mac; the phone app now ships with every release.
+- Calmer screens: clearer Waiting for you, bigger touch targets, tidier Store and Share.
+
 ## 0.1.5 · 2026-12-22
 
 - A greeting or a question gets a direct answer in your language, and a follow-up stays in its chat.
