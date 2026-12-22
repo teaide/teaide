@@ -2,11 +2,47 @@
 
 <div align="center">
 
-**Your code, your agents, your team, your apps. If something's missing, just ask.**
+**An IDE where your own agent writes the code, builds the tools you ask for, and works with your team in one chat.**
 
-[Install](#install) · [See it](#see-it) · [Your phone](#your-phone) · [How it's built](#how-its-built) · [Build](#build)
+`curl -fsSL https://teaide.dev/download/latest/install.sh | sh`
+
+[What it does](#what-it-does) · [See it](#see-it) · [Install](#install) · [How it's built](#how-its-built) · [Build](#build)
 
 </div>
+
+## What it does
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Your agent, your sign-in.</b><br>Claude Code or Codex works in the chat on your own account. Or an API key: Anthropic, OpenAI, OpenRouter, or any OpenAI-compatible endpoint, local models included.</td>
+<td width="50%" valign="top"><b>Ask for a tool, get a tool.</b><br>"Add a break timer to my top bar", "a Sentry panel for this project": the agent writes a widget, its first version runs while it is still working, and it stays in the chat, the top bar or Home.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Every step in the open.</b><br>The agent reaches your project only through TeaIDE, so you see each read, edit and command. Edits land as a diff to accept file by file; a build that needs the network asks you once.</td>
+<td width="50%" valign="top"><b>Nothing installs without your yes.</b><br>Apps from the Store and widgets say what they read, which hosts they call and which commands they run, before you press Install.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>A browser you share with the agent.</b><br>It opens your app, you point at a button and say what is wrong, and the pin goes into the chat with its HTML, styles and a crop.</td>
+<td width="50%" valign="top"><b>Your team in the chat.</b><br>Send a link: a teammate opens it in a browser from any network, with no account and nothing to install. They read along live, use the widgets made there, click in the shared browser, and write when you let them.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Your phone, anywhere.</b><br>Pair it once, then read chats and accept changes from any network, end-to-end encrypted.</td>
+<td width="50%" valign="top"><b>Worktrees on request.</b><br>Ask for the work in a separate worktree, and the agent does it there.</td>
+</tr>
+</table>
+
+## See it
+
+<img src="docs/readme/demo.gif" alt="A recorded run in four parts. Chat: “Fix CTE with UNION”, the agent reads two files, writes two, and says infer_schema now takes both sides of a UNION. Review: Changes lists schema.ml and syntax.ml, the diff of syntax.ml, Accept all, nothing left to decide. Widgets: “Add a break timer to my top bar”, TeaIDE asks to install Eye Break, its countdown lands in the top bar with its panel open, then Snake from the Store. Together: Share invites Asya to drive the agents, her face appears, she writes “Nice. I'll add a UNION test for it.” and the agent answers her" width="100%">
+
+<img src="docs/readme/made.png" alt="Apps from the Store. Not only dashboards. Snake, a game, at length 4; Lane Hop, a runner on three lanes of track with a train beside the runner; and Eye Break's panel from the top bar" width="100%">
+
+<table>
+<tr>
+<td width="50%"><img src="docs/readme/consent.png" alt="Nothing installs without your yes. The card Install World clock? with the app, version 1.1.0 and author teaide, the first things it asks for, Signed by teaide, verified, and the Deny and Install buttons"></td>
+<td width="50%"><img src="docs/readme/phone.png" alt="Your Mac, in your pocket. From any network. A phone shows the diff of syntax.ml with Discard and Accept, under a notification “A goal ended: Fix CTE with UNION · completed”; behind it the Mac's Changes list shows syntax.ml under Accepted"></td>
+</tr>
+</table>
 
 ## Install
 
@@ -14,50 +50,19 @@
 curl -fsSL https://teaide.dev/download/latest/install.sh | sh
 ```
 
-macOS 13 or later on Apple silicon, and Linux. Also `brew install --cask teaide/tap/teaide` on macOS, `brew install
-teaide/tap/teaide` on Linux, a [`.dmg`](https://teaide.dev/download/TeaIDE.dmg), `.deb`, `.rpm` and tarballs
-([SHA256SUMS](https://teaide.dev/download/latest/SHA256SUMS)). The Mac app isn't notarized yet: the curl line needs nothing more,
-a downloaded `.dmg` opens once through System Settings → Privacy & Security → Open Anyway.
+macOS 13 or later on Apple silicon, and Linux on x86_64 and arm64. Also `brew install --cask teaide/tap/teaide` on
+macOS, `brew install teaide/tap/teaide` on Linux, a [`.dmg`](https://teaide.dev/download/TeaIDE.dmg), `.deb`, `.rpm`
+and tarballs ([SHA256SUMS](https://teaide.dev/download/latest/SHA256SUMS)). The Mac app isn't notarized yet: the curl
+line needs nothing more; a downloaded `.dmg` opens once through System Settings → Privacy & Security → Open Anyway.
 
-## See it
+**Plans and keys.** A Claude or ChatGPT plan answers only its owner, so in a shared chat the agent answers your
+teammates when an API key is behind it. On the same Tailscale or Wi-Fi network they can also bring their own Claude
+Code or Codex, which thinks on their machine and on their account.
 
-A chat whose agent edits two files, the review where you accept them, a widget asked for in words and installed
-from the Store, and the same chat shared with a teammate:
-
-<img src="docs/readme/demo.gif" alt="A recorded run in four parts. Chat: “Fix CTE with UNION”, the agent reads two files, writes two, and says infer_schema now takes both sides of a UNION. Review: Changes lists schema.ml and syntax.ml, the diff of syntax.ml, Accept all, nothing left to decide. Widgets: “Add a break timer to my top bar”, TeaIDE asks to install Eye Break, its countdown lands in the top bar with its panel open, then Snake from the Store. Together: Share invites Asya to drive the agents, her face appears, she writes “Nice. I'll add a UNION test for it.” and the agent answers her" width="100%">
-
-<img src="docs/readme/made.png" alt="Apps from the Store. Not only dashboards. Snake, a game, at length 4; Lane Hop, a runner on three lanes of track with a train beside the runner; and Eye Break's panel from the top bar" width="100%">
-
-## Your phone
-
-<img src="docs/readme/phone.png" alt="Your Mac, in your pocket. From any network. A phone shows the diff of syntax.ml with Discard and Accept, under a notification “A goal ended: Fix CTE with UNION · completed”; behind it the Mac's Changes list shows syntax.ml under Accepted" width="100%">
-
-Pair your phone once with the code your Mac shows. Open a chat's changes there and accept them, and the Mac has it at
-once. The cloud only relays bytes sealed end to end (X25519, ChaCha20-Poly1305).
-
-**Is the cloud free?** The cloud (your phone from any network, guest invites) is free for now. If TeaIDE takes off,
-I'm thinking about ~$20 a month for it. The server's code is in [cloud/server](cloud/server), and
-[docs/cloud.md](docs/cloud.md) says how to run it and point TeaIDE at it with `TEAIDE_CLOUD`. The phone page at
-app.teaide.dev talks only to ours; `scripts/package-app.sh` builds one for another server.
-
-## Why
-
-<img src="docs/readme/consent.png" alt="Nothing installs without your yes. The card Install World clock? with the app, version 1.1.0 and author teaide, the first things it asks for, Signed by teaide, verified, and the Deny and Install buttons" width="100%">
-
-Each app says what it reads, which hosts it calls and which commands it runs, and nothing installs before your yes; a
-server an app brings isn't sandboxed yet, and the card says so.
-
-**Your own agent does the work.** Claude Code and Codex edit code and build widgets in the chat, on your own sign-in.
-Edits come back as a diff, and a widget shows its first running version while the agent is still working on it. If a
-widget needs a command of your project, the agent proposes it and TeaIDE saves it when you press **Add command**. A build that needs the network or writes outside
-the project asks you once and then runs, in any language; ask for the work in a separate worktree and it happens there.
-Or use an API key: Anthropic, OpenAI, OpenRouter or any OpenAI-compatible endpoint.
-
-**Invite a teammate with a link.** Sign in to the cloud, and the link opens in their browser from any network; they
-need no account and install nothing.
-They land in your chat, read it live and write in it; with an API key behind the chat, the agent answers them too. A
-Claude or ChatGPT plan answers only its owner. On the same Tailscale or Wi-Fi network they can also bring their own
-Claude Code or Codex, which thinks on their machine and on their account.
+**The cloud** (your phone from any network, guest links) is free for now. If TeaIDE takes off, I'm thinking about ~$20
+a month for it. It only relays bytes sealed end to end (X25519, ChaCha20-Poly1305); its code is in
+[cloud/server](cloud/server), and [docs/cloud.md](docs/cloud.md) says how to run your own and point TeaIDE at it with
+`TEAIDE_CLOUD`.
 
 ## How it's built
 
@@ -89,13 +94,13 @@ More in [docs/dev.md](docs/dev.md).
 
 ## Status
 
-| | 0.1.2 |
+| | 0.1.3 |
 | --- | --- |
 | ✅ | macOS 13 or later on Apple silicon, Linux on x86_64 and arm64 |
 | ✅ | Widgets from a prompt, the Store, consent before an app installs |
 | ✅ | Your phone from any network, sealed end to end |
 | ✅ | Edits and widgets on your own Claude Code or Codex |
-| ✅ | Guests from any network, with no account |
+| ✅ | Guests from any network, with no account: they see the chat's widgets live and use the shared browser |
 | ⏳ | Guests bringing their own agent from any network |
 | ⏳ | Windows, a notarized Mac app |
 
