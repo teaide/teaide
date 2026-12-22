@@ -381,7 +381,7 @@ check("the copy's rights ask first, with the permissions folded under Details", 
 await shoot("foreign-rights-1440");
 await rightsCard.locator("summary").click();
 const rights = await rightsCard.locator("details p").allTextContents();
-check("Details lists each permission on its own line", rights.includes("Project files: none") && rights.some((line) => line.startsWith("Pair a phone or tablet")) && rights.some((line) => line.startsWith("Sign this computer in")));
+check("Details lists each permission it asks for on its own line, and none it leaves out", !rights.some((line) => line.endsWith(": none")) && rights.some((line) => line.startsWith("Pair a phone or tablet")) && rights.some((line) => line.startsWith("Sign this computer in")), JSON.stringify(rights));
 await rightsCard.locator("summary").click();
 await rightsCard.locator('[data-answer="Allow"]').click();
 await settled(() => document.querySelectorAll('[data-held^="consent:"]').length === 0);

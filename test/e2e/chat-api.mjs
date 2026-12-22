@@ -207,8 +207,8 @@ try {
   await pop.waitFor({ timeout: 5000 });
   check("a click opens it: the time, how often, Rest now and the way out of the bar", /until your eyes rest/.test(await pop.innerText()) && /Remind me every/.test(await pop.innerText()) && /Rest now/.test(await pop.innerText()) && /Remove from the bar/.test(await pop.innerText()), await pop.innerText());
   const chosen = pop.locator('[role=radio][aria-checked="true"]');
-  const look = await chosen.evaluate((button) => [button.innerText, getComputedStyle(button).backgroundColor, getComputedStyle(button).color]);
-  check("the chosen interval stands out", JSON.stringify(look) === JSON.stringify(["20 min", "rgb(244, 244, 244)", "rgb(22, 22, 22)"]), JSON.stringify(look));
+  const look = await chosen.evaluate((button) => [button.innerText, getComputedStyle(button).backgroundColor, getComputedStyle(button).color, getComputedStyle(button).borderTopColor]);
+  check("the chosen interval stands out, outlined and never a white block (DESIGN §7, §10; board L)", JSON.stringify(look) === JSON.stringify(["20 min", "rgb(38, 38, 38)", "rgb(244, 244, 244)", "rgb(244, 244, 244)"]), JSON.stringify(look));
   await page.waitForTimeout(300);
   await shot(page, "eyebar-1440.png");
   await phone.locator(".ch-thread").waitFor({ timeout: 10000 });
