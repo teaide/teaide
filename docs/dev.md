@@ -145,7 +145,7 @@ started (`.teaide/log/` in its scratch folders).
 To run one suite, or a few, by hand: Actions, Nightly e2e, Run workflow, with their names separated by spaces, or
 `gh workflow run nightly.yml --ref BRANCH -f suites="sign-in workspace-navigation"`; empty runs them all. GitHub
 offers a workflow to run by hand only once it is on the default branch. On this machine: `cd test/e2e && node
-<suite>.mjs [build] [shots]`.
+<suite>.mjs [build] [shots]`, or `scripts/release-check.sh <suite>…` (`docs/release.md`, "To cut a release").
 
 ### Attaching to the core's jobs (K6)
 Every goal, question and person's review runs as a teagent job under the core's root job, `teaide` (`Servers.Core`, `docs/kernel.md` K6). The core serves that tree on a Unix socket only its user can open: `PROJECT/.teaide/kernel.sock`, or, when that path is longer than a socket allows (103 bytes), `teaide-<md5 of the project path>.sock` in `$XDG_RUNTIME_DIR` or the temp folder. teagent's own binary is the client (`dune build vendor/teagent/bin/teagent.exe`):

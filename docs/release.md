@@ -505,6 +505,11 @@ To cut a release:
    CI green.
 2. Optionally `gh workflow run release.yml --ref main` and look at the dry run's artifact (GitHub offers a workflow
    to run by hand only once it is on the default branch).
-3. `git tag v<VERSION> && git push origin v<VERSION>`. The release workflow publishes the GitHub Release; the cloud
+3. On a Mac with the switch's environment and `$DARTEA`, run `scripts/release-check.sh` on `main`: the development
+   build, `@runtest`, then every suite the nightly runs (`test/e2e/suites`), three at a time and only while the load
+   average is 10 or less, then a table of every step and its result. Tag only when it ends with "everything passed";
+   `scripts/release-check.sh SUITE…` runs the build, `@runtest` and those suites alone, to check a fix. The Mac-only
+   suites run apart: `make app-smoke` and `make linux-smoke`.
+4. `git tag v<VERSION> && git push origin v<VERSION>`. The release workflow publishes the GitHub Release; the cloud
    deploy follows when its secrets are set.
 
