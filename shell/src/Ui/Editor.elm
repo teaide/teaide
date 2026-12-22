@@ -287,18 +287,18 @@ change shown =
         [ Html.button [ class "ed-cf", attribute "type" "button", attribute "role" "option", attribute "aria-selected" (looked shown.looking), Html.Events.onClick shown.onOpen ]
             [ Html.span [ class "ed-cf-st", attribute "aria-label" shown.statusLabel ] [ Html.text shown.status ]
             , Html.span [ class "ed-cf-nm" ] [ Html.span [] [ Html.text shown.name ], Html.span [ class "ed-dir" ] [ Html.text shown.dir ] ]
-            , Html.span [ class "ed-cf-cnt" ] [ Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt shown.added) ], Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt shown.removed) ] ]
+            , Html.span [ class "ed-cf-cnt" ] (counted shown)
             ]
         , case shown.acts of
             Deciding deciding ->
                 Html.span [ class "ed-cf-acts" ]
-                    [ Html.button [ attribute "type" "button", attribute "data-rule" "discard", attribute "aria-label" ("Discard " ++ shown.name), Html.Events.onClick deciding.discard ] [ Html.text "Discard" ]
-                    , Html.button [ attribute "type" "button", attribute "data-rule" "accept", attribute "aria-label" ("Accept " ++ shown.name), Html.Events.onClick deciding.accept ] [ Html.text "Accept" ]
+                    [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule" "discard", attribute "aria-label" ("Discard " ++ shown.name), Html.Events.onClick deciding.discard ] [ Html.text "Discard" ]
+                    , Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule" "accept", attribute "aria-label" ("Accept " ++ shown.name), Html.Events.onClick deciding.accept ] [ Html.text "Accept" ]
                     ]
 
             Discarding discard ->
                 Html.span [ class "ed-cf-acts" ]
-                    [ Html.button [ attribute "type" "button", attribute "data-rule" "discard", attribute "aria-label" ("Discard " ++ shown.name), Html.Events.onClick discard ] [ Html.text "Discard" ] ]
+                    [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule" "discard", attribute "aria-label" ("Discard " ++ shown.name), Html.Events.onClick discard ] [ Html.text "Discard" ] ]
 
             _ ->
                 Html.text ""
@@ -312,7 +312,7 @@ trust shown =
         , Html.div [ class "ed-trust-acts" ]
             [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-trust" "review_each", Html.Events.onClick shown.review ] [ Html.text "Review each" ]
             , Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-trust" "trust_chat", Html.Events.onClick shown.trustChat ] [ Html.text "Trust this chat" ]
-            , Html.button [ class "ed-btn1", attribute "type" "button", attribute "data-trust" "trust_all", Html.Events.onClick shown.trustAll ] [ Html.text "Trust all chats" ]
+            , Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-trust" "trust_all", Html.Events.onClick shown.trustAll ] [ Html.text "Trust all chats" ]
             ]
         ]
 
@@ -345,22 +345,21 @@ review shown =
                                     " files · "
                                )
                         )
-                    , Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt shown.added) ]
-                    , Html.text " "
-                    , Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt shown.removed) ]
-                    , Html.span [ class "ed-quiet" ]
-                        [ Html.text
-                            (" against "
-                                ++ shown.base
-                                ++ (if String.isEmpty shown.done then
-                                        ""
-
-                                    else
-                                        " · " ++ shown.done
-                                   )
-                            )
-                        ]
                     ]
+                        ++ counted shown
+                        ++ [ Html.span [ class "ed-quiet" ]
+                                [ Html.text
+                                    (" against "
+                                        ++ shown.base
+                                        ++ (if String.isEmpty shown.done then
+                                                ""
+
+                                            else
+                                                " · " ++ shown.done
+                                           )
+                                    )
+                                ]
+                           ]
             )
             :: (case shown.acts of
                     Ruling deciding ->
@@ -401,12 +400,30 @@ tabs open =
         )
 
 
+counted : { a | added : Int, removed : Int } -> List (Html msg)
+counted lines =
+    List.intersperse (Html.text " ")
+        ((if lines.added > 0 then
+            [ Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt lines.added) ] ]
+
+          else
+            []
+         )
+            ++ (if lines.removed > 0 then
+                    [ Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt lines.removed) ] ]
+
+                else
+                    []
+               )
+        )
+
+
 fileBar : { dir : String, name : String, counts : Maybe { added : Int, removed : Int }, layout : Maybe (Html msg), toggle : Maybe (Html msg), acts : Acts msg } -> Html msg
 fileBar shown =
     Html.nav [ class "ed-fbar", attribute "aria-label" "File" ]
         (Html.span [ class "ed-crumb" ]
             (Html.span [ class "ed-path" ] [ Html.span [ class "ed-dir" ] [ Html.text shown.dir ], Html.strong [] [ Html.text shown.name ] ]
-                :: Maybe.withDefault [] (Maybe.map (\counts -> [ Html.span [ class "ed-crumb-cnt" ] [ Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt counts.added) ], Html.text " ", Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt counts.removed) ] ] ]) shown.counts)
+                :: Maybe.withDefault [] (Maybe.map (\counts -> [ Html.span [ class "ed-crumb-cnt" ] (counted counts) ]) shown.counts)
             )
             :: Maybe.withDefault [] (Maybe.map (\layout -> [ Html.span [ class "ed-fbar-layout" ] [ layout ] ]) shown.layout)
             ++ Maybe.withDefault [] (Maybe.map (\toggle -> [ Html.span [ class "ed-fbar-toggle" ] [ toggle, Html.span [ class "ed-keys" ] [ Html.text "⌘D" ] ] ]) shown.toggle)
@@ -414,7 +431,7 @@ fileBar shown =
                     Deciding deciding ->
                         [ Html.span [ class "ed-fbar-acts" ]
                             [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule" "discard", Html.Events.onClick deciding.discard ] [ Html.text "Discard" ]
-                            , Html.button [ class "ed-btn1", attribute "type" "button", attribute "data-rule" "accept", Html.Events.onClick deciding.accept ] [ Html.text "Accept" ]
+                            , Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule" "accept", Html.Events.onClick deciding.accept ] [ Html.text "Accept" ]
                             ]
                         ]
 

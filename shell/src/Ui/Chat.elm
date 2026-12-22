@@ -374,6 +374,24 @@ view pane drawn =
         (drawn.list :: drawn.thread :: Maybe.withDefault [] (Maybe.map List.singleton drawn.surface))
 
 
+counted : { a | added : Int, removed : Int } -> List (Html msg)
+counted lines =
+    List.intersperse (Html.text " ")
+        ((if lines.added > 0 then
+            [ Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt lines.added) ] ]
+
+          else
+            []
+         )
+            ++ (if lines.removed > 0 then
+                    [ Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt lines.removed) ] ]
+
+                else
+                    []
+               )
+        )
+
+
 placeWords : Workspace -> String
 placeWords workspace =
     case workspace.checkout of
@@ -1123,7 +1141,7 @@ thread shown =
                                             , Html.Events.onClick file.open
                                             ]
                                             ([ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text file.verb ], Html.text (" " ++ file.path) ]
-                                             , Html.span [] [ Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt file.added) ], Html.text " ", Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt file.removed) ] ]
+                                             , Html.span [] (counted file)
                                              ]
                                                 ++ Maybe.withDefault [] (Maybe.andThen (\with -> Maybe.map (\via -> [ Html.span [ class "ch-via" ] [ Html.text "opens in ", Html.span [] [ Html.text via ] ] ]) with.via) file.with)
                                             )
@@ -1198,7 +1216,7 @@ thread shown =
                 Changed changed ->
                     Html.button [ class "ch-changed", placed, attribute "type" "button", attribute "aria-keyshortcuts" "Meta+Shift+G", Html.Events.onClick changed.open ]
                         [ Html.span []
-                            [ Html.text
+                            (Html.text
                                 ("Changed "
                                     ++ String.fromInt changed.files
                                     ++ (if changed.files == 1 then
@@ -1208,10 +1226,8 @@ thread shown =
                                             " files · "
                                        )
                                 )
-                            , Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt changed.added) ]
-                            , Html.text " "
-                            , Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt changed.removed) ]
-                            ]
+                                :: counted changed
+                            )
                         , Html.span [ class "ch-keys" ] [ Html.text "⌘⇧G" ]
                         ]
 
@@ -1451,13 +1467,7 @@ thread shown =
                              ]
                                 ++ Maybe.withDefault []
                                     (Maybe.map
-                                        (\counted ->
-                                            [ Html.text " "
-                                            , Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt counted.added) ]
-                                            , Html.text " "
-                                            , Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt counted.removed) ]
-                                            ]
-                                        )
+                                        (\lines -> Html.text " " :: counted lines)
                                         line.counts
                                     )
                                 ++ (if String.isEmpty line.by then

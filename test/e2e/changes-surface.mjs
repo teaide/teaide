@@ -151,7 +151,12 @@ try {
   await edited("lib/syntax.ml").waitFor({ state: "attached", timeout: 60000 });
   const summary = thread.locator(".ch-changed");
   await summary.waitFor({ timeout: 60000 });
-  assert.match(await summary.innerText(), /^Changed 3 files · \+\d+ −\d+/);
+  assert.match(await summary.innerText(), /^Changed 3 files · (\+\d+ ?)?(−\d+)?/);
+  assert.deepEqual(await thread.locator(":is(.ch-plus, .ch-minus)").evaluateAll((counts) => counts.map((count) => count.textContent).filter((text) => /^[+−]0$/.test(text))), [], "A zero count is left out, never a red −0.");
+  const row = page.locator(".ch-row.ch-on");
+  await row.click();
+  assert.equal(await row.evaluate((picked) => document.activeElement === picked), true, "Opening a chat keeps focus on its row.");
+  assert.equal(await page.evaluate(() => !!(document.querySelector(".hs-appbar").compareDocumentPosition(document.querySelector(".ch-main")) & Node.DOCUMENT_POSITION_FOLLOWING)), true, "Home, Share and Commands come before the thread in the tab order.");
   console.log("The agent's edit shows one Edited line per file and the turn ends with Changed 3 files.");
 
   const onDisk = (path) => readFileSync(join(repo, path), "utf8");
@@ -192,7 +197,7 @@ try {
   await strip.waitFor();
   assert.match(await strip.innerText(), /^These edits are on disk already\. The agent did not wait for you\. Review them file by file, or trust its edits\?/);
   assert.deepEqual(await strip.locator("button").allInnerTexts(), ["Review each", "Trust this chat", "Trust all chats"]);
-  assert.equal(await strip.locator(".ed-btn1").innerText(), "Trust all chats");
+  assert.equal(await strip.locator(".ed-btn1").count(), 0, "Board H4: Accept all is the surface's one primary; the trust strip's are secondary.");
   assert.equal(await accepts.count(), 3);
   await shot(page, "trust-ask-1440.png");
   await strip.locator('[data-trust="trust_chat"]').click();
@@ -232,6 +237,9 @@ try {
   assert.equal(await page.locator('.ed-fbar .ed-seg button[aria-pressed="true"]').innerText(), "File");
   await page.keyboard.press("Meta+d");
   await page.locator('.ed-body[aria-label="Diff of lib/syntax.ml"]').waitFor();
+  assert.equal(await page.locator(".ed-fbar").evaluate((bar) => Math.round(bar.getBoundingClientRect().right - bar.lastElementChild.getBoundingClientRect().right)), 16, "The file bar's last control keeps the 16 px inset.");
+  assert.ok((await page.locator(".ed-btn1:visible").allInnerTexts()).every((label, at) => at === 0 && label === "Accept all"), "Accept all is the surface's one primary.");
+  assert.deepEqual(await page.locator(".ed :is(.ed-plus, .ed-minus)").evaluateAll((counts) => counts.map((count) => count.textContent).filter((text) => /^[+−]0$/.test(text))), []);
   const addedLine = page.locator('.ed-dl[data-kind="added"]').first();
   const lineNumber = await addedLine.getAttribute("data-line");
   await addedLine.dblclick();
@@ -303,6 +311,7 @@ try {
     await phoneEdited.click();
     await phone.locator('.ed-body[aria-label="Diff of lib/syntax.ml"]').waitFor();
     assert.equal(await phone.locator('.ed-fbar [data-rule="accept"]').count(), 1);
+    assert.ok((await phone.locator('.ed-fbar [data-rule="accept"]').boundingBox()).height >= 44, "A phone's Accept is a 44 px target.");
     await shot(phone, "changes-beside-chat-390.png");
     await phone.locator('.ed-rail [data-rail="Files"]').click();
     await phone.locator(".ed-tree-file").first().waitFor();
