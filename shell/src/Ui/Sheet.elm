@@ -1,4 +1,4 @@
-module Ui.Sheet exposing (Chosen(..), Fact, Git(..), Entry, Key(..), Language, Place, Preview, Row, Sheet, Size(..), entries, field, group, places, preview, row, view, wide)
+module Ui.Sheet exposing (Chosen(..), Fact, Git(..), Entry, Key(..), Language, Place, Preview, Row, Sheet, Size(..), Step(..), connected, detail, entries, field, group, places, preview, row, search, split, steps, view, waiting, wide)
 
 {-| A command's own screen under Home's prompt (board O): compact above the dock, or roomy over Home.
 -}
@@ -33,6 +33,14 @@ type Key
     | Tab
     | Up
     | Down
+
+
+{-| Where a step of work under way stands.
+-}
+type Step
+    = Done
+    | Now
+    | Ahead
 
 
 type alias Sheet msg =
@@ -96,6 +104,59 @@ glyph name =
 
 view : Sheet msg -> List (Html msg)
 view sheet =
+    let
+        help =
+            Html.p [ class "cs-help" ] [ Html.text sheet.help ]
+
+        grow =
+            Html.span [ class "cs-grow" ] []
+
+        ask =
+            Maybe.withDefault [] (Maybe.map (\msg -> [ Html.button [ class "cs-ask", attribute "type" "button", Html.Events.onClick msg ] [ Html.text "Ask an agent instead" ] ]) sheet.ask)
+
+        footer =
+            Html.footer [ class "cs-foot" ]
+                ((case sheet.size of
+                    Compact ->
+                        ask ++ [ grow ]
+
+                    Roomy ->
+                        help :: grow :: ask
+                 )
+                    ++ [ cancelOf sheet.cancel
+                       , Html.button [ class "cs-primary", attribute "type" "button", Html.Events.onClick sheet.primary.onPress ] [ Html.text sheet.primary.label ]
+                       ]
+                )
+    in
+    framed sheet
+        (case sheet.size of
+            Compact ->
+                sheet.body ++ [ help, footer ]
+
+            Roomy ->
+                sheet.body ++ [ footer ]
+        )
+
+
+{-| A compact sheet while its work runs: what it does so far, a help line, and only Cancel.
+-}
+waiting : { icon : String, title : String, said : String, close : msg, keys : List ( Key, msg ), body : List (Html msg), help : String, cancel : msg } -> List (Html msg)
+waiting sheet =
+    framed { icon = sheet.icon, title = sheet.title, said = sheet.said, size = Compact, resize = Nothing, close = sheet.close, keys = sheet.keys }
+        (sheet.body
+            ++ [ Html.p [ class "cs-help" ] [ Html.text sheet.help ]
+               , Html.footer [ class "cs-foot" ] [ Html.span [ class "cs-grow" ] [], cancelOf sheet.cancel ]
+               ]
+        )
+
+
+cancelOf : msg -> Html msg
+cancelOf msg =
+    Html.button [ class "cs-secondary", attribute "type" "button", Html.Events.onClick msg ] [ Html.text "Cancel" ]
+
+
+framed : { a | icon : String, title : String, said : String, size : Size, resize : Maybe msg, close : msg, keys : List ( Key, msg ) } -> List (Html msg) -> List (Html msg)
+framed sheet inside =
     let
         said =
             Html.p [ class "cs-say", attribute "role" "status" ] [ glyph "chat", Html.span [] [ Html.text sheet.said ] ]
@@ -174,46 +235,18 @@ view sheet =
                     ++ resize
                     ++ [ Html.button [ class "cs-x", attribute "type" "button", attribute "aria-label" "Close", Html.Events.onClick sheet.close ] [ glyph "close" ] ]
                 )
-
-        help =
-            Html.p [ class "cs-help" ] [ Html.text sheet.help ]
-
-        grow =
-            Html.span [ class "cs-grow" ] []
-
-        ask =
-            Maybe.withDefault [] (Maybe.map (\msg -> [ Html.button [ class "cs-ask", attribute "type" "button", Html.Events.onClick msg ] [ Html.text "Ask an agent instead" ] ]) sheet.ask)
-
-        footer =
-            Html.footer [ class "cs-foot" ]
-                ((case sheet.size of
-                    Compact ->
-                        ask ++ [ grow ]
-
-                    Roomy ->
-                        help :: grow :: ask
-                 )
-                    ++ [ Html.button [ class "cs-secondary", attribute "type" "button", Html.Events.onClick sheet.cancel ] [ Html.text "Cancel" ]
-                       , Html.button [ class "cs-primary", attribute "type" "button", Html.Events.onClick sheet.primary.onPress ] [ Html.text sheet.primary.label ]
-                       ]
-                )
     in
     case sheet.size of
         Compact ->
             [ said
             , Html.section [ class "cs-sheet", attribute "role" "dialog", attribute "aria-label" sheet.title, keyed ]
-                (header :: sheet.body ++ [ help, footer ])
+                (header :: inside)
             ]
 
         Roomy ->
             [ Html.div [ class "cs-scrim", Html.Events.onClick sheet.close ] []
             , Html.section [ class "cs-sheet cs-roomy", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" sheet.title, keyed ]
-                ([ header
-                , said
-                 ]
-                    ++ sheet.body
-                    ++ [ footer ]
-                )
+                (header :: said :: inside)
             ]
 
 
@@ -250,6 +283,18 @@ chosenClass base chosen =
 
 row : Row msg -> Html msg
 row config =
+    rowWith "cs-row-x" config
+
+
+{-| A row whose aside says it is already connected, in the success tone.
+-}
+connected : Row msg -> Html msg
+connected config =
+    rowWith "cs-row-x cs-ok" config
+
+
+rowWith : String -> Row msg -> Html msg
+rowWith aside config =
     Html.button
         [ class (chosenClass "cs-row" config.chosen)
         , attribute "type" "button"
@@ -266,8 +311,83 @@ row config =
         ]
         [ glyph config.icon
         , Html.span [ class "cs-row-t" ] [ Html.b [] [ Html.text config.title ], Html.small [] [ Html.text config.detail ] ]
-        , Html.span [ class "cs-row-x" ] [ Html.text config.aside ]
+        , Html.span [ class aside ] [ Html.text config.aside ]
         ]
+
+
+steps : List { step : Step, text : String, aside : String } -> Html msg
+steps shown =
+    Html.ol [ class "cs-steps" ]
+        (List.map
+            (\one ->
+                Html.li
+                    [ class
+                        (case one.step of
+                            Done ->
+                                "cs-step cs-done"
+
+                            Now ->
+                                "cs-step cs-now"
+
+                            Ahead ->
+                                "cs-step"
+                        )
+                    , attribute "aria-current"
+                        (case one.step of
+                            Now ->
+                                "step"
+
+                            Done ->
+                                "false"
+
+                            Ahead ->
+                                "false"
+                        )
+                    ]
+                    [ Html.span [ class "cs-dot", attribute "aria-hidden" "true" ] []
+                    , Html.span [ class "cs-step-t" ] [ Html.text one.text ]
+                    , Html.small [] [ Html.text one.aside ]
+                    ]
+            )
+            shown
+        )
+
+
+{-| A field to narrow a list by, its label read only by screen readers.
+-}
+search : { id : String, label : String, value : String, onInput : String -> msg } -> Html msg
+search config =
+    Html.div [ class "cs-field" ]
+        [ Html.label [ attribute "for" config.id, class "cs-sr" ] [ Html.text config.label ]
+        , Html.input
+            [ id config.id
+            , attribute "placeholder" config.label
+            , attribute "autocomplete" "off"
+            , attribute "spellcheck" "false"
+            , property "value" (Encode.string config.value)
+            , Html.Events.onInput config.onInput
+            ]
+            []
+        ]
+
+
+{-| The roomy view of a list and the chosen item's detail: the list at the left, the detail beside it.
+-}
+split : { label : String, side : List (Html msg), detail : List (Html msg) } -> Html msg
+split parts =
+    Html.div [ class "cs-wide cs-split" ]
+        [ Html.nav [ class "cs-side", attribute "aria-label" parts.label ] parts.side
+        , Html.aside [ class "cs-preview cs-detail" ] parts.detail
+        ]
+
+
+detail : { title : String, line : String, facts : List Fact, groups : List (Html msg) } -> List (Html msg)
+detail shown =
+    [ Html.h3 [ class "cs-preview-title" ] [ Html.text shown.title ]
+    , Html.p [ class "cs-preview-line" ] [ Html.text shown.line ]
+    , Html.dl [ class "cs-facts" ] (List.concatMap (\fact -> [ Html.dt [] [ Html.text fact.term ], Html.dd [] [ Html.text fact.value ] ]) shown.facts)
+    ]
+        ++ shown.groups
 
 
 places : List ( String, List (Place msg) ) -> Html msg

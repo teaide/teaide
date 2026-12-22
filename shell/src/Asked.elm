@@ -1,4 +1,4 @@
-module Asked exposing (Asked(..), Wish(..), read)
+module Asked exposing (Asked(..), Wish(..), connecting, read)
 
 {-| What the start field holds when no project is open, read once as it is typed, in English or Russian: a recent project by name after @, a folder path, a git URL, an SSH target, or the words left once verbs and fillers are dropped. Pure Elm on strings: the shell compiles it, and the core's property tests interpret the same module.
 -}
@@ -184,3 +184,26 @@ read text =
 
             Nothing ->
                 Maybe.withDefault (Words wanted (String.join " " named)) (firstOf [ asUrl, asPath, asMention, asHost ] tokens)
+
+
+{-| Whether what was typed asks to connect over SSH, and with what in the Host field: an address as typed, a host of
+the person's own ssh config named after the verb, or nothing yet. Anything else is not for the SSH sheet.
+-}
+connecting : List String -> String -> Maybe String
+connecting known text =
+    case read text of
+        SshTarget target ->
+            Just target
+
+        Words ToConnect "" ->
+            Just ""
+
+        Words ToConnect named ->
+            if List.member named known then
+                Just named
+
+            else
+                Nothing
+
+        _ ->
+            Nothing

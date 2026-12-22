@@ -8,7 +8,7 @@ let source = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
 let harness =
   String.concat "\n"
     [
-      "module Harness exposing (classify)";
+      "module Harness exposing (classify, sheet)";
       "";
       "import Asked exposing (..)";
       "";
@@ -35,22 +35,35 @@ let harness =
       "                ToConnect -> \"connect\"";
       "                Unsaid -> \"unsaid\"), words )";
       "";
+      "";
+      "sheet : String -> ( String, String )";
+      "sheet text =";
+      "    case connecting [ \"devbox\", \"work-container\", \"pi\" ] text of";
+      "        Just host ->";
+      "            ( \"sheet\", host )";
+      "";
+      "        Nothing ->";
+      "            ( \"none\", \"\" )";
+      "";
     ]
 
-let classify =
-  let entry = { Value.module_name = "Harness"; name = "classify" } in
-  match Lang.compile_modules Lang.Calls.pure [ ("Asked", source); ("Harness", harness) ] ~entries:[ entry ] with
+let classify, sheet =
+  let entry name = { Value.module_name = "Harness"; name } in
+  match Lang.compile_modules Lang.Calls.pure [ ("Asked", source); ("Harness", harness) ] ~entries:[ entry "classify"; entry "sheet" ] with
   | Error report -> failwith report
-  | Ok modules -> (
+  | Ok modules ->
       let program = Interp.load ~budget:(Each 2_000_000) modules in
-      match Interp.lookup program entry with
+      let made name =
+      match Interp.lookup program (entry name) with
       | Ok (V_closure closure) -> (
           fun text ->
             match Result.map Wire.json (Interp.apply program closure (Value.V_string text)) with
             | Ok (`List [ `String kind; `String said ]) | Ok (`Assoc [ (_, `String kind); (_, `String said) ]) -> (kind, said)
-            | Ok other -> failwith ("Harness.classify answered " ^ Yojson.Safe.to_string other)
-            | Error _ -> failwith "Harness.classify stopped")
-      | _ -> failwith "Harness.classify is not a function")
+            | Ok other -> failwith ("Harness answered " ^ Yojson.Safe.to_string other)
+            | Error _ -> failwith "Harness stopped")
+      | _ -> failwith "Harness is not a function"
+      in
+      (made "classify", made "sheet")
 
 let word = Gen.(string_size ~gen:(oneof [ char_range 'a' 'z'; char_range '0' '9'; oneof_list [ '-'; '_'; '.' ] ]) (int_range 1 12))
 let segment = Gen.map (fun text -> if String.ends_with ~suffix:".git" text then text ^ "x" else text) word
@@ -141,6 +154,21 @@ let () =
       checked "reading ignores the spaces around what was typed, and reads the same text the same way twice" Gen.(pair (oneof [ path; url; ssh; words ]) spaces)
         (fun (text, gap) -> Printf.sprintf "%S with %S around" text gap)
         (fun (text, gap) -> classify (gap ^ text ^ gap) = classify text && classify text = classify text);
+      checked "connect ssh, with fillers in either language and no host named, opens the SSH sheet with an empty Host field"
+        Gen.(pair (list_size (int_range 1 3) (oneof_list (List.assoc "connect" verbs))) (list_size (int_range 0 2) (oneof_list fillers)))
+        (fun (said, around) -> String.concat " " (said @ around))
+        (fun (said, around) -> sheet (String.concat " " (said @ around)) = ("sheet", ""));
+      checked "an address among the words, or alone, opens the SSH sheet with it in the Host field" (inside Gen.(map2 (fun user host -> user ^ "@" ^ host) plain plain))
+        (fun (_, text) -> Printf.sprintf "%S" text)
+        (fun (target, text) -> sheet text = ("sheet", target) && sheet target = ("sheet", target));
+      checked "a connect verb and a host of the person's ssh config opens the sheet on that host; any other name is not for the sheet"
+        Gen.(triple (oneof_list (List.assoc "connect" verbs)) (oneof_list [ "devbox"; "work-container"; "pi" ]) name)
+        (fun (verb, known, other) -> Printf.sprintf "%s %s / %s %s" verb known verb other)
+        (fun (verb, known, other) -> sheet (verb ^ " " ^ known) = ("sheet", known) && sheet (verb ^ " to " ^ other) = ("none", ""));
+      checked "words that ask to open or clone, or ask for nothing, never open the SSH sheet"
+        Gen.(pair (oneof_list (List.assoc "open" verbs @ List.assoc "clone" verbs)) (oneof [ name; oneof_list [ "devbox"; "pi" ] ]))
+        (fun (verb, named) -> verb ^ " " ^ named)
+        (fun (verb, named) -> sheet (verb ^ " " ^ named) = ("none", "") && sheet named = ("none", ""));
       checked "a path that ends in .git is a repository to clone, not a folder to open" Gen.(list_size (int_range 1 3) segment)
         (fun parts -> String.concat "/" parts)
         (fun parts ->

@@ -1874,7 +1874,8 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 @media (min-width: 768px) { .hs-prompt:has(> .cs-sheet) { inline-size: min(560px, calc(100% - 48px)); } }
 .hs-prompt:has(> .cs-sheet) > .ms-chip { display: none; }
 .hs-page:has(.cs-sheet) .hs-grid { visibility: hidden; }
-.hs-prompt > .cs-say, .hs-prompt > .cs-sheet { inline-size: 100%; box-sizing: border-box; }
+.hs-prompt > .cs-say, .hs-prompt > .cs-sheet:not(.cs-roomy) { inline-size: 100%; box-sizing: border-box; }
+.hs-widget-prompt:has(> .cs-sheet) { inset-block-end: 16px; }
 .cs-glyph { display: inline-grid; flex: none; inline-size: 16px; block-size: 16px; }
 .cs-glyph svg { inline-size: 100%; block-size: 100%; }
 .cs-say { margin: 0; min-block-size: 32px; display: flex; align-items: center; gap: 8px; padding: 0 16px; color: #c6c6c6; font-size: 14px; line-height: 20px; }
@@ -1950,7 +1951,24 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .cs-readme { background: #161616; padding: 12px 16px; }
 .cs-readme > span { display: block; font-size: 12px; color: #a8a8a8; margin-block-end: 8px; }
 .cs-readme pre { margin: 0; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 18px; color: #c6c6c6; white-space: pre-wrap; }
-@media (max-width: 1100px) { .cs-roomy > .cs-wide { grid-template-columns: 200px minmax(0, 1fr); } .cs-roomy .cs-preview { display: none; } }
+.cs-row-x.cs-ok { color: #42be65; }
+.cs-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.cs-sheet > .cs-steps { flex: 0 1 auto; min-block-size: 0; overflow: auto; }
+.cs-steps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.cs-step { display: flex; align-items: center; gap: 12px; min-block-size: 40px; padding: 0 16px; color: #c6c6c6; }
+.cs-dot { inline-size: 16px; block-size: 16px; box-sizing: border-box; border-radius: 50%; border: 1px solid #8d8d8d; flex: none; }
+.cs-done .cs-dot { background: #4589ff; border-color: #4589ff; }
+.cs-now { color: #f4f4f4; }
+.cs-now .cs-dot { border: 2px solid #4589ff; border-inline-end-color: transparent; animation: cs-spin 1s linear infinite; }
+@keyframes cs-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cs-now .cs-dot { animation: none; } }
+.cs-step small { margin-inline-start: auto; font-size: 12px; color: #a8a8a8; }
+.cs-roomy > .cs-split { grid-template-columns: 360px minmax(0, 1fr); }
+.cs-split .cs-side { gap: 16px; }
+.cs-roomy .cs-side .cs-field input { block-size: 40px; font-size: 14px; }
+.cs-split .cs-detail { border-inline-start: 0; padding: 24px; gap: 16px; }
+.cs-detail .cs-facts { grid-template-columns: 160px 1fr; font-size: 14px; max-inline-size: 640px; }
+@media (max-width: 1100px) { .cs-roomy > .cs-wide { grid-template-columns: 200px minmax(0, 1fr); } .cs-roomy .cs-preview { display: none; } .cs-roomy > .cs-split { grid-template-columns: 300px minmax(0, 1fr); } .cs-roomy .cs-split .cs-detail { display: flex; } }
 @media (max-width: 767.98px) {
   :root:has(.cs-sheet) :is(.hs-tray, .hs-indicator) { display: none; }
   .hs-prompt:has(> .cs-sheet) { inset-block-end: auto; }
@@ -1973,4 +1991,10 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .cs-entry .cs-when, .cs-entry-head { display: none; }
   .cs-roomy .cs-preview { display: flex; border: 1px solid #393939; margin-block-start: 12px; }
   .cs-roomy > .cs-foot { position: sticky; inset-block-end: -12px; background: #262626; padding: 12px 0; }
+  .cs-step small { display: none; }
+  .cs-split .cs-side { flex-direction: column; overflow: visible; }
+  .cs-split .cs-side .cs-group { flex-direction: column; gap: 0; }
+  .cs-split .cs-side h3 { display: block; }
+  .cs-split .cs-detail { padding: 12px; }
+  .cs-detail .cs-facts { grid-template-columns: 112px 1fr; font-size: 12px; }
 }

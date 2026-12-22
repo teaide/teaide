@@ -70,6 +70,8 @@ import Ui.Editor
 import Ui.Notification
 import Ui.ModelSettings
 import Ui.Os
+import Asked
+import Ssh
 import Ui.Products
 import Ui.Tag
 import Ui.Text
@@ -486,6 +488,7 @@ type alias Model =
     , home : Home.Model
     , homeTurn : Int
     , folder : Maybe Folder.Model
+    , ssh : Ssh.Model
     , firstRun : FirstRun.Facts
     , askedLayout : String
     , fileVisits : Visits { path : String, line : Int }
@@ -628,6 +631,9 @@ type Msg
     | PushLater
     | Sent
     | FromHosts Hosts.Msg
+    | FromSsh Ssh.Msg
+    | SshAsked String
+    | SshPolled
     | ShowMachine Hosts.Showing
     | FromStore Store.Msg
     | ShowStore Store.Showing
@@ -1129,6 +1135,7 @@ main =
                   , home = Home.empty
                   , homeTurn = 0
                   , folder = Nothing
+                  , ssh = Ssh.closed
                   , firstRun = FirstRun.unread
                   , askedLayout = flag "layout" ""
                   , fileVisits = Visits.none
@@ -2380,6 +2387,9 @@ update msg model =
             else if String.startsWith "hosts:" answered.call then
                 hostsDid (Hosts.answered answered.call (Ok answered.result) model.hosts) model
 
+            else if String.startsWith "ssh:" answered.call then
+                sshDid (Ssh.answered answered.call (Ok answered.result) model.ssh) model
+
             else if String.startsWith "store:" answered.call then
                 storeAnswered (Store.answered answered.call (Ok answered.result) model.store) model
 
@@ -2732,6 +2742,9 @@ update msg model =
 
             else if String.startsWith "hosts:" refused.call then
                 hostsDid (Hosts.answered refused.call (Err (problemText (ownerName model) refused.problem)) model.hosts) model
+
+            else if String.startsWith "ssh:" refused.call then
+                sshDid (Ssh.answered refused.call (Err (problemText (ownerName model) refused.problem)) model.ssh) model
 
             else if String.startsWith "described:" refused.call then
                 case model.overlay of
@@ -4234,6 +4247,22 @@ update msg model =
         FromHosts sub ->
             hostsDid (Hosts.update sub model.hosts) model
 
+        FromSsh sub ->
+            sshDid (Ssh.update sub model.ssh) model
+
+        SshAsked target ->
+            let
+                ( home, went ) =
+                    startEvent Start.WentHome model
+
+                ( next, asked ) =
+                    sshDid (Ssh.opened target home.ssh) { home | focusing = Just { id = "ssh-host", frames = 10 } }
+            in
+            ( next, Cmd.batch [ went, asked ] )
+
+        SshPolled ->
+            ( model, Maybe.withDefault Cmd.none (Maybe.map (\order -> Tuple.second (sshDid ( model.ssh, [ order ] ) model)) (Ssh.polling model.ssh)) )
+
         ShowMachine showing ->
             let
                 ( hosts, commands ) =
@@ -4643,17 +4672,19 @@ startEvent event model =
                         update (Drafted text) model
 
                     Start.Prompting ->
-                        Maybe.withDefault (update Submitted { model | composer = Composer.setMode GoalMode model.composer })
-                            (Maybe.map
-                                (\path ->
-                                    let
-                                        ( sheet, orders ) =
-                                            Folder.opened (Home.known model.home) path
-                                    in
-                                    ( { model | folder = Just sheet }, folderOrders orders )
-                                )
-                                (FolderFacts.asked model.draft)
-                            )
+                        case ( FolderFacts.asked model.draft, Asked.connecting (Ssh.known model.ssh ++ List.map .called model.hosts.known) model.draft ) of
+                            ( Just path, _ ) ->
+                                let
+                                    ( sheet, orders ) =
+                                        Folder.opened (Home.known model.home) path
+                                in
+                                ( { model | folder = Just sheet }, folderOrders orders )
+
+                            ( Nothing, Just target ) ->
+                                sshDid (Ssh.opened target model.ssh) { model | focusing = Just { id = "ssh-host", frames = 10 } }
+
+                            ( Nothing, Nothing ) ->
+                                update Submitted { model | composer = Composer.setMode GoalMode model.composer }
 
                     Start.Answered decision option ->
                         update (Answer (Protocol.DecisionId decision) option) model
@@ -6377,7 +6408,7 @@ packView model toasting =
                                             , decisions = decisions
                                             , project = Maybe.andThen (\here -> if String.isEmpty here.name then Nothing else Just here.name) model.hosts.here
                                             , draft = model.draft
-                                            , below = Maybe.withDefault [] (Maybe.map (\sheet -> List.map (Html.map FromFolder) (Folder.view sheet)) model.folder)
+                                            , below = Maybe.withDefault [] (Maybe.map (\sheet -> List.map (Html.map FromFolder) (Folder.view sheet)) model.folder) ++ Ssh.view FromSsh model.ssh
                                             , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome Nothing model.models
                                             , commandsKey = CommandKeys.keys model.keyboard "⌘K"
                                             , app =
@@ -7569,7 +7600,7 @@ paletteContext model =
         , command "agents" "Show Agents" "" (Running (Acted (Widget.OpenRef Widget.BoardRef)))
         , command "widgets" "Show Widgets" "" (Running (Acted (Widget.OpenRef Widget.GalleryRef)))
         , command "projects" "Show Projects" "" (Running (Acted (Widget.OpenRef Widget.ProjectsRef)))
-        , command "machine-connect" "Connect to a machine over SSH" "" (Running (ShowMachine Hosts.ConnectForm))
+        , command "machine-connect" "Connect to a machine over SSH" "" (Running (SshAsked ""))
         , command "store" "Open the Store" "" (Running (ShowStore Store.Browse))
         , command "store-installed" "Store: installed apps and updates" "" (Running (ShowStore Store.Owned))
         , command "toolchain" "Which toolchain does this project use?" "" (Saying "which toolchain")
@@ -8599,6 +8630,24 @@ folderAnswered key outcome model =
         )
 
 
+sshDid : ( Ssh.Model, List Ssh.Order ) -> Model -> ( Model, Cmd Msg )
+sshDid ( ssh, orders ) model =
+    List.foldl
+        (\order ( sofar, commands ) ->
+            case order of
+                Ssh.Call command ->
+                    ( sofar, Cmd.batch [ commands, send command ] )
+
+                Ssh.AskAgent ->
+                    Tuple.mapSecond (\asked -> Cmd.batch [ commands, asked ]) (update Submitted { sofar | composer = Composer.setMode GoalMode sofar.composer })
+
+                Ssh.Joined ->
+                    ( { sofar | draft = "" }, Cmd.batch [ commands, Cmd.batch (List.map send Hosts.refreshed) ] )
+        )
+        ( { model | ssh = ssh }, Cmd.none )
+        orders
+
+
 homeDid : (Home.Model -> ( Home.Model, List Home.Order )) -> Model -> ( Model, Cmd Msg )
 homeDid step model =
     Tuple.mapBoth (\next -> { model | home = next, homeTurn = model.homeTurn + 1 }) homeOrders (step model.home)
@@ -8775,6 +8824,7 @@ subscriptions model =
                     _ ->
                         Time.every 2000 (\_ -> HomeAged)
                )
+            :: Maybe.withDefault Sub.none (Maybe.map (\_ -> Time.every 1000 (\_ -> SshPolled)) (Ssh.polling model.ssh))
             :: (case model.room of
                     InLauncher ->
                         Time.every 15000 (\_ -> HomeTick)

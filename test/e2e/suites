@@ -49,6 +49,7 @@ run security
 run share-fast
 run shell-reads
 run sign-in
+run ssh-sheet
 run store-connect
 run store-mcp
 run system
