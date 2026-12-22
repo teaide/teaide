@@ -450,7 +450,8 @@ try {
   await queue.waitFor({ state: "hidden" });
   assert.equal(await conversation.getByText(correction, { exact: true }).count(), 1);
   await page.locator('.ch-row.ch-on[data-standing=""]').waitFor();
-  assert.equal(await page.locator(".ch-row.ch-on .ch-row-word").innerText(), "Main folder · main");
+  assert.equal(await page.locator(".ch-row.ch-on .ch-row-word").innerText(), await page.locator(".ch-workspace .ch-place").innerText(), "The row and the thread say where the chat runs in the same words.");
+  assert.equal(await page.locator(".ch-row.ch-on .ch-row-word").innerText(), basename(project) + " · main");
   assert.equal(await conversation.locator('[data-steps="done"]').count(), 0);
   await shoot(page, "ask-answered-1440");
 
@@ -506,7 +507,7 @@ try {
   await phoneAsk.locator('.hs-tray [data-dock="view:threads"]').click();
   const phoneAnswered = phoneAsk.locator(".ch-row[data-chat]").filter({ hasText: "What about early correction?" });
   await phoneAnswered.waitFor();
-  assert.equal(await phoneAnswered.locator(".ch-row-word").innerText(), "Main folder · main");
+  assert.equal(await phoneAnswered.locator(".ch-row-word").innerText(), basename(project) + " · main");
   await shoot(phoneAsk, "chat-list-390");
   await phoneAnswered.click();
   const phoneThread = phoneAsk.locator(".ch-thread");

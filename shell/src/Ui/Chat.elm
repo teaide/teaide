@@ -374,6 +374,22 @@ view pane drawn =
         (drawn.list :: drawn.thread :: Maybe.withDefault [] (Maybe.map List.singleton drawn.surface))
 
 
+placeWords : Workspace -> String
+placeWords workspace =
+    case workspace.checkout of
+        MainFolder (Just branch) ->
+            workspace.name ++ " · " ++ branch
+
+        MainFolder Nothing ->
+            workspace.name
+
+        Worktree worktree ->
+            workspace.name ++ " · " ++ worktree.branch
+
+        Scratch ->
+            "Without a workspace"
+
+
 tone : Workspace -> String
 tone workspace =
     let
@@ -604,22 +620,7 @@ list shown =
                                         "Not in a project yet"
 
                                     Placed workspace ->
-                                        case workspace.checkout of
-                                            MainFolder (Just branch) ->
-                                                "Main folder · " ++ branch
-
-                                            MainFolder Nothing ->
-                                                "Main folder"
-
-                                            Worktree worktree ->
-                                                if worktree.name == worktree.branch then
-                                                    "Worktree " ++ worktree.name
-
-                                                else
-                                                    "Worktree " ++ worktree.name ++ " · " ++ worktree.branch
-
-                                            Scratch ->
-                                                "Without a workspace"
+                                        placeWords workspace
 
                                     Away ->
                                         found.workspace.name
@@ -1628,18 +1629,18 @@ thread shown =
                             case shown.workspace of
                                 Placed workspace ->
                                     let
-                                        named branch =
-                                            workspace.name ++ Maybe.withDefault (Maybe.withDefault "" (Maybe.map (\each -> " · " ++ each) branch)) (Maybe.map (\_ -> "") shown.room)
+                                        named =
+                                            Maybe.withDefault (placeWords workspace) (Maybe.map (\_ -> workspace.name) shown.room)
                                     in
                                     case workspace.checkout of
-                                        MainFolder head ->
-                                            ( [ Ui.Os.glyph "folder" ], named head )
+                                        MainFolder _ ->
+                                            ( [ Ui.Os.glyph "folder" ], named )
 
-                                        Worktree worktree ->
-                                            ( [ Ui.Os.glyph "branch" ], named (Just worktree.branch) )
+                                        Worktree _ ->
+                                            ( [ Ui.Os.glyph "branch" ], named )
 
                                         Scratch ->
-                                            ( [ Ui.Os.glyph "chat" ], "Without a workspace" )
+                                            ( [ Ui.Os.glyph "chat" ], placeWords workspace )
 
                                 Unfiled ->
                                     ( [ Ui.Os.glyph "chat" ], "Not in a project yet" )
