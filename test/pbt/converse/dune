@@ -1,0 +1,3 @@
+(test
+ (name pbt_converse)
+ (libraries pbt converse chat agents servers studio skills toolchain widgets machines integration log protocol yojson lwt lwt.unix unix qcheck-core))
