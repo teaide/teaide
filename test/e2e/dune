@@ -1,1 +1,14 @@
 (data_only_dirs node_modules)
+
+; Every .mjs file here has its line in suites, so the nightly and scripts/release-check.sh never leave a suite out.
+
+(rule
+ (alias runtest)
+ (deps
+  suites
+  (glob_files *.mjs)
+  %{project_root}/scripts/e2e-suites.sh)
+ (action
+  (with-stdout-to
+   %{null}
+   (run sh %{project_root}/scripts/e2e-suites.sh run))))

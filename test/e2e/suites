@@ -1,0 +1,77 @@
+# Every .mjs file in test/e2e, by what it is: the nightly (.github/workflows/nightly.yml) and scripts/release-check.sh
+# run each `run` line, list each `mac` line as left out with its reason, and stop when a file has no line here.
+#
+#   run SUITE [webkit] [release]   a suite; webkit: it also drives Playwright's WebKit; release: it also needs the
+#                                  release build in _build_release (docs/dev.md)
+#   mac SUITE REASON               a suite only a Mac runs, never in the nightly
+#   helper FILE                    a module the suites import or start, not a suite
+run any-model
+run brought
+run browser
+run budget-pause
+run build-baseline
+run carbon-tokens
+run changes-surface
+run chat-api
+run chat-move-order
+run chat-move-takeover
+run chat-moves
+run chats-window
+run cloud
+run command-proposal
+run daemon-upgrade
+run devices
+run dictation
+run drawing-json
+run failed-output
+run find-project
+run fresh-install release
+run goal-stop
+run grafana-widget
+run guest-cloud webkit
+run lock
+run maker-hang
+run model-settings
+run native-widgets
+run pbt
+run people
+run person-path
+run phone-cloud webkit
+run phone-seal
+run pixels
+run pwa
+run recorder
+run render
+run room
+run secret-gate
+run security
+run share-fast
+run shell-reads
+run sign-in
+run store-connect
+run store-mcp
+run system
+run toolchain
+run typing
+run visits
+run waiting
+run waiting-empty
+run web-on-request
+run widget-asks
+run widget-events
+run widgets-fast
+run workspace-home
+run workspace-navigation
+mac app TeaIDE.app from make app, opened by LaunchServices in a WKWebView window (make app-smoke before a release)
+mac linux the Linux release in OrbStack machines that a Mac starts (make linux-smoke before a release)
+helper carbon-rules
+helper fake-browser
+helper fake-claude-work
+helper fake-codex-work
+helper fake-models
+helper fake-providers
+helper fake-vendor
+helper fake-work
+helper geometry-probe
+helper harness
+helper lifetime

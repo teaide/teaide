@@ -1,0 +1,229 @@
+# Every e2e suite, every night (docs/dev.md, "The nightly e2e run"): test/e2e/suites lists them. One job builds the
+# development build on Linux amd64 and leaves it in dune's cache; then each suite runs in a job of its own, which takes
+# the build from that cache, on replay agents and local fakes: no live model, no real cloud, no secrets. A failed suite
+# keeps its screenshots, its output and the logs of the cores it started; the summary is a table of suite and result.
+# Run by hand (workflow_dispatch) it runs the suites named, or all of them.
+name: Nightly e2e
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: "Suites to run, separated by spaces, as test/e2e/suites names them (workspace-home sign-in); all when empty"
+        type: string
+        required: false
+        default: ""
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: The suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The suites to run
+        id: plan
+        env:
+          CHOSEN: ${{ inputs.suites }}
+        run: |
+          listed=$(scripts/e2e-suites.sh run)
+          chosen=$listed
+          if [ -n "$CHOSEN" ]; then
+            chosen=""
+            for name in $CHOSEN; do
+              line=$(printf '%s\n' "$listed" | awk -v name="$name" '$1 == name')
+              [ -n "$line" ] || { echo "::error::$name is not a suite test/e2e/suites runs"; exit 1; }
+              chosen=$(printf '%s\n%s' "$chosen" "$line")
+            done
+          fi
+          matrix=$(printf '%s\n' "$chosen" | jq -R -s -c '[split("\n")[] | select(length > 0) | split(" ") | {suite: .[0], needs: (.[1:] | join(" "))}]')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Submodules (teagent and its Dartea)
+        run: git submodule update --init --recursive vendor/teagent
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: dune build @default
+        run: opam exec -- scripts/build.sh
+
+      - name: Trim dune's cache
+        if: always()
+        run: opam exec -- dune cache trim --size=3GB
+
+  e2e:
+    name: e2e (${{ matrix.suite }})
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      SUITE: ${{ matrix.suite }}
+      NEEDS: ${{ matrix.needs }}
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+      GIT_CONFIG_KEY_1: gc.auto
+      GIT_CONFIG_VALUE_1: "0"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Submodules (teagent and its Dartea, the demo project)
+        run: |
+          git submodule update --init --recursive vendor/teagent
+          git submodule update --init demo/projects/taxonomy
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: The build, from dune's cache
+        run: opam exec -- scripts/build.sh
+
+      - name: The release build
+        if: contains(matrix.needs, 'release')
+        run: opam exec -- dune build --root . --profile release --build-dir _build_release @default
+
+      # As in CI: Ubuntu 24.04 keeps unprivileged user namespaces from setting up their network, which bubblewrap needs.
+      - name: Let bubblewrap make its namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Chrome and the suites' packages
+        working-directory: test/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          command -v google-chrome || npx playwright-core install --with-deps chrome
+
+      - name: WebKit
+        if: contains(matrix.needs, 'webkit')
+        working-directory: test/e2e
+        run: npx playwright-core install --with-deps webkit
+
+      # The suite's scratch folders go under the runner's temp folder, so the logs of the cores it started can be kept.
+      - name: The suite
+        id: suite
+        working-directory: test/e2e
+        run: |
+          set -o pipefail
+          ulimit -n 65536 || ulimit -n 10240
+          mkdir -p "$RUNNER_TEMP/e2e/shots" "$RUNNER_TEMP/t"
+          build=../../_build/default
+          case " $NEEDS " in *" release "*) build=../../_build_release ;; esac
+          TMPDIR="$RUNNER_TEMP/t" opam exec -- node "$SUITE.mjs" "$build" "$RUNNER_TEMP/e2e/shots" 2>&1 | tee "$RUNNER_TEMP/e2e/$SUITE.log"
+
+      - name: What the suite left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ matrix.suite }}
+          path: |
+            ${{ runner.temp }}/e2e
+            ${{ runner.temp }}/t/**/.teaide/log/**
+            ${{ runner.temp }}/t/**/*.log
+            ${{ runner.temp }}/t/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: The suite's result
+        if: always()
+        env:
+          OUTCOME: ${{ steps.suite.outcome }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/result"
+          echo "$OUTCOME" > "$RUNNER_TEMP/result/$SUITE"
+
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ matrix.suite }}
+          path: ${{ runner.temp }}/result
+          retention-days: 3
+
+  summary:
+    name: Summary
+    needs: [plan, build, e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: result-*
+          path: results
+          merge-multiple: true
+
+      - name: The table
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          BUILT: ${{ needs.build.result }}
+        run: |
+          failed=0
+          {
+            echo "## Nightly e2e"
+            echo
+            echo "The build: $BUILT"
+            echo
+            echo "| Suite | Result |"
+            echo "| --- | --- |"
+            for suite in $(printf '%s' "${MATRIX:-[]}" | jq -r '.[].suite'); do
+              outcome=$(cat "results/$suite" 2>/dev/null || echo "no result")
+              case "$outcome" in
+                success) said="pass" ;;
+                failure) said="**fail**"; failed=$((failed + 1)) ;;
+                skipped) said="did not run (an earlier step failed)"; failed=$((failed + 1)) ;;
+                *) said="$outcome"; failed=$((failed + 1)) ;;
+              esac
+              echo "| $suite | $said |"
+            done
+            echo
+            echo "Left out, as only a Mac runs them:"
+            echo
+            scripts/e2e-suites.sh mac | while read -r suite reason; do echo "- $suite: $reason"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$BUILT" = success ] && [ "$failed" -eq 0 ]

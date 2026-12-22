@@ -434,7 +434,7 @@ until it is set to respect existing headers a phone may keep an older script for
 
 ## CI and releases
 
-GitHub Actions run three workflows in `.github/workflows/`. Every job sets itself up through
+GitHub Actions run four workflows in `.github/workflows/`. Every job sets itself up through
 `.github/actions/setup`: `packaging/build-machine.sh` (apt or Homebrew; on Linux opam 2.6.1's release binary from
 `packaging/install-opam.sh`, since Ubuntu's opam 2.1 takes most of an hour to solve and build the switch; the switch
 `test54` with `packaging/opam-packages`, our patched releases coming from the opam repository `packaging/opam-overlay`), and for the shell Node.js 24 and the pinned Dartea built by `scripts/build-dartea.sh`. The
@@ -446,12 +446,15 @@ Third-party actions are pinned by commit, and every job has only `contents: read
   macOS on Apple silicon (`macos-15`) each run `scripts/build.sh` (`dune build @default` with the shell) and
   `dune build @runtest`; Linux arm64 and macOS then run `scripts/build.sh --release`, the release profile the packages
   are built with. Linux amd64 also runs `test/e2e/workspace-home.mjs` in headless Chrome on replay agents, and
-  keeps its screenshots when it fails. No live model and no other e2e suite runs in CI. `@runtest` runs with 65536 open
+  keeps its screenshots when it fails. No live model and no other e2e suite runs in CI; the others run nightly. `@runtest` runs with 65536 open
   files (a macOS runner starts with launchd's 256, which `test/pbt/layout/pbt_arrangement.ml` outgrows) and with git's
   auto-maintenance off (git 2.5x runs it detached after a commit, and its lock file lands in a test's project while
   `test/pbt/maker` compares it). On Linux the job lifts Ubuntu 24.04's AppArmor limit on unprivileged user namespaces
   (`kernel.apparmor_restrict_unprivileged_userns=0`), without which bubblewrap, and so teagent's contained shell,
   cannot start a command.
+- **Nightly e2e** (`nightly.yml`), every night and by hand: every suite `test/e2e/suites` runs, each in a job of its
+  own on Linux amd64 from one development build, with a table of suite and result in the run's summary and the failed
+  suites' screenshots and logs as artifacts (`docs/dev.md`, "The nightly e2e run").
 - **Release** (`release.yml`), on a tag `v<VERSION>` or by hand: the tag must match `VERSION`, and `CHANGELOG.md` must
   have an entry for it (`scripts/release-notes.sh`), which becomes the release's notes. It builds the macOS app
   (`scripts/package-mac.sh`: the disk image and the zip), the `.deb`, the `.rpm` and the tarball natively on amd64 and arm64

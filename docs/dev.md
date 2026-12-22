@@ -127,6 +127,26 @@ A widget's text fields (`Widget.textInput`, `findInFiles`, `replaceInFiles`) kee
 
 The system layer's queue (`shell/src/System.elm`: one item at a time, oldest first, an exact count, nothing lost or twice, what was put aside never again, the home screen's view without questions) has its property tests the same way: `cd test/e2e && node system.mjs`.
 
+### The nightly e2e run
+`.github/workflows/nightly.yml` runs every e2e suite each night at 02:17 UTC on GitHub's Linux amd64 runners, on replay
+agents and local fakes: no live model, no real cloud, no secrets. `test/e2e/suites` lists every `.mjs` file in
+`test/e2e`: `run` for a suite (with `webkit` when it also drives WebKit, `release` when it also needs `_build_release`),
+`mac` for a suite only a Mac runs, with the reason (`app.mjs` and `linux.mjs`, which `make app-smoke` and
+`make linux-smoke` run before a release), `helper` for what the suites import. `@runtest` fails while a file has no line
+there, and `scripts/e2e-suites.sh run` prints the suites. One job builds the development build and leaves it in dune's
+cache; each suite then runs in a job of its own, which takes the build from that cache; a failed suite does not stop
+the others.
+
+To read a run: Actions, Nightly e2e, the run. Its summary is a table of every suite and its result (pass, fail, or did
+not run when its job failed before the suite started), and the Mac-only suites with their reasons. A failed suite keeps
+the artifact `e2e-<suite>` for 14 days: its output (`<suite>.log`), its screenshots, and the logs of the cores it
+started (`.teaide/log/` in its scratch folders).
+
+To run one suite, or a few, by hand: Actions, Nightly e2e, Run workflow, with their names separated by spaces, or
+`gh workflow run nightly.yml --ref BRANCH -f suites="sign-in workspace-navigation"`; empty runs them all. GitHub
+offers a workflow to run by hand only once it is on the default branch. On this machine: `cd test/e2e && node
+<suite>.mjs [build] [shots]`.
+
 ### Attaching to the core's jobs (K6)
 Every goal, question and person's review runs as a teagent job under the core's root job, `teaide` (`Servers.Core`, `docs/kernel.md` K6). The core serves that tree on a Unix socket only its user can open: `PROJECT/.teaide/kernel.sock`, or, when that path is longer than a socket allows (103 bytes), `teaide-<md5 of the project path>.sock` in `$XDG_RUNTIME_DIR` or the temp folder. teagent's own binary is the client (`dune build vendor/teagent/bin/teagent.exe`):
 
