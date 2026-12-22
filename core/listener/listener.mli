@@ -48,6 +48,10 @@ type commands = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     Protocol.command ->
     unit Lwt.t;
+  owned :
+    call:string -> integration:string -> tool:string -> arguments:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** A tool call from the owner's own shell, over the socket it opened as the owner: where the owner's ssh hosts
+          lead is read without a card while it lasts. No agent, MCP client, widget or guest comes this way. *)
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Runs until the sender's next [source.watch] or until its socket closes. *)
   display : Display.t;  (** Each socket attaches to it as one compositor. *)

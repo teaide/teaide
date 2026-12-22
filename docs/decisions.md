@@ -4837,3 +4837,24 @@ question about it in the same chat went to Ask, which opened a second chat and l
 - Every prompt the person's reply comes from (the chat's turn on every transport, the planner) says to write in the
   language of the person's latest message, over any standing preference. A native Claude Code chat still reads the
   person's own `~/.claude` settings and CLAUDE.md, which TeaIDE does not strip.
+
+## 2026-12-22 · Connect over SSH from Home's prompt; where the ssh hosts lead is the owner's own
+
+"connect ssh" with a project open started a planner goal that asked which machine to connect to. Now Home's prompt
+reads the words with the shell's existing reader (`Asked.connecting` over `Asked.read`, no new word list) and opens
+board O's Connect over SSH sheet (`Ssh`, on `Ui.Sheet`), as ⌘K's Connect to a machine over SSH does.
+
+- **Hosts.** `machines.ssh_hosts` resolves every Host of `~/.ssh/config` with `ssh -G` (with `-F` when `$HOME` is not
+  the account's own), never by reading the file by hand. Its touch is `Touch.Ssh_hosts`: a call from the owner's own
+  shell socket (`Listener.channel` is `Shell_socket`, principal `Launch` or `Phone`, under `Hub.owners_own`) reads it
+  with no card while the call lasts; an agent's call asks the ordinary card; MCP, widgets, guests and work left behind
+  get `Owner_only`. Nothing else the shell calls is guarded differently.
+- **Connecting.** The daemon tells each host's stage (`Joining`: signing in, installing with the bytes on the host and
+  the release's size from its HEAD, starting); the sheet polls `node.hosts`. The release downloads into a folder of its
+  own whose script stops curl and removes it on TERM; `node.disconnect` while it connects kills it, so Cancel leaves
+  the host as it was. After the install, Cancel only stops the start and says so.
+- Not yet: the launcher's own prompt still uses its AHost field; "Last connected" and the TeaIDE version on a host are
+  not kept, so the roomy view leaves those rows out; recent folders show for a connected host only, without git state.
+- Tests: `test/pbt/integration/pbt_gate.ml` (every kind of caller), `test/pbt/listener/pbt_listener.ml` (only the
+  owner's socket reaches the owner's path), `test/pbt/layout/pbt_asked.ml` (the reader), `test/pbt/machines` (ssh -G's
+  lines), `test/e2e/ssh-sheet.mjs`.

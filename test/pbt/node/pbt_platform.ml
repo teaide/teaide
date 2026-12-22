@@ -25,7 +25,7 @@ let tarball ~root ~folder ~files =
   archive
 
 let installed ~home ~published ~digest archive =
-  let script = Node.Bundle.release_script ~home ~published ~digest Piped in
+  let script = Node.Bundle.release_script ~home ~work:(home ^ "/versions/.release-pbt") ~published ~digest Piped in
   let channel = Unix.open_process_args_in "/bin/sh" [| "/bin/sh"; "-c"; Printf.sprintf "sh -c %s < %s" (Filename.quote script) (Filename.quote archive) |] in
   let out = In_channel.input_all channel in
   ignore (Unix.close_process_in channel);

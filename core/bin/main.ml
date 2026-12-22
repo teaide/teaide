@@ -1141,6 +1141,13 @@ let () =
                     changed)
                   {
                     handle = Commands.handle kernel elsewhere;
+                    owned =
+                      (fun ~call ~integration ~tool ~arguments ~reply ->
+                        Lwt.bind
+                          (Integration.Hub.owners_own (fun () -> Integration.Hub.call hub ~integration ~tool arguments))
+                          (function
+                            | Ok result -> reply (Protocol.Tool_answered { call; result })
+                            | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
                     watch = Widgets.Host.watch host;
                     reaches = Widgets.Host.reaches host;
                     relay = Relay.opened ~reach:(Converse.reach converse) ~ready:(Converse.readied converse) ~connect:Relay.wire;

@@ -100,14 +100,16 @@ let install_script ~home ~build =
      ]
     @ settled)
 
-let release_script ~home ~(published : Published.t) ~digest source =
+let release_script ~home ~work ~(published : Published.t) ~digest source =
   let unfetched = "{ rm -rf \"$work\"; echo " ^ Derived.Word.said outcome_to_json Unfetched ^ "; exit 0; }" in
   let given = function
     | Fetched ->
         [
-          "if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 15 -o \"$archive\" \"$url\" || " ^ unfetched;
-          "elif command -v wget >/dev/null 2>&1; then wget -q -T 15 -O \"$archive\" \"$url\" || " ^ unfetched;
+          "if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 15 -o \"$archive\" \"$url\" & fetching=$!";
+          "elif command -v wget >/dev/null 2>&1; then wget -q -T 15 -O \"$archive\" \"$url\" & fetching=$!";
           "else " ^ unfetched ^ "; fi";
+          "trap \"kill $fetching 2>/dev/null; rm -rf $work; exit 143\" TERM";
+          "wait $fetching || " ^ unfetched;
         ]
     | Piped -> [ "cat > \"$archive\"" ]
   in
@@ -118,10 +120,12 @@ let release_script ~home ~(published : Published.t) ~digest source =
        "url=\"" ^ published.url ^ "\"";
        checksum;
        "mkdir -p \"$home/versions\"";
-       "work=\"$home/versions/.release-$$\"";
+       "work=" ^ work;
        "archive=\"$work/release.tar.gz\"";
        "rm -rf \"$work\"";
        "mkdir -p \"$work/tree\"";
+       "echo $$ > \"$work/pid\"";
+       "trap \"rm -rf $work; exit 143\" TERM";
      ]
     @ given source
     @ [

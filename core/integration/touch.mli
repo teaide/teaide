@@ -11,6 +11,7 @@ type t =
   | Root of string list  (** Folders opened as projects, whose files the project's own tools then read. *)
   | Script of string  (** A shell line run on this computer with the person's rights. *)
   | Ssh_aliases  (** The Host aliases of [~/.ssh/config]: the names ssh connects by, never where they lead. *)
+  | Ssh_hosts  (** Where each Host of [~/.ssh/config] leads: the owner's own, asked of anyone else. *)
   | Named of string list
       (** The strings of a call an integration's own server answers, which TeaIDE cannot declare for it: each is
           placed both as a path and as a shell line. *)

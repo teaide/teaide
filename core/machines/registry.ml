@@ -247,6 +247,7 @@ type approach = { host : string option; [@option] path : string option; [@option
 type disconnecting = { machine : Derived.Words.t [@description "The machine's alias or mount."] } [@@deriving json, jsonschema]
 type disconnected = { disconnected : string } [@@deriving to_json]
 type listed = { machines : told list } [@@deriving to_json]
+type resolving = { hosts : Resolved.t list } [@@deriving to_json]
 
 let granted = function Some Writes -> Protocol.Machine_writes | Some Reads | None -> Machine_reads
 
@@ -293,6 +294,17 @@ let host t hub =
               the project's git remotes over ssh. Aliases only: never the address a Host reaches, a user, a key or known_hosts."
            Reads Derived.nothing
            (fun () ~given:_ -> Lwt.return_ok (Known.said (known t) :> Yojson.Safe.t));
+         Integration.Hub.typed
+           ~touches:(Fun.const Integration.Touch.Ssh_hosts)
+           ~name:"ssh_hosts"
+           ~about:
+             "Every Host of ~/.ssh/config as ssh -G resolves it: the user, the address, the port, the hosts it jumps through \
+              and the key file it uses. It reads the person's ssh config, so it asks the person first."
+           Reads Derived.nothing
+           (fun () ~given:_ ->
+             Lwt.map
+               (fun hosts -> Ok (resolving_to_json { hosts } :> Yojson.Safe.t))
+               (Resolved.all ~home:(Option.value ~default:"/" (Sys.getenv_opt "HOME"))));
          Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"list" ~about:"The machines connected from here: where each stands, the folder it serves and the mount it is in." Reads Derived.nothing
            (fun () ~given:_ -> Lwt.return_ok (listed_to_json { machines = List.map told (machines t) } :> Yojson.Safe.t));
        ])

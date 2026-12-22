@@ -274,6 +274,7 @@ let () =
               {
                 relay = Relay.opened ~reach:(fun _ -> Lwt.return_ok Projects.Core.Here) ~ready:(fun _ -> Lwt.return_unit) ~connect:Relay.wire;
                 handle = Commands.handle kernel elsewhere;
+                owned = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ ~reply:_ -> Lwt.return_unit);
                 watch = Widgets.Host.watch host;
                 display;
                 reaches = (fun _ -> Display.Sent);

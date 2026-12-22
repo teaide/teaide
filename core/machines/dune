@@ -16,4 +16,4 @@
   yojson)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) failure known registry))))
+   ((pps jsonkit.ppx) failure known registry resolved))))

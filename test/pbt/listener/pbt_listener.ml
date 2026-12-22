@@ -7,7 +7,7 @@ let sheets = [ "Devices"; "People" ]
 let surfaces = [ "HomeWorkspace"; "Devices"; "People"; "Paint"; "Sketch"; "w1" ]
 
 (** A core listening on a fresh project: its log and door, and the commands its handler was given. *)
-type core = { log : Log.t; door : Team.Door.t; started : Listener.started; handled : Protocol.command list ref }
+type core = { log : Log.t; door : Team.Door.t; started : Listener.started; handled : Protocol.command list ref; owned : string list ref }
 
 (** A page's socket to the core, as a browser holds it. *)
 type socket = { input : Lwt_io.input_channel; output : Lwt_io.output_channel; fd : Lwt_unix.file_descr }
@@ -29,9 +29,13 @@ let started acts =
   in
   let display = Display.create () in
   List.iter (fun name -> ignore (Display.publish display (Widget_id name) (`String name))) ("Home" :: surfaces);
-  let handled = ref [] in
+  let handled = ref [] and owned = ref [] in
   let commands : Listener.commands =
     {
+      owned =
+        (fun ~call ~integration:_ ~tool:_ ~arguments:_ ~reply ->
+          owned := call :: !owned;
+          reply (Tool_answered { call; result = `Null }));
       handle =
         (fun ~by:_ ~runs:_ ~reply command ->
           handled := command :: !handled;
@@ -61,7 +65,7 @@ let started acts =
       mcp = { tools = (fun () -> Integration.Surface.of_integrations []); placed = (fun _ -> None); asked = (fun ~said:_ _ -> Lwt.return Listener.Declined); resources = [] };
     }
   in
-  Lwt.map (fun started -> { log; door; started; handled }) (Listener.start ~root:dir ~kept:(Filename.concat dir "kept") ~log commands)
+  Lwt.map (fun started -> { log; door; started; handled; owned }) (Listener.start ~root:dir ~kept:(Filename.concat dir "kept") ~log commands)
 
 let token core = function
   | Owner -> List.nth (String.split_on_char '=' core.started.url) 1
@@ -300,6 +304,35 @@ let stops =
       && reached one = List.filter (fun agent -> List.mem ("agent:" ^ agent) wrote.chat.ids) agents
       && List.length !(shared.core.handled) = (2 * List.length agents) + List.length (reached one))
 
+let owners_own =
+  let shared = shared () in
+  Test.make
+    ~name:"a tool call reaches the owner's own path only from the owner's socket; a guest's, of the project or of one chat, goes the ordinary way"
+    ~count:(Pbt.count 50)
+    Gen.(pair (list_size (int_range 1 4) (string_size ~gen:(char_range 'a' 'z') (int_range 1 8))) (oneof_list [ "machines"; "node"; "files"; "terminal" ]))
+    (fun (tools, integration) ->
+      let shared = Lazy.force shared in
+      let calls reader =
+        shared.core.handled := [];
+        shared.core.owned := [];
+        Lwt_main.run
+          (let* _, socket = opened shared.core (token shared.core reader) in
+           let* () =
+             Lwt_list.iteri_s (fun at tool -> send socket (Tool_call { call = Printf.sprintf "c%d" at; integration; tool; arguments = `Assoc [] })) tools
+           in
+           let* () = Lwt_unix.sleep 0.2 in
+           let* () = closed socket in
+           Lwt.return
+             ( List.sort compare !(shared.core.owned),
+               List.filter_map (function Protocol.Tool_call { call; _ } -> Some call | _ -> None) !(shared.core.handled) ))
+      in
+      let ids = List.sort compare (List.mapi (fun at _ -> Printf.sprintf "c%d" at) tools) in
+      let owner_owned, owner_handled = calls Owner and guest_owned, _ = calls (Guest Project) and held_owned, _ = calls (Guest (Chat (room "goal:g1"))) in
+      (owner_owned = ids || Test.fail_reportf "the owner's calls went %s" (String.concat " " owner_owned))
+      && (owner_handled = [] || Test.fail_report "an owner's call went the ordinary way")
+      && (guest_owned = [] || Test.fail_report "a guest's call went the owner's own way")
+      && (held_owned = [] || Test.fail_report "a held guest's call went the owner's own way"))
+
 let unit name check = Test.make ~name ~count:1 (Gen.pure ()) (fun () -> Lwt_main.run (check ()))
 
 let units =
@@ -358,4 +391,4 @@ let units =
           | None -> false));
   ]
 
-let () = Pbt.run (units @ [ owner_all; project_guest; chat_guest; returning; stops ])
+let () = Pbt.run (units @ [ owner_all; project_guest; chat_guest; returning; stops; owners_own ])

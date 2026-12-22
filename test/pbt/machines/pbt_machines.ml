@@ -127,4 +127,22 @@ let () =
           let json = Machines.Registry.connecting_to_json asked in
           let writes = match access with Some Writes -> Protocol.Machine_writes | Some Reads | None -> Machine_reads in
           Machines.Registry.connecting_of_json json = asked && Machines.Registry.approached (json :> Yojson.Safe.t) = Ok (Some host, path, writes));
+      Test.make ~name:"ssh -G's lines read back as the host's user, address, port, jump and the first key file that exists, with ~ for the home folder"
+        ~count:(Pbt.count 300)
+        Gen.(
+          quad (string_size ~gen:(char_range 'a' 'z') (int_range 1 10)) (string_size ~gen:(char_range 'a' 'z') (int_range 1 10)) (int_range 1 65535)
+            (pair (option (string_size ~gen:(char_range 'a' 'z') (int_range 1 10))) (pair (list_size (int_range 0 4) (string_size ~gen:(char_range 'a' 'z') (int_range 1 6))) (int_range 0 4))))
+        (fun (user, address, port, (jump, (keys, present))) ->
+          let home = "/home/" ^ user in
+          let files = List.map (fun key -> "~/.ssh/id_" ^ key) keys in
+          let here = List.filteri (fun at _ -> at >= present) files in
+          let text =
+            String.concat "\n"
+              ([ "user " ^ user; "hostname " ^ address; "port " ^ string_of_int port; "proxyjump " ^ Option.value ~default:"none" jump; "forwardagent no" ]
+              @ List.map (fun file -> "identityfile " ^ file) files)
+          in
+          let host = Machines.Resolved.of_options ~home ~exists:(fun path -> List.exists (fun file -> String.equal path (home ^ String.sub file 1 (String.length file - 1))) here) ~alias:"box" text in
+          host.alias = "box" && host.user = Some user && host.address = Some address && host.through = jump
+          && host.key = List.nth_opt here 0
+          && (match host.port with Ssh_default -> port = 22 | Port given -> given = port && port <> 22));
     ]

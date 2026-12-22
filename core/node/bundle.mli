@@ -29,8 +29,9 @@ val probed : string -> probed option
 (** Where a release's tarball comes from on the host: downloaded there, or read from the script's input. *)
 type source = Fetched | Piped
 
-(** Installs a release's tarball as a build, after checking it against its SHA-256 [digest]; its manifest is made there. *)
-val release_script : home:string -> published:Published.t -> digest:string -> source -> string
+(** Installs a release's tarball as a build, after checking it against its SHA-256 [digest]; its manifest is made there.
+    It fetches into [work], writes its pid there, and on TERM stops the download and removes [work], so nothing of it stays. *)
+val release_script : home:string -> work:string -> published:Published.t -> digest:string -> source -> string
 
 (** What an install script said last. *)
 type outcome = Installed | Unfetched  (** The host could not download it. *) | Mismatched  (** It did not match its SHA-256. *)

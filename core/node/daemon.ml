@@ -47,6 +47,7 @@ type machine = {
   error : Derived.Foreign.t option; [@option] [@drop_default]
   build : string option; [@option]
   installing : Installing.t option; [@option] [@drop_default]
+  joining : Joining.t option; [@option] [@drop_default]
   projects : port list;
 }
 [@@deriving to_json]
@@ -108,7 +109,8 @@ type host = {
   forwarding : Lwt_mutex.t;  (** One forward is set up at a time, so two connections never race for one socket. *)
   proxies : (string, proxied) Hashtbl.t;
   mutable installed : string option;  (** The remote build this daemon installed or found. *)
-  mutable installing : Installing.t option;  (** A release on its way there, while it is. *)
+  mutable joining : Joining.t option;  (** How far a connection under way has come, while one is. *)
+  mutable fetching : string option;  (** The folder on the host a release is fetched into, while it is. *)
 }
 
 type t = {
@@ -346,9 +348,13 @@ let described host =
     attempt;
     error;
     build = host.installed;
-    installing = host.installing;
+    installing = Option.bind host.joining Joining.release;
+    joining = host.joining;
     projects = Hashtbl.fold (fun id proxied known -> { id; local_port = proxied.proxy.port } :: known) host.proxies [];
   }
+
+let carried_on host next =
+  match host.link with Some _ -> next () | None -> Lwt.return_error (Fault.json { (Fault.coded Disconnected) with host = Some host.key })
 
 let rec perform t host actions =
   List.iter
@@ -392,6 +398,7 @@ and step t host event =
 and dial t host =
   let fail error =
     host.forwards <- [];
+    host.joining <- None;
     match Fault.code error with
     | Some (Host_key_unknown | Host_key_changed | Auth_failed | Binary_mismatch | Install_failed | Download_failed | Checksum_mismatch | Build_incomplete) ->
         step t host (Link.Abandoned (Error error))
@@ -399,6 +406,7 @@ and dial t host =
   in
   Lwt.catch
     (fun () ->
+      host.joining <- Some Signing_in;
       let* mastered = master host in
       match mastered with
       | Error error -> Lwt.return (fail error)
@@ -407,10 +415,12 @@ and dial t host =
           match installed with
           | Error error -> Lwt.return (fail error)
           | Ok () -> (
+              host.joining <- Some Starting;
               let* opened = channel t host `Upgrade in
               match opened with
               | Error error -> Lwt.return (fail error)
               | Ok () ->
+                  host.joining <- None;
                   step t host Link.Opened;
                   Lwt.return_unit)))
     (fun exn -> Lwt.return (fail (Fault.json { (Fault.coded Ssh_failed) with report = Some (report exn) })))
@@ -493,6 +503,7 @@ and install t host =
           | `Stage folder -> Printf.sprintf "COPYFILE_DISABLE=1 tar -c -h -f - -C %s ." (Filename.quote folder)
           | `Tar file -> "cat " ^ Filename.quote file
         in
+        carried_on host @@ fun () ->
         let* status, out, err = fed host ~script:(Bundle.install_script ~home ~build) feed in
         (match source with `Stage folder -> ignore (Sys.command ("rm -rf " ^ Filename.quote folder)) | `Tar _ -> ());
         match (status, Bundle.outcome out) with
@@ -559,16 +570,34 @@ and install t host =
                   | Ok _ -> mismatched ()
                   | Error error -> Lwt.return_error error
                 in
-                let installing (carried : Installing.carried) = host.installing <- Some { version = Version.number; platform = Platform.said platform; carried } in
+                let work = Printf.sprintf "%s/versions/.release-%s" home (String.sub Digestif.SHA256.(to_hex (digest_string (host.session ^ string_of_float (Unix.gettimeofday ())))) 0 12) in
+                let installing (carried : Installing.carried) whole =
+                  host.joining <- Some (Installing { release = { version = Version.number; platform = Platform.said platform; carried }; moved = Option.map (fun whole -> { Joining.arrived = 0; whole = Some whole }) whole })
+                in
+                let watched running =
+                  let rec poll () =
+                    let* () = Duration.sleep (Duration.of_seconds 1.) in
+                    let* code, out, _ = run_remote host ("wc -c < " ^ Filename.quote (work ^ "/release.tar.gz") ^ " 2>/dev/null || true") in
+                    (match (Exit_status.of_shell code, int_of_string_opt (String.trim out), host.joining) with
+                    | Ended 0, Some arrived, Some (Installing installing) ->
+                        host.joining <- Some (Installing { installing with moved = Some { arrived; whole = Option.bind installing.moved (fun (moved : Joining.moved) -> moved.whole) } })
+                    | _ -> ());
+                    poll ()
+                  in
+                  Lwt.pick [ running; poll () ]
+                in
+                let* headed = Duration.timeout (Duration.of_seconds 10.) ~late:None (Lwt.map Result.to_option (Integration.Http.request Head published.url)) in
                 Lwt.finalize
                   (fun () ->
-                    installing Fetched_there;
-                    let* status, out, err = run_remote host ("sh -c '" ^ Bundle.release_script ~home ~published ~digest Fetched ^ "'") in
+                    installing Fetched_there (Option.bind (Option.bind headed (fun headed -> Integration.Http.header headed "content-length")) int_of_string_opt);
+                    host.fetching <- Some work;
+                    carried_on host @@ fun () ->
+                    let* status, out, err = watched (run_remote host ("sh -c '" ^ Bundle.release_script ~home ~work ~published ~digest Fetched ^ "'")) in
                     match (Exit_status.of_shell status, Bundle.outcome out) with
                     | Ended 0, Some Installed -> settled ()
                     | Ended 0, Some Mismatched -> mismatched ()
                     | Ended 0, Some Unfetched -> (
-                        installing Fetched_here;
+                        installing Fetched_here None;
                         let* archive = fetched_here (Duration.of_seconds 600.) published.url in
                         match Result.map (fun ({ status; body; _ } : Integration.Http.response) -> (Status.kind status, status, body)) archive with
                         | Error why -> downloaded why
@@ -579,7 +608,9 @@ and install t host =
                             | true -> (
                                 let file = Filename.temp_file "teaide-release-" ".tar.gz" in
                                 Out_channel.with_open_bin file (fun channel -> output_string channel body);
-                                let* status, out, err = fed host ~script:(Bundle.release_script ~home ~published ~digest Piped) ("cat " ^ Filename.quote file) in
+                                installing Fetched_here (Some (String.length body));
+                                carried_on host @@ fun () ->
+                                let* status, out, err = watched (fed host ~script:(Bundle.release_script ~home ~work ~published ~digest Piped) ("cat " ^ Filename.quote file)) in
                                 Sys.remove file;
                                 match (status, Bundle.outcome out) with
                                 | Exited 0, Some Installed -> settled ()
@@ -587,7 +618,7 @@ and install t host =
                                 | _ -> failed (out ^ err))))
                     | _ -> failed (out ^ err))
                   (fun () ->
-                    host.installing <- None;
+                    host.fetching <- None;
                     Lwt.return_unit)))
       in
       match (platform, Platform.local (), Bundle.local ~executable:t.executable) with
@@ -777,7 +808,8 @@ let made t (remote : Cli.remote) =
     forwarding = Lwt_mutex.create ();
     proxies = Hashtbl.create 4;
     installed = None;
-    installing = None;
+    joining = None;
+    fetching = None;
   }
 
 let release host =
@@ -887,6 +919,13 @@ let rec handle t (request : Control.request) =
       match host_of t text with
       | None -> Lwt.return_error (Fault.json { (Fault.coded Unknown_host) with host = Some text })
       | Some host ->
+          let* () =
+            Option.fold ~none:Lwt.return_unit
+              ~some:(fun work ->
+                quietly (fun () -> Lwt.map ignore (run_remote host (Printf.sprintf "kill -TERM $(cat %s/pid 2>/dev/null) 2>/dev/null; rm -rf %s" (Filename.quote work) (Filename.quote work)))))
+              host.fetching
+          in
+          host.joining <- None;
           step t host (Link.Abandoned (Error (Fault.json { (Fault.coded Disconnected) with host = Some host.key })));
           host.link <- None;
           release host;

@@ -95,6 +95,10 @@ type guard = { ground : Shell_reach.ground; ask : Touch.asked -> Touch.answer Lw
 (** Runs calls under this guard: the agent's turn, a question or a widget sets the card it asks through. *)
 val guarded : guard -> (unit -> 'a Lwt.t) -> 'a Lwt.t
 
+(** Runs a call the owner's own shell made over its socket: while it runs, where the owner's ssh hosts lead
+    ({!Touch.Ssh_hosts}) is read without a card; everything else is guarded as before. *)
+val owners_own : (unit -> 'a Lwt.t) -> 'a Lwt.t
+
 (** The door itself, for an effect the hub does not serve (a sealed shell's line): what it touches is placed on the
     guard's ground, and a private read waits for the guard's card or answers [refused]. *)
 val checked : project:string -> Touch.t -> refused:'e -> (unit -> ('a, 'e) result Lwt.t) -> ('a, 'e) result Lwt.t

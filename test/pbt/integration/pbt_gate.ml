@@ -123,6 +123,44 @@ let () =
           match (answer, !asked, !runs) with
           | Allowed, 1, 1 | Declined, 1, 0 -> true
           | (Allowed | Declined), asked, runs -> Test.fail_reportf "%s: asked %d times, ran %d times" line asked runs);
+      Test.make
+        ~name:"where the ssh hosts lead: the owner's own shell reads it with no card; an agent's call asks; MCP, a widget, a guest and the owner's leftover work are refused as owner-only; the owner's shell gets no other secret unasked"
+        ~count:(Pbt.count 200)
+        Gen.(pair (oneof_list secrets) (oneof_list [ `Owner_shell; `Agent; `Mcp; `Widget; `Guest; `Leftover ]))
+        (fun (secret, caller) ->
+          let path = List.fold_left Filename.concat home [ Shell_reach.Secret.path secret; "key" ] in
+          let elsewhere = List.fold_left Filename.concat (Option.value ~default:home (Sys.getenv_opt "HOME")) [ Shell_reach.Secret.path secret; "teaide-gate-absent" ] in
+          let hosts = reader (fun _ -> Integration.Touch.Ssh_hosts) and other = reader (fun _ -> Integration.Touch.Contents [ elsewhere ]) in
+          let arguments = `Assoc [ ("path", `String path) ] in
+          let asked = ref 0 in
+          let agent run = Integration.Hub.guarded { ground; ask = (fun _ -> incr asked; Lwt.return Integration.Touch.Declined) } run in
+          let owner_only answer =
+            match answer with
+            | Error error -> (
+                match Integration.Hub.problem ~integration:"machines" ~tool:"ssh_hosts" (`Client (Integration.Client.Tool_failed { text = ""; error })) with
+                | Protocol.Owner_only -> true
+                | _ -> false)
+            | Ok _ -> false
+          in
+          let answers =
+            Lwt_main.run
+              (match caller with
+              | `Owner_shell ->
+                  Lwt.both (Integration.Hub.owners_own (fun () -> Integration.Hub.gated ~project hosts arguments)) (Integration.Hub.owners_own (fun () -> Integration.Hub.gated ~project other arguments))
+              | `Agent ->
+                  Lwt.both (agent (fun () -> Integration.Hub.gated ~project hosts arguments))
+                    (Lwt.map (fun answer -> if leaked answer then answer else Error `Null) (agent (fun () -> Integration.Hub.gated ~project (reader (fun _ -> Integration.Touch.Contents [ path ])) arguments)))
+              | `Mcp | `Widget | `Guest -> Lwt.both (Integration.Hub.gated ~project hosts arguments) (Integration.Hub.gated ~project other arguments)
+              | `Leftover ->
+                  let later, start = Lwt.wait () in
+                  let left run = Lwt.bind (Integration.Hub.owners_own (fun () -> Lwt.return (Lwt.bind later run))) (fun left -> Lwt.wakeup_later start (); left) in
+                  Lwt.both (left (fun () -> Integration.Hub.gated ~project hosts arguments)) (Integration.Hub.gated ~project other arguments))
+          in
+          match (caller, !asked, answers) with
+          | `Owner_shell, 0, (hosts, Error _) when leaked hosts -> true
+          | `Agent, 2, (hosts, Error _) when not (leaked hosts) -> true
+          | (`Mcp | `Widget | `Guest | `Leftover), 0, (hosts, Error _) when owner_only hosts -> true
+          | _, asked, (hosts, _) -> Test.fail_reportf "asked %d times, the hosts answered %s" asked (Result.fold ~ok:Yojson.Safe.to_string ~error:Yojson.Safe.to_string hosts));
       Test.make ~name:"with no guard, a read of a secret place is refused before the tool runs" ~count:(Pbt.count 50) (Gen.oneof_list secrets)
         (fun secret ->
           let path = List.fold_left Filename.concat (Option.value ~default:home (Sys.getenv_opt "HOME")) [ Shell_reach.Secret.path secret; "teaide-gate-absent" ] in

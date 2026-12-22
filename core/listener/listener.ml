@@ -54,6 +54,10 @@ type commands = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     Protocol.command ->
     unit Lwt.t;
+  owned :
+    call:string -> integration:string -> tool:string -> arguments:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** A tool call from the owner's own shell, over the socket it opened as the owner: where the owner's ssh hosts
+          lead is read without a card while it lasts. No agent, MCP client, widget or guest comes this way. *)
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   display : Display.t;
   reaches : Protocol.widget_id -> Display.reach;
@@ -220,6 +224,9 @@ end
 
 (** Who is behind a request: the owner by the launch token, a person of the roster by an invite or an SSO session (with
     how they show in the session), or a paired device by its cookie. *)
+(** Where a connection's commands come from: the shell's own socket, or an MCP client's session. *)
+type channel = Shell_socket | Mcp_session
+
 type principal = Launch | Member of { member : Team.Member.t; person : Collab.Person.t; entry : Team.Door.entry } | Phone of Devices.Device.t
 
 (** What one person's connection runs, as that person: their page's socket, or an MCP call of their agent. *)
@@ -694,7 +701,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
           (match side with Invited _ -> None | Loopback | Network | Relayed _ -> pairing)
           ()
       in
-      let acting principal inbound =
+      let acting channel principal inbound =
         let chat = held principal in
         let called = Hashtbl.create 8 in
         let say reply =
@@ -1013,7 +1020,13 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
         and dispatched command =
           match Result.bind (may member command) (fun _ -> Team.Admission.theirs (sees principal) ~owners command) with
           | Error refused -> problem refused
-          | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~by:speaker ~runs ~reply:say command)
+          | Ok _ -> (
+              match (personal command, channel, principal, command) with
+              | Some handled, _, _, _ -> handled
+              | None, Shell_socket, (Launch | Phone _), Protocol.Tool_call { call; integration; tool; arguments } ->
+                  Lwt.async (fun () -> Lwt.catch (fun () -> commands.owned ~call ~integration ~tool ~arguments ~reply:say) (fun _ -> Lwt.return_unit));
+                  Lwt.return_unit
+              | None, (Shell_socket | Mcp_session), _, _ -> commands.handle ~by:speaker ~runs ~reply:say command)
         and relay () =
           match !relaying with
           | Some relay -> relay
@@ -1049,7 +1062,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                    (Protocol.inbound_to_json
                       (Replied (Problem { problem = Frame_unsendable { kind = Option.value ~default:"" kind; seq; bytes = String.length text } }))))
         in
-        let { say; problem; chat; called; member; speaker = _; runs = _; dispatched; relay; relaying; following } = acting principal inbound in
+        let { say; problem; chat; called; member; speaker = _; runs = _; dispatched; relay; relaying; following } = acting Shell_socket principal inbound in
         let rec feed reader seq =
           Lwt.bind (Log.after log seq) (fun events ->
               let reader, shown =
@@ -1189,7 +1202,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
         let veiled = Team.Veil.drawn commands.team.veil (sees principal) in
         let held_tools surface = Option.fold (held principal) ~none:surface ~some:(fun _ -> Integration.Surface.keeping ~modules:[ "agents"; "room" ] surface) in
         {
-          runs = (fun command -> (acting principal (fun _ -> Lwt.return_unit)).runs command);
+          runs = (fun command -> (acting Mcp_session principal (fun _ -> Lwt.return_unit)).runs command);
           tools = held_tools (commands.mcp.tools ());
           calls =
             (fun ~client entry arguments ->
@@ -1201,7 +1214,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                   let answered, wake = Lwt.wait () in
                   let settle outcome = match Lwt.state answered with Sleep -> Lwt.wakeup_later wake outcome | Return _ | Fail _ -> () in
                   let acts =
-                    acting principal (function
+                    acting Mcp_session principal (function
                       | Protocol.Replied (Tool_answered { call = id; result }) when id = call -> Lwt.return (settle (Ok result))
                       | Protocol.Replied (Tool_refused { call = id; problem }) when id = call -> Lwt.return (settle (Error (Wire.refusal problem)))
                       | Protocol.Replied (Problem { problem }) -> Lwt.return (settle (Error (Wire.refusal problem)))

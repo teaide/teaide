@@ -7,6 +7,7 @@ type t =
   | Root of string list
   | Script of string
   | Ssh_aliases
+  | Ssh_hosts
   | Named of string list
   | Page of string
   | Sealed of { folder : string; line : string }
@@ -37,6 +38,13 @@ let asked ground touch =
   in
   match touch with
   | Nothing | Project | Ssh_aliases -> None
+  | Ssh_hosts ->
+      Some
+        {
+          question = "Let the agent read where the hosts in ~/.ssh/config lead: their users, addresses, ports and key files?";
+          reading = Protocol.Reading_opens;
+          command = None;
+        }
   | Contents paths -> first "read" (fun path -> held (Contents path)) paths
   | Names folders -> first "list" (fun folder -> held (Names folder)) folders
   | Tree folders -> first "search all of" (fun folder -> held (Tree folder)) folders

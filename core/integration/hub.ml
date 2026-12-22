@@ -71,7 +71,7 @@ module Failure = struct
   type code = Version_conflict [@name "version_conflict"] [@@deriving of_json] [@@compact_variants]
   type file = { path : string; version : string } [@@deriving of_json] [@@disallow_extra_fields]
   type conflict = { code : code; id : file } [@@deriving of_json] [@@disallow_extra_fields]
-  type problem = { problem : Derived.Foreign.t } [@@deriving of_json] [@@disallow_extra_fields]
+  type problem = { problem : Derived.Foreign.t } [@@deriving json] [@@disallow_extra_fields]
 end
 
 (** A source's value when it has none: why. *)
@@ -180,6 +180,17 @@ type guard = { ground : Shell_reach.ground; ask : Touch.asked -> Touch.answer Lw
 let guarding = Lwt.new_key ()
 let guarded guard run = Lwt.with_value guarding (Some guard) run
 
+(** Whether the owner's own call is still running: work it leaves behind is no longer theirs. *)
+type lasting = Calling | Answered
+
+let owning = Lwt.new_key ()
+
+let owners_own run =
+  let lasting = ref Calling in
+  Lwt.finalize (fun () -> Lwt.with_value owning (Some lasting) run) (fun () ->
+      lasting := Answered;
+      Lwt.return_unit)
+
 let checked ~project touch ~refused run =
   let guard =
     Option.value (Lwt.get guarding)
@@ -190,9 +201,12 @@ let checked ~project touch ~refused run =
     (Touch.asked guard.ground touch) ()
 
 let gated ~project (served : served) arguments =
-  checked ~project (served.touches arguments)
-    ~refused:(unknown_tool_to_json { code = Not_allowed; tool = served.tool.name } :> Yojson.Safe.t)
-    (fun () -> served.serve arguments)
+  let refused = (unknown_tool_to_json { code = Not_allowed; tool = served.tool.name } :> Yojson.Safe.t) in
+  match (served.touches arguments, Option.map ( ! ) (Lwt.get owning), Lwt.get guarding) with
+  | Touch.Ssh_hosts, Some Calling, _ -> served.serve arguments
+  | Touch.Ssh_hosts, (None | Some Answered), None ->
+      Lwt.return_error (Failure.problem_to_json { problem = Foreign (Protocol.problem_to_json Owner_only) } :> Yojson.Safe.t)
+  | touch, _, _ -> checked ~project touch ~refused (fun () -> served.serve arguments)
 
 (** A source a widget listens to: one tool of one integration, with its arguments. *)
 type source = { integration : string; tool : string; arguments : Yojson.Safe.t }
