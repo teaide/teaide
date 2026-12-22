@@ -215,7 +215,7 @@ try {
   await sheet(owner).locator('[role=radio]', { hasText: "Run and approve" }).click();
   const secretsLine = sheet(owner).locator(".hs-flagged");
   const checkWords = "3 secrets in this chat: a GitHub token in “the deploy token is [redacted]”, the file .env and 1 more. Asya sees [redacted].";
-  check("before Create link, the secrets check says what the invite would reach, in plain words", await secretsLine.waitFor({ timeout: 30000 }).then(async () => (await secretsLine.innerText()).includes(checkWords), () => false), await secretsLine.innerText().catch(() => ""));
+  check("before Create link, the secrets check says what the invite would reach, in plain words", await settled(owner, (words) => (document.querySelector(".hs-sheet-blocks[role=dialog] .hs-flagged")?.innerText ?? "").includes(words), checkWords), await secretsLine.innerText().catch(() => ""));
   await shoot(owner, "e2e-brought-secrets-1440");
   await narrow(owner, "e2e-brought-secrets", secretsLine);
   await secretsLine.locator('[data-press="Show"]').click();
@@ -411,7 +411,7 @@ try {
       if (await other.count()) await other.first().click({ timeout: 2000 }).catch(() => {});
       await owner.waitForTimeout(200);
     }
-    return answer;
+    return Promise.race([answer, new Promise((done) => setTimeout(() => done({ unanswered: name }), 60000))]);
   };
   const made = await allowed("apps__new_app", { name: "ask-asyas-agent", kind: "view" }, async () => {
     const words = await mcpCard.locator(".hs-held-text").innerText();
