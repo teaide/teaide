@@ -17,6 +17,7 @@ on:
       - scripts/build-dartea.sh
       - scripts/package-mac.sh
       - scripts/package-linux.sh
+      - scripts/build-linux-libs.sh
       - scripts/package-cloud.sh
       - scripts/release-notes.sh
       - scripts/install.sh.in

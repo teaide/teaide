@@ -25,7 +25,7 @@ git switch main && git pull && git submodule update --init vendor/teagent && mak
 
 Every program in the app targets the `LSMinimumSystemVersion` of `packaging/macos/Info.plist` (13.0): the launcher
 through `swiftc -target`; the core and `teaide-mcp` link, and in a macOS release build every C stub compiles, with
-`-mmacosx-version-min=13.0` (`macos_link_flags.sexp` and `macos_c_flags.sexp`, from the root `dune` file), and the
+`-mmacosx-version-min=13.0` (`link_flags.sexp` and `macos_c_flags.sexp`, from the root `dune` file), and the
 build runs with `MACOSX_DEPLOYMENT_TARGET` set to it for the vendored projects. The opam switch's libraries were
 compiled for the build machine's macOS, so the linker warns about each of their objects; what they call is plain
 POSIX, libcurl and libSystem, all in macOS 13. The script stops when any Mach-O in the bundle names a higher `minos`
@@ -237,6 +237,7 @@ teaide-<VERSION>-linux-<arch>/        arch: amd64 or arm64
   share/applications/teaide.desktop   a menu entry (Exec=teaide)
   share/icons/hicolor/scalable/apps/teaide.svg
   VERSION  THIRD_PARTY_NOTICES.md
+  licenses/                           those of libcurl, OpenSSL, zlib and libev, linked into the programs
 teaide-<VERSION>-linux-<arch>.tar.gz  that folder
 teaide_<VERSION>_<arch>.deb           that folder as /opt/teaide, /usr/bin/teaide, the menu entry and the icon
 teaide-<VERSION>-1.<rpm arch>.rpm     the same files for dnf and zypper; rpm arch: x86_64 or aarch64
@@ -247,28 +248,44 @@ The core finds its parts as for the app (`Node.Bundle.folder`, "What is inside" 
 `../{www,packs,skills}` beside `bin/teaide`, wherever the folder is. Linux names the running program by its real path,
 so `/usr/bin/teaide` and `~/.local/bin/teaide`, which are links, work too.
 
-**Libraries.** The programs link `libc`, `libm`, `libcurl.so.4` and `libev.so.4` directly (33 libraries with theirs, all
-of Ubuntu's main archive); `package-linux.sh` prints them and stops if one is missing. The `.deb`'s `Depends` is
-computed from them (`dpkg -S`): `libc6 (>= 2.38), libcurl4t64, libev4t64` on Ubuntu 24.04, which also rules out older
-Ubuntus, where those packages do not exist. The `.rpm` is built on the same Ubuntu machine with `rpmbuild` (Ubuntu's
-package `rpm`, a build tool that ships nothing) from the same tree; its `Requires` name the libraries, not packages:
-`glibc >= 2.38` and each linked library's soname (`libev.so.4()(64bit)`, `libcurl.so.4()(64bit)`, …), which every
-rpm distribution resolves to its own package; rpm's own dependency scan is off, since it would ask for Ubuntu's
-versioned libcurl symbols. `--no-rpm` skips it. Other distributions need:
+**Libraries.** The programs need nothing of the system but glibc 2.35 or later (`libc.so.6`, `libm.so.6` and the
+loader), so the tarball starts right after a person's install, with no `sudo` first. libcurl and libev are linked in
+statically: `scripts/build-linux-libs.sh`, which `package-linux.sh` runs before it builds, builds libcurl (its version
+and sha256 pinned in the script, downloaded once from curl's GitHub release into `~/.cache/teaide/linux-libs`) for
+HTTP and HTTPS only, over the build machine's OpenSSL and zlib, folds the three into one `libcurl.a`, takes the
+machine's `libev.a`, and writes the flags that link them; the root `dune` file gives those flags to `teaide` and
+`teaide-mcp` when `TEAIDE_LINUX_LIBS` names that folder. Without it (a developer's build on Linux) the programs link
+the system's libraries as before. `package-linux.sh` stops when a packaged program links anything beside `libc` and
+`libm`, or needs a glibc newer than 2.35. Two small objects go in with them:
 
-| Distribution            | Before the first start                     |
-| ----------------------- | ------------------------------------------ |
-| Ubuntu 24.04            | nothing with the `.deb`                    |
-| Fedora (tested: 44)     | nothing with the `.rpm` (`sudo dnf install ./teaide-….rpm` brings libev); `sudo dnf install libev` for the tarball |
-| Arch (untested)         | nothing with the AUR's `teaide-bin`; `sudo pacman -S libev` for the tarball |
-| openSUSE (untested)     | nothing with the `.rpm` (`sudo zypper install ./teaide-….rpm`); `sudo zypper install libev4` for the tarball |
+- `packaging/linux/glibc_floor.c` holds the floor: Ubuntu 24.04's headers and libm bind `strtol` and its kin to
+  glibc 2.38's `__isoc23_strtol` and `fmod` to its 2.38 version; `ld --wrap` sends each to the version glibc has had
+  since 2.17 (aarch64; 2.2.5 on x86_64). What remains, `hypot`, needs 2.35.
+- `packaging/linux/ca_bundle.c`: the static OpenSSL looks for CA certificates where Ubuntu keeps them, which Fedora
+  does not, so before `main`, when neither `SSL_CERT_FILE` nor `SSL_CERT_DIR` is set, it sets `SSL_CERT_FILE` to the
+  first CA bundle that exists of Debian's, Fedora's, RHEL's, openSUSE's and Alpine's or Arch's (as Go and Rust's
+  `openssl-probe` do). The programs it starts inherit the variable, which names the bundle they would read anyway.
 
-Debian 13 has the same package names and should take the `.deb`; it is untested.
+Why static rather than the distributions' libraries in `lib/`: Ubuntu's libcurl brings 30 more libraries (Kerberos,
+LDAP, SASL, libssh, librtmp with GnuTLS, libidn2, …), several of them LGPL, and their own configuration paths; a
+libcurl built for HTTP and HTTPS needs only OpenSSL (Apache 2.0) and zlib. Each program carries its own copy (about
+6 MB; the tarball grows from 26 to 31 MB on arm64, from 22 to 27 MB on amd64), so a security fix in curl or OpenSSL
+means a new TeaIDE release: raise `curl_version` in `build-linux-libs.sh`, and CI's Ubuntu brings OpenSSL's.
+`THIRD_PARTY_NOTICES.md` names the four libraries, and their licences ship in `licenses/`.
 
-On Fedora (and wherever libcurl has no versioned symbols) every start prints "libcurl.so.4: no version information
-available": harmless, the programs were linked against Ubuntu's libcurl, whose symbols carry a version. The tarball
-needs glibc 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39, current Arch); musl distributions such as
-Alpine are not supported. The install script names the command when a library is missing.
+The `.deb`'s `Depends` is computed from what the programs link (`dpkg -S`): `libc6 (>= 2.35)`. The `.rpm` is built on
+the same Ubuntu machine with `rpmbuild` (Ubuntu's package `rpm`, a build tool that ships nothing) from the same tree;
+its `Requires` name `glibc >= 2.35` and the sonames `libc.so.6()(64bit)` and `libm.so.6()(64bit)`; rpm's own
+dependency scan is off. `--no-rpm` skips it. Nothing else is needed on any glibc distribution:
+
+| Distribution                      | Before the first start                                                    |
+| --------------------------------- | ------------------------------------------------------------------------- |
+| Ubuntu 22.04 and 24.04, Debian 12 | nothing, with the tarball (tested on all three) or the `.deb` (tested: 24.04) |
+| Fedora (tested: 41)               | nothing, with the tarball or the `.rpm`                                   |
+| Arch, openSUSE (untested)         | nothing, with the tarball, the AUR's `teaide-bin` or the `.rpm`           |
+
+The tarball needs glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36, current Arch); musl distributions such as
+Alpine are not supported. When the programs do not start, the install script says which glibc this system has.
 
 ### The smoke test
 
@@ -280,9 +297,9 @@ It runs in fresh machines, `teaide-test-arm64` and `teaide-test-amd64` by defaul
 as `make linux` leaves it, on a scratch `HOME` and `TEAIDE_HOME` inside each:
 
 - `scripts/install.sh` as root installs the `.deb` through apt from `file://…/dist`, its checksum verified; `teaide`
-  says the version, every library it links is there, the `.deb` names its packages and has a menu entry;
-- as a person it installs the tarball into `~/.local`, with a menu entry that starts the installed program; a tampered
-  download installs nothing;
+  says the version, every library it links is there, the `.deb` asks only for `libc6` and has a menu entry;
+- as a person it installs the tarball into `~/.local`, with a menu entry that starts the installed program and
+  programs that link nothing but glibc; a tampered download installs nothing;
 - a bare `teaide` with no desktop session serves the start screen and says why it opened nothing; headless Chrome on
   the Mac (OrbStack forwards the machine's loopback) draws Home and its dock with no page errors;
 - `teaide open` starts the daemon and a project core on Linux, and its page draws;
@@ -298,7 +315,7 @@ never before. Every package names its maintainer as `TeaIDE team <noreply@teaide
 
 | Channel | File | How to publish | Status |
 | --- | --- | --- | --- |
-| rpm (Fedora, openSUSE) | `teaide-<VERSION>-1.{x86_64,aarch64}.rpm` from `make linux` | `scripts/publish-download.sh` with the other files; people run `sudo dnf install https://teaide.dev/download/teaide_x86_64.rpm` | aarch64 tested on Fedora 44 (dnf brings libev, `teaide version`, a clean removal); x86_64 built, not installed; openSUSE untested |
+| rpm (Fedora, openSUSE) | `teaide-<VERSION>-1.{x86_64,aarch64}.rpm` from `make linux` | `scripts/publish-download.sh` with the other files; people run `sudo dnf install https://teaide.dev/download/teaide_x86_64.rpm` | aarch64 tested on Fedora 44 (`teaide version`, a clean removal); both tested on Fedora 41 (`dnf install`, `teaide version`); openSUSE untested |
 | Homebrew cask (macOS) | `release/homebrew/Casks/teaide.rb`: the `.dmg` | `scripts/publish-homebrew.sh TAP_DIR` into a clone of `teaide/homebrew-tap`, then commit and push; people run `brew install --cask teaide/tap/teaide` | ready: `brew style` clean, `brew audit --cask --new` fails only on Gatekeeper (not notarised), installs and uninstalls from a local tap |
 | Homebrew formula (Linux) | `release/homebrew/Formula/teaide.rb`: the tarball | the same tap and script; people run `brew install teaide/tap/teaide` | `brew style` and `brew audit --formula --new` clean; untested on Linux |
 | AUR | `release/aur/teaide-bin/{PKGBUILD,.SRCINFO}`: the tarball | `scripts/publish-aur.sh AUR_DIR` into a clone of `ssh://aur@aur.archlinux.org/teaide-bin.git`, then commit and push (needs an AUR account with an SSH key) | `makepkg` builds both architectures with their checksums and `.SRCINFO` matches `makepkg --printsrcinfo`, on Ubuntu's makepkg; not installed with pacman on Arch |
@@ -311,22 +328,20 @@ never before. Every package names its maintainer as `TeaIDE team <noreply@teaide
   `--no-quarantine` is gone, so the app arrives quarantined and needs the first-launch steps; the cask's caveats say
   so. The cask also links `teaide` into Homebrew's `bin`, and the core follows the link to find its parts; until the
   quarantine flag is removed, Gatekeeper stops that command too.
-- **The formula on Linux** installs the tree into `libexec` and adds Homebrew's `libev` and `curl` to the programs'
-  rpath with patchelf, since Homebrew's libraries are not on the system's search path. The system's glibc must be
-  2.38 or later.
+- **The formula on Linux** installs the tree into `libexec`; the programs carry libcurl and libev ("Linux",
+  "Libraries"), so it depends on nothing. The system's glibc must be 2.35 or later.
 - **The licence field.** TeaIDE is under the Functional Source License 1.1 with Apache 2.0 as the future licence
   (`LICENSE.md`, SPDX `FSL-1.1-ALv2`); the `.rpm`, the AUR package, the formula and `dune-project` say so.
 - **Nix.** A flake (or an overlay, or nixpkgs itself) would fetch the tarball per system with `fetchurl` and the
-  sha256 from `SHA256SUMS`, unpack it into `$out/opt/teaide` with a `$out/bin/teaide` link, and run `autoPatchelfHook`
-  with `libev`, `curl` and `stdenv.cc.cc.lib` as `buildInputs`, so the loader and rpath point into the store (glibc
-  then comes from nixpkgs). `meta.sourceProvenance = [ binaryNativeCode ]` and an unfree licence keep it out of
+  sha256 from `SHA256SUMS`, unpack it into `$out/opt/teaide` with a `$out/bin/teaide` link, and run `autoPatchelfHook`,
+  so the loader points into the store (glibc then comes from nixpkgs). `meta.sourceProvenance = [ binaryNativeCode ]` and an unfree licence keep it out of
   Hydra's cache. Nothing is built yet.
-- **FreeBSD and the other BSDs: unsupported.** The core is native OCaml linked against glibc, libev and libcurl; there
-  is no BSD build machine or CI runner, and teagent's contained shell needs bubblewrap, that is Linux namespaces, which
-  FreeBSD's Linux emulation does not offer. A port needs a native build and a sandbox of its own (jails or Capsicum).
-- **musl (Alpine, Void's musl flavour): unsupported.** The programs need glibc 2.38's versioned symbols and its
-  loader, which `gcompat` does not provide. A musl build would mean OCaml, libev and libcurl built against musl, as a
-  release target of its own.
+- **FreeBSD and the other BSDs: unsupported.** The core is native OCaml linked against glibc, with libev and libcurl
+  inside; there is no BSD build machine or CI runner, and teagent's contained shell needs bubblewrap, that is Linux
+  namespaces, which FreeBSD's Linux emulation does not offer. A port needs a native build and a sandbox of its own (jails or Capsicum).
+- **musl (Alpine, Void's musl flavour): unsupported.** The programs need glibc 2.35's versioned symbols and its
+  loader, which `gcompat` does not provide. A musl build would mean OCaml, libev, libcurl and OpenSSL built against
+  musl, as a release target of its own.
 
 ## The install script
 

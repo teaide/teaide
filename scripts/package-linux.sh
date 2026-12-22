@@ -12,9 +12,13 @@
 #   --no-deb      make no .deb
 #   --no-rpm      make no .rpm
 #
-# It needs opam with the switch $TEAIDE_OPAM_SWITCH (test54 by default), for the .deb dpkg-deb, and for the .rpm
-# rpmbuild (Ubuntu's package rpm: a build tool only, nothing of it is shipped). Building the shell
-# here also needs Node.js and $DARTEA, the pinned Dartea compiler (docs/dev.md; scripts/build-dartea.sh builds it).
+# The programs link libcurl (with OpenSSL and zlib) and libev statically, from scripts/build-linux-libs.sh, so they
+# need nothing of the system but glibc 2.35; the script stops when they link anything else or need a newer glibc.
+#
+# It needs opam with the switch $TEAIDE_OPAM_SWITCH (test54 by default), what scripts/build-linux-libs.sh needs, for the
+# .deb dpkg-deb, and for the .rpm rpmbuild (Ubuntu's package rpm: a build tool only, nothing of it is shipped). Building
+# the shell here also needs Node.js and $DARTEA, the pinned Dartea compiler (docs/dev.md; scripts/build-dartea.sh
+# builds it).
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -52,7 +56,9 @@ if [ "$build" = yes ]; then
     command -v opam >/dev/null || fail "opam is missing"
     eval "$(opam env --switch="${TEAIDE_OPAM_SWITCH:-test54}" --set-switch)"
   fi
-  echo "package-linux: building TeaIDE $version for linux-$arch (opam switch ${OPAM_SWITCH_PREFIX:-?})"
+  TEAIDE_LINUX_LIBS=$("$root/scripts/build-linux-libs.sh")
+  export TEAIDE_LINUX_LIBS
+  echo "package-linux: building TeaIDE $version for linux-$arch (opam switch ${OPAM_SWITCH_PREFIX:-?}, static libraries from $TEAIDE_LINUX_LIBS)"
   case "$shell" in
     here) "$root/scripts/build.sh" --release ;;
     elsewhere) ;;
@@ -85,13 +91,20 @@ find "$tree" -name dune -type f -delete
 cp "$root/packaging/macos/AppIcon.svg" "$tree/share/icons/hicolor/scalable/apps/teaide.svg"
 sed 's|__EXEC__|teaide|' "$root/packaging/linux/teaide.desktop" > "$tree/share/applications/teaide.desktop"
 cp "$root/VERSION" "$root/THIRD_PARTY_NOTICES.md" "$tree/"
+cp -R "$root/packaging/linux/licenses" "$tree/licenses"
 chmod -R u+w,go-w,a+rX "$tree"
 
 linked=$(ldd "$tree/bin/teaide" "$tree/bin/teaide-mcp")
 missing=$(echo "$linked" | grep 'not found' || true)
 [ -z "$missing" ] || fail "the programs link libraries this machine does not have: $missing"
 needed=$(objdump -p "$tree/bin/teaide" "$tree/bin/teaide-mcp" | awk '$1 == "NEEDED" && $2 !~ /^ld-linux/ {print $2}' | sort -u)
-echo "package-linux: the programs link $(echo "$needed" | tr '\n' ' ')($(echo "$linked" | awk '$2 == "=>" {print $1}' | sort -u | wc -l) libraries with theirs)"
+beyond_glibc=$(echo "$needed" | grep -vx 'libc\.so\.6\|libm\.so\.6' || true)
+[ -z "$beyond_glibc" ] || fail "the programs link $(echo "$beyond_glibc" | tr '\n' ' ')beside glibc; build them with scripts/build-linux-libs.sh's TEAIDE_LINUX_LIBS"
+glibc=$(objdump -T "$tree/bin/teaide" "$tree/bin/teaide-mcp" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+glibc_floor=2.35
+[ "$(printf '%s\n%s\n' "$glibc" "$glibc_floor" | sort -V | tail -n 1)" = "$glibc_floor" ] ||
+  fail "the programs need glibc $glibc, above $glibc_floor (Ubuntu 22.04): $(objdump -T "$tree/bin/teaide" "$tree/bin/teaide-mcp" | awk -v v="GLIBC_$glibc" '$0 ~ "\\(" v "\\)" {print $NF}' | sort -u | tr '\n' ' ')"
+echo "package-linux: the programs link $(echo "$needed" | tr '\n' ' ')and need glibc $glibc"
 
 "$tree/bin/teaide" version --json | grep -q "\"version\": \"$version\"" || fail "the packaged core does not say version $version"
 
@@ -100,7 +113,6 @@ rm -f "$tarball"
 tar -C "$dist" --owner=0 --group=0 --numeric-owner -czf "$tarball" "$name"
 echo "package-linux: $tarball ($(du -h "$tarball" | awk '{print $1}'))"
 
-glibc=$(objdump -T "$tree/bin/teaide" "$tree/bin/teaide-mcp" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
 stage=$(mktemp -d "${TMPDIR:-/tmp}/teaide-package.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 system="$stage/root"

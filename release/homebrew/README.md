@@ -8,7 +8,7 @@ macOS 13 or later on Apple silicon:
 brew install --cask teaide/tap/teaide
 ```
 
-Linux (x86_64 or arm64, glibc 2.38 or later) with Homebrew on Linux:
+Linux (x86_64 or arm64, glibc 2.35 or later) with Homebrew on Linux:
 
 ```
 brew install teaide/tap/teaide

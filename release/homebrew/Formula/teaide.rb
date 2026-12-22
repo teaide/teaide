@@ -17,17 +17,10 @@ class Teaide < Formula
     regex(/teaide[._-]v?(\d+(?:\.\d+)+)-linux-/i)
   end
 
-  depends_on "patchelf" => :build
-  depends_on "curl"
-  depends_on "libev"
   depends_on :linux
 
   def install
     libexec.install Dir["*"]
-    rpath = [formula_opt_lib("libev"), formula_opt_lib("curl")].join(":")
-    %w[teaide teaide-mcp].each do |program|
-      system "patchelf", "--add-rpath", rpath, libexec/"bin"/program
-    end
     bin.install_symlink libexec/"bin/teaide"
     (share/"applications").install libexec/"share/applications/teaide.desktop"
     (share/"icons/hicolor/scalable/apps").install libexec/"share/icons/hicolor/scalable/apps/teaide.svg"
@@ -36,7 +29,7 @@ class Teaide < Formula
 
   def caveats
     <<~EOS
-      TeaIDE needs glibc 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39, current Arch).
+      TeaIDE needs glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36, current Arch).
       Run teaide; it opens its page in Chrome's or Chromium's app window when one is installed.
     EOS
   end

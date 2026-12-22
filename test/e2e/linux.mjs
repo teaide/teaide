@@ -1,6 +1,6 @@
 // The Linux release in fresh OrbStack machines (Ubuntu 24.04, one per processor), from dist/ as `make linux` leaves it:
 // scripts/install.sh installs the .deb as root and the tarball as a person, both from file://dist with their checksums;
-// the programs link only libraries the distribution has; a bare `teaide` with no desktop session says so and still
+// the programs link nothing but glibc; a bare `teaide` with no desktop session says so and still
 // serves the start screen, which headless Chrome on this Mac draws (Home and its dock) with no page errors; `teaide open`
 // starts the daemon and a project core whose page draws too; ending `teaide` and the daemon leaves no TeaIDE process.
 // Every run is on a scratch HOME and TEAIDE_HOME inside the machine; screenshots go to dist/linux-smoke-<arch>-*.png.
@@ -60,7 +60,7 @@ for (const { name: machine, arch } of machines) {
   check("install.sh as root installs the .deb through apt, checksum verified", deb.status === 0 && said("which") === "/opt/teaide/bin/teaide", (deb.stderr || "").trim().split("\n").slice(-2).join(" | "));
   check(`teaide says version ${version}`, said("version").startsWith(`teaide ${version}`), said("version"));
   check("every library it links is installed", said("missing") === "0", deb.stdout.match(/^lib: .*$/gm)?.map((line) => line.slice(5)).join(" "));
-  check("the .deb names its runtime packages and a menu entry", /libc6 \(>= 2\.\d+\)/.test(said("depends")) && said("desktop") === "yes", said("depends"));
+  check("the .deb asks only for glibc and has a menu entry", /^libc6 \(>= 2\.\d+\)$/.test(said("depends")) && said("desktop") === "yes", said("depends"));
 
   const tarball = inside(
     machine,
@@ -69,11 +69,13 @@ for (const { name: machine, arch } of machines) {
      TEAIDE_DOWNLOAD_BASE="file://$1/dist" sh "$1/_build/default/scripts/install.sh"
      echo "version: $("$HOME/.local/bin/teaide" version)"
      echo "desktop: $(grep '^Exec=' "$HOME/.local/share/applications/teaide.desktop")"
+     echo "links: $(ldd "$HOME/.local/share/teaide/bin/teaide" "$HOME/.local/share/teaide/bin/teaide-mcp" | awk '$2 == "=>" {print $1}' | sort -u | tr '\n' ' ')"
      echo "home: $HOME"`,
   );
   const told = (key) => (tarball.stdout.match(new RegExp(`^${key}: (.*)$`, "m")) ?? [])[1] ?? "";
   check("install.sh as a person installs the tarball into ~/.local", tarball.status === 0 && told("version").startsWith(`teaide ${version}`), told("version") || tarball.stderr.trim());
   check("its menu entry starts the installed program", told("desktop") === `Exec=${told("home")}/.local/share/teaide/bin/teaide`, told("desktop"));
+  check("its programs link nothing but glibc", told("links").trim().split(" ").every((library) => /^lib[cm]\.so\.6$/.test(library)), told("links"));
   const tampered = inside(
     machine,
     `set -e

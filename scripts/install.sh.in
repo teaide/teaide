@@ -100,18 +100,9 @@ install_tarball() {
   ln -sfn "$prefix/bin/teaide" "$bindir/teaide"
   sed "s|^Exec=.*|Exec=$prefix/bin/teaide|" "$prefix/share/applications/teaide.desktop" > "$share/applications/teaide.desktop"
   cp "$prefix/share/icons/hicolor/scalable/apps/teaide.svg" "$share/icons/hicolor/scalable/apps/teaide.svg"
-  if ! "$prefix/bin/teaide" version >/dev/null 2>&1; then
-    missing=$(ldd "$prefix/bin/teaide" 2>/dev/null | awk '/not found/ {print $1}' | tr '\n' ' ')
-    # shellcheck disable=SC1091
-    family=$(. /etc/os-release 2>/dev/null && echo "${ID:-} ${ID_LIKE:-}")
-    case " $family " in
-      *" fedora "* | *" rhel "*) hint="sudo dnf install libev libcurl" ;;
-      *" arch "*) hint="sudo pacman -S libev curl" ;;
-      *" suse "* | *" opensuse "*) hint="sudo zypper install libev4 libcurl4" ;;
-      *" debian "* | *" ubuntu "*) hint="sudo apt-get install libev4t64 libcurl4t64 (libev4 libcurl4 before Ubuntu 24.04)" ;;
-      *) hint="install your distribution's libev and libcurl" ;;
-    esac
-    fail "installed in $prefix, but it does not start: it needs ${missing:-the libraries ldd $prefix/bin/teaide lists}; $hint, then run teaide"
+  if ! said=$("$prefix/bin/teaide" version 2>&1); then
+    glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null || echo "no glibc")
+    fail "installed in $prefix, but it does not start ($(echo "$said" | head -n 1)); it needs glibc 2.35 or later, and this system has $glibc"
   fi
   say "installed $prefix ($("$prefix/bin/teaide" version))"
   case ":$PATH:" in

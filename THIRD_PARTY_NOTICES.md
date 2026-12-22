@@ -104,6 +104,22 @@ The MIT License of the last three reads:
 > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## libcurl, OpenSSL, zlib and libev (in the Linux programs)
+
+`bin/teaide` and `bin/teaide-mcp` of the Linux tarball, `.deb` and `.rpm` carry these four libraries, linked in
+statically by `scripts/build-linux-libs.sh` (docs/release.md, "Linux"). Their licences are in the package's
+`licenses/` folder (`packaging/linux/licenses/` in the repository). None is modified by TeaIDE; libcurl is built with
+only HTTP and HTTPS.
+
+- **libcurl** 8.24.0: https://curl.se, Copyright (c) 1996 - 2026, Daniel Stenberg and many contributors; the curl
+  licence (MIT-like), `licenses/curl.txt`.
+- **OpenSSL** 3.0 as Ubuntu ships it (`libssl-dev`): https://www.openssl.org, Copyright 1995-2022 The OpenSSL Project
+  Authors; Apache License 2.0, `licenses/openssl.txt`.
+- **zlib** 1.3 as Ubuntu ships it (`zlib1g-dev`): https://zlib.net, Copyright (C) 1995-2023 Jean-loup Gailly and Mark
+  Adler; the zlib licence, `licenses/zlib.txt`.
+- **libev** 4.33 as Ubuntu ships it (`libev-dev`): http://software.schmorp.de/pkg/libev.html, Copyright (c) 2007-2020
+  Marc Alexander Lehmann; dual-licensed, used under the 2-clause BSD licence, `licenses/libev.txt`.
+
 ## Chrome or Chromium (required at runtime, not shipped)
 
 - **Where:** not bundled. The shared browser (`core/browse`) and `design.critique` start the Chrome or Chromium

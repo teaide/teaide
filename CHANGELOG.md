@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 · unreleased
+
+- On Linux, installing as yourself (`curl -fsSL https://teaide.dev/download/latest/install.sh | sh`) gives a TeaIDE that starts at once: libcurl and libev are inside, so there is no `sudo apt-get install` first, and Ubuntu 22.04, Debian 12 and any other system with glibc 2.35 or later run it.
+
 ## 0.1.3 · 2026-12-22
 
 - Someone invited to one chat sees the widgets made in that chat, live, and can use them; before, they saw only the text around them.

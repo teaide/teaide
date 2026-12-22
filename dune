@@ -11,15 +11,22 @@
 
 (rule
  (enabled_if (and (= %{system} macosx) (= %{profile} release)))
- (action (with-stdout-to macos_link_flags.sexp (echo "(-ccopt -mmacosx-version-min=13.0)"))))
+ (action (with-stdout-to link_flags.sexp (echo "(-ccopt -mmacosx-version-min=13.0)"))))
+
+; A Linux build with $TEAIDE_LINUX_LIBS (scripts/build-linux-libs.sh) links libcurl and libev into its programs.
+(rule
+ (enabled_if (= %{system} linux))
+ (action
+  (with-stdout-to link_flags.sexp
+   (run sh -c "if [ -n \"$1\" ]; then cat \"$1/link_flags.sexp\"; else echo '()'; fi" sh %{env:TEAIDE_LINUX_LIBS=}))))
 
 (rule
  (enabled_if (and (= %{system} macosx) (= %{profile} release)))
  (action (with-stdout-to macos_c_flags.sexp (echo "(-mmacosx-version-min=13.0)"))))
 
 (rule
- (enabled_if (not (and (= %{system} macosx) (= %{profile} release))))
- (action (with-stdout-to macos_link_flags.sexp (echo "()"))))
+ (enabled_if (and (<> %{system} linux) (not (and (= %{system} macosx) (= %{profile} release)))))
+ (action (with-stdout-to link_flags.sexp (echo "()"))))
 
 (rule
  (enabled_if (not (and (= %{system} macosx) (= %{profile} release))))
