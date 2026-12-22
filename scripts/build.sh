@@ -14,6 +14,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 fail() { echo "build: $*" >&2; exit 1; }
 [ -f "$root/vendor/teagent/dune-project" ] || fail "vendor/teagent is empty; run git submodule update --init --recursive vendor/teagent"
+[ -f "$root/vendor/teagent/vendor/dartea/dune-project" ] || fail "vendor/teagent/vendor/dartea is empty; run git submodule update --init --recursive vendor/teagent"
 [ -n "${DARTEA:-}" ] || fail "DARTEA is not set; it names the pinned Dartea compiler (docs/dev.md)"
 command -v dune >/dev/null || fail "dune is missing; eval \$(opam env --switch=SWITCH --set-switch) first"
 command -v npm >/dev/null || fail "npm is missing; install Node.js"

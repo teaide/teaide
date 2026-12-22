@@ -399,7 +399,8 @@ scripts/publish-download.sh dist/TeaIDE-<VERSION>.dmg dist/TeaIDE-<VERSION>-maco
 It logs in as `scripts/cloud-sign-in.sh` does (`ubuntu@84.12.19.186`, `~/.ssh/teaide_cloud`, the host key from
 `infra/cloud/known_hosts`), installs the files root-owned, 0644, points `latest` at the version, writes both
 `SHA256SUMS` on the host, and checks each URL's `Content-Length` against the file. Any subset may be published; the
-stable names and the checksums follow what is there. `scripts/deploy-cloud.sh` replaces the landing with
+stable names and the checksums follow what is there. It ends with `scripts/check-app.sh <VERSION>` (below): downloads
+whose phone app was not published fail, so publish the phone app first. `scripts/deploy-cloud.sh` replaces the landing with
 `rsync --delete` but leaves `download/` alone.
 
 ### The phone app
@@ -417,11 +418,25 @@ It builds (`dune build @default`, `npm ci` and `npm run kit` in `shell/`, `dune 
 `_build/default/shell/www` with `scripts/package-app.sh` (the cloud's origin and the content security policy stamped
 into `index.html`, the same policy and the other headers in `_headers`), deploys the folder to the project's production
 branch `main` with `npx --yes wrangler@4 pages deploy`, and makes the project and its custom domain through the Pages
-API when either is missing. The API token is read from the keychain (account `teaide`, service `cloudflare-pages`;
-Cloudflare Pages Edit, and Zone DNS Edit for `teaide.dev`) into the environment of wrangler and the standard input of
-curl, never printed or written. Store it once with `security add-generic-password -a teaide -s cloudflare-pages -w`. The account id is
-`$CLOUDFLARE_ACCOUNT_ID`, else the keychain's (account `teaide`, service `cloudflare-account`); store it once with
-`security add-generic-password -a teaide -s cloudflare-account -w <CLOUDFLARE_ACCOUNT_ID>`.
+API when either is missing. The API token (Cloudflare Pages Edit, and Zone DNS Edit for
+`teaide.dev`) is `$CLOUDFLARE_API_TOKEN`, as the release workflow passes its secret, else on a Mac the keychain's
+(account `teaide`, service `cloudflare-pages`); it goes into the environment of wrangler and the standard input of
+curl, never printed or written. Store it once with `security add-generic-password -a teaide -s cloudflare-pages -w`.
+The account id is `$CLOUDFLARE_ACCOUNT_ID`, else the keychain's (account `teaide`, service `cloudflare-account`);
+store it once with `security add-generic-password -a teaide -s cloudflare-account -w <CLOUDFLARE_ACCOUNT_ID>`. Without
+either the script fails before it builds.
+
+It ends with the live check, which can be run alone at any time:
+
+```
+scripts/check-app.sh <VERSION> [ORIGIN]
+```
+
+It reads `index.html` at the app host (`Release.app_origin` when no origin is given), follows its `phone.js` and
+takes the release stamped into it (`Phone_release.version`, its only dotted version), with a fresh query each time;
+it asks again 20 times, 15 s apart (`$CHECK_APP_TRIES`, `$CHECK_APP_PAUSE`), while the CDN still serves the old files,
+then fails naming what is served. A release is not done until it passes: 0.1.4 and 0.1.5 shipped without the phone
+app, and phones stayed on 0.1.3 beside newer Macs.
 
 The DNS record is set once, in the zone `teaide.dev`: `app` is a proxied CNAME to `teaide-app.pages.dev`. Pages shows
 the domain active once it sees that record. Check a publish with `curl -sI https://app.teaide.dev/`: the answer
@@ -459,7 +474,11 @@ Third-party actions are pinned by commit, and every job has only `contents: read
   have an entry for it (`scripts/release-notes.sh`), which becomes the release's notes. It builds the macOS app
   (`scripts/package-mac.sh`: the disk image and the zip), the `.deb`, the `.rpm` and the tarball natively on amd64 and arm64
   (`scripts/package-linux.sh`), the cloud server for both (`scripts/package-cloud.sh`: `teaide-cloud-linux-amd64` and
-  `-arm64`) and `install.sh`, writes `SHA256SUMS` over all of them, and creates the GitHub Release. Run by hand from a
+  `-arm64`) and `install.sh`, writes `SHA256SUMS` over all of them, and creates the GitHub Release. Then its `app`
+  job publishes the phone app (`scripts/publish-app.sh` with the secrets `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID`; it stops with an error when either is missing) and checks that the app host serves
+  `VERSION` (`scripts/check-app.sh`), so a release without its phone app ends red, and the cloud deploy that follows a
+  successful release does not start. In a dry run the job only builds and packages the app. Run by hand from a
   branch, or on a tag with the mode `dry-run`, it builds everything and keeps it as the run's artifact
   `release-<VERSION>-dry-run` without publishing: `gh workflow run release.yml --ref BRANCH`. A push to any branch that
   changes how releases are built (the workflow, the setup, `scripts/build*.sh`, `scripts/package-*.sh`, `packaging/`,
@@ -476,7 +495,8 @@ Third-party actions are pinned by commit, and every job has only `contents: read
 
   The steps themselves live once, in `scripts/deploy-cloud.sh`, which the deploy job runs from the commit it checked out.
 
-Secrets and variables (Settings, Secrets and variables, Actions); none is needed for CI or an ad hoc signed release:
+Secrets and variables (Settings, Secrets and variables, Actions); none is needed for CI or a dry run, and a published
+release needs the two Cloudflare secrets:
 
 | Name | Kind | What for |
 | --- | --- | --- |
@@ -487,6 +507,8 @@ Secrets and variables (Settings, Secrets and variables, Actions); none is needed
 | `CLOUD_RUNNER` | variable | the label of a self-hosted runner that runs every job of the deploy instead of GitHub's machines (`infra/runner`); its processor must be `CLOUD_ARCH`'s, since the server is built there |
 | `CLOUD_TELEMETRY` | variable | `otlp`: the site is rendered with `--telemetry`, so the server exports OTLP with the settings in `/etc/teaide-cloud/telemetry.env`, placed by hand; the deploy stops before changing anything while the host lacks it (docs/observability.md, "On the host"). Unset, the server records nothing |
 | `CLOUD_KNOWN_HOSTS` | variable | the host's `known_hosts` lines (`ssh-keyscan`, checked by hand); without it the host key is taken on first sight, with a warning |
+| `CLOUDFLARE_API_TOKEN` | secret | a Cloudflare API token with Pages Edit (and Zone DNS Edit for `teaide.dev`): the release's `app` job publishes the phone app with it. A release fails without it |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | the Cloudflare account that holds the Pages project `teaide-app`. A release fails without it |
 | `APPLE_DEVELOPER_ID_P12_BASE64`, `APPLE_DEVELOPER_ID_P12_PASSWORD`, `APPLE_SIGN_IDENTITY` | secrets | a Developer ID Application certificate (base64 of the `.p12`), its password and its name (`Developer ID Application: … (TEAMID)`): the app is signed with it and the hardened runtime instead of ad hoc (`TEAIDE_SIGN_IDENTITY` in `scripts/package-mac.sh`) |
 | `APPLE_NOTARY_KEY_P8_BASE64`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID` | secrets | an App Store Connect API key for `notarytool`: the disk image is notarised and stapled, and the zip remade from the stapled app |
 
@@ -510,6 +532,10 @@ To cut a release:
    average is 10 or less, then a table of every step and its result. Tag only when it ends with "everything passed";
    `scripts/release-check.sh SUITE…` runs the build, `@runtest` and those suites alone, to check a fix. The Mac-only
    suites run apart: `make app-smoke` and `make linux-smoke`.
-4. `git tag v<VERSION> && git push origin v<VERSION>`. The release workflow publishes the GitHub Release; the cloud
-   deploy follows when its secrets are set.
+4. `git tag v<VERSION> && git push origin v<VERSION>`. The release workflow publishes the GitHub Release, then the
+   phone app; the cloud deploy follows when its secrets are set.
+5. Required: the phone app at `https://app.teaide.dev` is `<VERSION>`. The release workflow's `app` job publishes and
+   checks it; when it failed or the release was made by hand, run `scripts/publish-app.sh` on a Mac, then
+   `scripts/check-app.sh <VERSION>` must say "serves the phone app <VERSION>". Downloads published by hand
+   (`scripts/publish-download.sh`) end with the same check.
 

@@ -10,10 +10,12 @@
 #
 #   OUT  where the packaged app is left; a fresh temporary folder when left out
 #
-# The API token is the keychain's generic password of account teaide, service cloudflare-pages (Cloudflare Pages Edit);
-# it passes to wrangler through the environment and to curl on its standard input, never as an argument. The account id
-# is $CLOUDFLARE_ACCOUNT_ID, else the keychain's generic password of account teaide, service cloudflare-account. $DARTEA names
-# the pinned Dartea (docs/dev.md), as for any build of the shell.
+# The API token is $CLOUDFLARE_API_TOKEN (the release workflow's secret), else on a Mac the keychain's generic password
+# of account teaide, service cloudflare-pages (Cloudflare Pages Edit); it passes to wrangler through the environment and
+# to curl on its standard input, never as an argument, and is never printed. The account id is $CLOUDFLARE_ACCOUNT_ID,
+# else the keychain's generic password of account teaide, service cloudflare-account. Without either it fails before
+# building. $DARTEA names the pinned Dartea (docs/dev.md), as for any build of the shell. It ends with
+# scripts/check-app.sh: the app host must serve VERSION.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 fail() { echo "publish-app: $*" >&2; exit 1; }
@@ -21,16 +23,19 @@ fail() { echo "publish-app: $*" >&2; exit 1; }
 project=teaide-app
 out=${1:-$(mktemp -d "${TMPDIR:-/tmp}/teaide-app.XXXXXX")/app}
 : "${DARTEA:?DARTEA is the pinned Dartea main.exe (docs/dev.md)}"
-CLOUDFLARE_API_TOKEN=$(security find-generic-password -a teaide -s cloudflare-pages -w) ||
-  fail "no Cloudflare token in the keychain: security add-generic-password -a teaide -s cloudflare-pages -w"
-CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-$(security find-generic-password -a teaide -s cloudflare-account -w 2>/dev/null || true)}
+version=$(tr -d ' \n' < "$root/VERSION")
+keychain() { if command -v security >/dev/null 2>&1; then security find-generic-password -a teaide -s "$1" -w 2>/dev/null || true; fi; }
+CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-$(keychain cloudflare-pages)}
+[ -n "$CLOUDFLARE_API_TOKEN" ] ||
+  fail "no Cloudflare token: set CLOUDFLARE_API_TOKEN (the release workflow's secret) or keep it in the keychain: security add-generic-password -a teaide -s cloudflare-pages -w"
+CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-$(keychain cloudflare-account)}
 [ -n "$CLOUDFLARE_ACCOUNT_ID" ] ||
-  fail "no Cloudflare account id: set CLOUDFLARE_ACCOUNT_ID or keep it in the keychain: security add-generic-password -a teaide -s cloudflare-account -w"
+  fail "no Cloudflare account id: set CLOUDFLARE_ACCOUNT_ID (the release workflow's secret) or keep it in the keychain: security add-generic-password -a teaide -s cloudflare-account -w"
 export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
 
-dune build --root "$root" @default
-(cd "$root/shell" && npm ci && npm run kit)
-dune build --root "$root" @default
+git -C "$root" submodule update --init --recursive vendor/teagent
+[ -f "$root/vendor/teagent/vendor/dartea/dune-project" ] || fail "vendor/teagent/vendor/dartea is empty after the submodule update"
+"$root/scripts/build.sh"
 "$root/scripts/package-app.sh" "$root/_build/default/shell/www" "$out"
 
 pages=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects
@@ -51,3 +56,4 @@ api "$pages/$project/domains/$host" 2>/dev/null ||
   api "$pages/$project/domains" --json "$(jq -nc --arg name "$host" '{name: $name}')" ||
   fail "the Pages project $project has no custom domain $host and did not take it"
 echo "publish-app: deployed $out to the Pages project $project, served at https://$host"
+"$root/scripts/check-app.sh" "$version" "https://$host"

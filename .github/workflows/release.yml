@@ -1,7 +1,8 @@
 # A release (docs/release.md, "CI and releases"): on a tag v<VERSION>, the macOS app (ad hoc signed, or with a
 # Developer ID and notarised once those secrets exist), the Linux .deb, .rpm and tarball for amd64 and arm64, the cloud server
 # for both, SHA256SUMS over all of them and install.sh, published as a GitHub Release whose notes are CHANGELOG.md's
-# entry for VERSION. Run by hand (workflow_dispatch) it builds the same files as an artifact and publishes only when
+# entry for VERSION, then the phone app at the app host (scripts/publish-app.sh), checked live to serve VERSION
+# (scripts/check-app.sh). Run by hand (workflow_dispatch) it builds the same files as an artifact and publishes only when
 # run on a tag with mode "publish"; from a branch, and on a push to a branch that changes how releases are built, it
 # is always a dry run.
 name: Release
@@ -19,6 +20,9 @@ on:
       - scripts/package-linux.sh
       - scripts/build-linux-libs.sh
       - scripts/package-cloud.sh
+      - scripts/package-app.sh
+      - scripts/publish-app.sh
+      - scripts/check-app.sh
       - scripts/release-notes.sh
       - scripts/install.sh.in
       - packaging/**
@@ -275,3 +279,56 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "TeaIDE $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" dist/*
+
+  app:
+    name: ${{ needs.version.outputs.mode == 'publish' && 'Publish the phone app' || 'Package the phone app (dry run)' }}
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      MODE: ${{ needs.version.outputs.mode }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: The Cloudflare secrets are there
+        if: needs.version.outputs.mode == 'publish'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=""
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          [ -z "$missing" ] || { echo "::error::the phone app cannot be published: the secret(s)$missing are not set (docs/release.md, \"CI and releases\")"; exit 1; }
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Submodules (teagent and its Dartea)
+        run: git submodule update --init --recursive vendor/teagent
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Package the phone app (dry run)
+        if: needs.version.outputs.mode == 'dry-run'
+        run: |
+          opam exec -- scripts/build.sh
+          opam exec -- scripts/package-app.sh _build/default/shell/www "$RUNNER_TEMP/app"
+          grep -q "\"$VERSION\"" "$RUNNER_TEMP/app/phone.js" || { echo "::error::the packaged phone.js is not $VERSION"; exit 1; }
+
+      - name: Publish the phone app (scripts/publish-app.sh) and check it is served as VERSION
+        if: needs.version.outputs.mode == 'publish'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: opam exec -- scripts/publish-app.sh "$RUNNER_TEMP/app"
+
+      - name: The phone app is VERSION at the app host (scripts/check-app.sh)
+        if: needs.version.outputs.mode == 'publish'
+        run: |
+          opam exec -- scripts/check-app.sh "$VERSION"
+          echo "Phone app $VERSION served at $(opam exec -- dune exec release/main.exe -- app-origin)" >> "$GITHUB_STEP_SUMMARY"

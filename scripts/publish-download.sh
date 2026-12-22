@@ -14,7 +14,8 @@
 #         the same <VERSION>
 #
 # The host is ubuntu@84.12.19.186 ($CLOUD_HOST) with the key ~/.ssh/teaide_cloud ($CLOUD_KEY), checked against
-# infra/cloud/known_hosts. The domain comes from release/main.exe, which it builds.
+# infra/cloud/known_hosts. The domain comes from release/main.exe, which it builds. It ends with scripts/check-app.sh:
+# the phone app must already be VERSION (scripts/publish-app.sh), or it fails.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 fail() { echo "publish-download: $*" >&2; exit 1; }
@@ -84,3 +85,5 @@ for file in "$stage"/stable/*; do if [ -e "$file" ]; then served_as "$(basename 
 for file in "$stage"/versioned/*; do served_as "$version/$(basename "$file")" "$file"; done
 curl -fsS "https://$domain/download/SHA256SUMS"
 echo "publish-download: https://$domain/download/latest -> $version"
+"$root/scripts/check-app.sh" "$version" ||
+  fail "the downloads are $version but the phone app is not: an older phone app beside these Macs must never be left; run scripts/publish-app.sh"
