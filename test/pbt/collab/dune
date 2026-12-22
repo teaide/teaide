@@ -1,3 +1,3 @@
-(test
- (name pbt_typing)
- (libraries pbt collab protocol qcheck-core))
+(tests
+ (names pbt_typing pbt_collab)
+ (libraries pbt collab log protocol yojson qcheck-core))
