@@ -1846,7 +1846,7 @@ appBar drawn =
 
 app : { banner : Maybe (Html msg), history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, body : Body msg } -> Html msg
 app shown =
-    Html.div
+    Html.Keyed.node "div"
         [ class "hs-app"
         , Html.Events.preventDefaultOn "mouseup"
             (Json.Decode.andThen
@@ -1868,14 +1868,14 @@ app shown =
                 (Json.Decode.field "button" Json.Decode.int)
             )
         ]
-        (Maybe.withDefault [] (Maybe.map (\action -> [ Html.button [ class "hs-app-step", attribute "type" "button", attribute "data-step" "back", attribute "aria-label" ("Back: " ++ action.label), Html.Events.onClick action.onPress ] [ Html.text ("‹ " ++ action.label) ] ]) shown.history.back)
-            ++ Maybe.withDefault [] (Maybe.map List.singleton shown.banner)
+        (Maybe.withDefault [] (Maybe.map (\action -> [ ( "step", Html.button [ class "hs-app-step", attribute "type" "button", attribute "data-step" "back", attribute "aria-label" ("Back: " ++ action.label), Html.Events.onClick action.onPress ] [ Html.text ("‹ " ++ action.label) ] ) ]) shown.history.back)
+            ++ Maybe.withDefault [] (Maybe.map (\held -> [ ( "banner", held ) ]) shown.banner)
             ++ (case shown.body of
                     Slot surface ->
-                        [ Html.node "x-slot" [ attribute "surface" surface, class "wb-slot hs-app-slot" ] [] ]
+                        [ ( "slot", Html.node "x-slot" [ attribute "surface" surface, class "wb-slot hs-app-slot" ] [] ) ]
 
                     Drawn drawn ->
-                        [ Html.div [ class "hs-app-body" ] drawn ]
+                        [ ( "body", Html.div [ class "hs-app-body" ] drawn ) ]
                )
         )
 
