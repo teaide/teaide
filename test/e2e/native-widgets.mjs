@@ -304,6 +304,21 @@ const until = async (find, description) => {
   throw new Error(description);
 };
 
+const insets = (card) => card.evaluate((live) => {
+  const edge = live.getBoundingClientRect().left + live.clientLeft;
+  const root = live.querySelector(":scope > x-surface > *");
+  const column = root.matches(".cds--stack-vertical");
+  const shown = [...root.children].filter((block) => block.getBoundingClientRect().width > 0);
+  const lefts = (column ? shown : shown.slice(0, 1)).filter((block) => !block.matches("cds-accordion, cds-table")).map((block) => Math.round(block.getBoundingClientRect().left - edge));
+  return {
+    header: Math.round(live.querySelector(":scope > .ch-widget-header > span").getBoundingClientRect().left - edge),
+    blocks: [...new Set(lefts)],
+    stretched: shown.filter((block) => block.matches("cds-button") && block.getBoundingClientRect().width >= root.clientWidth - 33).length,
+    foot: Math.round(live.getBoundingClientRect().bottom - live.clientTop - Math.max(...shown.map((block) => block.getBoundingClientRect().bottom))),
+  };
+});
+const inset = { header: 16, blocks: [16], stretched: 0, foot: 16 };
+
 let browser;
 let launcher;
 let launcherAddress;
@@ -380,6 +395,8 @@ try {
         const preview = thread.getByRole("region", { name: / preview$/ });
         await preview.getByText(test.picture ? "Nothing loaded" : "No request yet", { exact: true }).waitFor();
         assert.equal(await preview.locator("[inert]").count(), 1);
+        assert.equal(await preview.locator("x-surface[inert]").count(), 1);
+        assert.deepEqual(await insets(preview), inset);
         assert.equal(await preview.getByText(consent.payload.said, { exact: true }).count(), 0);
         assert.equal(await thread.locator(".ch-spin").count(), 0);
         if (test.network === "Keep" || test.phone) {
@@ -449,6 +466,10 @@ try {
       const undo = widget.getByRole("button", { name: "Undo", exact: true });
       await undo.waitFor({ timeout: 30000 });
       if (test === cases[0]) {
+        await page.waitForFunction((name) => (document.querySelector("[data-native-widget=" + name + "] .ch-widget-live x-surface")?.innerText ?? "").trim().length > 0, test.name, { timeout: 30000 });
+        assert.deepEqual(await insets(widget.locator(".ch-widget-live")), inset);
+        assert.equal(await widget.locator(".ch-widget-header").getByRole("button", { name: "Add to Home", exact: true }).count(), 1);
+        assert.equal(await widget.locator(".ch-widget-header strong").innerText(), "Runtime counter", "The chat calls the widget by its title, in words, as Home does.");
         await page.locator(".hs-appbar [data-share]").click();
         await page.locator(".hs-sheet-blocks .hs-entry-input").fill("Asya");
         await page.locator('.hs-sheet-blocks [data-press="Create link"]').click();
@@ -470,6 +491,8 @@ try {
           await theirs.waitFor({ timeout: 30000 });
           await guest.waitForFunction((name) => (document.querySelector("[data-native-widget=" + name + "] .ch-widget-live x-surface")?.innerText ?? "").trim().length > 0, test.name, { timeout: 30000 });
           await guest.screenshot({ path: join(shots, "guest-widget-1440.png") });
+          assert.equal(await guest.locator("[data-native-widget=" + test.name + "] .ch-widget-header button").count(), 0, "A guest has no Home to add the widget to.");
+          assert.equal(events().filter((event) => event.kind === "arrangement.committed" && JSON.stringify(event.payload).includes("tab:doc:widget:" + test.name)).length, 0);
           console.log("A guest invited to the chat sees the widget made in it, live.");
         } finally {
           await guest.close();
@@ -486,7 +509,7 @@ try {
         await undo.waitFor({ timeout: 30000 });
         await page.screenshot({ path: join(shots, "native-widget-390.png") });
         await undo.press("Enter");
-        await page.getByText(test.name + " removed.", { exact: true }).waitFor({ timeout: 30000 });
+        await page.getByText("Runtime counter removed.", { exact: true }).waitFor({ timeout: 30000 });
         assert.equal(existsSync(join(config, "widgets", test.name + ".elm")), false);
         assert.equal(events().filter((event) => event.kind === "question.widget_undone").length, 1);
       }

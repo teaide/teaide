@@ -62,8 +62,8 @@ cds-side-nav[collapse-mode="rail"]:not([expanded]) cds-header-side-nav-items { d
    runs from edge to edge instead and puts its text on the same edge by its own padding. A column nested in the flow, or
    an embedded widget, keeps the flow's gutter; anything else (a card, a row, a cell, a form) starts its own subtree
    with none, so its own columns are left alone. */
-.wb :is(.wb-view, .wb-document-page, .w-split-pane) { --wb-gutter: var(--cds-spacing-05); }
-.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > :is(.cds--stack-vertical, clabs-empty-state),
+.wb :is(.wb-view, .wb-document-page, .w-split-pane, .ch-widget-live) { --wb-gutter: var(--cds-spacing-05); }
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column, .ch-widget-live > x-surface) > :is(.cds--stack-vertical, clabs-empty-state),
 .wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
 /* A pane of a widget's grid (a card's cell, a KPI, a pane of a document): whatever it holds starts 16 px in, and a
    card or a table in it runs to its edges */
@@ -71,7 +71,7 @@ cds-side-nav[collapse-mode="rail"]:not([expanded]) cds-header-side-nav-items { d
 .wb-view .ui-grid > .cds--subgrid, .wb-view .ui-grid > .cds--subgrid > .cds--css-grid-column { margin-inline: 0; }
 /* The root column of a dock's view, a split's pane and a document starts 8 px under the pane's top and ends 16 px
    above its foot; a widget's tab panel starts 8 px under its strip */
-.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .cds--stack-vertical,
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column, .ch-widget-live > x-surface) > .cds--stack-vertical,
 .wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
 .cds--stack-vertical { --wb-flow: var(--wb-gutter, 0px); }
 .cds--stack-vertical > :not(.cds--stack-vertical, .w-embed) { --wb-gutter: 0px; }
@@ -400,8 +400,6 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 /* A Carbon page header kept by a shell place shown as a document: a document's title (heading-03), not a page's (Carbon's
    own rule is three classes deep, so this one is four) */
 .wb .wb-document .cds--page-header__content .cds--page-header__content__title { font-size: var(--cds-heading-03-font-size); line-height: var(--cds-heading-03-line-height); font-weight: var(--cds-heading-03-font-weight); }
-/* A form's one decision in a document stands at its own width, never stretched across the column */
-.wb .wb-document .cds--stack-vertical > cds-button[kind="primary"] { align-self: flex-start; }
 .threads-pane { display: flex; flex-wrap: wrap; align-items: end; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-05); }
 .threads-pane > cds-search { flex: 1 1 14rem; }
 .threads-pane > cds-content-switcher { flex: 0 1 24rem; }

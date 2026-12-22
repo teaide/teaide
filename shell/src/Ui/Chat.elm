@@ -334,9 +334,9 @@ type Turn msg
     | Edited (List (Touched msg))
     | Read { path : String, looking : Ui.Editor.Looking, open : msg }
     | Changed { files : Int, added : Int, removed : Int, open : msg }
-    | Made { widget : String, name : String, open : msg, pin : Pin msg }
+    | Made { widget : String, name : String, open : msg, pin : Maybe (Pin msg) }
     | WidgetPreview { title : String, body : Html msg, keep : msg, revise : msg }
-    | WidgetRunning { widget : String, title : String, body : Maybe (Html msg), undo : Maybe msg, pin : Pin msg }
+    | WidgetRunning { widget : String, title : String, body : Maybe (Html msg), undo : Maybe msg, pin : Maybe (Pin msg) }
     | WidgetUndone String
     | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
     | Capability { capability : Protocol.TurnCapability, agent : String, why : String, command : Maybe String, place : String, answer : Protocol.CapabilityReply -> msg }
@@ -1216,23 +1216,31 @@ thread shown =
 
                 Made made ->
                     Html.div [ class "ch-made", placed, attribute "data-made" made.widget ]
-                        [ Html.span [ class "ch-made-face" ] [ Html.span [ class "ch-made-kind" ] [ Html.text "Widget" ], Html.span [ class "ch-made-name" ] [ Html.text made.name ] ]
-                        , Html.span [ class "ch-made-text" ] [ Html.text (made.name ++ " is ready.") ]
-                        , button "hs-ghost" { label = "Open", onPress = made.open }
-                        , case made.pin of
-                            OnHome unpin ->
-                                button "hs-secondary ch-pin" { label = "On home", onPress = unpin }
+                        ([ Html.span [ class "ch-made-face" ] [ Html.span [ class "ch-made-kind" ] [ Html.text "Widget" ], Html.span [ class "ch-made-name" ] [ Html.text made.name ] ]
+                         , Html.span [ class "ch-made-text" ] [ Html.text (made.name ++ " is ready.") ]
+                         , button "hs-ghost" { label = "Open", onPress = made.open }
+                         ]
+                            ++ Maybe.withDefault []
+                                (Maybe.map
+                                    (\pin ->
+                                        [ case pin of
+                                            OnHome unpin ->
+                                                button "hs-secondary ch-pin" { label = "On home", onPress = unpin }
 
-                            OffHome pin ->
-                                button "hs-secondary ch-pin" { label = "Pin to home", onPress = pin }
-                        ]
+                                            OffHome add ->
+                                                button "hs-secondary ch-pin" { label = "Pin to home", onPress = add }
+                                        ]
+                                    )
+                                    made.pin
+                                )
+                        )
 
                 WidgetPreview preview ->
                     Html.div [ class "ch-widget-result", placed ]
                         [ Html.section [ class "ch-widget-live", attribute "aria-label" (preview.title ++ " preview") ]
                             [ Html.header [ class "ch-widget-header" ]
                                 [ Html.span [] [ Html.strong [] [ Html.text preview.title ], Html.text " · Preview" ] ]
-                            , Html.div [ attribute "inert" "" ] [ preview.body ]
+                            , preview.body
                             ]
                         , Html.div [ class "ch-decision-actions", attribute "role" "group", attribute "aria-label" "Preview feedback" ]
                             [ button "hs-primary" { label = "Keep this version", onPress = preview.keep }
@@ -1251,14 +1259,21 @@ thread shown =
                                     (\body ->
                                         [ Html.section [ class "ch-widget-live", attribute "aria-label" (made.title ++ ", a live widget") ]
                                             [ Html.header [ class "ch-widget-header" ]
-                                                [ Html.span [] [ Html.strong [] [ Html.text made.title ], Html.text " · live widget" ]
-                                                , case made.pin of
-                                                    OnHome unpin ->
-                                                        button "hs-ghost" { label = "On Home", onPress = unpin }
+                                                (Html.span [] [ Html.strong [] [ Html.text made.title ], Html.text " · live widget" ]
+                                                    :: Maybe.withDefault []
+                                                        (Maybe.map
+                                                            (\pin ->
+                                                                [ case pin of
+                                                                    OnHome unpin ->
+                                                                        button "hs-ghost" { label = "On Home", onPress = unpin }
 
-                                                    OffHome pin ->
-                                                        button "hs-ghost" { label = "Add to Home", onPress = pin }
-                                                ]
+                                                                    OffHome add ->
+                                                                        button "hs-ghost" { label = "Add to Home", onPress = add }
+                                                                ]
+                                                            )
+                                                            made.pin
+                                                        )
+                                                )
                                             , body
                                             ]
                                         ]

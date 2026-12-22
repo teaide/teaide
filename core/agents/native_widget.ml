@@ -95,7 +95,7 @@ let called t ~name request =
                 Hashtbl.replace t.attempts widget { source; previous; check = New_frame };
                 let revision : Protocol.widget_revision = { widget = Widgets.Layer.Name.widget widget; version = running.version } in
                 t.revision <- Some revision;
-                let title = Option.value ~default:(Widgets.Layer.Name.to_string widget) (Widgets.Layer.display_title source) in
+                let title = Widgets.Layer.title ~name:(Widgets.Layer.Name.to_string widget) source in
                 t.shown { question = t.question; revision; title };
                 built (Running (frame running))
             | Error failure ->

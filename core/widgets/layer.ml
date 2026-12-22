@@ -78,6 +78,17 @@ let display_title source =
           let title = String.trim (String.sub doc (String.length prefix) (String.length doc - String.length prefix)) in
           (match title with "" -> None | title -> Some title))
 
+let worded name =
+  let words = Buffer.create (String.length name + 4) in
+  String.iteri
+    (fun at letter ->
+      let lower = Char.lowercase_ascii letter in
+      if at > 0 && lower <> letter then Buffer.add_string words (" " ^ String.make 1 lower) else Buffer.add_char words letter)
+    name;
+  Buffer.contents words
+
+let title ~name source = Option.value ~default:(worded name) (display_title source)
+
 type t = { project : string; folder : Servers.Root.t }
 
 let personal ~config ~project = { project; folder = Servers.Root.placed ~project (Filename.concat config "widgets") }

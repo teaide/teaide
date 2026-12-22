@@ -367,8 +367,8 @@ let of_events events threads =
     | Diff_staged { diff; author = By_agent id; hunks = _ :: _; _ } ->
         Option.fold ~none:t ~some:(fun within -> said within (Edited diff) t) (goal_of id)
     | Diff_staged { diff; author = By_question id; hunks = _ :: _; _ } -> question id (fun q -> { q with edited = (event.ts, diff) :: q.edited })
-    | Widget_made { goal = id; widget; source; _ } ->
-        let made = Made { widget; title = Option.bind source Widgets.Layer.display_title } in
+    | Widget_made { goal = id; widget = Widget_id name as widget; source; _ } ->
+        let made = Made { widget; title = Some (Option.fold ~none:(Widgets.Layer.worded name) ~some:(Widgets.Layer.title ~name) source) } in
         goal id
           (fun g ->
             match List.exists (fun (item : item) -> match item.said with Made shown -> item.turn = g.turn && shown.widget = widget | _ -> false) g.items with
@@ -426,7 +426,7 @@ let of_events events threads =
             { q with observations })
     | Question_acted { question = id; action } -> question id (fun q -> { q with observations = (event.ts, Called action) :: q.observations })
     | Question_widget { question = id; widget = (Widget_id name as widget); previous; source } ->
-        let title = Option.value ~default:name (Widgets.Layer.display_title source) in
+        let title = Widgets.Layer.title ~name source in
         { t with questions =
             List.map (fun (q : question) ->
                 let widgets = List.filter (fun made -> made.widget <> widget) q.widgets in

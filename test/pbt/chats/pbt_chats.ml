@@ -387,7 +387,7 @@ let () =
           | Some { entries = [ Chat_said _; Chat_failed_reply { report = Some report; _ } ]; _ } ->
               String.equal report (Toolchain.remedy ~switch:"default" missing)
           | _ -> false);
-      Test.make ~name:"chats: a widget keeps its title and its module ID independently" ~count
+      Test.make ~name:"chats: a widget keeps its title and its module ID independently, and with no title of its own it is called by its name in words" ~count
         Gen.(option (oneof_list [ "Weather forecast"; "Today's weather"; "Forecast: seven days" ]))
         (fun title ->
           let widget = Protocol.Widget_id "WeatherForecast" in
@@ -397,7 +397,7 @@ let () =
             @ [ { Protocol.seq = 1; ts = 2001.; session = Session_id "s"; body = Widget_made { goal = goal 0; widget; path = "WeatherForecast.elm"; previous = None; source; config = None } } ]
           in
           match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal 0 }) with
-          | Some { entries = [ Chat_said _; Chat_made made ]; _ } -> made.widget = widget && made.title = title
+          | Some { entries = [ Chat_said _; Chat_made made ]; _ } -> made.widget = widget && made.title = Some (Option.value ~default:"Weather forecast" title)
           | _ -> false);
       Test.make ~name:"chats: a decision shows in one chat at most, and only while it waits" ~count ~print scenario (fun scenario ->
           let threads, events = chats scenario in

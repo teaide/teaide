@@ -78,6 +78,6 @@ span src/Threads.elm 5
 span src/Widget.elm 33
 css www/canvas.css 45
 css www/first-run.css 220
-css www/shell.css 301
+css www/shell.css 300
 css www/start.css 62
-css www/workbench.css 452
+css www/workbench.css 451

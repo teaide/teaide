@@ -17,6 +17,8 @@ module Name : sig
 end
 
 val display_title : string -> string option
+val worded : string -> string
+val title : name:string -> string -> string
 
 val personal : config:string -> project:string -> t
 val shared : project:string -> t

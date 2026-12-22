@@ -2913,6 +2913,23 @@ view event drawn =
                 ( Protocol.MovedByModel, _ ) ->
                     [ Ui.Chat.Acted { kind = Steps.Moved, target = "to " ++ line.into, result = "main folder", output = "" } ]
 
+        homing tile =
+            case drawn.seat of
+                AtHome ->
+                    Just
+                        (if List.member tile drawn.home then
+                            Ui.Chat.OnHome (event (Unpinned tile))
+
+                         else
+                            Ui.Chat.OffHome (event (Pinned tile))
+                        )
+
+                GuestOfProject _ ->
+                    Nothing
+
+                GuestOfChat _ ->
+                    Nothing
+
         entry session found =
             case found of
                 ChatMovedLine line ->
@@ -3180,9 +3197,7 @@ view event drawn =
                           { widget = name
                           , name = Maybe.withDefault name made.title
                           , open = event (OpenedWidget tile)
-                          , pin =
-                              Maybe.withDefault (Ui.Chat.OffHome (event (Pinned tile)))
-                                  (Maybe.map (\_ -> Ui.Chat.OnHome (event (Unpinned tile))) (List.head (List.filter ((==) tile) drawn.home)))
+                          , pin = homing tile
                           }
                     ]
 
@@ -3199,12 +3214,7 @@ view event drawn =
                         , title = made.title
                         , body = drawn.inChats.draw LiveWidget name
                         , undo = starting (event (UndidWidget made.question made.widget))
-                        , pin =
-                            if List.member tile drawn.home then
-                                Ui.Chat.OnHome (event (Unpinned tile))
-
-                            else
-                                Ui.Chat.OffHome (event (Pinned tile))
+                        , pin = homing tile
                         }
                     ]
 

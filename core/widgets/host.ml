@@ -1031,7 +1031,7 @@ let ran bus program task =
     {
       widget = bus.widget;
       title =
-        Option.value ~default:(Option.value ~default:("Widget " ^ name) (Hashtbl.find_opt bus.host.titles name))
+        Option.value ~default:(Option.value ~default:(Layer.worded name) (Hashtbl.find_opt bus.host.titles name))
           (match Hashtbl.find_opt bus.host.entries name with
           | Some { built = Running { view = Current drawn | Behind drawn; _ }; _ } -> (
               match (drawn.looks.shape, drawn.value) with
@@ -1629,7 +1629,7 @@ let build (t : t) name modules ceiling ~path ~config =
                    (Live.listening live)
                  |> List.sort_uniq compare
                in
-               append t (Widget_installed { widget = Widget_id name; title = Option.value ~default:name (Hashtbl.find_opt t.titles name); source = String.concat ", " sources; path; config });
+               append t (Widget_installed { widget = Widget_id name; title = Option.value ~default:(Layer.worded name) (Hashtbl.find_opt t.titles name); source = String.concat ", " sources; path; config });
                let* live, fed, _ = listened t name manifest program live [] in
                let* drawn = Lwt.return (drew t name manifest live None) in
                Lwt.return_ok { program; manifest; live; fed; view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value Renders.empty })))

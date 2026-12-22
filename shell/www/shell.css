@@ -69,12 +69,12 @@ cds-select { box-sizing: border-box; }
 .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > cds-date-picker) { display: flex; flex-wrap: nowrap; align-items: end; }
 .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input, cds-date-picker) { flex: 1 1 0; }
 .cds--stack-vertical > .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > cds-date-picker) { justify-self: stretch; }
-.cds--stack-vertical > .cds--tag { justify-self: start; }
+.cds--stack-vertical > :is(.cds--tag, cds-button) { justify-self: start; }
 /* Steps wrap to another row when their container is narrower than Carbon's 8 rem a step, instead of running past it */
 cds-progress-indicator { flex-wrap: wrap; row-gap: var(--cds-spacing-05); }
 
 /* Tiles and cards: a container takes the width its track gives it, never more; long words break inside it */
-.cds--tile, cds-inline-notification, cds-actionable-notification { min-inline-size: 0; }
+.cds--tile, cds-inline-notification, cds-actionable-notification { min-inline-size: 0; max-inline-size: none; }
 .cds--tile { overflow-wrap: break-word; }
 .cds--progress-bar__label-text { white-space: normal; }
 /* A card's body is bounded: past 40 rem it scrolls by itself (a region of its own, as an embedded surface is), so
