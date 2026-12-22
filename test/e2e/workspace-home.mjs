@@ -216,6 +216,36 @@ check("F's decision card: 620 × 220 at 300, centred, a magenta top", JSON.strin
 check("the agent that needs you is its decision card in place on the widgets' page", await settled(() => !!document.querySelector('.hs-widgets .hs-cell[data-size="card"] .hs-decision'), null, 10000));
 await shoot("home-decision-1440");
 
+// the goal's question while another app is open: Open chat on its notice opens the goal's chat in Chats, not the old
+// goal page, with no raw planner JSON and the thread inset from the app's edge
+await page.locator('.hs-dock [data-dock="view:explorer"]').click();
+check("inside an app the goal's question waits as a notice with Open chat", await settled(() => !!document.querySelector('.hs-banner [data-answer="Open chat"]'), null, 20000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
+await page.locator('.hs-banner [data-answer="Open chat"]').click();
+check("Open chat opens the goal's own chat in Chats", await settled(() => !!document.querySelector('.hs-appbar[data-app="view:threads"]') && /posts API crash/.test(document.querySelector(".ch-title")?.innerText ?? ""), null, 15000), await page.evaluate(() => `${document.querySelector(".hs-appbar")?.dataset.app ?? "no app"} ${document.querySelector(".hs-appbar")?.innerText ?? ""}`));
+const opened = async (tab) => tab.evaluate(() => {
+  const body = document.querySelector(".hs-app-body")?.getBoundingClientRect();
+  const turn = document.querySelector(".ch-thread [data-turn]")?.getBoundingClientRect();
+  return {
+    json: /"(target|question|options|tasks|no_work)"\s*:/.test(document.querySelector(".hs-app")?.innerText ?? ""),
+    inset: body && turn ? Math.round(turn.left - body.left) : -1,
+  };
+});
+const chatOpened = await opened(page);
+check("the goal's chat shows no raw planner JSON, and its turns sit at least 16 px in from the app's edge", !chatOpened.json && chatOpened.inset >= 16, JSON.stringify(chatOpened));
+check("its question is asked once on screen: in the thread, with no notice repeating it over the chat", await settled(() => !!document.querySelector(".ch-thread .ch-decision") && ![...document.querySelectorAll(".hs-banner .hs-held-text")].some((text) => text.textContent === document.querySelector(".ch-thread .ch-decision-question")?.textContent), null, 10000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
+await shoot("goal-chat-1440");
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(600);
+const narrowOpened = await opened(page);
+check("at 390 too: no raw planner JSON, turns inset from the edge", !narrowOpened.json && narrowOpened.inset >= 16, JSON.stringify(narrowOpened));
+await shoot("goal-chat-390");
+await page.setViewportSize({ width: 1440, height: 900 });
+await page.waitForTimeout(600);
+await page.locator(".ch-list-back").click();
+check("All chats goes back to the chats' full-width directory", await settled(() => document.querySelector(".ch-list")?.clientWidth === innerWidth, null, 5000));
+await page.locator(".hs-appbar [data-start-home]").click();
+check("Home goes back to the home screen with the card still waiting", await settled(() => !!document.querySelector(".hs-at-home") && !!document.querySelector(".hs-decision"), null, 10000));
+
 // the pages: the dots, the arrow keys
 await page.locator(".hs-dot").nth(1).click();
 check("a dot turns to its page", await settled(() => document.querySelector(".hs-dot-current") === document.querySelectorAll(".hs-dot")[1] && Math.abs(document.querySelector(".hs-pages").scrollLeft - innerWidth) < 2, null, 5000));

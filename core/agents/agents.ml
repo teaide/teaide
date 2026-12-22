@@ -3190,7 +3190,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                            ([ "Plan this goal for a team of coding agents: " ^ text ]
                            @ told
                            @ [
-                               in_their_language ^ " That holds for questions, answer choices, task titles and replies in no_work. When asking a question, offer two or three distinct, short answers that fit the question and the project, or leave the choices empty for a written reply.";
+                               in_their_language ^ " That holds for questions, answer choices, task titles and replies in no_work. When asking a question, offer distinct, short answers that fit the question and the project: when it picks among things that exist, such as hosts, files or branches, list every one that fits and drop none; otherwise two or three. Or leave the choices empty for a written reply; the person can always write their own answer.";
                                placed t;
                                "A message that asks for no change, such as a greeting, a question or a request to stop, is answered, not planned: \
                                 put your reply to the person in no_work, as you would say it in a chat. Greet them back, or start with a \

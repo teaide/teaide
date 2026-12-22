@@ -1635,8 +1635,14 @@ update msg model =
             let
                 ( chosen, choosing ) =
                     rearranged "" [ Arrange.Picked "IdeAgents/goal" goal ] { model | overlay = Bare }
+
+                ( picked, picking ) =
+                    update (FromChats (Chats.Picked (Chats.chatOf (Protocol.GoalSession { goal = Protocol.GoalId goal }) chosen.chats))) chosen
+
+                ( shown, showing ) =
+                    startEvent (Start.Opened "view:threads") picked
             in
-            Tuple.mapSecond (\shown -> Cmd.batch [ choosing, shown ]) (acted (Widget.ShowView "agent") chosen)
+            ( shown, Cmd.batch [ choosing, picking, showing ] )
 
         SpanPicked text ->
             let
@@ -4454,14 +4460,7 @@ startEvent event model =
                                 (with { seen | showing = Start.Showing "view:threads", recent = "view:threads" :: List.filter (\other -> other /= "view:threads") session.recent })
 
                         else if String.startsWith "agent:" key then
-                            let
-                                ( shown, focus ) =
-                                    shownAs key "view:agent"
-
-                                ( chosen, choosing ) =
-                                    rearranged "" [ Arrange.Picked "IdeAgents/goal" (String.dropLeft 6 key) ] shown
-                            in
-                            ( chosen, Cmd.batch [ focus, choosing ] )
+                            update (ChatOpened (String.dropLeft 6 key)) (with calm)
 
                         else if String.startsWith "integration:" key then
                             let
@@ -6660,7 +6659,14 @@ packView model toasting =
                                                                 let
                                                                     asker =
                                                                         Dict.get (Protocol.agentIdToString decision.agent) model.board.agents
+
+                                                                    inItsChat =
+                                                                        showing == Start.Showing "view:threads" && Maybe.map (\agent -> Protocol.GoalSession { goal = agent.goal }) asker == Maybe.map .session (Chats.selectedChat model.chats) && asker /= Nothing
                                                                 in
+                                                                if inItsChat then
+                                                                    Nothing
+
+                                                                else
                                                                 Ui.Os.notice
                                                                     { key = pendingKey pending
                                                                     , held = Ui.Os.Question

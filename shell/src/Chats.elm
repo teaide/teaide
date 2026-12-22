@@ -1038,11 +1038,7 @@ say you delivery model =
             Showing shown ->
                 case Maybe.map .state shown.thread of
                     Just (ChatNeedsYou asked) ->
-                        if List.isEmpty asked.options then
-                            Just ( wrote "" { model | answering = ( Protocol.decisionIdToString asked.decision, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
-
-                        else
-                            Just ( cleared (turning shown), sent (Just shown.session) )
+                        Just ( wrote "" { model | answering = ( Protocol.decisionIdToString asked.decision, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
 
                     _ ->
                         Just ( cleared (turning shown), sent (Just shown.session) )
@@ -3243,7 +3239,7 @@ view event drawn =
                             { id = id
                             , question = asked.question
                             , command = asked.command
-                            , choices = List.map (\option -> { label = option, onPress = event (Answered id option) }) (List.take 3 asked.options)
+                            , choices = List.map (\option -> { label = option, onPress = event (Answered id option) }) asked.options
                             }
                         ]
                         (Maybe.map (\( _, choice ) -> [ Ui.Chat.You { text = choice, attached = [], from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing { step = "Sending your answer", lasted = Nothing } ]) (List.head (List.filter (\( decision, _ ) -> decision == id) model.answering)))
