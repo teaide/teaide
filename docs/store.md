@@ -245,9 +245,9 @@ Board N (`docs/design/mockups/AppPage.dc.html`, approved 2026-12-18) is built by
 - **Scope.** Store is global to TeaIDE, not a project document. Its sources come from the person's and organisation's
   settings; it should open from the launcher even when no project is open.
 - **Where it is.**
-  - A built-in screen (palette: "Open the IDE Store", "IDE Store: installed apps and updates", and the Store item in
+  - A built-in screen (palette: "Open the Store", "Store: installed apps and updates", and the Store item in
     the Home dock).
-  - The phone's "IDE Store" screen (`#/store`).
+  - The phone's "Store" screen (`#/store`).
 - **What it shows.**
   - **Browse:** a search over names, titles, summaries, authors and tags, and the kinds as filter tags (views,
     canvas, games, servers, filesystems, agents, layers). Each row has the app's icon (or its kind's glyph), its

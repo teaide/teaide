@@ -488,7 +488,7 @@ let host t hub =
                Lwt.map (Result.map_error (fun error -> Yojson.Basic.to_string (Integration.Hub.error_to_json error))) (Integration.Hub.call hub ~integration ~tool arguments))))
   in
   let naming = { Derived.schema = named_jsonschema; of_json = named_of_json } in
-  Integration.Hub.host hub ~name:"store" ~title:"IDE Store" ~category:"TeaIDE"
+  Integration.Hub.host hub ~name:"store" ~title:"Store" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
     [
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"search"

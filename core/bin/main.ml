@@ -592,7 +592,7 @@ let () =
             Lwt.bind (Store.Service.listed store) (fun listed ->
             let opened view said = reply (Protocol.Info { info = Store_opened { view; said } }) in
             match Option.map (fun asked -> (asked, Store.Asked.view asked)) (Store.Asked.read ~listed text) with
-            | Some ((Open_store | Search _ | Show _), view) -> opened view "The IDE Store is open."
+            | Some ((Open_store | Search _ | Show _), view) -> opened view "The Store is open."
             | Some (Install name, view) ->
                 Lwt.bind (Store.Service.install store name) (function
                   | Ok said -> opened view said

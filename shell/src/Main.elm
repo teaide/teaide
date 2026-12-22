@@ -6095,7 +6095,7 @@ packView model toasting =
                                     [ ( "board", { title = "Agents board", icon = "bot", body = Html.div [ class "wb-board" ] [ boardCanvas ] } )
                                     , ( "gallery", { title = "Widgets", icon = "dashboard", body = Html.div (class "wb-gallery" :: front "gallery") [ gallery model (cardsOf model) ] } )
                                     , ( "projects", { title = "Projects", icon = "folder", body = Html.div (class "wb-projects" :: front "projects") [ Html.map FromHosts (Html.Split.view Hosts.skeleton Hosts.view model.hosts) ] } )
-                                    , ( "store", { title = "IDE Store", icon = "shopping--bag", body = Html.div (class "wb-store" :: front "store") [ Html.map FromStore (Html.Split.view Store.skeleton Store.view model.store) ] } )
+                                    , ( "store", { title = "Store", icon = "shopping--bag", body = Html.div (class "wb-store" :: front "store") [ Html.map FromStore (Html.Split.view Store.skeleton Store.view model.store) ] } )
                                     ]
 
                                 active =
@@ -6366,7 +6366,7 @@ packView model toasting =
                                                                                     "Editor"
     
                                                                                 ( "tab:doc:store", _, _ ) ->
-                                                                                    "IDE Store"
+                                                                                    "Store"
     
                                                                                 ( "view:browser", _, _ ) ->
                                                                                     "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
@@ -7539,8 +7539,8 @@ paletteContext model =
         , command "widgets" "Show Widgets" "" (Running (Acted (Widget.OpenRef Widget.GalleryRef)))
         , command "projects" "Show Projects" "" (Running (Acted (Widget.OpenRef Widget.ProjectsRef)))
         , command "machine-connect" "Connect to a machine over SSH" "" (Running (ShowMachine Hosts.ConnectForm))
-        , command "store" "Open the IDE Store" "" (Running (ShowStore Store.Browse))
-        , command "store-installed" "IDE Store: installed apps and updates" "" (Running (ShowStore Store.Owned))
+        , command "store" "Open the Store" "" (Running (ShowStore Store.Browse))
+        , command "store-installed" "Store: installed apps and updates" "" (Running (ShowStore Store.Owned))
         , command "toolchain" "Which toolchain does this project use?" "" (Saying "which toolchain")
         , command "phones" "Pair a phone or a tablet" "" PairPhones
         , command "evidence-this-month" "Export evidence for this month" "" (Exporting Protocol.EvidenceThisMonth)

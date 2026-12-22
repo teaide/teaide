@@ -560,7 +560,7 @@ let of_live events (seen : seen) =
                (joined
                   [
                     app.summary;
-                    "in the IDE Store";
+                    "in the Store";
                     (match app.holding with
                     | Listed -> "not installed"
                     | Installed { version; newer = None } -> "installed, " ^ version

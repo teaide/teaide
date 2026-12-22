@@ -1711,7 +1711,7 @@ frame mode attributes model body =
         ((case mode of
             DocumentView ->
                 [ Widget.pageHeader
-                    { title = "IDE Store"
+                    { title = "Store"
                     , description = "Apps for TeaIDE from the stores in your settings. Each install shows you who signed it and the rights it asks for, and waits for your yes."
                     , aside =
                         List.map (\source -> tag "outline" (source.title ++ " · " ++ String.fromInt source.apps)) model.stores
@@ -1777,6 +1777,6 @@ draw mode model =
 skeleton : Html msg
 skeleton =
     Html.div [ class "w-page store", id "store-loading", attribute "aria-busy" "true" ]
-        [ Widget.pageHeader { title = "IDE Store", description = "", aside = [], actions = [] }
+        [ Widget.pageHeader { title = "Store", description = "", aside = [], actions = [] }
         , Html.div [ class "store-body" ] [ Skeleton.field, Skeleton.rows 5 ]
         ]

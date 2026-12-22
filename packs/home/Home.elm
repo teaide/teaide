@@ -351,7 +351,7 @@ desktop context model =
                 , ( "home-board", "Open the agents board", Open AgentsBoard )
                 , ( "home-review", "Open the newest change for review", Open NewestReview )
                 , ( "home-gallery", "Open the widget gallery", Open Gallery )
-                , ( "home-store", "Open the IDE Store", Open Store )
+                , ( "home-store", "Open the Store", Open Store )
                 ]
     in
     { views = views

@@ -376,7 +376,6 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 @container store (max-width: 42rem) {
   .store-page-head { grid-template-columns: 3rem minmax(0, 1fr); }
   .store-page-actions { grid-column: 1 / -1; }
-  .store-switch { flex: 1 1 100%; }
   .store-search { max-inline-size: none; }
 }
 @container store (max-width: 30rem) {
