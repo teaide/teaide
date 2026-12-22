@@ -19,6 +19,7 @@ let accepted =
           match Log.open_ ~dir:base with
           | Error _ -> false
           | Ok log ->
+              Fun.protect ~finally:(fun () -> Log.close log) @@ fun () ->
               let session = Protocol.Session_id "s" in
               ignore (Log.append log ~session (Layer_proposed { proposal = Proposal_id "p1"; path; source = "module Mine exposing (layer)\n"; scope = Person_scope; changes = []; before = []; after = []; capabilities = [] }));
               let result = Layers.Proposal.accept log ~session ~within:[ layers ] (Proposal_id "p1") in

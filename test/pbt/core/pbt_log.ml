@@ -2,9 +2,18 @@ open QCheck2
 
 let session = Protocol.Session_id "s"
 
+let held = ref []
+
+let logged dir =
+  let log = Result.get_ok (Log.open_ ~dir) in
+  held := log :: !held;
+  log
+
 let opened () =
+  List.iter Log.close !held;
+  held := [];
   let dir = Pbt.temp_dir "teaide-pbt-log" in
-  (dir, Result.get_ok (Log.open_ ~dir))
+  (dir, logged dir)
 
 let file dir = List.fold_left Filename.concat dir [ ".teaide"; "log"; "events.jsonl" ]
 
@@ -94,7 +103,7 @@ let () =
       Test.make ~name:"a reopened log replays the same events" ~count ~print:print_bodies bodies (fun bodies ->
           let dir, log = opened () in
           let written = List.map (Log.append log ~session) bodies in
-          Log.since (Result.get_ok (Log.open_ ~dir)) 0 = written);
+          Log.since (logged dir) 0 = written);
       Test.make ~name:"a log cut anywhere reopens to its complete lines and appends after them" ~count
         ~print:Print.(pair print_bodies int)
         Gen.(pair bodies nat)
@@ -105,12 +114,12 @@ let () =
           let cut = if text = "" then 0 else cut mod (String.length text + 1) in
           Unix.truncate (file dir) cut;
           let kept = List.length (List.filter (( = ) '\n') (List.of_seq (String.to_seq (String.sub text 0 cut)))) in
-          let reopened = Result.get_ok (Log.open_ ~dir) in
+          let reopened = logged dir in
           let survivors = Log.since reopened 0 in
           let next = Log.append reopened ~session (Goal_created { goal = Goal_id "next"; text = "" }) in
           survivors = List.filteri (fun index _ -> index < kept) written
           && next.seq = kept + 1
-          && Log.since (Result.get_ok (Log.open_ ~dir)) 0 = survivors @ [ next ]);
+          && Log.since (logged dir) 0 = survivors @ [ next ]);
       Test.make ~name:"stray lines whose seq an earlier line holds are dropped, backed up and reported, and the log reopens as written" ~count
         ~print:Print.(pair print_bodies (list (pair int int)))
         Gen.(pair (list_size (int_range 1 25) Arbitrary.body) (list_size (int_range 0 4) (pair nat nat)))
@@ -135,8 +144,8 @@ let () =
           in
           let text = String.concat "" (List.map (fun line -> line ^ "\n") tampered) in
           Out_channel.with_open_bin (file dir) (fun channel -> Out_channel.output_string channel text);
-          let reopened = Result.get_ok (Log.open_ ~dir) in
-          let again = Result.get_ok (Log.open_ ~dir) in
+          let reopened = logged dir in
+          let again = logged dir in
           Log.since reopened 0 = written
           && Log.since again 0 = written
           && Option.is_none (Log.mended again)
@@ -278,7 +287,7 @@ let () =
                 | _ -> None)
               after
           in
-          let reopened = Result.get_ok (Log.open_ ~dir) in
+          let reopened = logged dir in
           ignore (Agents.create reopened ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())) ~machines:(Machines.Registry.create reopened ~session ~project:"." ~socket:None (Servers.Core.mounts core)));
           List.for_all (fun goal -> List.length (ends_of (`Goal goal)) = 1) launched
           && List.for_all

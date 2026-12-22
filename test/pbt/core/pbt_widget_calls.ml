@@ -31,6 +31,14 @@ let print call =
     (match call.steering with Inside -> "inside" | Outside -> "steered by github")
     (match call.answer with Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked")
 
+let held = ref None
+
+let opened dir =
+  Option.iter Log.close !held;
+  let log = Result.get_ok (Log.open_ ~dir) in
+  held := Some log;
+  log
+
 let () =
   Pbt.run
     [
@@ -43,7 +51,7 @@ let () =
         Gen.(list_size (int_range 1 12) call)
         (fun calls ->
           let dir = Pbt.temp_dir "teaide-pbt-widget-calls" in
-          let log = Result.get_ok (Log.open_ ~dir) in
+          let log = opened dir in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "ShopTables" in
           let key call = match call.integration with "terminal" -> Some ("terminal " ^ call.command) | _ -> Some call.integration in
           snd
@@ -113,7 +121,7 @@ let () =
           list_size (int_range 1 24)
             (oneof_weighted [ (3, map (fun nth -> `Press nth) (int_range 0 2)); (2, map2 (fun nth grant -> `Answer (nth, grant)) (int_range 0 2) (oneof_list [ Protocol.Once; Deny ])) ]))
         (fun steps ->
-          let log = Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-twins")) in
+          let log = opened (Pbt.temp_dir "teaide-pbt-twins") in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "Devices" in
           let questions =
             [| "sign this computer in to your TeaIDE account as Gleb"; "remove the device d_1 from your TeaIDE account"; "remove the device d_2 from your TeaIDE account" |]
@@ -167,7 +175,7 @@ let () =
         ~print:Print.(list (pair string string))
         Gen.(list_size (int_range 1 8) (pair (oneof_list [ "sqlgg.generate"; "sqlite.query" ]) (oneof_list [ "sha256:a"; "sha256:b" ])))
         (fun calls ->
-          let log = Result.get_ok (Log.open_ ~dir:(Pbt.temp_dir "teaide-pbt-shape")) in
+          let log = opened (Pbt.temp_dir "teaide-pbt-shape") in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "QueryLab" in
           snd
             (List.fold_left
@@ -219,7 +227,7 @@ let () =
                ]))
         (fun ((provenance, cause, steering, answer), (integration, tool, arguments, (wants, harm))) ->
           let dir = Pbt.temp_dir "teaide-pbt-d103" in
-          let log = Result.get_ok (Log.open_ ~dir) in
+          let log = opened dir in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "IdeSourceControl" in
           let person = { Protocol.person = "gleb"; name = "Gleb" } and control = `List [ `Int 2; `Int 2; `Int 2; `Int 0 ] in
           let ran = ref false in
