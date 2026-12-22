@@ -81,8 +81,8 @@ let proposed t (proposal : Proposal.t) =
               (Consent.ask t.log ~session:t.session For_teaide (Plain call))));
       `Asked
         (match proposal.step with
-        | Fresh _ -> "Install " ^ app.title ^ "? Its rights are on the card in your queue."
-        | Grown _ | Narrowed _ -> "Update " ^ app.title ^ "? It asks for more; the new rights are on the card in your queue.")
+        | Fresh _ -> app.title ^ " waits for your yes; its rights are on the card."
+        | Grown _ | Narrowed _ -> app.title ^ " asks for more; the new rights are on the card.")
 
 let install t name =
   Lwt.bind (catalog t) (function

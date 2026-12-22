@@ -485,6 +485,12 @@ let () =
           in
           let at = start +. float_of_int (List.fold_left ( + ) 0 gaps) in
           Float.equal (Chat_api.Stay.spent stay ~at) spent || Test.fail_reportf "%.0f s spent, not %.0f" (Chat_api.Stay.spent stay ~at) spent);
+      Test.make ~name:"an app that asks for any right lists only what it asks for, never a right it leaves out" ~count:(Pbt.count 500)
+        ~print:(function Ok app -> Apps.App.print app | Error (`App error) -> Apps.App.explained error)
+        app
+        (function
+          | Error _ -> true
+          | Ok app -> ( match (Apps.App.access app).rows with [] -> true | rows -> List.length (Apps.App.lines app) = List.length rows));
       Test.make ~name:"app.json prints and parses back to the same manifest" ~count:(Pbt.count 500)
         ~print:(function Ok app -> Apps.App.print app | Error (`App error) -> Apps.App.explained error)
         app

@@ -136,8 +136,12 @@ let offered ?question log ~session asker ~who ~control ~wording call steered =
     | App_rights { title; rights; _ } -> who ^ " wants the rights of " ^ title ^ ": " ^ String.concat ", " rights
     | Toolchain_switch { switch; _ } -> who ^ " wants to use the opam switch " ^ switch
     | Microphone_call _ -> "Allow " ^ who ^ " to use your microphone?"
-    | App_install { title; step = Fresh_install; _ } -> who ^ " wants to install " ^ title
-    | App_install { title; step = Grown_rights _; _ } -> who ^ " wants to update " ^ title)
+    | App_install { title; step; _ } -> (
+        match (asker, step) with
+        | Protocol.For_teaide, Protocol.Fresh_install -> "Install " ^ title ^ "?"
+        | For_teaide, Grown_rights _ -> "Update " ^ title ^ "?"
+        | (For_agent _ | For_widget _ | For_review _), Fresh_install -> who ^ " wants to install " ^ title
+        | (For_agent _ | For_widget _ | For_review _), Grown_rights _ -> who ^ " wants to update " ^ title))
   in
   let consent = Protocol.Consent_id (Printf.sprintf "c%d" (Log.last log + 1)) in
   let binds =

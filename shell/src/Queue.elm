@@ -522,7 +522,7 @@ view actions at drawn board =
                         AppInstall app ->
                             ( Board.installTitle app
                             , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7 consent-install" ]
-                                    (field "App" app.app
+                                    (field "App" app.title
                                         :: field "Version" app.version
                                         :: field "Author" app.author
                                         :: (case app.step of

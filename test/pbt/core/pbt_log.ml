@@ -100,6 +100,22 @@ let () =
   let count = Pbt.count 200 in
   Pbt.run
     [
+      Test.make ~name:"an install the person started is asked as their own question, an agent's as the agent wanting it" ~count
+        Gen.(triple (oneof_list [ "Agents at work"; "Catch" ]) (oneof_list [ `Fresh; `Grown ]) (oneof_list [ `Person; `Agent ]))
+        (fun (title, step, by) ->
+          let _, log = opened () in
+          let step, asked = match step with `Fresh -> (Protocol.Fresh_install, "Install ") | `Grown -> (Grown_rights { from = "0.0.1" }, "Update ") in
+          let asker = match by with `Person -> Protocol.For_teaide | `Agent -> For_agent (Agent_id "a1") in
+          ignore
+            (Consent.ask log ~session asker
+               (Plain (App_install { app = "agents-at-work"; title; version = "0.1.0"; author = "teaide"; seal = Seal_none; source = "examples"; step; rights = [] })));
+          List.exists
+            (fun (event : Protocol.event) ->
+              match (event.body, by) with
+              | Consent_asked { said = Some said; _ }, `Person -> String.equal said (asked ^ title ^ "?")
+              | Consent_asked { said = Some said; _ }, `Agent -> String.ends_with ~suffix:(" " ^ title) said && not (String.starts_with ~prefix:asked said)
+              | _ -> false)
+            (Log.since log 0));
       Test.make ~name:"a reopened log replays the same events" ~count ~print:print_bodies bodies (fun bodies ->
           let dir, log = opened () in
           let written = List.map (Log.append log ~session) bodies in

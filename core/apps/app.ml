@@ -984,7 +984,11 @@ let described t =
     ]
   @ List.map plain extra
 
-let lines t = List.filter_map (function Requested { line; _ } -> Some line | Excluded { line; _ } -> line) (described t)
+let lines t =
+  let rights = described t in
+  match List.filter_map (function Requested { line; _ } -> Some line | Excluded _ -> None) rights with
+  | [] -> List.filter_map (function Excluded { line; _ } -> line | Requested _ -> None) rights
+  | asked -> asked
 
 let access t =
   let rows, excluded = List.partition_map (function Requested { row; _ } -> Either.Left row | Excluded { label; _ } -> Right label) (described t) in
