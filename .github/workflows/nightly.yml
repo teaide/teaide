@@ -125,11 +125,14 @@ jobs:
       - name: Let bubblewrap make its namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Chrome and the suites' packages
+      # uv, as a Mac has it: the Store's MCP apps from PyPI run their pinned server through uvx (store-mcp).
+      - name: Chrome, uv and the suites' packages
         working-directory: test/e2e
         run: |
           npm ci --no-audit --no-fund
           command -v google-chrome || npx playwright-core install --with-deps chrome
+          command -v uvx || pipx install uv==0.13.8
+          uvx --version
 
       - name: WebKit
         if: contains(matrix.needs, 'webkit')

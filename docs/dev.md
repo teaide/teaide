@@ -129,7 +129,8 @@ The system layer's queue (`shell/src/System.elm`: one item at a time, oldest fir
 
 ### The nightly e2e run
 `.github/workflows/nightly.yml` runs every e2e suite each night at 02:17 UTC on GitHub's Linux amd64 runners, on replay
-agents and local fakes: no live model, no real cloud, no secrets. `test/e2e/suites` lists every `.mjs` file in
+agents and local fakes: no live model, no real cloud, no secrets. Each suite's job installs Chrome and uv (`uvx` runs
+the Store's MCP apps from PyPI) as a Mac has them. `test/e2e/suites` lists every `.mjs` file in
 `test/e2e`: `run` for a suite (with `webkit` when it also drives WebKit, `release` when it also needs `_build_release`),
 `mac` for a suite only a Mac runs, with the reason (`app.mjs` and `linux.mjs`, which `make app-smoke` and
 `make linux-smoke` run before a release), `helper` for what the suites import. `@runtest` fails while a file has no line

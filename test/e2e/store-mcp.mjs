@@ -9,7 +9,7 @@
 // open under their titles; World clock shows the times its offline server tells. Then GitHub installs and opens on Connect with no token kept, and
 // Linear's card asks to connect to mcp.linear.app and sign in there, and is not allowed. No internet: the page is local,
 // @playwright/mcp comes from npx's cache, and no other server is asked anything (GitHub waits for its token).
-// Usage: node store-mcp.mjs [build dir] [shots dir]; MCP_WIDTHS=1440 runs one width.
+// Usage: node store-mcp.mjs [build dir] [shots dir]; MCP_WIDTHS=1440 runs one width. Needs npx and uv's uvx on the PATH.
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -31,6 +31,14 @@ const source = join(root, "demo/projects/taxonomy");
 if (!existsSync(join(source, "package.json"))) {
   console.error("demo/projects/taxonomy is empty: run git submodule update --init demo/projects/taxonomy");
   process.exit(2);
+}
+for (const [program, why] of [["npx", "Node.js"], ["uvx", "uv: the PyPI servers (Web reader, World clock) run through uvx"]]) {
+  try {
+    execFileSync("sh", ["-c", `command -v ${program}`], { stdio: "ignore" });
+  } catch {
+    console.error(`${program} is not on the PATH: install ${why}`);
+    process.exit(2);
+  }
 }
 const results = [];
 const check = (name, ok, detail = "") => {
