@@ -503,9 +503,8 @@
   .hs-agent-step { font-size: 12px; }
   .hs-track, .hs-bar { block-size: 3px; border-radius: 2px; }
 
-  .hs-dots { inset-block-end: calc(126px + var(--hs-safe-bottom)); gap: 2px; }
-  .hs-dot { inline-size: 20px; block-size: 20px; border-radius: 10px; }
-  .hs-dot::after { content: ""; position: absolute; inset: -12px -2px; }
+  .hs-dots { inset-block-end: calc(114px + var(--hs-safe-bottom)); gap: 0; }
+  .hs-dot { inline-size: 44px; block-size: 44px; border-radius: 22px; }
   .hs-dot > span { inline-size: 7px; block-size: 7px; background: #6f6f6f; }
   .hs-dot-current > span { background: #f4f4f4; }
 
@@ -586,9 +585,10 @@
 
 /* Touch: every target 44 px at least, and nothing that only hover shows */
 @media (pointer: coarse) {
+  :root { --cds-layout-size-height-min: 44px; }
   .hs-edit, .hs-account, .hs-share, .hs-press, .hs-entry-input, .hs-select, .hs-link-text, .hs-radio, .hs-cs > button, .hs-bar-button, .hs-appbar-live, .hs-held-actions :is(.hs-primary, .hs-secondary, .hs-ghost) { min-block-size: 44px; }
   .hs-bar-step { min-inline-size: 44px; }
-  .hs-chip, .ch-row, .ch-decision-actions :is(.hs-primary, .hs-secondary), .ch-pin, .ch-steps > summary { min-block-size: 44px; }
+  .hs-chip, .ch-row, .ch-decision-actions :is(.hs-primary, .hs-secondary), .ch-pin, .ch-steps > summary, .ch-act.ch-open, .ch-changed { min-block-size: 44px; }
   .hs-dot::after { content: ""; position: absolute; inset: -10px -2px; }
   .hs-icon:hover { transform: none; }
   .hs-widget:hover { background: #262626; }
@@ -886,7 +886,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-act pre, .ch-act x-diff { display: block; max-block-size: 320px; margin: 6px 0 2px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: #0b0b0b; color: #c6c6c6; font: inherit; white-space: pre; }
 .ch-act .hs-ghost { min-block-size: 32px; padding-inline: 0; color: #78a9ff; font: 400 13px/20px "IBM Plex Sans", system-ui, sans-serif; }
 .ch-edits { gap: 14px; }
-.ch-steps > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; inline-size: max-content; max-inline-size: 100%; color: #a8a8a8; font-size: 14px; line-height: 20px; }
+.ch-steps > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-block-size: 24px; inline-size: max-content; max-inline-size: 100%; color: #a8a8a8; font-size: 14px; line-height: 20px; }
 .ch-steps > summary::-webkit-details-marker { display: none; }
 .ch-steps > summary::before { content: ""; flex: none; border-inline-start: 5px solid #8d8d8d; border-block: 4px solid transparent; transition: transform 150ms cubic-bezier(0.2, 0, 0.38, 0.9); }
 .ch-steps > summary:hover { color: #f4f4f4; }
@@ -1175,7 +1175,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .ed .ed-hit { line-height: 44px; }
   .ed-cf { min-block-size: 44px; }
   .ed-review { padding-inline-start: 8px; }
-  .ed-btn1, .ed-btn2 { min-block-size: 36px; }
+  .ed-btn1, .ed-btn2 { min-block-size: 44px; }
   .ed-fbar { block-size: 48px; padding-inline-start: 8px; gap: 4px; }
   .ed-path .ed-dir { display: none; }
   .ed-dl { grid-template-columns: 36px 3px 14px minmax(0, 1fr); }
