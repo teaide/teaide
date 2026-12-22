@@ -275,8 +275,9 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
 
 // A pack's dock: widgets made for pages drawn Dense (xs rows, empty states as text, toolbars) in a .wb-view of any width from 16 rem
 // (a dock narrower than its 17 rem default) to 45 rem, with tables of up to three columns of paths, tags, links and row actions, with Carbon's kit and the shell's styles: every table row is drawn, nothing scrolls
-// sideways, no box reaches past either edge of the dock and no line of text past its end (a path clipped at its start
-// keeps its end in view) (os.md 4.2, the container queries of the docks).
+// sideways but a table inside its own box (its cells never wrap; decisions.md, dock-aware widgets), no box reaches past
+// either edge of the dock and no line of text past its end, a table's content counting only as far as its box shows it
+// (os.md 4.2, the container queries of the docks).
 {
   const dock = await browser.newPage();
   dock.on("pageerror", (error) => errors.push(String(error)));
@@ -317,7 +318,7 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
       : node !== null && typeof node === "object"
         ? Object.values(node).reduce((sum, value) => sum + rowsOf(value), 0)
         : 0;
-  await check("a widget made for a page, drawn Dense in a dock of any width, draws every row and nothing scrolls sideways or reaches past the edge", fc.tuple(docked, fc.integer({ min: 256, max: 720 })), async ([tree, width]) => {
+  await check("a widget made for a page, drawn Dense in a dock of any width, draws every row and nothing but a table's own box scrolls sideways or reaches past the edge", fc.tuple(docked, fc.integer({ min: 256, max: 720 })), async ([tree, width]) => {
     const found = await dock.evaluate(
       async ({ tree, width, from }) => {
         const view = document.getElementById("dock");
@@ -328,8 +329,14 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
         const surface = document.getElementById("patched").firstElementChild;
         const patched = surface.firstElementChild;
         const past = [];
+        const shown = (element, box) => {
+          const table = element.parentElement?.closest("cds-table");
+          if (!table) return box;
+          const clip = table.getBoundingClientRect();
+          return { width: Math.min(box.right, clip.right) - Math.max(box.left, clip.left), left: Math.max(box.left, clip.left), right: Math.min(box.right, clip.right) };
+        };
         for (const element of patched.querySelectorAll("*")) {
-          const box = element.getBoundingClientRect();
+          const box = shown(element, element.getBoundingClientRect());
           if (box.width > 0 && (box.right > edge + 1 || box.left < start - 1)) past.push(`${element.localName}.${String(element.className).split(" ")[0]} spans ${Math.round(box.left)} to ${Math.round(box.right)}`);
         }
         const walker = document.createTreeWalker(patched, NodeFilter.SHOW_TEXT);
@@ -337,7 +344,7 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
           if (!node.textContent.trim()) continue;
           const range = document.createRange();
           range.selectNodeContents(node);
-          for (const rect of range.getClientRects()) if (rect.width > 0 && rect.right > edge + 1) past.push(`text "${node.textContent.trim().slice(0, 30)}" ends at ${Math.round(rect.right)}`);
+          for (const rect of [...range.getClientRects()].map((rect) => shown(node, rect))) if (rect.width > 0 && rect.right > edge + 1) past.push(`text "${node.textContent.trim().slice(0, 30)}" ends at ${Math.round(rect.right)}`);
         }
         return { past: past.slice(0, 4), sideways: view.scrollWidth > view.clientWidth + 1 || surface.scrollWidth > surface.clientWidth + 1, rows: patched.querySelectorAll("cds-table-row").length };
       },
