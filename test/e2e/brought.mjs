@@ -407,8 +407,7 @@ try {
         await owner.waitForTimeout(300);
         continue;
       }
-      const other = owner.locator(".hs-banner .hs-aside");
-      if (await other.count()) await other.first().click({ timeout: 2000 }).catch(() => {});
+      await owner.evaluate((mark) => [...document.querySelectorAll(".hs-banner")].find((band) => !band.textContent.includes(mark))?.querySelector(".hs-aside")?.click(), "replay over MCP:");
       await owner.waitForTimeout(200);
     }
     return Promise.race([answer, new Promise((done) => setTimeout(() => done({ unanswered: name }), 60000))]);
