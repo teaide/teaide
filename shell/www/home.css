@@ -1664,7 +1664,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 }
 
 /* Waiting for you (board M, Waiting.dc.html): the Home tile, the feed, and an item as a sheet on the phone. */
-.hs-widget:has(.hs-wait) { border-block-start: 2px solid #ff7eb6; }
+.hs-widget:has(.hs-wait-count) { border-block-start: 2px solid #ff7eb6; }
 .hs-widget:has(.hs-wait) > .hs-widget-title { display: none; }
 .hs-widget-face:has(.hs-wait) :is(.st-inner, .st-face, .st-frame) { block-size: 100%; }
 .hs-widget-face .st-frame:has(> .hs-wait) { padding-inline-end: 0; }

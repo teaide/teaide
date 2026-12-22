@@ -99,6 +99,7 @@ const tile = await page.evaluate(() => {
     offer: [...face.querySelectorAll(".hs-wait-offer > span")].map((span) => span.textContent.trim()),
     marks: [...face.querySelectorAll(".hs-wait-offer img")].map((img) => img.getAttribute("src")),
     edge: getComputedStyle(face.closest(".hs-widget")).borderTopColor,
+    edgeWidth: getComputedStyle(face.closest(".hs-widget")).borderTopWidth,
   };
 });
 check("it says plainly that nothing waits yet, with no count", tile.say === "Nothing waits for you yet." && !tile.count, JSON.stringify(tile));
@@ -113,7 +114,7 @@ check(
   tile.offer.join(","),
 );
 check("every mark loads", await settled(page, () => [...document.querySelectorAll(".hs-wait-none img")].every((img) => img.complete && img.naturalWidth > 0), null, 10000));
-check("the magenta top edge stays", tile.edge === "rgb(255, 126, 182)", tile.edge);
+check("with nothing waiting the top edge is not magenta (no status colour at zero, board M)", tile.edgeWidth === "0px" || tile.edge !== "rgb(255, 126, 182)", tile.edge + " " + tile.edgeWidth);
 check("Home settles: the place with its branch, Sign in, the tests and the branch tiles", await calm(page), await page.evaluate(() => [...document.querySelectorAll(".hs-widget")].map((tile) => tile.innerText.replace(/\s+/g, " ")).join(" | ") + " | " + (document.querySelector(".hs-place")?.innerText ?? "")));
 const fit = await page.evaluate(() => {
   const face = document.querySelector(".hs-wait-none");
