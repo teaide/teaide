@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeaIDE OS · basic commands by words</title>
+<link rel="stylesheet" href="./icons.css">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+
+.cmd-ic--virtual-machine{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M20%2C13H12a2.0025%2C2.0025%2C0%2C0%2C0-2%2C2V28a2.0025%2C2.0025%2C0%2C0%2C0%2C2%2C2h8a2.0025%2C2.0025%2C0%2C0%2C0%2C2-2V15A2.0025%2C2.0025%2C0%2C0%2C0%2C20%2C13Zm0%2C2%2C0%2C3H12V15Zm0%2C5%2C0%2C3H12V20Zm-8%2C8V25h8v3Z%22%2F%3E%3Cpath%20d%3D%22M25.91%2C10.13a.121.121%2C0%2C0%2C1-.0967-.0952A10.0061%2C10.0061%2C0%2C0%2C0%2C17.89%2C2.1816%2C10.0025%2C10.0025%2C0%2C0%2C0%2C6.1858%2C10.0347a.1212.1212%2C0%2C0%2C1-.0964.0957A7.5019%2C7.5019%2C0%2C0%2C0%2C7.4912%2C25H8V23H7.4954a5.5108%2C5.5108%2C0%2C0%2C1-5.4387-6.3%2C5.6992%2C5.6992%2C0%2C0%2C1%2C4.7138-4.6606l1.0166-.1836a.1306.1306%2C0%2C0%2C0%2C.1045-.1035l.18-.9351a8.28%2C8.28%2C0%2C0%2C1%2C6.8469-6.7427%2C7.957%2C7.957%2C0%2C0%2C1%2C2.8471.1245%2C8.22%2C8.22%2C0%2C0%2C1%2C6.1475%2C6.545l.1941%2C1.0083a.13.13%2C0%2C0%2C0%2C.1045.1035l1.0576.1914a5.7819%2C5.7819%2C0%2C0%2C1%2C3.1011%2C1.539A5.5052%2C5.5052%2C0%2C0%2C1%2C24.5076%2C23H24v2h.5076A7.5019%2C7.5019%2C0%2C0%2C0%2C25.91%2C10.13Z%22%2F%3E%3C%2Fsvg%3E")}
+.cmd-ic--download{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M26%2C24v4H6V24H4v4H4a2%2C2%2C0%2C0%2C0%2C2%2C2H26a2%2C2%2C0%2C0%2C0%2C2-2h0V24Z%22%2F%3E%3Cpath%20d%3D%22M26%2014%2024.59%2012.59%2017%2020.17%2017%202%2015%202%2015%2020.17%207.41%2012.59%206%2014%2016%2024%2026%2014z%22%2F%3E%3C%2Fsvg%3E")}
+.cmd-ic--user--multiple{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M30%2C30H28V25a5.0057%2C5.0057%2C0%2C0%2C0-5-5V18a7.0078%2C7.0078%2C0%2C0%2C1%2C7%2C7Z%22%2F%3E%3Cpath%20d%3D%22M22%2C30H20V25a5.0059%2C5.0059%2C0%2C0%2C0-5-5H9a5.0059%2C5.0059%2C0%2C0%2C0-5%2C5v5H2V25a7.0082%2C7.0082%2C0%2C0%2C1%2C7-7h6a7.0082%2C7.0082%2C0%2C0%2C1%2C7%2C7Z%22%2F%3E%3Cpath%20d%3D%22M20%2C2V4a5%2C5%2C0%2C0%2C1%2C0%2C10v2A7%2C7%2C0%2C0%2C0%2C20%2C2Z%22%2F%3E%3Cpath%20d%3D%22M12%2C4A5%2C5%2C0%2C1%2C1%2C7%2C9a5%2C5%2C0%2C0%2C1%2C5-5m0-2a7%2C7%2C0%2C1%2C0%2C7%2C7A7%2C7%2C0%2C0%2C0%2C12%2C2Z%22%2F%3E%3C%2Fsvg%3E")}
+.cmd-ic--mobile{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M22%2C4H10A2.002%2C2.002%2C0%2C0%2C0%2C8%2C6V28a2.0023%2C2.0023%2C0%2C0%2C0%2C2%2C2H22a2.0027%2C2.0027%2C0%2C0%2C0%2C2-2V6A2.0023%2C2.0023%2C0%2C0%2C0%2C22%2C4Zm0%2C2%2C0%2C2H10V6ZM10%2C28V10H22l0%2C18Z%22%2F%3E%3C%2Fsvg%3E")}
+.cmd-ic--login{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M26%2C30H14a2%2C2%2C0%2C0%2C1-2-2V25h2v3H26V4H14V7H12V4a2%2C2%2C0%2C0%2C1%2C2-2H26a2%2C2%2C0%2C0%2C1%2C2%2C2V28A2%2C2%2C0%2C0%2C1%2C26%2C30Z%22%2F%3E%3Cpath%20d%3D%22M14.59%2020.59%2018.17%2017%204%2017%204%2015%2018.17%2015%2014.59%2011.41%2016%2010%2022%2016%2016%2022%2014.59%2020.59z%22%2F%3E%3C%2Fsvg%3E")}
+.cmd-ic--play{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M7%2C28a1%2C1%2C0%2C0%2C1-1-1V5a1%2C1%2C0%2C0%2C1%2C1.4819-.8763l20%2C11a1%2C1%2C0%2C0%2C1%2C0%2C1.7525l-20%2C11A1.0005%2C1.0005%2C0%2C0%2C1%2C7%2C28ZM8%2C6.6909V25.3088L24.9248%2C16Z%22%2F%3E%3C%2Fsvg%3E")}
+.cmd-ic--search{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M29%2C27.5859l-7.5521-7.5521a11.0177%2C11.0177%2C0%2C1%2C0-1.4141%2C1.4141L27.5859%2C29ZM4%2C13a9%2C9%2C0%2C1%2C1%2C9%2C9A9.01%2C9.01%2C0%2C0%2C1%2C4%2C13Z%22%2F%3E%3C%2Fsvg%3E")}
+body{margin:0;background:#161616}
+.cb{position:relative;width:100%;min-height:100dvh;background:#161616;color:#f4f4f4;font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:20px;overflow:hidden}
+.cb *{box-sizing:border-box}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.ico{display:inline-flex;align-items:center;gap:8px}
+.top{position:absolute;top:16px;left:28px;right:20px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#8d8d8d}
+.dock{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:12px;padding:10px 16px 8px;background:#1c1c1c;border:1px solid #393939;border-radius:20px}
+.dk{display:flex;flex-direction:column;align-items:center;gap:6px;width:72px;color:#f4f4f4;text-decoration:none}
+.dk-sq{width:48px;height:48px;border-radius:14px;background:#262626;border:1px solid #393939;display:grid;place-items:center}
+.dk-sq .chat-icon{width:22px;height:22px}
+.dk small{font-size:11px;color:#c6c6c6}
+.hp{position:absolute;top:80px;left:50%;width:min(560px,calc(100% - 48px));transform:translateX(-50%);display:flex;flex-direction:column;gap:8px}
+.hp-field{width:100%;height:48px;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px}
+.say{margin:0;min-height:32px;display:flex;align-items:center;gap:8px;padding:0 16px;color:#c6c6c6}
+.say .chat-icon{color:#a8a8a8}
+.sheet{background:#262626;border:1px solid #393939;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 64px rgba(0,0,0,.5)}
+.sh-h{display:flex;align-items:center;gap:8px;height:32px}
+.sh-h h2{margin:0;flex:1;font-size:16px;font-weight:600;line-height:24px}
+.x{all:unset;cursor:pointer;width:32px;height:32px;display:grid;place-items:center;color:#c6c6c6}
+.x:hover{background:#333}
+.fld{display:flex;flex-direction:column;gap:8px}
+.fld label{font-size:12px;line-height:16px;color:#c6c6c6}
+.fld input{height:40px;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#393939;color:#f4f4f4;font:inherit}
+.fld input:focus{outline:2px solid #fff;outline-offset:-2px}
+.fld.mono input{font-family:'IBM Plex Mono',monospace;font-size:13px}
+.grp{display:flex;flex-direction:column}
+.grp h3{margin:0 0 8px;font-size:12px;line-height:16px;font-weight:400;color:#c6c6c6}
+.row{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 16px;color:#f4f4f4;text-decoration:none;border-bottom:1px solid #393939}
+.row:last-child{border-bottom:0}
+.row:hover{background:#333}
+.row.on{background:#393939;box-shadow:inset 2px 0 0 #4589ff}
+.row-t{flex:1;min-width:0;display:flex;align-items:baseline;gap:12px}
+.row-t b{font-weight:400;white-space:nowrap}
+.row-t small{font-size:12px;color:#c6c6c6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-x{font-size:12px;color:#c6c6c6;white-space:nowrap}
+.row-x.ok{color:#42be65}
+.kbd{font-family:'IBM Plex Mono',monospace;font-size:12px;color:#c6c6c6;padding:0 6px;border:1px solid #525252;border-radius:4px}
+.steps{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.st{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 16px;color:#c6c6c6}
+.st i{width:16px;height:16px;border-radius:50%;border:1px solid #8d8d8d;flex:none}
+.st.done i{background:#4589ff;border-color:#4589ff}
+.st.now{color:#f4f4f4}
+.st.now i{border:2px solid #4589ff;border-right-color:transparent}
+.st small{margin-left:auto;font-size:12px;color:#a8a8a8}
+.helper{margin:0;font-size:12px;line-height:16px;color:#c6c6c6}
+.sh-f{display:flex;align-items:center;gap:8px}
+.grow{flex:1}
+.ter{color:#78a9ff;text-decoration:none;height:40px;display:inline-flex;align-items:center}
+.ter:hover{text-decoration:underline}
+.pri,.sec{height:40px;padding:0 16px;display:inline-flex;align-items:center;font-size:14px;text-decoration:none;white-space:nowrap}
+.pri{background:#0f62fe;color:#fff;min-width:128px}
+.sec{border:1px solid #8d8d8d;color:#f4f4f4}
+.pri:focus-visible,.sec:focus-visible,.row:focus-visible,.ter:focus-visible,.x:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.appf{position:absolute;inset:0;width:100%;height:100%;border:0;background:#161616}
+.toast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);display:flex;align-items:center;gap:8px;padding:10px 16px;background:#262626;border:1px solid #525252;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);color:#f4f4f4;white-space:nowrap}
+.toast .chat-icon{color:#a8a8a8}
+.term{position:absolute;inset:0;display:flex;flex-direction:column}
+.term-bar{height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid #393939;font-size:14px}
+.term-bar .grow{flex:1}
+.term-bar a{color:#c6c6c6;text-decoration:none}
+.term-body{flex:1;padding:16px;background:#262626;font-family:'IBM Plex Mono',monospace;font-size:13px;line-height:20px;color:#c6c6c6}
+.term-body b{font-weight:400;color:#f4f4f4}
+.caret{display:inline-block;width:8px;height:16px;background:#f4f4f4;vertical-align:-3px}
+.pal{position:absolute;top:80px;left:50%;width:min(640px,calc(100% - 32px));transform:translateX(-50%);background:#262626;border:1px solid #393939;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.5);overflow:hidden}
+.pal .hp-field{background:#262626}
+.pal .grp{padding:8px 0}
+.pal .grp h3{padding:0 16px}
+.pal-foot{display:flex;gap:16px;padding:8px 16px;border-top:1px solid #393939;font-size:12px;color:#a8a8a8}
+.scrim{position:absolute;inset:0;background:rgba(22,22,22,.6)}
+.ov{max-width:1200px;margin:0 auto;padding:48px 24px 96px}
+.ov h1{margin:0 0 8px;font-size:28px;font-weight:400;line-height:36px}
+.ov>p{margin:0 0 32px;max-width:80ch;color:#c6c6c6}
+.ov h2{margin:40px 0 8px;font-size:16px;font-weight:600}
+.ov-t{display:flex;flex-direction:column}
+.ov-r{display:grid;grid-template-columns:24% 30% 20% 1fr;gap:16px;padding:12px 16px;border-bottom:1px solid #393939}
+.ov-hd{padding:10px 16px;background:#262626;font-size:12px;font-weight:600;color:#c6c6c6}
+.ov-t a{color:#78a9ff;text-decoration:none}
+.ov-t a:hover{text-decoration:underline}
+.ov-also{display:block;font-size:12px;color:#a8a8a8}
+.tag{display:inline-block;font-size:12px;line-height:16px;padding:4px 8px;border-radius:12px;background:#393939;color:#f4f4f4}
+.tag.none{background:#750e13;color:#ffd7d9}
+.tag.part{background:#684e00;color:#fddc69}
+.tag.built{background:#044317;color:#a7f0ba}
+.ov ul{margin:0;padding-left:20px;color:#c6c6c6}
+.ov li{margin:4px 0}
+.ov code{font-family:'IBM Plex Mono',monospace;font-size:13px;color:#f4f4f4}
+@media (max-width:671px){
+  .top{left:16px;right:16px}
+  .hp{top:48px;left:12px;width:calc(100% - 24px);transform:none}
+  .dock.hidden{display:none}
+  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:calc(100dvh - 156px);overflow:auto;border-radius:16px 16px 0 0;border-bottom:0;padding:16px 12px 24px}
+  .row{min-height:56px;padding:0 12px}
+  .row-t{flex-direction:column;gap:0}
+  .sh-f{flex-wrap:wrap}
+  .sh-f .grow{display:none}
+  .sh-f .ter{order:3;width:100%;justify-content:center;height:48px}
+  .pri,.sec{height:48px;flex:1;justify-content:center;min-width:0}
+  .x{width:44px;height:44px}
+  .toast{bottom:16px;white-space:normal;width:calc(100% - 24px)}
+  .pal{top:48px;left:12px;width:calc(100% - 24px);transform:none}
+  .pal-foot{display:none}
+  .st small{display:none}
+  .ov{padding:24px 12px 64px}
+  .ov-hd{display:none}
+  .ov-r{grid-template-columns:1fr;gap:4px;padding:12px 0}
+}
+@media (prefers-reduced-motion:no-preference){.sheet,.toast,.pal{animation:rise .15s cubic-bezier(0,0,.38,.9)}}
+@keyframes rise{from{opacity:0}}
+</style>
+</helmet>
+<div class="cb">
+
+<sc-if value="{{ overview }}">
+<main class="ov">
+<h1>Basic commands by words</h1>
+<p>When the words typed into Home's prompt or Commands (⌘K) name something TeaIDE does itself, its own screen opens at once, filled in from the words. The agent says in one line, in the person's language, what opened. Esc closes the screen and keeps the words; <b>Ask an agent instead</b> sends them to a chat. Words that name no command go to a chat as before.</p>
+<div class="ov-t" role="table" aria-label="Basic commands">
+<div class="ov-r ov-hd" role="row"><span role="columnheader">Say</span><span role="columnheader">Opens at once</span><span role="columnheader">Then</span><span role="columnheader">Today</span></div>
+<sc-for list="{{ rows }}" as="r">
+<div class="ov-r" role="row"><span role="cell"><a href="{{ r.href }}">“{{ r.words }}”</a><span class="ov-also">{{ r.also }}</span></span><span role="cell">{{ r.opens }}</span><span role="cell">{{ r.then }}</span><span role="cell"><span class="tag {{ r.tagCls }}">{{ r.tag }}</span><span class="ov-also">{{ r.today }}</span></span></div>
+</sc-for>
+</div>
+<h2>No screen yet, CLI only</h2>
+<ul>
+<sc-for list="{{ cliOnly }}" as="c"><li><code>{{ c.verb }}</code> · {{ c.what }}</li></sc-for>
+</ul>
+</main>
+</sc-if>
+
+<sc-if value="{{ home }}">
+<div class="top"><span class="ico"><span class="chat-icon chat-icon--worktree" aria-hidden="true"></span>sqlgg · main</span></div>
+<sc-if value="{{ palette }}">
+<div class="scrim"></div>
+<section class="pal" role="dialog" aria-label="Commands">
+<label class="sr" for="pal-q">Commands</label>
+<input id="pal-q" class="hp-field" value="{{ words }}">
+<sc-for list="{{ sheet.groups }}" as="g">
+<div class="grp"><h3>{{ g.title }}</h3>
+<sc-for list="{{ g.rows }}" as="r"><a class="row {{ r.cls }}" href="{{ r.href }}"><span class="chat-icon {{ r.icon }}" aria-hidden="true"></span><span class="row-t"><b>{{ r.title }}</b><small>{{ r.detail }}</small></span><span class="row-x {{ r.asideCls }}">{{ r.aside }}</span></a></sc-for>
+</div>
+</sc-for>
+<div class="pal-foot"><span>↑ ↓ move</span><span>Enter connects</span><span>Esc closes</span></div>
+</section>
+</sc-if>
+<sc-if value="{{ sheeted }}">
+<section class="hp">
+<label class="sr" for="ask">Ask TeaIDE</label>
+<input id="ask" class="hp-field" value="{{ words }}">
+<p class="say" role="status"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span><span>{{ line }}</span></p>
+<section class="sheet" role="dialog" aria-label="{{ sheet.title }}">
+<header class="sh-h"><span class="chat-icon {{ sheet.icon }}" aria-hidden="true"></span><h2>{{ sheet.title }}</h2><a class="x" href="Commands.dc.html" aria-label="Close"><span class="chat-icon chat-icon--close" aria-hidden="true"></span></a></header>
+<sc-for list="{{ sheet.fields }}" as="f"><div class="fld {{ f.cls }}"><label for="{{ f.id }}">{{ f.label }}</label><input id="{{ f.id }}" value="{{ f.value }}" placeholder="{{ f.placeholder }}"></div></sc-for>
+<sc-for list="{{ sheet.groups }}" as="g">
+<div class="grp"><h3>{{ g.title }}</h3>
+<sc-for list="{{ g.rows }}" as="r"><a class="row {{ r.cls }}" href="{{ r.href }}"><span class="chat-icon {{ r.icon }}" aria-hidden="true"></span><span class="row-t"><b>{{ r.title }}</b><small>{{ r.detail }}</small></span><span class="row-x {{ r.asideCls }}">{{ r.aside }}</span></a></sc-for>
+</div>
+</sc-for>
+<sc-if value="{{ sheet.hasSteps }}"><ol class="steps"><sc-for list="{{ sheet.steps }}" as="st"><li class="st {{ st.cls }}"><i aria-hidden="true"></i>{{ st.text }}<small>{{ st.aside }}</small></li></sc-for></ol></sc-if>
+<sc-for list="{{ sheet.notes }}" as="n"><p class="helper">{{ n }}</p></sc-for>
+<footer class="sh-f"><sc-if value="{{ sheet.askInstead }}"><a class="ter" href="Chats.dc.html">Ask an agent instead</a></sc-if><span class="grow"></span><sc-for list="{{ sheet.buttons }}" as="b"><a class="{{ b.cls }}" href="{{ b.href }}">{{ b.label }}</a></sc-for></footer>
+</section>
+</section>
+</sc-if>
+<nav class="dock {{ dockCls }}" aria-label="Dock">
+<sc-for list="{{ dock }}" as="d"><a class="dk" href="{{ d.href }}"><span class="dk-sq"><span class="chat-icon chat-icon--{{ d.glyph }}" aria-hidden="true"></span></span><small>{{ d.label }}</small></a></sc-for>
+</nav>
+</sc-if>
+
+<sc-if value="{{ terminal }}">
+<section class="term" aria-label="Terminal">
+<div class="term-bar"><span class="chat-icon chat-icon--terminal" aria-hidden="true"></span><span>Terminal</span><span class="ico" style="color:#c6c6c6"><span class="chat-icon chat-icon--worktree" aria-hidden="true"></span>sqlgg · main</span><span class="grow"></span><a class="ico" href="Commands.dc.html?s=folder"><span class="chat-icon chat-icon--home" aria-hidden="true"></span>Home</a></div>
+<div class="term-body"><div>~/dev/sqlgg (main) $ <span class="caret"></span></div></div>
+</section>
+<div class="toast" role="status"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span><span>{{ line }}</span></div>
+</sc-if>
+
+<sc-if value="{{ app }}">
+<iframe class="appf" src="{{ src }}" title="{{ appTitle }}"></iframe>
+<div class="toast" role="status"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span><span>{{ line }}</span></div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const params = new URLSearchParams(location.search);
+    const phone = params.get('device') === 'phone' || window.innerWidth < 672;
+    const go = id => 'Commands.dc.html?s=' + id + (params.get('device') === 'phone' ? '&device=phone' : '');
+    const hosts = [
+      ['devbox', 'dev@devbox.lan', 'Connected', 'ok'],
+      ['build-arm', 'ci@build-arm.lan:2222', '', ''],
+      ['work-container', 'root@work-container · through devbox', '', ''],
+      ['pi', 'pi@raspberrypi.local', '', ''],
+      ['staging', 'deploy@staging.example.com', '', '']
+    ];
+    const hostRows = active => hosts.map(([title, detail, aside, asideCls], i) => ({ title, detail, aside, asideCls, icon: 'cmd-ic--virtual-machine', cls: i === active ? 'on' : '', href: go(title === 'devbox' ? 'ssh-folder' : 'ssh-host') }));
+    const sec = (label, href) => ({ cls: 'sec', label, href: href || 'Commands.dc.html' });
+    const pri = (label, href) => ({ cls: 'pri', label, href: href || '#' });
+    const sheet = o => Object.assign({ fields: [], groups: [], steps: [], notes: [], buttons: [], askInstead: true, hasSteps: false }, o);
+    const S = {
+      ssh: {
+        words: 'connect ssh', also: 'ssh · connect to a server · open a remote machine',
+        line: 'Your 5 hosts from ~/.ssh/config. Pick one or type an address.',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Connect over SSH',
+          fields: [{ id: 'f-host', label: 'Host', value: '', placeholder: 'user@host, user@host:port or a host from ~/.ssh/config' }],
+          groups: [{ title: 'From ~/.ssh/config', rows: hostRows(2) }],
+          notes: ['Your SSH keys and config are used; TeaIDE installs itself on the host and its agents run there.'],
+          buttons: [sec('Cancel'), pri('Connect', go('ssh-host'))] }),
+        opens: 'Connect over SSH: every host in ~/.ssh/config, the connected one marked, and an address field', then: 'Pick a host or type user@host; Enter connects', tag: 'Partly', tagCls: 'part', today: 'Launcher field (⇧⌘S) and the palette command; no host list, not from the in-project prompt'
+      },
+      'ssh-host': {
+        words: 'connect to work-container', also: 'ssh work-container · open work-container',
+        line: 'Connecting to work-container from your ~/.ssh/config, through devbox.',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Connecting to work-container', hasSteps: true, askInstead: false,
+          steps: [{ cls: 'done', text: 'Signed in with your SSH keys', aside: 'root@work-container' }, { cls: 'now', text: 'Installing TeaIDE 0.1.5 on work-container', aside: '12 MB of 31 MB' }, { cls: '', text: 'Opening its folders', aside: '' }],
+          notes: ['Cancel stops here and leaves work-container as it was.'],
+          buttons: [sec('Cancel')] }),
+        opens: 'The connection to the named host, in three steps', then: 'Its folders appear when it is ready', tag: 'Partly', tagCls: 'part', today: 'Launcher field only (ConnectTo)'
+      },
+      'ssh-folder': {
+        words: 'connect to devbox', also: 'or after any host connects',
+        line: 'devbox is ready. Pick a folder there to open as a project.',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'devbox',
+          fields: [{ id: 'f-remote', label: 'Folder on devbox', value: '~/', placeholder: '' }],
+          groups: [{ title: 'Recent on devbox', rows: [
+            { icon: 'chat-icon--folder', title: 'api', detail: '~/src/api · git repository', cls: 'on', href: '#', aside: '', asideCls: '' },
+            { icon: 'chat-icon--folder', title: 'infra', detail: '~/src/infra · git repository', cls: '', href: '#', aside: '', asideCls: '' },
+            { icon: 'chat-icon--folder', title: 'scratch', detail: '~/scratch · folder', cls: '', href: '#', aside: '', asideCls: '' }] }],
+          notes: ['Tab completes a folder, Enter opens it. The project runs on devbox; its agents work there.'],
+          buttons: [sec('Disconnect', go('disconnect')), pri('Open')] }),
+        opens: 'The host\'s folders, with a path field', then: 'Enter opens the folder as a project on that host', tag: 'Built', tagCls: 'built', today: 'Launcher field (OnHost, OpenRemote)'
+      },
+      'ssh-new': {
+        words: 'connect ssh root@10.0.0.7', also: 'an address TeaIDE has not seen',
+        line: '10.0.0.7 is new to you. Compare its key before you trust it.',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Trust the host\'s key and connect',
+          fields: [{ id: 'f-key', cls: 'mono', label: 'root@10.0.0.7 · ED25519 key fingerprint', value: 'SHA256:4mJcT1nB8qXg2Vd0yYtR7kLwE9sPzH3uAaNf6oQiC5M', placeholder: '' }],
+          notes: ['TeaIDE adds the key to ~/.ssh/known_hosts. If you did not expect a new key for this host, cancel.'],
+          buttons: [sec('Cancel'), pri('Trust and connect', go('ssh-host'))] }),
+        opens: 'The host key check, with the fingerprint', then: 'Trust and connect, or Cancel', tag: 'Partly', tagCls: 'part', today: 'Launcher field (AcceptNew), no fingerprint shown'
+      },
+      disconnect: {
+        words: 'disconnect devbox', also: 'close devbox',
+        line: 'devbox has 1 agent working. Disconnecting stops it.',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Disconnect devbox?',
+          groups: [{ title: 'Running on devbox', rows: [{ icon: 'chat-icon--chat', title: 'Rotate the API keys', detail: 'api · working', cls: '', href: '#', aside: '', asideCls: '' }] }],
+          notes: ['TeaIDE stays installed on devbox, so the next connection is quick.'],
+          buttons: [sec('Cancel'), pri('Disconnect')] }),
+        opens: 'Disconnect, with what runs there', then: 'Disconnect or Cancel', tag: 'Partly', tagCls: 'part', today: 'Projects view (Hosts) and teaide disconnect'
+      },
+      folder: {
+        words: 'open ~/dev/sqlgg', also: 'open folder · open a project from disk',
+        line: '~/dev/sqlgg is a git repository on main. Enter opens it.',
+        sheet: sheet({ icon: 'chat-icon--folder', title: 'Open a folder',
+          fields: [{ id: 'f-folder', label: 'Folder', value: '~/dev/sqlgg', placeholder: 'A folder to open, such as ~/dev/project' }],
+          groups: [{ title: 'Matches', rows: [
+            { icon: 'chat-icon--folder', title: 'sqlgg', detail: '~/dev/sqlgg · git repository · main', cls: 'on', href: '#', aside: 'Enter', asideCls: '' },
+            { icon: 'chat-icon--folder', title: 'sqlgg-bench', detail: '~/dev/sqlgg-bench · folder', cls: '', href: '#', aside: '', asideCls: '' }] }],
+          notes: ['Tab completes a folder, Enter opens it. A folder without git can become a repository once it is open.'],
+          buttons: [sec('Cancel'), pri('Open')] }),
+        opens: 'Open a folder, the path filled in and its matches', then: 'Enter opens it as a project', tag: 'Partly', tagCls: 'part', today: 'Launcher field (⌘O) only'
+      },
+      clone: {
+        words: 'clone github.com/ocaml/dune', also: 'clone a repository · git clone',
+        line: 'ocaml/dune goes into ~/dev/dune. Clone starts it.',
+        sheet: sheet({ icon: 'cmd-ic--download', title: 'Clone a repository',
+          fields: [{ id: 'f-url', label: 'Repository', value: 'https://github.com/ocaml/dune', placeholder: 'The repository\'s URL, such as https://github.com/owner/name' }, { id: 'f-into', label: 'Into', value: '~/dev/dune', placeholder: '' }],
+          notes: ['Your own git and credentials clone it; it opens as a project when done.'],
+          buttons: [sec('Cancel'), pri('Clone')] }),
+        opens: 'Clone a repository, the URL and folder filled in', then: 'Clone, then the project opens', tag: 'Partly', tagCls: 'part', today: 'Launcher field (⇧⌘G) only'
+      },
+      project: {
+        words: 'switch to teaide', also: 'open project teaide · go to teaide',
+        line: 'TeaIDE is in your recent projects. Enter opens its Home.',
+        sheet: sheet({ icon: 'chat-icon--folder', title: 'Open a project',
+          fields: [{ id: 'f-proj', label: 'Project', value: 'teaide', placeholder: 'A project\'s name, a folder path or a git URL' }],
+          groups: [{ title: 'Recent projects', rows: [{ icon: 'chat-icon--worktree', title: 'TeaIDE', detail: '~/dev/teaide · main · 3 chats', cls: 'on', href: '#', aside: 'Enter', asideCls: '' }] }],
+          buttons: [sec('Cancel'), pri('Open')] }),
+        opens: 'Open a project, filtered to the name', then: 'Enter opens its Home', tag: 'Partly', tagCls: 'part', today: 'Launcher only; no switch inside a project'
+      },
+      terminal: {
+        words: 'open a terminal', also: 'terminal · shell here', kind: 'terminal',
+        line: 'A terminal in sqlgg · main.',
+        opens: 'The Terminal app in the current checkout', then: 'Type; Home goes back', tag: 'No board', tagCls: 'none', today: 'Dock and “Toggle the terminal”; no approved board, drawn here'
+      },
+      tests: {
+        words: 'run the tests', also: 'test · run tests', kind: 'app', src: 'ConsentSheet.dc.html?proposal=draft', appTitle: 'Project command',
+        line: 'This project\'s test command, ready to run in a sealed copy.',
+        opens: 'The approved project command sheet, with the test command', then: 'Run or Not now', tag: 'No command', tagCls: 'none', today: 'Only when an agent proposes it; no “run tests” command'
+      },
+      chats: {
+        words: 'show my chats', also: 'chats · all chats', kind: 'app', src: 'Chats.dc.html?chats=draft', appTitle: 'Chats',
+        line: 'All your chats, by project.',
+        opens: 'Chats, the directory (board G)', then: 'Open a chat', tag: 'Built', tagCls: 'built', today: 'Dock'
+      },
+      'new-chat': {
+        words: 'new chat', also: 'start a chat', kind: 'app', src: 'Chats.dc.html?scope=draft&from=editor', appTitle: 'New chat',
+        line: 'A new chat in sqlgg · main. Say what to do.',
+        opens: 'A new chat in the current checkout (board G)', then: 'Type the first message', tag: 'Built', tagCls: 'built', today: 'Chats, + New chat'
+      },
+      file: {
+        words: 'open lib/syntax.ml', also: 'go to syntax.ml · show the file', kind: 'app', src: 'Editor.dc.html?start=read', appTitle: 'Editor',
+        line: 'lib/syntax.ml in sqlgg · main.',
+        opens: 'Editor with the file (board H4)', then: 'Read, edit, Back to chat', tag: 'Built', tagCls: 'built', today: '⌘P Go to file'
+      },
+      changes: {
+        words: 'show the changes', also: 'what changed · review', kind: 'app', src: 'Editor.dc.html?start=changes', appTitle: 'Changes',
+        line: '3 files changed in this chat.',
+        opens: 'Changes with the first diff (board H4)', then: 'Accept or Discard', tag: 'Built', tagCls: 'built', today: '⌘⇧G'
+      },
+      model: {
+        words: 'use Claude', also: 'change model · switch model', kind: 'app', src: 'ModelSettings.dc.html?start=source&model=configured&picker=open', appTitle: 'Model',
+        line: 'Claude is set up. Pick it for this project or this chat.',
+        opens: 'Model choices (board J)', then: 'Pick a model and scope', tag: 'Built', tagCls: 'built', today: '“Change model”, “Set up a model”'
+      },
+      settings: {
+        words: 'settings', also: 'preferences', kind: 'app', src: 'ModelSettings.dc.html', appTitle: 'Settings',
+        line: 'Settings: the models for this project.',
+        opens: 'Settings · Model (board J)', then: 'Change, Save', tag: 'Partly', tagCls: 'part', today: 'Only model settings; no other settings screen'
+      },
+      store: {
+        words: 'open the store', also: 'store · find an app', kind: 'app', src: 'Home.dc.html?start=launcher&store=open', appTitle: 'IDE Store',
+        line: 'The IDE Store. Search, or browse below.',
+        opens: 'IDE Store (board F, draft)', then: 'Pick an app', tag: 'Built', tagCls: 'built', today: 'Dock, “Open the IDE Store”'
+      },
+      install: {
+        words: 'install Eye Break', also: 'add an app · get Eye Break', kind: 'app', src: 'AppPage.dc.html', appTitle: 'Eye Break',
+        line: 'Eye Break from the IDE Store. Install asks for its rights first.',
+        opens: 'The app\'s Store page (board N)', then: 'Install, then Connect', tag: 'Built', tagCls: 'built', today: 'Store page; teaide app install'
+      },
+      share: {
+        words: 'invite Asya', also: 'share · add someone', kind: 'app', src: 'People.dc.html?s=share', appTitle: 'Share',
+        line: 'Invite Asya to this chat: pick a role, then send the link.',
+        opens: 'Share, People (board L)', then: 'Pick a role, copy the link', tag: 'Built', tagCls: 'built', today: 'Share beside the avatars'
+      },
+      phone: {
+        words: 'pair my phone', also: 'connect my phone · tablet', kind: 'app', src: 'People.dc.html?s=pair', appTitle: 'Your phone',
+        line: 'Scan this code with your phone\'s camera.',
+        opens: 'Share, Your phone (board L)', then: 'Scan the code', tag: 'Built', tagCls: 'built', today: '“Pair a phone or a tablet”'
+      },
+      'sign-in': {
+        words: 'sign in', also: 'log in · my account', kind: 'app', src: 'People.dc.html?s=account-out', appTitle: 'Account',
+        line: 'Sign in to use TeaIDE from anywhere.',
+        opens: 'Account, sign-in choices (board L)', then: 'Finish in the browser', tag: 'Built', tagCls: 'built', today: 'Account; teaide cloud login'
+      },
+      palette: {
+        words: 'connect ssh', also: 'typed into Commands (⌘K)', kind: 'palette',
+        sheet: sheet({ groups: [
+          { title: 'Commands', rows: [{ icon: 'cmd-ic--virtual-machine', title: 'Connect to a machine over SSH', detail: '', cls: '', href: go('ssh'), aside: '⇧⌘S', asideCls: '' }] },
+          { title: 'Hosts in ~/.ssh/config', rows: hostRows(0).map(r => Object.assign(r, { cls: r.title === 'work-container' ? 'on' : '' })) }] }),
+        opens: 'The command and its hosts in one list', then: 'Enter on a host connects', tag: 'Partly', tagCls: 'part', today: 'Command listed; no hosts'
+      }
+    };
+    const s = params.get('s');
+    const dock = [['Chats', 'chat', 'chats'], ['Code', 'editor', 'file'], ['Terminal', 'terminal', 'terminal'], ['Store', 'store', 'store']].map(([label, glyph, id]) => ({ label, glyph, href: go(id) }));
+    const off = { overview: false, home: false, sheeted: false, palette: false, terminal: false, app: false, dock, dockCls: '', rows: [], cliOnly: [], sheet: { groups: [] }, words: '', line: '', src: '', appTitle: '' };
+    const st = S[s];
+    if (!st) {
+      return Object.assign(off, {
+        overview: true,
+        rows: Object.keys(S).map(id => Object.assign({ href: go(id) }, S[id])),
+        cliOnly: [
+          { verb: 'teaide new app NAME', what: '“make an app called Pomodoro”: an app\'s folder, loaded live' },
+          { verb: 'teaide evidence export', what: '“export evidence for last month”: palette commands only, no screen' },
+          { verb: 'teaide rewind g3', what: '“take back my last message”: a wire message, no control in Chats' },
+          { verb: 'teaide usage', what: '“how much did I spend”: the Home spend widget only' },
+          { verb: 'teaide cloud devices · revoke', what: '“my devices”: partly in board L, Your devices' },
+          { verb: 'teaide app update · remove', what: '“update my apps”: Store, Installed' },
+          { verb: 'teaide mcp · bring · bundle · version · daemon', what: 'no screen; “which version is this” has no answer outside the CLI' }
+        ]
+      });
+    }
+    const kind = st.kind || 'sheet';
+    if (kind === 'app') {
+      const src = st.src + (phone ? (st.src.includes('?') ? '&' : '?') + 'device=phone' : '');
+      return Object.assign(off, { app: true, src, appTitle: st.appTitle, line: st.line });
+    }
+    if (kind === 'terminal') return Object.assign(off, { terminal: true, line: st.line });
+    if (kind === 'palette') return Object.assign(off, { home: true, palette: true, words: st.words, sheet: st.sheet, dockCls: 'hidden' });
+    return Object.assign(off, { home: true, sheeted: true, words: st.words, line: st.line, sheet: st.sheet, dockCls: 'hidden' });
+  }
+}
+</script>
+</body>
+</html>
