@@ -6355,37 +6355,23 @@ packView model toasting =
                                                             , hosted =
                                                                 Maybe.withDefault [] (Maybe.map (\shown -> Desk.hosted (deskContext shown) model.desk) desked)
                                                             , title =
-                                                                let
-                                                                    usual =
-                                                                        Maybe.withDefault
-                                                                            (case ( key, Chats.surfaceWidth model.chats, deviceOf model ) of
-                                                                                ( "view:threads", Just Ui.Editor.Beside, Surface.Desk ) ->
-                                                                                    "Chats"
-    
-                                                                                ( "view:threads", Just _, _ ) ->
-                                                                                    "Editor"
-    
-                                                                                ( "tab:doc:store", _, _ ) ->
-                                                                                    "Store"
-    
-                                                                                ( "view:browser", _, _ ) ->
-                                                                                    "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
-    
-                                                                                _ ->
-                                                                                    Maybe.withDefault (Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key))) (Maybe.map .title (storeWindow key)))
-                                                                            (Maybe.map (\_ -> "Editor") desked)
-                                                                in
-                                                                case ( key, model.admission ) of
-                                                                    ( "view:threads", Invited { invitation } _ ) ->
-                                                                        case ( invitation.scope, invitation.chat ) of
-                                                                            ( Protocol.ScopeChat _, Just chat ) ->
-                                                                                chat.title
+                                                                Maybe.withDefault
+                                                                    (case ( key, Chats.surfaceWidth model.chats, deviceOf model ) of
+                                                                        ( "view:threads", Just Ui.Editor.Beside, Surface.Desk ) ->
+                                                                            "Chats"
 
-                                                                            _ ->
-                                                                                usual
+                                                                        ( "view:threads", Just _, _ ) ->
+                                                                            "Editor"
 
-                                                                    _ ->
-                                                                        usual
+                                                                        ( "tab:doc:store", _, _ ) ->
+                                                                            "Store"
+
+                                                                        ( "view:browser", _, _ ) ->
+                                                                            "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
+
+                                                                        _ ->
+                                                                            Maybe.withDefault (Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key))) (Maybe.map .title (storeWindow key)))
+                                                                    (Maybe.map (\_ -> "Editor") desked)
                                                             , back =
                                                                 case ( key, Chats.surfaceWidth model.chats ) of
                                                                     ( "view:threads", Just _ ) ->

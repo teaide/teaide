@@ -442,7 +442,7 @@ try {
   await asya.locator("#guest-join").click();
   check("Join lands her in that chat", await inThread(asya, secondAnswer), (await asya.locator("body").innerText()).slice(0, 400));
   check("her top line says one chat", (await asya.locator("[data-host]").innerText()) === `${host}’s TeaIDE · one chat`);
-  check("the bar's title is the chat's title", (await asya.locator(".hs-appbar-title").innerText()).trim() === title, await asya.locator(".hs-appbar-title").innerText());
+  check("the bar names the app, Chats, and leaves the chat's title to the thread's own header", (await asya.locator(".hs-appbar-title").innerText()).trim() === "Chats", await asya.locator(".hs-appbar-title").innerText());
   check(
     "the chat stands alone: no list, no way back, no panel, no New chat",
     !(await asya.locator(".ch-list").isVisible()) && (await asya.locator(".ch-thread-back, .ch-panel-toggle, [data-chat-new], [data-chat-new-in]").count()) === 0,
