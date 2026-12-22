@@ -176,7 +176,7 @@ core/push/subscription.ml 1 3 0
 core/reach/shell_reach.ml 29 9 1
 core/relay/relay.ml 4 2 0
 core/rooms/rooms.ml 5 0 1
-core/roster/roster.ml 14 4 0
+core/roster/roster.ml 13 4 0
 core/route/route.ml 2 2 0
 core/runtimes/claude_live.ml 3 0 0
 core/runtimes/codex_server.ml 0 1 0

@@ -135,6 +135,48 @@ let schedules =
              | _ -> Test.fail_reportf "%s reads %s" s.id said)
            rows model)
 
+let timeline =
+  let shared = lazy (hosted ()) in
+  Test.make
+    ~name:"a goal's timeline holds the goal's events, its agents' steps, files, asks, consents and diffs with their answers, and nothing of other goals"
+    ~count:(Pbt.count 200)
+    ~print:(fun (_, acts) -> String.concat "\n" (List.map (fun (event : Protocol.event) -> Yojson.Safe.to_string (Protocol.event_to_json event)) (Arbitrary.Act.events acts)))
+    Gen.(
+      int_bound 1_000_000_000 >>= fun n ->
+      let prefix = "k" ^ string_of_int n ^ "_" in
+      map
+        (fun acts -> (prefix, acts))
+        (list_size (int_range 0 40) (Arbitrary.Act.gen ~goals:(List.map (fun goal -> prefix ^ goal) Arbitrary.Act.goals) ~threads:Arbitrary.Act.threads ~files:Arbitrary.Act.files ~prefix)))
+    (fun (prefix, acts) ->
+      let made = Lazy.force shared in
+      let before = Log.last made.log in
+      List.iter (fun act -> appended made (Arbitrary.Act.body act)) acts;
+      let shown =
+        List.map (fun row -> Yojson.Safe.Util.(to_int (member "seq" row))) Yojson.Safe.Util.(to_list (member "events" (Result.get_ok (called made "timeline" [ ("id", `String (prefix ^ "g1")) ]))))
+      in
+      let _, expected =
+        List.fold_left
+          (fun ((concerned, kept), seq) (act : Arbitrary.Act.t) ->
+            let has id = List.mem id concerned in
+            let ours, more =
+              match act with
+              | Started goal | Followed goal -> (has goal, [])
+              | Spawned { agent; goal; _ } -> (has goal || has agent, [ agent ])
+              | Stepped agent | Ran agent | Ticked { agent; _ } | Touched { agent; _ } -> (has agent, [])
+              | Staged { diff; agent; _ } -> (has agent || has diff, [ agent; diff ])
+              | Accepted diff -> (has diff, [])
+              | Asked { decision; agent } -> (has agent || has decision, [ agent; decision ])
+              | Answered decision -> (has decision, [])
+              | Consented { consent; agent } -> (has consent || Option.fold ~none:false ~some:has agent, consent :: Option.to_list agent)
+              | Granted consent -> (has consent, [])
+              | Commented _ | Replied _ | Questioned _ | Settled _ | Desked _ | Made _ | Noise _ -> (false, [])
+            in
+            (((if ours then more @ concerned else concerned), if ours then kept @ [ seq ] else kept), seq + 1))
+          (([ prefix ^ "g1" ], []), before + 1) acts
+        |> fst
+      in
+      shown = expected || Test.fail_reportf "shown %s, not %s" (String.concat " " (List.map string_of_int shown)) (String.concat " " (List.map string_of_int expected)))
+
 let unit name check = Test.make ~name ~count:1 (Gen.pure ()) (fun () -> check ())
 
 let units =
@@ -161,9 +203,17 @@ let units =
         match called made "threads" [] with
         | Ok json -> Yojson.Safe.Util.(to_list (member "threads" json) = [] && to_int (member "total" json) = 0)
         | Error _ -> false);
+    unit "a diff the goal's agent staged, and its acceptance, are in the goal's timeline" (fun () ->
+        let made = hosted () in
+        let before = Log.last made.log in
+        List.iter
+          (fun act -> appended made (Arbitrary.Act.body act))
+          [ Started "g1"; Spawned { agent = "a1"; goal = "g1"; parent = None }; Staged { diff = "d1"; agent = "a1"; files = [ "a.ml" ] }; Accepted "d1" ];
+        let shown = List.map (fun row -> Yojson.Safe.Util.(to_int (member "seq" row))) Yojson.Safe.Util.(to_list (member "events" (Result.get_ok (called made "timeline" [ ("id", `String "g1") ])))) in
+        shown = List.init 4 (fun n -> before + n + 1) || Test.fail_reportf "shown %s" (String.concat " " (List.map string_of_int shown)));
     unit "renaming a thread no chat has is refused" (fun () ->
         let made = hosted () in
         Result.is_error (called made "rename" [ ("thread", `String "01JDA1B2C3D4E5F6G7H8J9K0MN"); ("title", `String "x") ]));
   ]
 
-let () = Pbt.run (units @ [ schedules ])
+let () = Pbt.run (units @ [ schedules; timeline ])

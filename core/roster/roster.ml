@@ -645,7 +645,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
         (fun (key, value) ->
           match (key, Derived.Foreign.given value) with
           | ("agent" | "goal" | "diff" | "decision" | "consent" | "schedule"), `String id -> Some (key, id)
-          | "asker", `List [ `String "agent"; `String id ] -> Some ("agent", id)
+          | _, `List [ `String "agent"; `String id ] -> Some ("agent", id)
           | "firing", `List [ `String "started"; body ] -> (
               match Derived.read of_goal_of_json body with Ok { goal } -> Some ("goal", goal) | Error _ -> None)
           | _ -> None)
