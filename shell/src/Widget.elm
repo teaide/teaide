@@ -347,6 +347,7 @@ type Hooks msg
         , presented : Offer -> String -> msg
         , pointed : String -> msg
         , pointer : String -> List Encode.Value -> Protocol.Pointer -> msg
+        , started : String -> Ui.Content.Start -> msg
         }
 
 
@@ -369,15 +370,15 @@ type alias Wiring msg =
     }
 
 
-{-| What the shell keeps of the person's hand in every widget's drawing: the branches they folded, and the newest text they typed into each field (`Typing.key`), drawn back whatever the core echoes.
+{-| What the shell keeps of the person's hand in every widget's drawing: the branches they folded, the newest text they typed into each field (`Typing.key`), drawn back whatever the core echoes, and the sounds and films their own presses loaded, by address.
 -}
 type alias Local =
-    { folds : Dict String Fold, typed : Dict String String }
+    { folds : Dict String Fold, typed : Dict String String, played : Dict String Ui.Content.Start }
 
 
 untouched : Local
 untouched =
-    { folds = Dict.empty, typed = Dict.empty }
+    { folds = Dict.empty, typed = Dict.empty, played = Dict.empty }
 
 
 {-| What the compositor gives a tree: the sizes the person kept for a split (by the split's scoped key), one message when the person lets go of a sash (to keep the sizes and tell the program), the local actions, and the parts only the shell draws: a person's decision and the goal composer.
@@ -602,7 +603,7 @@ type Widget msg
     | Journal (List { label : String, note : String, step : Step, actions : List (Widget msg) })
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
     | Preview { url : String, title : String }
-    | Media Ui.Content.Media { address : String, label : String }
+    | Media Ui.Content.Media { address : String, label : String, start : Maybe Ui.Content.Start, started : Ui.Content.Start -> msg }
     | Terminal { session : Maybe String, place : String }
     | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg, density : Density }
     | Excerpt { before : String, match : String, after : String, swap : Swap }
@@ -3341,7 +3342,7 @@ decoded depth wiring path =
                 (Decode.map2
                     (\address label ->
                         if List.any (\route -> String.startsWith (route ++ wiring.widget ++ "/") address) [ "clips/", "media/" ] && String.all (\char -> Char.isAlphaNum char || String.contains (String.fromChar char) "/-_.?=") address then
-                            Media kind { address = address, label = label }
+                            Media kind { address = address, label = label, start = Dict.get address wiring.local.played, started = hooks.started address }
 
                         else
                             Text Muted "This is not one of this widget's own addresses."

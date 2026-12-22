@@ -1181,16 +1181,21 @@ let ran bus program task =
             | Some _, Some _ | None, _ | _, None -> Error (Value.V_string "missing"))
     else if String.equal name get || String.equal name post then Device.fetched ~hosts:(Manifest.hosts manifest) ~name argument
     else if String.equal name load then
-      Lwt.return
-        (match snd (Value.plain argument) with
-        | V_string url ->
-            Result.fold
-              ~ok:(fun remote -> Ok (Value.V_string (Clips.Remote.address bus.widget remote)))
-              ~error:(function
-                | `Not_granted _ -> Error (Value.V_string "not_granted")
-                | `Unreachable report -> Error (Value.V_string report))
-              (Clips.Remote.granted ~hosts:(Manifest.hosts manifest) url)
-        | _ -> Error (Value.V_string "malformed"))
+      match snd (Value.plain argument) with
+      | V_string url ->
+          Result.fold
+            ~ok:(fun remote ->
+              let address = Clips.Remote.address bus.widget remote in
+              Lwt.map
+                (fun () -> Ok (Value.V_string address))
+                (match bus.audience with
+                | Person { reply; _ } -> reply (Protocol.Info { info = Media_loaded { widget = bus.widget; address } })
+                | Nobody | Probe _ -> Lwt.return_unit))
+            ~error:(function
+              | `Not_granted _ -> Lwt.return_error (Value.V_string "not_granted")
+              | `Unreachable report -> Lwt.return_error (Value.V_string report))
+            (Clips.Remote.granted ~hosts:(Manifest.hosts manifest) url)
+      | _ -> Lwt.return_error (Value.V_string "malformed")
     else if name = "teaide.create_widget" then
       Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
         ~some:(fun order ->
@@ -1357,7 +1362,13 @@ let ran bus program task =
                     Consent.steering ~untrusted sources
                       (Teagent_question { question = "Fetch data from " ^ destination })
                   in
-                  let wording = Consent.Worded ("Allow " ^ asking.title ^ " to fetch data from " ^ destination ^ "?") in
+                  let wording =
+                    Consent.Worded
+                      (match (asking.cause, List.nth_opt (bus.host.workspace.members ()) 0) with
+                      | Input { by; _ }, Some (owner : member) when not (String.equal owner.handle by.person) ->
+                          by.name ^ " pressed " ^ asking.title ^ ": allow it to fetch data from " ^ destination ^ "?"
+                      | (Input _ | Unattended), (Some _ | None) -> "Allow " ^ asking.title ^ " to fetch data from " ^ destination ^ "?")
+                  in
                   let reached () = (for_manifest manifest).perform tool sources state in
                   match bus.audience with
                   | Nobody -> Option.fold ~none:run ~some:(fun () -> reached) (Consent.widget_remembered bus.host.log asking requested) ()

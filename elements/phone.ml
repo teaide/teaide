@@ -20,6 +20,7 @@ external fetched : string -> request_init -> response Js.Promise.t = "fetch"
 external native_fetch : string -> json -> response Js.Promise.t = "fetch"
 external answered_status : response -> int = "status" [@@mel.get]
 external answered_text : response -> string Js.Promise.t = "text" [@@mel.send]
+external answered_ok : response -> bool = "ok" [@@mel.get]
 external made : Phone_seal.octets -> response_init -> response = "Response" [@@mel.new]
 external later : (unit -> unit) -> int -> unit = "setTimeout"
 external indexed : db Js.Nullable.t = "indexedDB"
@@ -747,6 +748,15 @@ let request path (init : json) =
                 headers = Js.Dict.fromList [ ("Content-Type", Option.value (text "type" said) ~default:"application/json") ];
               }
         | Some (_, Error _) | None -> made (Phone_seal.text "{\"problem\":\"device_unpaired\"}") { status = 401; headers = Js.Dict.fromList [ ("Content-Type", "application/json") ] })
+
+let media address =
+  match cloud with
+  | None -> resolved Js.Nullable.null
+  | Some _ -> (
+      let* answer = request ("/" ^ address) (obj []) in
+      match answered_ok answer with
+      | true -> Js.Promise.then_ (fun url -> resolved (Js.Nullable.return url)) (answered_text answer)
+      | false -> resolved Js.Nullable.null)
 
 let socket address =
   match cloud with

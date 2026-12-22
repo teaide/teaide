@@ -15,6 +15,9 @@ val act : Js.Json.t -> unit
 (** [fetch] at the Mac's own origin, or the same request over a sealed stream to the chosen Mac. *)
 val request : string -> Js.Json.t -> response Js.Promise.t
 
+(** The URL a sound, a picture or a video the core signed ([media/…]) stands for, asked over a sealed stream; none at the Mac's own origin, where the address itself loads. *)
+val media : string -> string Js.Nullable.t Js.Promise.t
+
 (** [new WebSocket] at the Mac's own origin, or a socket over a sealed stream to the chosen Mac. *)
 val socket : string -> opened
 

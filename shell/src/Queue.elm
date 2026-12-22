@@ -471,7 +471,7 @@ view actions at drawn board =
                                             case
                                                 Decode.decodeValue
                                                     (Widget.fromWire
-                                                        { hooks = Widget.Hooks { press = \_ _ -> actions.ignored, submit = \_ _ _ -> actions.ignored, secret = \_ _ -> actions.ignored, typed = \_ _ _ -> actions.ignored, cleared = \_ _ -> actions.ignored, fold = \_ _ -> actions.ignored, embedded = \_ _ _ -> Text Muted "", density = Widget.Roomy, presented = \_ _ -> actions.ignored, pointed = \_ -> actions.ignored, pointer = \_ _ _ -> actions.ignored }
+                                                        { hooks = Widget.Hooks { press = \_ _ -> actions.ignored, submit = \_ _ _ -> actions.ignored, secret = \_ _ -> actions.ignored, typed = \_ _ _ -> actions.ignored, cleared = \_ _ -> actions.ignored, fold = \_ _ -> actions.ignored, embedded = \_ _ _ -> Text Muted "", density = Widget.Roomy, presented = \_ _ -> actions.ignored, pointed = \_ -> actions.ignored, pointer = \_ _ _ -> actions.ignored, started = \_ _ -> actions.ignored }
                                                         , widget = "consent"
                                                         , scope = "consent"
                                                         , local = Widget.untouched

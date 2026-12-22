@@ -12,8 +12,9 @@ module Media exposing (Media, Problem(..), image, load, sound, video)
 
 `Media.load url` asks the person about the URL's host, as `Fetch.get` does, and one yes for a host covers both. Call it
 from a control. Then `Media.sound label media` draws a player, `Media.image label media` a picture and
-`Media.video label media` a video; the label says what it is. The host streams it to the person's screen, and the widget
-never reads its bytes. An app also needs `"media": "acts"` in app.json's rights.modules and the hosts in its
+`Media.video label media` a video; the label says what it is. A sound or a video loaded from a press starts playing
+for whoever pressed, in their own browser. The host streams it to the person's screen, and the widget never reads its
+bytes. An app also needs `"media": "acts"` in app.json's rights.modules and the hosts in its
 `rights.network`.
 
 -}

@@ -569,6 +569,7 @@ type Msg
     | RunProviderAction Protocol.ProviderAction
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
+    | Started String Ui.Content.Start
     | TypedInto String (List Encode.Value) String
     | FormSent (List String) Msg
     | TypingTicked
@@ -2266,6 +2267,30 @@ update msg model =
 
                 Protocol.StoreOpened opened ->
                     storeShown (Store.said opened.view opened.said model.store) model
+
+                Protocol.MediaLoaded loaded ->
+                    let
+                        local =
+                            model.local
+
+                        turn =
+                            1
+                                + List.foldl
+                                    (\start most ->
+                                        case start of
+                                            Ui.Content.Starting given ->
+                                                max given most
+
+                                            Ui.Content.Held given ->
+                                                max given most
+
+                                            Ui.Content.Unplayable given ->
+                                                max given most
+                                    )
+                                    0
+                                    (Dict.values local.played)
+                    in
+                    ( { model | local = { local | played = Dict.insert loaded.address (Ui.Content.Starting turn) local.played } }, Cmd.none )
 
                 _ ->
                     ( notice News (infoText reply.info) { model | chats = Chats.told model.chats }, Cmd.none )
@@ -4172,6 +4197,13 @@ update msg model =
                     model.local
             in
             ( { model | local = { local | folds = Dict.insert key fold local.folds } }, Cmd.none )
+
+        Started address start ->
+            let
+                local =
+                    model.local
+            in
+            ( { model | local = { local | played = Dict.insert address start local.played } }, Cmd.none )
 
         TypedInto widget path text ->
             let
@@ -8403,6 +8435,9 @@ infoText info =
         Protocol.StoreOpened p ->
             p.said
 
+        Protocol.MediaLoaded _ ->
+            "It is ready to play."
+
         Protocol.EvidenceExported p ->
             "Evidence for "
                 ++ String.fromInt p.changes
@@ -10241,6 +10276,7 @@ hooks density =
         , presented = \offer uri -> Acted (Widget.Offered offer uri)
         , pointed = \uri -> Acted (Widget.Pointed uri)
         , pointer = \widget path pointer -> PointedAt (Protocol.WidgetId widget) path pointer
+        , started = Started
         , embedded =
             \via site name ->
                 let

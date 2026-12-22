@@ -212,7 +212,7 @@ view shelf pins =
                                 case
                                     Decode.decodeValue
                                         (Widget.fromWire
-                                            { hooks = Widget.Hooks { press = \_ _ -> Ignored, submit = \_ _ _ -> Ignored, secret = \_ _ -> Ignored, typed = \_ _ _ -> Ignored, cleared = \_ _ -> Ignored, fold = \_ _ -> Ignored, embedded = \_ _ _ -> Widget.Text Widget.Muted "", density = Widget.Roomy, presented = \_ _ -> Ignored, pointed = \_ -> Ignored, pointer = \_ _ _ -> Ignored }
+                                            { hooks = Widget.Hooks { press = \_ _ -> Ignored, submit = \_ _ _ -> Ignored, secret = \_ _ -> Ignored, typed = \_ _ _ -> Ignored, cleared = \_ _ -> Ignored, fold = \_ _ -> Ignored, embedded = \_ _ _ -> Widget.Text Widget.Muted "", density = Widget.Roomy, presented = \_ _ -> Ignored, pointed = \_ -> Ignored, pointer = \_ _ _ -> Ignored, started = \_ _ -> Ignored }
                                             , widget = "pin"
                                             , scope = "pin"
                                             , local = Widget.untouched

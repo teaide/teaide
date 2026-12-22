@@ -1395,6 +1395,7 @@ let protocol =
               case "evidence_exported"
                 [ field "html" String; field "json" String; field "changes" Int; field "independent" Int; field "exceptions" Int ];
               case "store_opened" [ field "view" (Variant "store_view"); field "said" String ];
+              case "media_loaded" [ field "widget" (Id "widget"); field "address" String ];
             ];
         };
         {

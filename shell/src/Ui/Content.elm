@@ -1,4 +1,4 @@
-module Ui.Content exposing (Copying(..), Maker(..), Media(..), Snippet(..), Tip(..), Typeface(..), aiLabel, madeBy, clickableTile, code, codeSnippet, definition, media, shortName, tile, toggletip, tooltip, truncated)
+module Ui.Content exposing (Copying(..), Maker(..), Media(..), Snippet(..), Start(..), Tip(..), Typeface(..), aiLabel, madeBy, clickableTile, code, codeSnippet, definition, media, shortName, tile, toggletip, tooltip, truncated)
 
 {-| Carbon's tile, code snippet, tooltip, definition tooltip and toggletip (C-TILE, C-SNIPPET, C-TOOLTIP); never a native `title`.
 -}
@@ -6,7 +6,10 @@ module Ui.Content exposing (Copying(..), Maker(..), Media(..), Snippet(..), Tip(
 import Html exposing (Html)
 import Html.Attributes exposing (attribute)
 import Html.Events
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Ui
+import Ui.Text
 
 
 {-| Who made a block: TeaIDE or a person, or an agent, whose block carries Carbon's AI label read as these words (C-AI-GEN-1).
@@ -22,6 +25,14 @@ type Media
     = Sound
     | Photo
     | Film
+
+
+{-| A sound or a film the person's own press loaded, at that press's turn: starting on their screen, held by their browser until they press play, or not loaded here.
+-}
+type Start
+    = Starting Int
+    | Held Int
+    | Unplayable Int
 
 
 {-| Carbon's code snippet kinds.
@@ -242,18 +253,41 @@ shortName words =
         tooltip Below { key = words.key, label = words.label } (\described -> Html.span [ described ] [ Html.text (short ++ "…") ])
 
 
-media : Media -> { address : String, label : String } -> Html msg
-media kind { address, label } =
+media : Media -> { address : String, label : String, start : Maybe Start, started : Start -> msg } -> Html msg
+media kind { address, label, start, started } =
     let
-        player tag =
-            Html.node tag [ attribute "class" "ui-media", attribute "controls" "", attribute "playsinline" "", attribute "preload" "metadata", attribute "src" address, attribute "aria-label" label ] []
+        player tag heard missing =
+            let
+                turned turn =
+                    Html.Attributes.property "turn" (Encode.int turn)
+
+                said words =
+                    [ Ui.blockHtml (Ui.Text.paragraph Ui.Text.HelperText01 words) ]
+
+                ( wrapper, own, after ) =
+                    case start of
+                        Just (Starting turn) ->
+                            ( [ turned turn, Html.Events.on "media-held" (Decode.succeed (started (Held turn))), Html.Events.on "media-unplayable" (Decode.succeed (started (Unplayable turn))) ], [], [] )
+
+                        Just (Held turn) ->
+                            ( [ turned turn ], [ Html.Events.on "play" (Decode.succeed (started (Starting turn))) ], said heard )
+
+                        Just (Unplayable turn) ->
+                            ( [ turned turn ], [], said missing )
+
+                        Nothing ->
+                            ( [], [], [] )
+            in
+            Html.node "x-media"
+                (Html.Attributes.property "address" (Encode.string address) :: wrapper)
+                (Html.node tag ([ attribute "class" "ui-media", attribute "controls" "", attribute "playsinline" "", attribute "preload" "metadata", attribute "src" address, attribute "aria-label" label ] ++ own) [] :: after)
     in
     case kind of
         Sound ->
-            player "audio"
+            player "audio" "Press play to hear it." "This sound did not load here."
 
         Film ->
-            player "video"
+            player "video" "Press play to watch it." "This video did not load here."
 
         Photo ->
-            Html.img [ attribute "class" "ui-media", attribute "src" address, attribute "alt" label, attribute "referrerpolicy" "no-referrer" ] []
+            Html.node "x-media" [ Html.Attributes.property "address" (Encode.string address) ] [ Html.img [ attribute "class" "ui-media", attribute "src" address, attribute "alt" label, attribute "referrerpolicy" "no-referrer" ] [] ]

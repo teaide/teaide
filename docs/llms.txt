@@ -2800,7 +2800,7 @@ clock : Duration -> String
 
 ### Media
 
-Sounds, pictures and videos from the network: `Media.load url` from a control, then `Media.sound`, `Media.image` or `Media.video` draws it. TeaIDE asks the person about the host first, and one yes covers Fetch too. For an app, list the hosts in app.json's `rights.network`.
+Sounds, pictures and videos from the network: `Media.load url` from a control, then `Media.sound`, `Media.image` or `Media.video` draws it; a sound or a video loaded from a press starts playing for whoever pressed. TeaIDE asks the person about the host first, and one yes covers Fetch too. For an app, list the hosts in app.json's `rights.network`.
 
 ```elm
 module Media exposing (Media, Problem(..), image, load, sound, video)

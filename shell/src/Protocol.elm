@@ -6974,6 +6974,7 @@ type Info
     | WidgetRestored { widget : WidgetId, path : String }
     | EvidenceExported { html : String, json : String, changes : Int, independent : Int, exceptions : Int }
     | StoreOpened { view : StoreView, said : String }
+    | MediaLoaded { widget : WidgetId, address : String }
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
@@ -7083,6 +7084,14 @@ infoDecoder =
                                 (\view said -> StoreOpened { view = view, said = said })
                                 (Decode.field "view" storeViewDecoder)
                                 (Decode.field "said" Decode.string)
+                            )
+
+                    "media_loaded" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\widget address -> MediaLoaded { widget = widget, address = address })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                                (Decode.field "address" Decode.string)
                             )
 
                     _ ->

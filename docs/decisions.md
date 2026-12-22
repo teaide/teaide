@@ -4858,3 +4858,31 @@ board O's Connect over SSH sheet (`Ssh`, on `Ui.Sheet`), as ⌘K's Connect to a 
 - Tests: `test/pbt/integration/pbt_gate.ml` (every kind of caller), `test/pbt/listener/pbt_listener.ml` (only the
   owner's socket reaches the owner's path), `test/pbt/layout/pbt_asked.ml` (the reader), `test/pbt/machines` (ssh -G's
   lines), `test/e2e/ssh-sheet.mjs`.
+
+## 2026-12-22 · A sound a press loads plays for whoever pressed
+
+Founder's bug on 0.1.5: his wife, a guest of his chat, pressed a track in his Music player widget; the ask for the
+preview's host went to him, he allowed it, and nothing played for anyone. Three causes, each fixed:
+
+- **Nothing started the player.** `Media.load` only gave the widget an address, and `Media.sound` drew a paused
+  `<audio controls>` for everyone. Now `media.load` from a press answers that press's socket alone with
+  `info media_loaded {widget, address}`; the shell keeps it in `Widget.Local.played` (`Ui.Content.Start`), and the
+  player's `x-media` (Melange, in `elements/x_controlled.ml`) starts it in the presser's browser, once per press.
+  Everyone else sees the same player, paused. No new widget API: a widget that loads a sound on a press plays it.
+- **A browser may hold it.** After an owner's approval the press is over, and a browser that plays sound only within
+  a press (Safari; Chrome after five seconds) refuses. Then the player says "Press play to hear it." under it, until
+  the presser presses play; one that cannot load says "This sound did not load here." Never a silent no-op. The
+  wording has no board yet (DESIGN.md: it needs approval).
+- **A guest never got the address.** The signature rode in `?key=`, which a guest's veil (`Chat.Redaction`, a named
+  secret) turned to `[redacted]`, so her screen drew "This is not one of this widget's own addresses." The address is
+  now `media/<widget>/<signature>/<URL, base64url>`, with no query.
+- **Through the cloud.** A phone or a guest on app.teaide.dev could not load `media/…` at all. The core answers the
+  same path on a cloud side (`Relayed`, `Invited`) with the URL in words instead of a redirect, and `x-media` asks it
+  through `TeaidePhone.media` over the sealed stream, then loads the URL itself. Recordings (`clips/…?key=`) still do
+  not reach a guest.
+- The ask stays the owner's (15011e39): his widget, his host. When someone else pressed, it says so ("Asya pressed
+  Music player: allow it to fetch data from audio-ssl.itunes.apple.com?"). One Allow once serves one press, which then
+  completes for whoever pressed; Always for this widget, or the host in app.json, asks nothing next time.
+- Tests: `test/pbt/clips` (the address opens only for its widget and signature, and the veil leaves it whole),
+  `test/pbt/listener` (the Mac's screen is redirected, a cloud side told the URL), `test/e2e/widget-sound.mjs` (the
+  guest's press plays in her browser, the owner's copy stays paused, and a browser that holds it asks for her press).

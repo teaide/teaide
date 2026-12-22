@@ -18,7 +18,7 @@ type heard = Heard of Protocol.inbound | Closed | Silent
 (** Who opens a socket: the owner by the launch token, or a guest by an invite's code. *)
 type reader = Owner | Guest of Team.Invite.Scope.t
 
-let started acts =
+let started ?clips acts =
   let dir = Pbt.temp_dir "teaide-pbt-listener" in
   Unix.mkdir (Filename.concat dir "org") 0o700;
   let log = Result.get_ok (Log.open_ ~dir) in
@@ -65,7 +65,7 @@ let started acts =
       mcp = { tools = (fun () -> Integration.Surface.of_integrations []); placed = (fun _ -> None); asked = (fun ~said:_ _ -> Lwt.return Listener.Declined); resources = [] };
     }
   in
-  Lwt.map (fun started -> { log; door; started; handled; owned }) (Listener.start ~root:dir ~kept:(Filename.concat dir "kept") ~log commands)
+  Lwt.map (fun started -> { log; door; started; handled; owned }) (Listener.start ~root:dir ~kept:(Filename.concat dir "kept") ~log ?clips commands)
 
 let token core = function
   | Owner -> List.nth (String.split_on_char '=' core.started.url) 1
@@ -391,4 +391,50 @@ let units =
           | None -> false));
   ]
 
-let () = Pbt.run (units @ [ owner_all; project_guest; chat_guest; returning; stops; owners_own ])
+let media_sides =
+  let core =
+    lazy
+      (Lwt_main.run
+         (started ~clips:{ capture = (fun ~take:_ _ -> None); play = (fun ~path:_ ~key:_ -> Error `Forbidden); remote = Clips.Remote.opened } []))
+  in
+  let answered fd path =
+    let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
+    let* () = Lwt_io.write output (Printf.sprintf "GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n" path) in
+    let* () = Lwt_io.flush output in
+    let* status = Lwt_io.read_line input in
+    let rec headers kept =
+      Lwt.bind (Lwt_io.read_line_opt input) (function
+        | Some "" | Some "\r" | None -> Lwt.return (List.rev kept)
+        | Some line -> headers (Option.fold ~none:kept ~some:(fun at -> (String.lowercase_ascii (String.sub line 0 at), String.trim (String.sub line (at + 1) (String.length line - at - 1))) :: kept) (String.index_opt line ':')))
+    in
+    let* headers = headers [] in
+    let* body = Lwt_io.read ~count:(Option.fold ~none:0 ~some:int_of_string (List.assoc_opt "content-length" headers)) input in
+    Lwt.return (String.trim status, List.assoc_opt "location" headers, body)
+  in
+  Test.make ~name:"a widget's signed media address sends the Mac's own screen on to the URL, and tells a guest or a phone through the cloud the URL in words"
+    ~count:(Pbt.count 30)
+    Gen.(pair (oneof_list [ "http"; "https" ]) (string_size ~gen:(oneof_list [ 'a'; 'z'; '0'; '-'; '.'; '/'; '_' ]) (int_range 1 30)))
+    (fun (scheme, rest) ->
+      let core = Lazy.force core in
+      let url = scheme ^ "://example.com/" ^ rest in
+      let path = "/" ^ Clips.Remote.address (Widget_id "Player") (Result.get_ok (Clips.Remote.granted ~hosts:[ "example.com" ] url)) in
+      let local, through =
+        Lwt_main.run
+          (let port = int_of_string (List.nth (String.split_on_char ':' core.started.origin) 2) in
+           let fd = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+           let* () = Lwt_unix.connect fd (Unix.ADDR_INET (Unix.inet_addr_loopback, port)) in
+           let* local = answered fd path in
+           let* () = Lwt_unix.close fd in
+           let ours, theirs = Lwt_unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+           Lwt.async (fun () -> core.started.invited "door" theirs);
+           let* through = answered ours path in
+           let* () = Lwt_unix.close ours in
+           Lwt.return (local, through))
+      in
+      match (local, through) with
+      | (found, Some location, _), (fine, None, said) ->
+          (String.ends_with ~suffix:"302 Found" found && String.equal location url && String.ends_with ~suffix:"200 OK" fine && String.equal said url)
+          || Test.fail_reportf "%s %s; %s %s" found location fine said
+      | (found, _, _), (fine, _, said) -> Test.fail_reportf "%s; %s %s" found fine said)
+
+let () = Pbt.run (units @ [ owner_all; project_guest; chat_guest; returning; stops; owners_own; media_sides ])

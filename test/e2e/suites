@@ -61,6 +61,7 @@ run waiting-empty
 run web-on-request
 run widget-asks
 run widget-events
+run widget-sound
 run widgets-fast
 run workspace-home
 run workspace-navigation
