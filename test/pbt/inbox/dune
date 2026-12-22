@@ -1,3 +1,3 @@
 (test
  (name pbt_inbox)
- (libraries pbt inbox protocol yojson qcheck-core))
+ (libraries pbt inbox integration log protocol yojson lwt lwt.unix qcheck-core))

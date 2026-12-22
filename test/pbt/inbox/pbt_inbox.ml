@@ -89,7 +89,7 @@ let snapshot =
   let open Gen in
   let vendor = oneof_list [ Protocol.Claude_code; Codex; Cursor; Copilot; Devin; Other_bot; Human ] in
   map
-    (fun ((number, updated, revision, title), (vendor, labels)) : Protocol.pull_snapshot ->
+    (fun ((number, updated, revision, title), (vendor, labels), (checks, files, issues)) : Protocol.pull_snapshot ->
       {
         pull = Inbox.Snapshot.key ~repository:"taxonomy-team/taxonomy" number;
         repository = "taxonomy-team/taxonomy";
@@ -107,15 +107,19 @@ let snapshot =
         asked_by = Some "misha";
         task = None;
         task_link = None;
-        checks = [ { name = "CI"; app = "github-actions"; state = Check_passed } ];
-        issues = [];
+        checks = List.map (fun state : Protocol.pull_check -> { name = "CI"; app = "github-actions"; state }) checks;
+        issues = List.map (fun number : Protocol.linked_issue -> { number; title = "" }) issues;
         commits = [ { sha = revision; headline = title; author = "misha" } ];
-        files = [ { path = "a.ts"; change = File_modified; additions = 1; deletions = 0; patch = "@@ -1 +1 @@\n-a\n+b" } ];
+        files = List.map (fun (path, (additions, deletions)) : Protocol.pull_file -> { path; change = File_modified; additions; deletions; patch = "@@ -1 +1 @@\n-a\n+b" }) files;
         notes = [];
       })
-    (pair
+    (triple
        (quad (int_range 1 3) (oneof_list [ "2026-11-18T09:00:00Z"; "2026-11-18T10:00:00Z"; "2026-11-18T11:00:00Z" ]) (oneof_list [ "a1"; "b2" ]) (oneof_list [ "x"; "y" ]))
-       (pair vendor (oneof_list [ []; [ "bug" ] ])))
+       (pair vendor (oneof_list [ []; [ "bug" ] ]))
+       (triple
+          (list_size (int_range 0 4) (oneof_list [ Protocol.Check_passed; Check_failed; Check_pending ]))
+          (oneof_list [ [ ("a.ts", (1, 0)) ]; []; [ ("a.ts", (3, 2)); ("lib/b.ts", (0, 7)) ] ])
+          (oneof_list [ []; [ 12 ]; [ 12; 40 ] ])))
 
 (** One thing the log can say about a pull request. *)
 type said = Landed of Protocol.pull_snapshot | Ruled of Protocol.pull_id * Inbox.Queue.ruled | Ended of Protocol.pull_id * Protocol.pull_ending
@@ -129,8 +133,8 @@ let said =
       (5, map (fun s -> Landed s) snapshot);
       ( 2,
         map3
-          (fun pull revision ruling -> Ruled (pull, { revision; ruling; by = Person_id "p1"; name = "Anya"; review = "1" }))
-          pull (oneof_list [ "a1"; "b2" ]) ruling );
+          (fun pull revision (ruling, (by, name)) -> Ruled (pull, { revision; ruling; by; name; review = "1" }))
+          pull (oneof_list [ "a1"; "b2" ]) (pair ruling (oneof_list [ (Protocol.Person_id "p1", "Anya"); (Person_id "p2", "Ben") ])) );
       (1, map2 (fun pull ending -> Ended (pull, ending)) pull (oneof_list [ Protocol.Ended_merged; Ended_closed ]));
     ]
 
@@ -147,7 +151,7 @@ let print_saids saids =
     (List.map
        (function
          | Landed s -> Printf.sprintf "landed %s %s %s %s" (match s.pull with Pull_id id -> id) s.updated s.revision s.title
-         | Ruled (Pull_id id, ruled) -> Printf.sprintf "ruled %s %s %s" id ruled.revision (Yojson.Basic.to_string (Protocol.pull_ruling_to_json ruled.ruling))
+         | Ruled (Pull_id id, ruled) -> Printf.sprintf "%s ruled %s %s %s" ruled.name id ruled.revision (Yojson.Basic.to_string (Protocol.pull_ruling_to_json ruled.ruling))
          | Ended (Pull_id id, ending) -> Printf.sprintf "ended %s %s" id (Yojson.Basic.to_string (Protocol.pull_ending_to_json ending)))
        saids)
 
@@ -312,4 +316,217 @@ let tests =
         && (ruling = other || Inbox.Write.arguments (Inbox.Write.of_ruling snapshot other) <> arguments));
   ]
 
-let () = Pbt.run tests
+(** A piece of a pull request's description. *)
+type piece =
+  | Closes of { verb : string; between : string; issue : int }  (** A closing verb and the issue it names. *)
+  | Mentions of int  (** An issue named without a closing verb. *)
+  | Prose of string
+  | Not_an_issue of string  (** A closing verb before a reference that is no number. *)
+
+let written pieces =
+  String.concat ""
+    (List.map
+       (fun (separator, piece) ->
+         separator
+         ^
+         match piece with
+         | Closes { verb; between; issue } -> Printf.sprintf "%s%s#%d" verb between issue
+         | Mentions issue -> Printf.sprintf "see #%d" issue
+         | Prose word -> word
+         | Not_an_issue verb -> verb ^ " #abc")
+       pieces)
+
+let queue_tests =
+  let description =
+    let open Gen in
+    let verb = oneof_list [ "close"; "Closes"; "CLOSED"; "fix"; "Fixes"; "fixed"; "Resolve"; "resolves"; "RESOLVED" ] in
+    let piece =
+      oneof_weighted
+        [
+          (3, map3 (fun verb between issue -> Closes { verb; between; issue }) verb (oneof_list [ " "; ": "; "  " ]) (int_range 1 30));
+          (2, map (fun issue -> Mentions issue) (int_range 1 30));
+          (3, map (fun word -> Prose word) (oneof_list [ "see"; "the"; "fixture"; "prefix"; "closet"; "unfixed"; "refs"; "#"; "PR"; "Fixing" ]));
+          (1, map (fun verb -> Not_an_issue verb) verb);
+        ]
+    in
+    let separator = oneof_list [ " "; "\n"; ", "; ". "; " ("; ")\n"; "; "; ": "; "! "; "\t"; " ["; "]\r\n" ] in
+    list_size (int_range 0 12) (pair separator piece)
+  in
+  [
+    Test.make ~name:"the issues a description closes are found in order, once each, whatever the verb's case and the punctuation around them; a mention links nothing"
+      ~count ~print:written description (fun pieces ->
+        let closed = List.filter_map (function _, Closes { issue; _ } -> Some issue | _, (Mentions _ | Prose _ | Not_an_issue _) -> None) pieces in
+        let once = List.fold_left (fun kept issue -> if List.mem issue kept then kept else kept @ [ issue ]) [] closed in
+        Inbox.Snapshot.linked (written pieces) = once);
+    Test.make ~name:"issues are linked from the description as GitHub reads it" ~count:1 Gen.unit (fun () ->
+        Inbox.Snapshot.linked "Fixes #12, closes #40.\nSee #7; fixed: #12 (resolves #3)" = [ 12; 40; 3 ]
+        && Inbox.Snapshot.linked "" = []
+        && Inbox.Snapshot.linked "fixes#12 fixes # fixes #x12" = []);
+    Test.make
+      ~name:"a pull request in the queue reads as merged or closed once it ended, else sent back if anyone asked changes on its revision, else approved if anyone approved it, else waiting; a comment or a ruling on an older revision leaves it waiting"
+      ~count ~print:print_saids
+      Gen.(list_size (int_range 0 20) said)
+      (fun saids ->
+        List.for_all
+          (fun (item : Inbox.Queue.item) ->
+            let row = Inbox.Queue.row item in
+            let ours = function
+              | Landed _ -> false
+              | Ruled (pull, _) | Ended (pull, _) -> pull = item.snapshot.pull
+            in
+            let ended = List.filter_map (function Ended (_, ending) as said when ours said -> Some ending | _ -> None) saids in
+            let on_revision verdict =
+              List.filter_map
+                (function
+                  | Ruled (_, ruled) as said when ours said && ruled.revision = item.snapshot.revision -> Option.map (fun () -> ruled.name) (verdict ruled.ruling)
+                  | Landed _ | Ruled _ | Ended _ -> None)
+                saids
+            in
+            let asked = on_revision (function Protocol.Ask_changes _ -> Some () | Approve_pull | Comment_pull _ -> None)
+            and approved = on_revision (function Protocol.Approve_pull -> Some () | Ask_changes _ | Comment_pull _ -> None) in
+            match (row.standing, row.ruled_by) with
+            | Merged, None -> List.mem Protocol.Ended_merged ended
+            | Closed, None -> List.mem Protocol.Ended_closed ended
+            | Changes_requested, Some name -> ended = [] && List.mem name asked
+            | Approved, Some name -> ended = [] && asked = [] && List.mem name approved
+            | Waiting, None -> ended = [] && asked = [] && approved = []
+            | (Merged | Closed | Changes_requested | Approved | Waiting), _ -> false)
+          (Inbox.Queue.items (fold saids)));
+    Test.make ~name:"a queue row counts each check once by how it ended, and sums the lines its files add and remove" ~count
+      ~print:(fun (snapshot : Protocol.pull_snapshot) -> Yojson.Basic.to_string (Protocol.pull_snapshot_to_json snapshot))
+      snapshot
+      (fun snapshot ->
+        let row = Inbox.Queue.row { snapshot; rulings = []; ending = None } in
+        let counted state = List.length (List.filter (fun (check : Protocol.pull_check) -> check.state = state) snapshot.checks) in
+        row.checks.passed + row.checks.failed + row.checks.pending = List.length snapshot.checks
+        && row.checks.passed = counted Check_passed
+        && row.checks.failed = counted Check_failed
+        && row.additions = List.fold_left (fun sum (file : Inbox.Queue.Row.file) -> sum + file.additions) 0 row.files
+        && row.deletions = List.fold_left (fun sum (file : Inbox.Queue.Row.file) -> sum + file.deletions) 0 row.files
+        && List.length row.files = List.length snapshot.files
+        && row.issues = List.map (fun (issue : Protocol.linked_issue) -> issue.number) snapshot.issues);
+  ]
+
+let shared () =
+  let dir = Filename.temp_dir "teaide-pbt-inbox" "" in
+  at_exit (fun () -> ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; dir ])));
+  let log = Result.get_ok (Log.open_ ~dir) in
+  let hub = Integration.Hub.start ~project:dir ~path:[] in
+  (log, hub, Inbox.Pulls.create log ~session:(Session_id "s") hub, ref 0)
+
+let pulled (log, _, _, cases) saids =
+  incr cases;
+  let repository = Printf.sprintf "case-%d/taxonomy" !cases in
+  let moved pull = Inbox.Snapshot.key ~repository (List.find (fun number -> Inbox.Snapshot.key ~repository:"taxonomy-team/taxonomy" number = pull) [ 1; 2; 3; 4 ]) in
+  List.iter
+    (fun said ->
+      ignore
+        (Log.append log ~session:(Session_id "s")
+           (match said with
+           | Landed snapshot -> Pull_landed { snapshot = { snapshot with repository; pull = moved snapshot.pull } }
+           | Ruled (pull, { revision; ruling; by; name; review }) -> Pull_ruled { pull = moved pull; revision; ruling; by; name; review }
+           | Ended (pull, ending) -> Pull_ended { pull = moved pull; ending })))
+    saids;
+  (repository, moved)
+
+let pulls_tests =
+  let ruling_on = lazy (shared ()) in
+  let listing =
+    lazy
+      (let ((_, _, pulls, _) as made) = shared () in
+       Result.get_ok (Inbox.Pulls.host pulls);
+       made)
+  in
+  [
+    Test.make
+      ~name:"a ruling is refused for a pull request the queue lacks, one that ended, or one this person already ruled on this revision; a blank note is refused before anyone is asked; else the person is asked, and nothing is logged as ruled unless GitHub took it"
+      ~count
+      ~print:(fun (saids, ((number, (Protocol.Person_id by, _)), ruling, grant)) ->
+        Printf.sprintf "%s\n%s rules #%d %s, %s" (print_saids saids) by number
+          (Yojson.Basic.to_string (Protocol.pull_ruling_to_json ruling))
+          (Yojson.Basic.to_string (Protocol.grant_to_json grant)))
+      Gen.(
+        pair
+          (list_size (int_range 0 12) said)
+          (triple
+             (pair (int_range 1 4) (oneof_list [ (Protocol.Person_id "p1", "Anya"); (Person_id "p2", "Ben") ]))
+             (oneof
+                [
+                  pure Protocol.Approve_pull;
+                  map (fun note -> Protocol.Ask_changes { note }) (oneof_list [ ""; "  \n"; "please split it" ]);
+                  map (fun note -> Protocol.Comment_pull { note }) (oneof_list [ ""; "nice" ]);
+                ])
+             (oneof_list [ Protocol.Once; Deny ])))
+      (fun (saids, ((number, (by, name)), ruling, grant)) ->
+        let ((log, _, pulls, _) as shared) = Lazy.force ruling_on in
+        let _, moved = pulled shared saids in
+        let given = Inbox.Snapshot.key ~repository:"taxonomy-team/taxonomy" number in
+        let pull = moved given in
+        let from = Log.last log in
+        let answering =
+          Lwt.bind
+            (Log.awaited log ~from (function Consent_asked { consent; asker = For_review asked; _ } when asked = pull -> Some consent | _ -> None))
+            (fun consent -> Lwt.return (ignore (Log.append log ~session:(Session_id "s") (Consent_answered { consent; grant; by = None }))))
+        in
+        let result = Lwt_main.run (Inbox.Pulls.rule pulls ~by ~name ~identity:Owners_integration pull ruling) in
+        Lwt.cancel answering;
+        let after = List.map (fun (event : Protocol.event) -> event.body) (Log.since log from) in
+        let asked = List.exists (function Protocol.Consent_asked _ -> true | _ -> false) after in
+        let expected : (unit, Protocol.problem) result =
+          match Inbox.Queue.find (fold saids) given with
+          | None -> Error (Pull_not_found { pull })
+          | Some item ->
+              let ruled_before =
+                List.exists
+                  (function
+                    | Ruled (p, ruled) -> p = given && ruled.by = by && ruled.revision = item.snapshot.revision && (match ruled.ruling with Approve_pull | Ask_changes _ -> true | Comment_pull _ -> false)
+                    | Landed _ | Ended _ -> false)
+                  saids
+              in
+              let blank = match ruling with Approve_pull -> false | Ask_changes { note } | Comment_pull { note } -> String.trim note = "" in
+              if item.ending <> None || ruled_before then Error (Pull_settled { pull })
+              else if blank then Error (Pull_note_empty { pull })
+              else Error (match grant with Deny -> Pull_declined { pull } | Once | Always | Grant_revoked -> Pull_unwritten { pull; report = "" })
+        in
+        let same =
+          match (result, expected) with
+          | Error (Pull_unwritten { pull = got; _ }), Error (Pull_unwritten { pull = wanted; _ }) -> got = wanted
+          | _ -> result = expected
+        in
+        let should_ask = match expected with Error (Pull_declined _ | Pull_unwritten _) -> true | _ -> false in
+        (same || Test.fail_reportf "got %s" (Result.fold ~ok:(fun () -> "ok") ~error:(fun problem -> Yojson.Basic.to_string (Protocol.problem_to_json problem)) result))
+        && (asked = should_ask || Test.fail_reportf "asked: %b" asked)
+        && not (List.exists (function Protocol.Pull_ruled _ -> true | _ -> false) after));
+    Test.make ~name:"the queue lists the waiting pull requests unless asked for another standing, every one when asked for all, and only one vendor's when asked" ~count
+      ~print:(fun (saids, _) -> print_saids saids)
+      Gen.(
+        pair
+          (list_size (int_range 0 15) said)
+          (pair
+             (option (oneof_list Inbox.Queue.Row.[ Claude_code; Codex; Cursor; Copilot; Devin; Other_bot; Human ]))
+             (option (oneof_list Inbox.Pulls.[ Waiting; Approved; Changes_requested; Merged; Closed; All ]))))
+      (fun (saids, (vendor, standing)) ->
+        let ((_, hub, _, _) as shared) = Lazy.force listing in
+        let repository, moved = pulled shared saids in
+        let listed =
+          Lwt_main.run (Integration.Hub.call hub ~integration:"queue" ~tool:"pulls" (Inbox.Pulls.listing_to_json { vendor; standing } :> Yojson.Safe.t))
+          |> Result.get_ok |> Yojson.Safe.Util.member "pulls" |> Yojson.Safe.Util.to_list
+          |> List.filter_map (fun row -> Yojson.Safe.Util.(if to_string (member "repository" row) = repository then Some (to_string (member "pull" row)) else None))
+        in
+        let wanted (row : Inbox.Queue.Row.t) =
+          Option.fold ~none:true ~some:(fun vendor -> vendor = row.vendor) vendor
+          &&
+          match (standing, row.standing) with
+          | Some All, _ -> true
+          | (None | Some Waiting), Waiting | Some Approved, Approved | Some Changes_requested, Changes_requested | Some Merged, Merged | Some Closed, Closed -> true
+          | _ -> false
+        in
+        listed
+        = List.filter_map
+            (fun item ->
+              let row = Inbox.Queue.row item in
+              if wanted row then Some (let (Pull_id pull) = moved (Pull_id row.pull) in pull) else None)
+            (Inbox.Queue.items (fold saids)));
+  ]
+
+let () = Pbt.run (tests @ queue_tests @ pulls_tests)
