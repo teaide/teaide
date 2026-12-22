@@ -10,27 +10,6 @@
 
 </div>
 
-## What it does
-
-<table>
-<tr>
-<td width="50%" valign="top"><b>Your agent, your sign-in.</b><br>Claude Code or Codex works in the chat on your own account. Or an API key: Anthropic, OpenAI, OpenRouter, or any OpenAI-compatible endpoint, local models included.</td>
-<td width="50%" valign="top"><b>Ask for a tool, get a tool.</b><br>"Add a break timer to my top bar", "a Sentry panel for this project": the agent writes a widget, its first version runs while it is still working, and it stays in the chat, the top bar or Home.</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><b>Every step in the open.</b><br>The agent reaches your project only through TeaIDE, so you see each read, edit and command. Edits land as a diff to accept file by file; a build that needs the network asks you once.</td>
-<td width="50%" valign="top"><b>Nothing installs without your yes.</b><br>Apps from the Store and widgets say what they read, which hosts they call and which commands they run, before you press Install.</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><b>A browser you share with the agent.</b><br>It opens your app, you point at a button and say what is wrong, and the pin goes into the chat with its HTML, styles and a crop.</td>
-<td width="50%" valign="top"><b>Your team in the chat.</b><br>Send a link: a teammate opens it in a browser from any network, with no account and nothing to install. They read along live, use the widgets made there, click in the shared browser, and write when you let them.</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><b>Your phone, anywhere.</b><br>Pair it once, then read chats and accept changes from any network, end-to-end encrypted.</td>
-<td width="50%" valign="top"><b>Worktrees on request.</b><br>Ask for the work in a separate worktree, and the agent does it there.</td>
-</tr>
-</table>
-
 ## See it
 
 <img src="docs/readme/demo.gif" alt="A recorded run in four parts. Chat: “Fix CTE with UNION”, the agent reads two files, writes two, and says infer_schema now takes both sides of a UNION. Review: Changes lists schema.ml and syntax.ml, the diff of syntax.ml, Accept all, nothing left to decide. Widgets: “Add a break timer to my top bar”, TeaIDE asks to install Eye Break, its countdown lands in the top bar with its panel open, then Snake from the Store. Together: Share invites Asya to drive the agents, her face appears, she writes “Nice. I'll add a UNION test for it.” and the agent answers her" width="100%">
@@ -66,7 +45,7 @@ a month for it. It only relays bytes sealed end to end (X25519, ChaCha20-Poly130
 
 ## How it's built
 
-<img src="docs/readme/stack.png" alt="How it’s built: widgets and agents speak Elm, and Dartea, under both, is written in OCaml. TeaIDE, 2026: each widget is an Elm program that declares what it reads and asks first, shown with an excerpt of a Sentry widget. teagent, 2026: the model writes one typed program, a wrong call is a type error and every effect is a Task the host rules, shown with a step that renames Foo.bar and runs dune build. Dartea, 2023: an Elm compiler by hand, shown with its MISSING PATTERNS report for a case that misses Reopen" width="100%">
+<img src="docs/readme/stack.png" alt="How it’s built: every read, edit and command is a call you can see and allow. Your agent (Claude Code or Codex) reaches the project over MCP through TeaIDE, the IDE around your agent: its own tools are off and you see every read, edit and command. Each call runs as a Task under a job in teagent, the kernel: a step or a widget is an Elm program, and every effect is a Task with quotas and a journal. Dartea, an Elm compiler written by hand in 2023, checks every program’s types and compiles TeaIDE’s shell without a virtual DOM. The core is OCaml 5.4." width="100%">
 
 - **[Dartea](https://github.com/jongleb/dartea)** is an Elm compiler I started by hand in 2023. It compiles TeaIDE's
   shell, without a virtual DOM.
