@@ -685,7 +685,7 @@ for (const [width, height] of [
     await tab.locator(".hs-island-line").click();
   }
   const asked = await tab
-    .waitForFunction((card) => /QueryLab wants to run a shell command: sqlgg -gen caml -dialect mysql - …$/.test(document.querySelector(`${card} .hs-held-text`)?.textContent ?? ""), card, { timeout: 30000 })
+    .waitForFunction((card) => /Query lab wants to run a shell command: sqlgg -gen caml -dialect mysql - …$/.test(document.querySelector(`${card} .hs-held-text`)?.textContent ?? ""), card, { timeout: 30000 })
     .then(() => true, () => false);
   const held = await tab.evaluate((card) => {
     const shown = document.querySelector(card);
@@ -727,14 +727,14 @@ for (const [width, height] of [
     };
   });
   check(
-    `${width}: Review opens the system sheet, not a Carbon modal: ${phone ? "a bottom sheet with a grab handle" : "560 wide, centred"}, rounded 18, #262626 on a dimmed screen, "QueryLab wants to run a shell command", the command folded to its first line, one caution line, Always allow this command (ghost), Deny (secondary) and Allow once (primary)`,
+    `${width}: Review opens the system sheet, not a Carbon modal: ${phone ? "a bottom sheet with a grab handle" : "560 wide, centred"}, rounded 18, #262626 on a dimmed screen, "Query lab wants to run a shell command", the command folded to its first line, one caution line, Always allow this command (ghost), Deny (secondary) and Allow once (primary)`,
     opened &&
       sheet !== null &&
       !sheet.modal &&
       sheet.radius === "18px" &&
       sheet.background === "rgb(38, 38, 38)" &&
       sheet.scrim === "rgba(0, 0, 0, 0.6)" &&
-      sheet.heading === "QueryLab wants to run a shell command" &&
+      sheet.heading === "Query lab wants to run a shell command" &&
       sheet.presses.join(",") === "Always allow this command:hs-ghost,Deny:hs-secondary,Allow once:hs-primary" &&
       sheet.command === 44 &&
       /^It /.test(sheet.caution) &&
@@ -753,7 +753,7 @@ for (const [width, height] of [
     await tab.locator('.hs-sheet [data-press="Allow once"]').click();
     check(
       `${width}: Allow once answers it and the sheet moves on to what is left, one fewer`,
-      await tab.waitForFunction((waiting) => !/QueryLab/.test(document.querySelector(".hs-sheet-heading")?.textContent ?? "") && (waiting === 1 ? !document.querySelector(".hs-sheet") : new RegExp(`of ${waiting - 1}$`).test(document.querySelector(".hs-sheet-label")?.textContent ?? "")), waiting, { timeout: 10000 }).then(() => true, () => false),
+      await tab.waitForFunction((waiting) => !/Query lab/.test(document.querySelector(".hs-sheet-heading")?.textContent ?? "") && (waiting === 1 ? !document.querySelector(".hs-sheet") : new RegExp(`of ${waiting - 1}$`).test(document.querySelector(".hs-sheet-label")?.textContent ?? "")), waiting, { timeout: 10000 }).then(() => true, () => false),
       String(waiting),
     );
     await tab.keyboard.press("Escape");
@@ -801,7 +801,7 @@ for (const [width, height] of [
     return { shown, answers };
   };
   await queryLab.getByRole("button", { name: "Read the readme", exact: true }).click();
-  const cat = await asking("QueryLab wants to run a shell command: cat README\\.md$");
+  const cat = await asking("Query lab wants to run a shell command: cat README\\.md$");
   check(
     `${width}: a read-only shell command offers Always allow cat, after Allow once and before Deny and Review`,
     cat.shown && JSON.stringify(cat.answers) === JSON.stringify(["Allow once", "Always allow cat", "Deny", "Review"]),
@@ -832,7 +832,7 @@ for (const [width, height] of [
     String(asked() - before),
   );
   await queryLab.getByRole("button", { name: "Remove the output", exact: true }).click();
-  const rm = await asking("QueryLab wants to run a shell command: rm -f query\\.out$");
+  const rm = await asking("Query lab wants to run a shell command: rm -f query\\.out$");
   check(
     "rm still asks, and its Always binds only to that exact command",
     rm.shown && JSON.stringify(rm.answers) === JSON.stringify(["Allow once", "Always allow this command", "Deny", "Review"]),
