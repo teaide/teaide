@@ -4325,6 +4325,18 @@ view event drawn =
                                                                         Nothing
                                                             }
 
+                                                    ChatNeedsConsent waiting ->
+                                                        Ui.Chat.DuringWork
+                                                            { queued = queued
+                                                            , stop =
+                                                                case drawn.seat of
+                                                                    AtHome ->
+                                                                        Just (event (StopQuestion waiting.question))
+
+                                                                    _ ->
+                                                                        Nothing
+                                                            }
+
                                                     _ ->
                                                         Ui.Chat.WaitingQueue queued
                                             )
