@@ -40,13 +40,13 @@
         this.keyed = (event) => this.key(event);
         this.resized = new ResizeObserver(() => this.go(this.page, "instant"));
         this.resized.observe(this);
-        this.addEventListener("scroll", this.scrolled, { passive: true });
+        this.addEventListener("onscrollend" in this ? "scrollend" : "scroll", this.scrolled, { passive: true });
         window.addEventListener("keydown", this.keyed);
         requestAnimationFrame(() => this.go(this.page, "instant"));
       }
       connectedMoveCallback() {}
       disconnectedCallback() {
-        this.removeEventListener("scroll", this.scrolled);
+        this.removeEventListener("onscrollend" in this ? "scrollend" : "scroll", this.scrolled);
         window.removeEventListener("keydown", this.keyed);
         this.resized.disconnect();
         clearTimeout(this.settling);
@@ -62,7 +62,7 @@
       }
       go(index, behavior) {
         const page = this.children[index];
-        if (page) this.scrollTo({ left: page.offsetLeft, behavior });
+        if (page) clearTimeout(this.settling), this.scrollTo({ left: page.offsetLeft, behavior });
       }
       settle() {
         const at = this.shown();
