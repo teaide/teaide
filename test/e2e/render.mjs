@@ -1,7 +1,8 @@
 // The widget renderer under random trees and patch sequences (fast-check in headless Chrome): the shell's Widget module
 // draws the tree the display channel patches (display.js copies only along the edits' paths, so unchanged subtrees keep
 // their identity and their lazy nodes are skipped) next to the same tree drawn from scratch every step; the two DOMs
-// must be equal after every frame, and an item of a keyed list keeps its element when items move, come and go.
+// must be equal after every frame, and from one patched frame to the next an item of a keyed list keeps its element when
+// items move, come and go (a sequence's first tree is new, not a patch of the tree drawn before it).
 // Usage: node render.mjs [build dir]. Needs $DARTEA (the renderer is compiled from test/e2e/render/Render.elm).
 import "./lifetime.mjs";
 import fc from "fast-check";
@@ -44,11 +45,8 @@ await page.evaluate(() => {
   window.painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   window.keyedElements = () => {
     const found = new Map();
-    for (const list of document.querySelectorAll("#patched .w-keyed"))
-      for (const element of list.children) {
-        const key = element.querySelector(".cds--type-heading-compact-01")?.textContent ?? "";
-        found.set(key, [...(found.get(key) ?? []), element]);
-      }
+    for (const label of document.querySelectorAll("#patched .cds--type-heading-compact-01:first-child"))
+      if (/^key-\d+$/.test(label.textContent)) found.set(label.textContent, [...(found.get(label.textContent) ?? []), label.parentElement]);
     return found;
   };
 });
@@ -135,7 +133,7 @@ await check("a tree patched frame by frame draws the same DOM as the same tree d
       let held = JSON.parse(JSON.stringify(trees[0]));
       for (let at = 0; at < trees.length; at++) {
         if (at > 0) held = TeaideDisplay.patched(held, JSON.parse(JSON.stringify(edits[at - 1])));
-        const before = window.keyedElements();
+        const before = at === 0 ? new Map() : window.keyedElements();
         app.ports.trees.send({ step: from + at, patched: held, fresh: JSON.parse(JSON.stringify(trees[at])) });
         await window.painted();
         const after = window.keyedElements();
