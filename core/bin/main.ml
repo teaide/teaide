@@ -686,7 +686,7 @@ let () =
                 | Answer -> (
                   match (steering (), delivery, Converse.chat_state converse session) with
                   | Some sent, _, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                  | None, None, Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _) ->
+                  | None, None, Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _) ->
                       Converse.waits converse session { by; message = { text; attachments } };
                       opened session
                   | None, _, _ -> answered (Converse.reply converse ~author:writer ~context conversation text)))
@@ -730,7 +730,7 @@ let () =
               let ready =
                 List.find_map (fun (item : Chats.Delivery.message) ->
                     match Converse.chat_state converse item.chat with
-                    | Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _) -> None
+                    | Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _) -> None
                     | Some (Chat_done | Chat_failed | Chat_idle) -> Some (`Send item)
                     | None -> Some (`Gone item.number)) pending
               in

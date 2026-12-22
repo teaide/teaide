@@ -527,17 +527,18 @@ let thread_standing t (c : Chat.Conversation.t) =
   let own_part =
     match List.find_opt (fun (q : question) -> q.conversation = Some (conversation c) && q.answering = Pending) (List.rev t.questions) with
     | Some q ->
-        let step =
-          Option.fold ~none:(latest_progress q)
-            ~some:(fun (consent : Protocol.chat_consent) -> Some (consent.since, "Waiting for your approval"))
-            (List.nth_opt q.consents 0)
+        let working =
+          Option.fold
+            ~none:{ state = Chat_working { step = None; question = Some q.asked; goal = None; since = Some q.since }; at = q.since }
+            ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked; goal = None; since = Some at }; at })
+            (latest_progress q)
         in
         Option.fold
           ~none:
-            (Option.fold
-               ~none:{ state = Chat_working { step = None; question = Some q.asked; goal = None; since = Some q.since }; at = q.since }
-               ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked; goal = None; since = Some at }; at })
-               step)
+            (Option.fold ~none:working
+               ~some:(fun (consent : Protocol.chat_consent) ->
+                 { state = Chat_needs_consent { consent = consent.consent; question = q.asked; since = consent.since }; at = consent.since })
+               (List.nth_opt q.consents 0))
           ~some:(fun (wanting : wanting) -> { state = Chat_needs_capability { ask = wanting.ask; capability = wanting.capability; why = wanting.why; asker = None; command = wanting.command }; at = wanting.at })
           q.wants
     | None ->
@@ -564,8 +565,8 @@ let thread_standing t (c : Chat.Conversation.t) =
   let parts = (own_part :: Option.to_list room_part) @ room_asks @ List.map (goal_part t) (owned t c) in
   let pick better = List.fold_left (fun held part -> match held with Some kept when not (better part kept) -> held | Some _ | None -> Some part) None in
   let earliest = pick (fun part kept -> part.at < kept.at) and newest = pick (fun part kept -> part.at > kept.at) in
-  let needing = List.filter (fun part -> match part.state with Protocol.Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ -> true | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
-  let working = List.filter (fun part -> match part.state with Protocol.Chat_working _ -> true | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
+  let needing = List.filter (fun part -> match part.state with Protocol.Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _ -> true | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
+  let working = List.filter (fun part -> match part.state with Protocol.Chat_working _ -> true | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
   Option.value ~default:own_part (List.find_map Fun.id [ earliest needing; newest working; newest parts ])
 
 let rows t =
@@ -742,7 +743,7 @@ let shown t session =
                      | _ -> entry :: kept ))
                | (`Seeking | `Found), entry -> (seeking, entry :: kept))
              entries (`Seeking, []))
-    | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> entries
+    | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _ | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> entries
   in
   let counted state entries =
     List.map

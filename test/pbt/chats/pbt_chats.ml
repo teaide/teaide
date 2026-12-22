@@ -198,6 +198,44 @@ let () =
                 view.entries
               = (match ending with `Draft -> [] | (`Kept | `Undone) as ending -> [ ending ]))
             (Chats.shown (Chats.of_events events [ thread_of 0 [ Says ] ]) (Thread_session { conversation })));
+      Test.make ~name:"chats: a thread whose question waits on any consent of the person's, network, microphone or toolchain, stands as needing them" ~count
+        Gen.(list_size (int_range 0 4) (pair (oneof_list [ `Network; `Microphone; `Toolchain ]) (oneof_list [ `Open; `Answered ])))
+        (fun consents ->
+          let open Protocol in
+          let question = Question_id "qconsent" and conversation = thread 0 in
+          let asked n kind =
+            Consent_asked
+              {
+                consent = Consent_id (Printf.sprintf "c%d" n);
+                asker = For_widget (Widget_id "Uptime");
+                call =
+                  (match kind with
+                  | `Network -> Teagent_question { question = "Fetch data from 127.0.0.1" }
+                  | `Microphone -> Microphone_call { clip = Clip_id "clip" }
+                  | `Toolchain -> Toolchain_switch { switch = "default"; ocaml = "5.4.0"; server = "ocamllsp" });
+                steered = None;
+                reach = None;
+                said = None;
+                control = None;
+                binds = None;
+                question = Some question;
+              }
+          in
+          let events =
+            List.mapi
+              (fun seq body -> { seq = seq + 1; ts = 2_000. +. float_of_int seq; session = Session_id "s"; body })
+              (Question_asked { question; text = "why?"; items = []; conversation = Some conversation; turn = Some (Chat.Ulid.to_string (ulid 2)) }
+              :: List.concat
+                   (List.mapi
+                      (fun n (kind, answer) ->
+                        asked n kind
+                        :: (match answer with `Open -> [] | `Answered -> [ Consent_answered { consent = Consent_id (Printf.sprintf "c%d" n); grant = Once; by = None } ]))
+                      consents))
+          in
+          let waits = List.exists (fun (_, answer) -> answer = `Open) consents in
+          List.for_all
+            (fun (row : chat_row) -> match row.state with Chat_needs_consent { question = asked; _ } -> waits && asked = question | _ -> not waits)
+            (Chats.rows (Chats.of_events events [ thread_of 0 [ Says ] ])));
       Test.make ~name:"chats: each public reply stays in place while its deltas arrive between tools" ~count
         Gen.(pair (list_size (int_range 1 5) action) (list_size (int_range 1 5) action))
         (fun (before, after) ->

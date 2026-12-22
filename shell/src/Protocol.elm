@@ -4486,6 +4486,7 @@ type ChatState
     = ChatNeedsYou { decision : DecisionId, question : String, options : List String, command : Maybe String }
     | ChatNeedsRun { ask : DecisionId, commands : List String, folder : String }
     | ChatNeedsCapability { ask : DecisionId, capability : TurnCapability, why : String, asker : Maybe String, command : Maybe String }
+    | ChatNeedsConsent { consent : ConsentId, question : QuestionId, since : Float }
     | ChatWorking { step : Maybe String, question : Maybe QuestionId, goal : Maybe GoalId, since : Maybe Float }
     | ChatDone
     | ChatFailed
@@ -4525,6 +4526,15 @@ chatStateDecoder =
                                 (Decode.field "why" Decode.string)
                                 (Decode.oneOf [ Decode.field "asker" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                                 (Decode.oneOf [ Decode.field "command" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
+
+                    "needs_consent" ->
+                        Decode.index 1
+                            (Decode.map3
+                                (\consent question since -> ChatNeedsConsent { consent = consent, question = question, since = since })
+                                (Decode.field "consent" (Decode.map ConsentId Decode.string))
+                                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                                (Decode.field "since" Decode.float)
                             )
 
                     "working" ->

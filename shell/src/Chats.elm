@@ -954,6 +954,9 @@ delivered delivery pane =
                 Just (ChatNeedsCapability _) ->
                     Just Protocol.AfterTurn
 
+                Just (ChatNeedsConsent _) ->
+                    Just Protocol.AfterTurn
+
                 Just (ChatNeedsYou asked) ->
                     if List.isEmpty asked.options then
                         Nothing
@@ -2627,6 +2630,9 @@ view event drawn =
                 ChatNeedsCapability _ ->
                     Ui.Chat.NeedsYou
 
+                ChatNeedsConsent _ ->
+                    Ui.Chat.NeedsYou
+
                 ChatWorking working ->
                     case permissions project working.goal of
                         [] ->
@@ -3258,6 +3264,9 @@ view event drawn =
                         , answer = \reply -> event (CapabilityAnswered asked.ask reply)
                         }
                     ]
+
+                ChatNeedsConsent _ ->
+                    []
 
                 ChatWorking working ->
                     case ( consentCard, permissions project working.goal ) of
@@ -3958,6 +3967,9 @@ view event drawn =
                                     stopping
 
                                 ( _, ChatNeedsCapability _ ) ->
+                                    stopping
+
+                                ( _, ChatNeedsConsent _ ) ->
                                     stopping
 
                                 _ ->
