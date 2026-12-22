@@ -99,7 +99,7 @@ await page.locator(".hs-entry-input").fill("gleb@company.com");
 await shoot("account-sso");
 await page.locator(".hs-entry-input").fill("bob@nowhere.test");
 await press("Continue");
-check("an unknown domain gets plain words", await settled(() => /No company sign-in is set up for nowhere\.test/.test(document.querySelector(".hs-sheet-blocks .hs-obstacle")?.textContent ?? "")));
+check("an unknown domain gets plain words", await settled(() => /No company sign-in is set up for nowhere\.test/.test(document.querySelector(".hs-sheet-blocks .hs-obstacle")?.textContent ?? "")), await blocks());
 await press("Back");
 check("Back returns to the providers", await settled(() => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Sign in to TeaIDE"));
 

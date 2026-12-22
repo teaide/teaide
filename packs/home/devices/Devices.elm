@@ -83,6 +83,7 @@ type Msg
     | SignInWith Cloud.Provider
     | Choose Step
     | SignInAtWork String
+    | ContinueAtWork
     | Started (Result Cloud.Problem Cloud.Started)
     | Cancel
     | Cancelled (Result Cloud.Problem ())
@@ -240,6 +241,9 @@ update msg model =
 
         SignInAtWork email ->
             sending SigningIn (\sent -> ( { sent | entry = Written email }, Live.attempt Started (Cloud.signInAtWork email) ))
+
+        ContinueAtWork ->
+            update (SignInAtWork (typed model.entry)) model
 
         Started (Ok _) ->
             ( { model | pending = settled SigningIn, step = Choosing }, Cmd.none )
@@ -420,7 +424,7 @@ view model =
                             }
                         , Widget.actions
                             [ { label = "Back", weight = Widget.Plain, onPress = Choose Choosing }
-                            , { label = "Continue", weight = Widget.Leading, onPress = SignInAtWork (typed model.entry) }
+                            , { label = "Continue", weight = Widget.Leading, onPress = ContinueAtWork }
                             ]
                         ]
                             ++ waits

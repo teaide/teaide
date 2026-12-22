@@ -85,6 +85,9 @@ screen draws, never faster than every 33 ms and only while the widget is on scre
 
 `field`, `textInput`, `textArea`, `search`, `select`, `dropdown`, `comboBox`, `multiSelect`, `radio`, `checkbox`,
 `toggle`, `controlledToggle`, `number`, `slider`, `date`. Labels always visible; errors next to the field.
+A press is read in the view the person pressed on, which may predate their last keystroke: keep a field's text in
+the model and read it there in `update`, never bake it into a button's message (`onPress = Send`, not
+`onPress = Send model.text`).
 
 ## Native surfaces
 
