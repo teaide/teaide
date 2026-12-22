@@ -1,3 +1,4 @@
 (test
  (name pbt_onboarding)
- (libraries pbt derived onboarding protocol chat yojson qcheck-core))
+ (libraries pbt derived onboarding protocol chat jsonkit yojson qcheck-core)
+ (preprocess (pps jsonkit.ppx)))
