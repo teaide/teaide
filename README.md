@@ -67,9 +67,9 @@ Claude Code or Codex, which thinks on their machine and on their account.
   shell, without a virtual DOM.
 - **[teagent](https://github.com/jongleb/teagent)** is the kernel. A model on an API key writes one Elm program for the
   whole step, widgets are Elm programs too, and every effect is a `Task` under a job with quotas and a journal.
-- **TeaIDE is the harness, not the runtime.** Claude Code and Codex run with their own file and shell tools off;
-  TeaIDE's MCP server is their only way into the project, and each of its reads, edits and commands is a teagent call.
-  The core is OCaml 5.4.
+- **TeaIDE is the IDE around your agent.** Your Claude Code or Codex stays as it is, with its own file and shell tools
+  off: it reaches the project only through TeaIDE's MCP server, so each read, edit and command is a teagent call you
+  can see and allow. The core is OCaml 5.4.
 
 ## Build
 
