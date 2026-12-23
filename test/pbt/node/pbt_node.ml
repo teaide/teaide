@@ -409,6 +409,17 @@ let remote_shell =
         let accepted fields = Result.is_ok (Node.Control.envelope_of_json (request fields)) in
         accepted [ ("home", `String home); ("env", `Assoc []) ] = Result.is_ok (Node.Remote_home.parse home)
         && accepted [ ("env", `Assoc [ ("NAME", `String value) ]) ] = Result.is_ok (Node.Remote_variable.parse ~name:"NAME" ~value));
+    Test.make ~name:"whose sign-in a host's Claude Code holds is read from what it prints, whatever else is there" ~count:(Pbt.count 200)
+      Gen.(triple bool (option (string_size ~gen:(char_range 'a' 'z') (int_range 1 9))) (string_size (int_range 0 9)))
+      (fun (signed, email, noise) ->
+        let printed =
+          Yojson.Safe.to_string
+            (`Assoc ([ ("loggedIn", `Bool signed); ("authMethod", `String noise) ] @ Option.fold ~none:[] ~some:(fun email -> [ ("email", `String email) ]) email))
+        in
+        match (Node.Surroundings.claude_of_status printed, Node.Surroundings.claude_of_status ("{" ^ printed)) with
+        | Signed_in { account }, Unsure -> signed && Option.equal String.equal account email
+        | Signed_out, Unsure -> not signed
+        | _ -> false);
     Test.make ~name:"every request of the daemon's protocol, and every answer, reads back as it was written" ~count:(Pbt.count 500)
       ~print:(fun (request, _) -> Yojson.Safe.to_string (Node.Control.envelope_to_json { id = "1"; host = None; request }))
       Gen.(
@@ -424,6 +435,7 @@ let remote_shell =
                map3 (fun project tool arguments -> Node.Control.Call { project; integration = project; tool; arguments }) word word json;
                map2 (fun project command -> Node.Control.Command { project; command }) word json;
                map (fun host -> Node.Control.Disconnect { host }) word;
+               map (fun under -> Node.Control.Surroundings { under }) word;
                map3
                  (fun target config jump -> Node.Control.Connect { target; config; home = None; trust = Accept_new; jump; env = [] })
                  target (option word) (list_size (int_range 0 2) target);

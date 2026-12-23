@@ -12,6 +12,7 @@ type request =
   | Disconnect of { host : string }
   | Stop of Cli.cores
   | Files of { folder : string; asked : Scheme.request }  (** A request of the scheme protocol, answered from a folder of the machine. *)
+  | Surroundings of { under : string }  (** The folders inside one of the machine's, and whose Claude Code it holds. *)
 
 type envelope = { id : string; host : string option; request : request }
 

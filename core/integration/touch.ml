@@ -8,6 +8,7 @@ type t =
   | Script of string
   | Ssh_aliases
   | Ssh_hosts
+  | Host_place of string
   | Named of string list
   | Page of string
   | Sealed of { folder : string; line : string }
@@ -42,6 +43,13 @@ let asked ground touch =
       Some
         {
           question = "Let the agent read where the hosts in ~/.ssh/config lead: their users, addresses, ports and key files?";
+          reading = Protocol.Reading_opens;
+          command = None;
+        }
+  | Host_place host ->
+      Some
+        {
+          question = "Let the agent list the folders on " ^ host ^ " and read which Claude account is signed in there?";
           reading = Protocol.Reading_opens;
           command = None;
         }

@@ -56,6 +56,12 @@ type connecting = {
 }
 [@@deriving json, jsonschema]
 
+type looking = {
+  host : Derived.Words.t; [@description "The host's id or name."]
+  under : string option; [@option] [@description "The folder to look in, as the host names it; its home folder by default."]
+}
+[@@deriving json, jsonschema]
+
 type disconnecting = { host : Derived.Words.t [@description "The host's id or name."] } [@@deriving json, jsonschema]
 type change = { status : string; path : string } [@@deriving to_json]
 type kind = Main_checkout [@name "main"] | Goal_tree [@name "goal"] | Agent_tree [@name "agent"] | Other_tree [@name "other"] [@@deriving to_json] [@@compact_variants]
@@ -900,6 +906,11 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
           ~about:
             "Connects to a host over the person's own ssh, installs or updates TeaIDE there, and starts or reuses its daemon."
           Changes { schema = connecting_jsonschema; of_json = connecting_of_json } connecting;
+        Integration.Hub.typed ~touches:(fun ({ host; _ } : looking) -> Integration.Touch.Host_place (Derived.Words.said host)) ~name:"surroundings"
+          ~about:"The folders inside a folder of a connected host, and whether Claude Code there is installed and signed in, and as whom."
+          Reads { schema = looking_jsonschema; of_json = looking_of_json }
+          (fun ({ host; under } : looking) ~given:_ ->
+            daemon ~host:(Derived.Words.said host) (Surroundings { under = Option.value ~default:"~" (Derived.Words.spoken under) }));
         Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"disconnect"
           ~about:"Drops the ssh connection to a host; its daemon and agents keep running there."
           Changes { schema = disconnecting_jsonschema; of_json = disconnecting_of_json } (fun ({ host } : disconnecting) ~given:_ -> daemon (Disconnect { host = Derived.Words.said host }));

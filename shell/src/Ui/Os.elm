@@ -393,7 +393,7 @@ type alias Present =
 -}
 type Bar msg
     = HomeOnly { onHome : msg, extras : List (Extra msg) }
-    | Owned { extras : List (Extra msg), switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
+    | Owned { on : Maybe String, extras : List (Extra msg), switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
     | Visited { whose : String, people : List Face, onBring : msg, onLeave : msg }
 
 
@@ -1800,6 +1800,7 @@ appBar drawn =
                 [ Html.span [ class "hs-appbar-lead" ]
                     (Maybe.withDefault []
                         (Maybe.map (\back -> [ Html.button [ class "hs-bar-button hs-app-back", attribute "type" "button", Html.Events.onClick back ] [ glyph "arrow--left", Html.text "Back to chat" ] ]) bar.onBack)
+                        ++ Maybe.withDefault [] (Maybe.map (\host -> [ Html.span [ class "hs-appbar-host", attribute "data-host" host ] [ Html.text host ] ]) bar.on)
                         ++ [ Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" "Home", attribute "data-start-home" "", Html.Events.onClick bar.onHome ]
                                 [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "apps"), attribute "aria-hidden" "true" ] []
                                 , Html.text "Home"

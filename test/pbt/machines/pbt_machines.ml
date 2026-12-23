@@ -134,7 +134,7 @@ let () =
             (pair (option (string_size ~gen:(char_range 'a' 'z') (int_range 1 10))) (pair (list_size (int_range 0 4) (string_size ~gen:(char_range 'a' 'z') (int_range 1 6))) (int_range 0 4))))
         (fun (user, address, port, (jump, (keys, present))) ->
           let home = "/home/" ^ user in
-          let files = List.map (fun key -> "~/.ssh/id_" ^ key) keys in
+          let files = List.map (fun key -> "~/.ssh/id_" ^ key) (List.sort_uniq String.compare keys) in
           let here = List.filteri (fun at _ -> at >= present) files in
           let text =
             String.concat "\n"

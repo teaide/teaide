@@ -776,7 +776,7 @@ let proxied t host project =
             Hashtbl.replace host.proxies id record;
             Lwt.return record
       in
-      Lwt.return { project with host = Some host.key; url = Some (Printf.sprintf "http://127.0.0.1:%d/?token=%s" record.proxy.port token) }
+      Lwt.return { project with host = Some host.key; url = Some (Printf.sprintf "http://127.0.0.1:%d/?token=%s&host=%s" record.proxy.port token (Uri.pct_encode ~component:`Query_value host.key)) }
   | _ -> Lwt.return { project with host = Some host.key; url = None }
 
 let host_of t text =
@@ -933,6 +933,10 @@ let rec handle t (request : Control.request) =
           Hashtbl.reset host.proxies;
           Lwt.return_ok (machine_to_json (described host) :> Yojson.Safe.t))
   | Files { folder; asked } -> Lwt.map (fun response -> Ok (Files.response_to_json response)) (Files.answered ~folder asked)
+  | Surroundings { under } ->
+      Lwt.map
+        (Result.fold ~ok:(fun found -> Ok (Surroundings.to_json found :> Yojson.Safe.t)) ~error:(fun (`Surroundings (Surroundings.Unreadable path)) -> Error (Registry.Folder.json_of_error (Registry.Folder.Missing path))))
+        (Surroundings.read ~under)
   | Stop cores ->
       Lwt.async (fun () ->
           let* () = Duration.sleep (Duration.of_ms 50) in

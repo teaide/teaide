@@ -43,6 +43,27 @@ type Joining
 type Stage
     = Picking (Maybe String)
     | Connecting { target : String, joining : Joining, version : Maybe String }
+    | Arrived Arrival
+
+
+{-| A connected host whose folder is being chosen: the folder typed or picked, what the host holds, and why the last try
+to open one failed.
+-}
+type alias Arrival =
+    { target : String, folder : String, place : Load Place, refused : Maybe String }
+
+
+type alias Place =
+    { path : String, folders : List { name : String, path : String, detail : String }, claude : Claude }
+
+
+{-| The Claude Code on the host, which answers the chats there.
+-}
+type Claude
+    = SignedIn (Maybe String)
+    | SignedOut
+    | NotInstalled
+    | Unsure
 
 
 type alias Sheet =
@@ -64,6 +85,8 @@ type Model
 type Msg
     = Typed String
     | Found String
+    | Looked
+    | Entered String
     | Picked String
     | Chose String
     | Moved Int
@@ -80,6 +103,7 @@ type Order
     = Call Command
     | AskAgent
     | Joined
+    | Visit String
 
 
 closed : Model
@@ -139,6 +163,9 @@ polling model =
                 Picking _ ->
                     Nothing
 
+                Arrived _ ->
+                    Nothing
+
         Closed ->
             Nothing
 
@@ -159,6 +186,48 @@ shownHosts sheet =
 
         _ ->
             []
+
+
+look : String -> String -> Order
+look target under =
+    call ("look:" ++ target) "node" "surroundings" [ ( "host", Encode.string target ), ( "under", Encode.string under ) ]
+
+
+opening : Sheet -> Arrival -> ( Model, List Order )
+opening sheet arrival =
+    ( Open { sheet | stage = Arrived { arrival | refused = Nothing } }
+    , [ call ("open:" ++ arrival.target) "node" "open" [ ( "folder", Encode.string arrival.folder ), ( "host", Encode.string arrival.target ) ] ]
+    )
+
+
+placeDecoder : Decode.Decoder Place
+placeDecoder =
+    let
+        claude =
+            Decode.oneOf
+                [ Decode.string
+                    |> Decode.andThen
+                        (\word ->
+                            case word of
+                                "signed_out" ->
+                                    Decode.succeed SignedOut
+
+                                "not_installed" ->
+                                    Decode.succeed NotInstalled
+
+                                _ ->
+                                    Decode.succeed Unsure
+                        )
+                , Decode.map SignedIn (Decode.index 1 (Decode.maybe (Decode.field "account" Decode.string)))
+                ]
+
+        folder =
+            Decode.map3 (\name path kind -> { name = name, path = path, detail = if kind == "repository" then "git repository" else "folder" })
+                (Decode.field "name" Decode.string)
+                (Decode.field "path" Decode.string)
+                (Decode.field "kind" Decode.string)
+    in
+    Decode.map3 Place (Decode.field "path" Decode.string) (Decode.field "folders" (Decode.list folder)) (Decode.field "claude" claude)
 
 
 update : Msg -> Model -> ( Model, List Order )
@@ -187,7 +256,28 @@ update msg model =
             in
             case msg of
                 Typed text ->
-                    ( Open { sheet | target = text, stage = Picking Nothing }, [] )
+                    case sheet.stage of
+                        Arrived arrival ->
+                            ( Open { sheet | stage = Arrived { arrival | folder = text, refused = Nothing } }, [] )
+
+                        _ ->
+                            ( Open { sheet | target = text, stage = Picking Nothing }, [] )
+
+                Looked ->
+                    case sheet.stage of
+                        Arrived arrival ->
+                            ( Open { sheet | stage = Arrived { arrival | place = Loading } }, [ look arrival.target arrival.folder ] )
+
+                        _ ->
+                            ( model, [] )
+
+                Entered path ->
+                    case sheet.stage of
+                        Arrived arrival ->
+                            opening sheet { arrival | folder = path }
+
+                        _ ->
+                            ( model, [] )
 
                 Found text ->
                     ( Open { sheet | find = text }, [] )
@@ -223,6 +313,9 @@ update msg model =
                         Connecting _ ->
                             ( model, [] )
 
+                        Arrived arrival ->
+                            opening sheet arrival
+
                 Resized ->
                     case sheet.size of
                         Ui.Sheet.Compact ->
@@ -239,6 +332,9 @@ update msg model =
                         Connecting connecting ->
                             ( Closed, [ call "disconnect" "node" "disconnect" [ ( "host", Encode.string connecting.target ) ] ] )
 
+                        Arrived _ ->
+                            ( Closed, [ Joined ] )
+
                 Cancel ->
                     case sheet.stage of
                         Picking _ ->
@@ -246,6 +342,9 @@ update msg model =
 
                         Connecting connecting ->
                             ( Open { sheet | stage = Picking Nothing }, [ call "disconnect" "node" "disconnect" [ ( "host", Encode.string connecting.target ) ] ] )
+
+                        Arrived arrival ->
+                            ( Open { sheet | stage = Picking Nothing, connected = List.filter ((/=) arrival.target) sheet.connected }, [ call "disconnect" "node" "disconnect" [ ( "host", Encode.string arrival.target ) ] ] )
 
                 Ask ->
                     ( Closed, [ AskAgent ] )
@@ -339,7 +438,7 @@ answered key result model =
                                                 (List.head (List.filterMap (\one -> if one.target == connecting.target || one.id == connecting.target then one.joining else Nothing) machines))
                                             )
 
-                                    Picking _ ->
+                                    _ ->
                                         sheet.stage
                         }
                     , []
@@ -356,7 +455,7 @@ answered key result model =
                         case ( sheet.stage, result ) of
                             ( Connecting connecting, Ok _ ) ->
                                 if "ssh:connect:" ++ connecting.target == key then
-                                    ( Closed, [ Joined ] )
+                                    ( Open { sheet | stage = Arrived { target = connecting.target, folder = "~", place = Loading, refused = Nothing } }, [ look connecting.target "~" ] )
 
                                 else
                                     ( model, [] )
@@ -368,7 +467,43 @@ answered key result model =
                                 else
                                     ( model, [] )
 
-                            ( Picking _, _ ) ->
+                            _ ->
+                                ( model, [] )
+
+                    else if String.startsWith "ssh:look:" key then
+                        case sheet.stage of
+                            Arrived arrival ->
+                                if key == "ssh:look:" ++ arrival.target then
+                                    ( Open
+                                        { sheet
+                                            | stage =
+                                                Arrived
+                                                    (case Result.andThen (Result.mapError Decode.errorToString << Decode.decodeValue placeDecoder) result of
+                                                        Ok place ->
+                                                            { arrival | place = Loaded place, folder = place.path }
+
+                                                        Err text ->
+                                                            { arrival | place = Broken text }
+                                                    )
+                                        }
+                                    , []
+                                    )
+
+                                else
+                                    ( model, [] )
+
+                            _ ->
+                                ( model, [] )
+
+                    else if String.startsWith "ssh:open:" key then
+                        case ( sheet.stage, Result.andThen (Result.mapError Decode.errorToString << Decode.decodeValue (Decode.at [ "project", "url" ] Decode.string)) result ) of
+                            ( Arrived _, Ok url ) ->
+                                ( Closed, [ Joined, Visit url ] )
+
+                            ( Arrived arrival, Err text ) ->
+                                ( Open { sheet | stage = Arrived { arrival | refused = Just text } }, [] )
+
+                            _ ->
                                 ( model, [] )
 
                     else if String.startsWith "ssh:projects:" key then
@@ -540,6 +675,77 @@ view toMsg model =
                                 _ ->
                                     "Cancel stops here and leaves " ++ connecting.target ++ " as it was."
                         , cancel = toMsg Cancel
+                        }
+
+                Arrived arrival ->
+                    let
+                        there =
+                            "Claude Code on " ++ arrival.target
+
+                        claudeRow place =
+                            Ui.Sheet.standing
+                                (case place.claude of
+                                    SignedIn account ->
+                                        { icon = "chat", title = there, detail = Maybe.withDefault "signed in" (Maybe.map ((++) "signed in as ") account), aside = "Ready", chosen = Ui.Sheet.Done }
+
+                                    SignedOut ->
+                                        { icon = "chat", title = there, detail = "run claude there once to sign in", aside = "Not signed in", chosen = Ui.Sheet.Ahead }
+
+                                    NotInstalled ->
+                                        { icon = "chat", title = there, detail = "chats with Claude need it there", aside = "Not installed", chosen = Ui.Sheet.Ahead }
+
+                                    Unsure ->
+                                        { icon = "chat", title = there, detail = "it did not say whose sign-in it holds", aside = "", chosen = Ui.Sheet.Ahead }
+                                )
+
+                        folderRow found =
+                            Ui.Sheet.row
+                                { icon = "folder"
+                                , title = found.name
+                                , detail = found.detail
+                                , aside = ""
+                                , chosen =
+                                    if found.path == arrival.folder then
+                                        Ui.Sheet.Chosen
+
+                                    else
+                                        Ui.Sheet.Unchosen
+                                , onPress = toMsg (Typed found.path)
+                                , onOpen = toMsg (Entered found.path)
+                                }
+
+                        inside =
+                            case arrival.place of
+                                Loading ->
+                                    [ Ui.Sheet.steps [ { step = Ui.Sheet.Now, text = "Reading the folders on " ++ arrival.target, aside = "" } ] ]
+
+                                Broken _ ->
+                                    []
+
+                                Loaded place ->
+                                    [ Ui.Sheet.group ("Folders in " ++ place.path) (List.map folderRow place.folders)
+                                    , Ui.Sheet.group "Agents there use" [ claudeRow place ]
+                                    ]
+                    in
+                    Ui.Sheet.arrived
+                        { icon = "virtual-machine"
+                        , title = "Connected to " ++ arrival.target
+                        , said = arrival.target ++ " is ready. Pick a folder; it opens in a window of its own."
+                        , close = toMsg Close
+                        , keys = [ ( Ui.Sheet.Escape, toMsg Close ), ( Ui.Sheet.Enter, toMsg Connect ), ( Ui.Sheet.Tab, toMsg Looked ) ]
+                        , body = Ui.Sheet.field { id = "ssh-folder", label = "Folder on " ++ arrival.target, value = arrival.folder, placeholder = "~/project", onInput = toMsg << Typed } :: inside
+                        , help =
+                            case ( arrival.refused, arrival.place ) of
+                                ( Just why, _ ) ->
+                                    why
+
+                                ( Nothing, Broken why ) ->
+                                    why
+
+                                _ ->
+                                    "Files, commands, chats and Claude in that window are " ++ arrival.target ++ "'s. This window stays on this computer."
+                        , leave = { label = "Disconnect", onPress = toMsg Cancel }
+                        , primary = { label = "Open in a new window", onPress = toMsg Connect }
                         }
 
                 Picking refusal ->

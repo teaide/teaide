@@ -1,4 +1,4 @@
-module Ui.Sheet exposing (Chosen(..), Fact, Git(..), Entry, Key(..), Language, Place, Preview, Row, Sheet, Size(..), Step(..), connected, detail, entries, field, group, places, preview, row, search, split, steps, view, waiting, wide)
+module Ui.Sheet exposing (Chosen(..), Fact, Git(..), Entry, Key(..), Language, Place, Preview, Row, Sheet, Size(..), Step(..), arrived, connected, detail, entries, field, group, places, preview, row, search, split, standing, steps, view, waiting, wide)
 
 {-| A command's own screen under Home's prompt (board O): compact above the dock, or roomy over Home.
 -}
@@ -148,6 +148,43 @@ waiting sheet =
                , Html.footer [ class "cs-foot" ] [ Html.span [ class "cs-grow" ] [], cancelOf sheet.cancel ]
                ]
         )
+
+
+{-| A compact sheet of a place just reached: what is there, a way to leave it, and the one thing to do next.
+-}
+arrived : { icon : String, title : String, said : String, close : msg, keys : List ( Key, msg ), body : List (Html msg), help : String, leave : { label : String, onPress : msg }, primary : { label : String, onPress : msg } } -> List (Html msg)
+arrived sheet =
+    framed { icon = sheet.icon, title = sheet.title, said = sheet.said, size = Compact, resize = Nothing, close = sheet.close, keys = sheet.keys }
+        (sheet.body
+            ++ [ Html.p [ class "cs-help" ] [ Html.text sheet.help ]
+               , Html.footer [ class "cs-foot" ]
+                    [ Html.span [ class "cs-grow" ] []
+                    , Html.button [ class "cs-secondary", attribute "type" "button", Html.Events.onClick sheet.leave.onPress ] [ Html.text sheet.leave.label ]
+                    , Html.button [ class "cs-primary", attribute "type" "button", Html.Events.onClick sheet.primary.onPress ] [ Html.text sheet.primary.label ]
+                    ]
+               ]
+        )
+
+
+{-| A line that says how something stands and is not pressed.
+-}
+standing : { icon : String, title : String, detail : String, aside : String, chosen : Step } -> Html msg
+standing config =
+    Html.div [ class "cs-row" ]
+        [ glyph config.icon
+        , Html.span [ class "cs-row-t" ] [ Html.b [] [ Html.text config.title ], Html.small [] [ Html.text config.detail ] ]
+        , Html.span
+            [ class
+                (case config.chosen of
+                    Done ->
+                        "cs-row-x cs-ok"
+
+                    _ ->
+                        "cs-row-x"
+                )
+            ]
+            [ Html.text config.aside ]
+        ]
 
 
 cancelOf : msg -> Html msg

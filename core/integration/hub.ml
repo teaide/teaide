@@ -203,8 +203,8 @@ let checked ~project touch ~refused run =
 let gated ~project (served : served) arguments =
   let refused = (unknown_tool_to_json { code = Not_allowed; tool = served.tool.name } :> Yojson.Safe.t) in
   match (served.touches arguments, Option.map ( ! ) (Lwt.get owning), Lwt.get guarding) with
-  | Touch.Ssh_hosts, Some Calling, _ -> served.serve arguments
-  | Touch.Ssh_hosts, (None | Some Answered), None ->
+  | Touch.(Ssh_hosts | Host_place _), Some Calling, _ -> served.serve arguments
+  | Touch.(Ssh_hosts | Host_place _), (None | Some Answered), None ->
       Lwt.return_error (Failure.problem_to_json { problem = Foreign (Protocol.problem_to_json Owner_only) } :> Yojson.Safe.t)
   | touch, _, _ -> checked ~project touch ~refused (fun () -> served.serve arguments)
 

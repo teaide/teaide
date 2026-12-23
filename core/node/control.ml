@@ -12,6 +12,7 @@ type request =
   | Disconnect of { host : string }
   | Stop of Cli.cores
   | Files of { folder : string; asked : Scheme.request }
+  | Surroundings of { under : string }
 
 type envelope = { id : string; host : string option; request : request }
 type answer = { answered : string; outcome : (Yojson.Safe.t, Yojson.Safe.t) result }
@@ -31,6 +32,7 @@ module Line = struct
     | Disconnect [@name "disconnect"]
     | Stop [@name "stop"]
     | Files [@name "files"]
+    | Surroundings [@name "surroundings"]
   [@@deriving json] [@@compact_variants]
 
   type t = {
@@ -107,7 +109,8 @@ let envelope_to_json { id; host; request } =
          }
      | Disconnect { host = which } -> { (line Disconnect) with which = Some which }
      | Stop cores -> { (line Stop) with cores = Some (match cores with End_cores -> "end" | Keep_cores -> "keep") }
-     | Files { folder; asked } -> { (line Files) with folder = Some folder; asked = foreign (Files.request_to_json asked) })
+     | Files { folder; asked } -> { (line Files) with folder = Some folder; asked = foreign (Files.request_to_json asked) }
+     | Surroundings { under } -> { (line Surroundings) with folder = Some under })
     :> Yojson.Safe.t)
 
 let envelope_of_json json =
@@ -154,6 +157,7 @@ let envelope_of_json json =
         let* folder = needs "folder" line.folder in
         let* asked = Result.map_error (fun (`Derived (Derived.Misshapen | Unknown_case)) -> malformed "a file request this version does not know") (Files.request_of_json (given line.asked)) in
         Ok (Files { folder; asked })
+    | Surroundings -> Result.map (fun under -> Surroundings { under }) (needs "folder" line.folder)
   in
   Ok { id = line.id; host = line.host; request }
 

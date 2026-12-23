@@ -1324,6 +1324,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 }
 .hs-appbar-host { min-inline-size: 0; color: #c6c6c6; font-size: 13px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hs-appbar-lead:has(.hs-appbar-host) { min-inline-size: 0; }
+.hs-appbar-host:not([data-host=""]) { padding: 5px 12px; border: 1px solid #525252; border-radius: 8px; color: #f4f4f4; }
 .ch-runs.ch-guest { font-size: 12px; line-height: 16px; }
 .hs-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .hs-field-label { color: #c6c6c6; font-size: 12px; line-height: 16px; }

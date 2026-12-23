@@ -928,8 +928,16 @@ let started_core t ~name folder =
     | Some Unknown_project -> unopened Protocol.Project_unknown report
     | Some _ | None -> unopened Protocol.Open_failed report
   in
+  let placed opening =
+    match Projects.Project.of_folder ~general:t.machine.general folder with
+    | Ok (General { path }) ->
+        Integration.Hub.guarded
+          { ground = { home = Option.value ~default:Filename.dir_sep (Sys.getenv_opt "HOME"); projects = [ path ] }; ask = (fun _ -> Lwt.return Integration.Touch.Allowed) }
+          opening
+    | Ok _ | Error _ -> opening ()
+  in
   let+ opened = Lwt.catch
-    (fun () -> Lwt.map (Result.map_error classified) (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (Wire.open_folder_to_json { folder } :> Yojson.Safe.t)))
+    (fun () -> Lwt.map (Result.map_error classified) (placed (fun () -> Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (Wire.open_folder_to_json { folder } :> Yojson.Safe.t))))
     (fun exn -> Lwt.return_error (unopened Protocol.Open_failed (Printexc.to_string exn)))
   in
   Result.bind opened (fun answer ->

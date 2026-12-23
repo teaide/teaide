@@ -741,14 +741,15 @@ defaultLabel model =
     Maybe.andThen (\current -> Maybe.withDefault current.defaultLabel (Maybe.map (Just << label) current.defaultChoice)) model.current
 
 
-chip : (Event -> msg) -> Origin -> Maybe SessionRef -> Model -> String -> Html msg
-chip event origin session model anchor =
+chip : (Event -> msg) -> Origin -> Maybe String -> Maybe SessionRef -> Model -> String -> Html msg
+chip event origin host session model anchor =
     let
         choice =
             choiceFor session model
 
         title =
             Maybe.withDefault "Choose a model" (Maybe.withDefault (defaultLabel model) (Maybe.map (Just << label) choice))
+                ++ Maybe.withDefault "" (Maybe.map ((++) " on ") host)
 
         mark =
             let

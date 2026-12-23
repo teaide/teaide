@@ -473,6 +473,7 @@ type alias Model =
     , restoring : Restoring
     , form : Protocol.DeviceForm
     , screen : Springboard.Screen
+    , host : Maybe String
     , showing : Showing
     , session : Phone.Session
     , cloud : Cloud.Cloud
@@ -1085,6 +1086,13 @@ main =
 
                         else
                             Springboard.Whole
+                  , host =
+                        case flag "host" "" of
+                            "" ->
+                                Nothing
+
+                            host ->
+                                Just host
                   , showing =
                         case flag "alone" "" of
                             "" ->
@@ -6441,7 +6449,8 @@ packView model toasting =
                                             , project = Maybe.andThen (\here -> if String.isEmpty here.name then Nothing else Just here.name) model.hosts.here
                                             , draft = model.draft
                                             , below = Maybe.withDefault [] (Maybe.map (\sheet -> List.map (Html.map FromFolder) (Folder.view sheet)) model.folder) ++ Ssh.view FromSsh model.ssh
-                                            , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome Nothing model.models
+                                            , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome model.host Nothing model.models
+                                            , host = model.host
                                             , commandsKey = CommandKeys.keys model.keyboard "⌘K"
                                             , app =
                                                 case showing of
@@ -6592,7 +6601,7 @@ packView model toasting =
                                                         , files = \diff -> Maybe.withDefault [] (Maybe.map .hunks (Dict.get (Protocol.diffIdToString diff) model.board.diffs))
                                                         , device = deviceOf model
                                                         , now = model.clock.now
-                                                        , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats session model.models "ms-chat"
+                                                        , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats model.host session model.models "ms-chat"
                                                         , modelPicker = Ui.ModelSettings.picker FromModels model.models
                                                         , home = List.concatMap (Springboard.tiles >> List.map .key) (Chrome.home layout model.arranged).pages
                                                         , inChats =
@@ -8675,6 +8684,9 @@ sshDid ( ssh, orders ) model =
 
                 Ssh.AskAgent ->
                     Tuple.mapSecond (\asked -> Cmd.batch [ commands, asked ]) (update Submitted { sofar | composer = Composer.setMode GoalMode sofar.composer })
+
+                Ssh.Visit url ->
+                    ( sofar, Cmd.batch [ commands, browser (Encode.object [ ( "action", Encode.string "open" ), ( "url", Encode.string url ) ]) ] )
 
                 Ssh.Joined ->
                     ( { sofar | draft = "" }, Cmd.batch [ commands, Cmd.batch (List.map send Hosts.refreshed) ] )

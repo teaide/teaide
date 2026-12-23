@@ -50,6 +50,7 @@ view :
         , draft : String
         , below : List (Html msg)
         , modelChip : String -> Html msg
+        , host : Maybe String
         , commandsKey : String
         , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
         , chats : List (Html msg)
@@ -1185,7 +1186,8 @@ view config drawn =
 
                          else
                             Ui.Os.Owned
-                                { extras = extrasOpen session.extra
+                                { on = drawn.host
+                                , extras = extrasOpen session.extra
                                 , onBack = Maybe.map event app.back
                                 , switchKey = drawn.switchKey
                                 , commandsKey = drawn.commandsKey
