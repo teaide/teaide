@@ -32,6 +32,7 @@ run grafana-widget
 run guest-cloud webkit
 run lock
 run maker-hang
+run markdown
 run model-settings
 run native-widgets
 run open-folder
@@ -44,6 +45,7 @@ run pixels
 run pwa
 run recorder
 run render
+run rich-answers
 run room
 run secret-gate
 run security
