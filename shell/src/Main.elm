@@ -6709,16 +6709,16 @@ packView model toasting =
                                                             , draw =
                                                                 \mode widget ->
                                                                     let
-                                                                        ( asks, pressable ) =
+                                                                        asks =
                                                                             case mode of
                                                                                 Chats.LiveWidget ->
-                                                                                    ( BesideTheControl, [] )
+                                                                                    BesideTheControl
 
-                                                                                Chats.ReadonlyPreview ->
-                                                                                    ( InTheSystemLayer, [ attribute "inert" "" ] )
+                                                                                Chats.WorkingPreview ->
+                                                                                    InTheSystemLayer
                                                                     in
                                                                     Maybe.map
-                                                                        (\hosted -> Html.node "x-surface" (attribute "surface" widget :: pressable) [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = asks } ("w-" ++ widget) hosted) ])
+                                                                        (\hosted -> Html.node "x-surface" [ attribute "surface" widget ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = asks } ("w-" ++ widget) hosted) ])
                                                                         (Dict.get widget model.board.hosted)
                                                             , pinned = Browsing.pinned FromBrowser (browserRoom model) model.browsing
                                                             }

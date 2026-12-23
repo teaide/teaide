@@ -2306,7 +2306,7 @@ agent chosen model =
 
 type WidgetDrawing
     = LiveWidget
-    | ReadonlyPreview
+    | WorkingPreview
 
 
 view :
@@ -3542,7 +3542,7 @@ view event drawn =
                                                             }
                                                         ]
                                                     )
-                                                    (drawn.inChats.draw ReadonlyPreview (Protocol.widgetIdToString preview.revision.widget))
+                                                    (drawn.inChats.draw WorkingPreview (Protocol.widgetIdToString preview.revision.widget))
                                             )
                                             thread.preview
                                         )

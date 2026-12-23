@@ -115,14 +115,15 @@ const networkWidget = (name) => [
   "import Fetch",
   "import Live",
   "import Widget",
-  "type Msg = Load | Got (Result Fetch.FetchErr Fetch.Response)",
+  "type Msg = Load | Tried | Got (Result Fetch.FetchErr Fetch.Response)",
   "main =",
   '    Live.program { init = ( "No request yet", Cmd.none )',
   "        , update = \\msg model -> case msg of",
   '              Load -> ( model, Live.attempt Got (Fetch.get "http://127.0.0.1:' + api.address().port + '/' + name + '") )',
+  '              Tried -> ( "Tried by hand", Cmd.none )',
   "              Got (Ok response) -> ( response.body, Cmd.none )",
   '              Got (Err _) -> ( "Request refused", Cmd.none )',
-  '        , view = \\model -> Widget.column [ Widget.button "Load data" Load, Widget.text model ]',
+  '        , view = \\model -> Widget.column [ Widget.button "Load data" Load, Widget.button "Try it" Tried, Widget.text model ]',
   "        , subscriptions = \\_ -> Sub.none",
   "        }",
 ].join("\n");
@@ -394,8 +395,11 @@ try {
         await thread.getByText(consent.payload.said, { exact: true }).waitFor();
         const preview = thread.getByRole("region", { name: / preview$/ });
         await preview.getByText(test.picture ? "Nothing loaded" : "No request yet", { exact: true }).waitFor();
-        assert.equal(await preview.locator("[inert]").count(), 1);
-        assert.equal(await preview.locator("x-surface[inert]").count(), 1);
+        assert.equal(await preview.locator("[inert]").count(), 0, "A person tries the preview while the agent still works.");
+        if (!test.picture) {
+          await preview.locator("cds-button", { hasText: "Try it" }).click();
+          await preview.getByText("Tried by hand", { exact: true }).waitFor();
+        }
         assert.deepEqual(await insets(preview), inset);
         assert.equal(await preview.getByText(consent.payload.said, { exact: true }).count(), 0);
         assert.equal(await thread.locator(".ch-spin").count(), 0);
@@ -468,6 +472,8 @@ try {
       if (test === cases[0]) {
         await page.waitForFunction((name) => (document.querySelector("[data-native-widget=" + name + "] .ch-widget-live x-surface")?.innerText ?? "").trim().length > 0, test.name, { timeout: 30000 });
         assert.deepEqual(await insets(widget.locator(".ch-widget-live")), inset);
+        await widget.locator("x-surface cds-button").first().click();
+        await widget.getByText("count: 2", { exact: true }).waitFor();
         assert.equal(await widget.locator(".ch-widget-header").getByRole("button", { name: "Add to Home", exact: true }).count(), 1);
         assert.equal(await widget.locator(".ch-widget-header strong").innerText(), "Runtime counter", "The chat calls the widget by its title, in words, as Home does.");
         await page.locator(".hs-appbar [data-share]").click();
