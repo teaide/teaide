@@ -185,6 +185,7 @@ try {
   assert.equal(await message.inputValue(), "A draft stays while the editor is open");
   await shot(page, "changes-beside-chat-1440.png");
   await page.locator('.ed-rail [data-rail="Changes"]').click();
+  await page.locator(".ed-cf-row").first().waitFor({ timeout: 10000 });
   assert.equal(await page.locator(".ed-cf-row").count(), 3);
   console.log("Edited lib/syntax.ml opens its diff beside the chat, narrowed to 440px; Changes lists the three files.");
 
@@ -251,8 +252,12 @@ try {
   await page.locator(".ed-code .cm-content").getByText("let a80 = 80").waitFor({ state: "attached", timeout: 15000 });
   const pinned = await page.evaluate(async () => {
     const scroller = document.querySelector(".ed-code .cm-scroller");
-    scroller.scrollTop = 50;
-    for (let frames = 0; frames < 6; frames += 1) await new Promise((done) => requestAnimationFrame(done));
+    // Opening the file may still scroll it to its first line, so the scroll is made again until it stays.
+    for (let still = 0, frames = 0; still < 6 && frames < 300; frames += 1) {
+      still = scroller.scrollTop === 50 ? still + 1 : 0;
+      scroller.scrollTop = 50;
+      await new Promise((done) => requestAnimationFrame(done));
+    }
     const sticky = document.querySelector(".ed-code .cm-teaide-sticky");
     const box = scroller.getBoundingClientRect();
     const content = document.querySelector(".ed-code .cm-content").getBoundingClientRect();
