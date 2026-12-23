@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.10 · 2026-12-23
+
+- **A server over SSH is a place of its own.** Connect, and TeaIDE shows the server's folders and which Claude Code account is signed in there. A folder opens in a new window, whose files, terminal, chats and Claude are the server's; the window's bar and the model under its chat field name the server.
+- **You see a folder opening.** The steps show as soon as you ask, and a window that takes a moment to load says so.
+- **Chats without a workspace open again.** With TeaIDE's data in its usual place, `~/.teaide`, starting one from a project's window could fail with "General didn't open".
+- **A machine with no room for another process says so.** The chat explains it in plain words where it used to print `Unix.EAGAIN`.
+
 ## 0.1.9 · 2026-12-23
 
 - **Try a widget while the agent still works on it.** Its preview in the chat takes your presses at once; before, it looked live but did nothing until the agent was done.
