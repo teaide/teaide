@@ -57,6 +57,7 @@ body{margin:0;background:#161616}
 .row-t small{font-size:12px;color:#c6c6c6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row-x{font-size:12px;color:#c6c6c6;white-space:nowrap}
 .row-x.ok{color:#42be65}
+.row-x.act{color:#78a9ff}
 .kbd{font-family:'IBM Plex Mono',monospace;font-size:12px;color:#c6c6c6;padding:0 6px;border:1px solid #525252;border-radius:4px}
 .steps{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
 .st{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 16px;color:#c6c6c6}
@@ -127,6 +128,27 @@ body{margin:0;background:#161616}
 .sw-side{padding:16px;display:flex;flex-direction:column;gap:16px;border-right:1px solid #393939;overflow:auto}
 .sw-pre{border-left:0;padding:24px;gap:16px}
 .sw-facts{grid-template-columns:160px 1fr;font-size:14px;max-width:640px}
+
+.ws{position:absolute;inset:0}
+.wn{position:absolute;display:flex;flex-direction:column;background:#161616;border:1px solid #525252;border-radius:12px;overflow:hidden;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+.wn-mac{top:32px;left:32px;width:800px;height:640px}
+.wn-host{top:128px;right:32px;width:960px;height:720px}
+.wn-bar{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;background:#262626;font-size:13px;color:#c6c6c6}
+.wn-bar i{width:12px;height:12px;border-radius:50%;background:#525252}
+.wn-bar span{flex:1;text-align:center;padding-right:52px}
+.wn-app{height:48px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid #393939}
+.wn-place{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:1px solid #525252;border-radius:8px;color:#f4f4f4}
+.wn-place small{font-size:12px;color:#c6c6c6}
+.wn-place.off small{color:#f1c21b}
+.wn-main{flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;width:min(640px,calc(100% - 48px));margin:0 auto;padding:24px 0;overflow:hidden}
+.wn-you{align-self:flex-end;max-width:80%;margin:0;padding:12px 16px;background:#262626;border-radius:12px}
+.wn-main p{margin:0}
+.wn-note{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#262626;border-left:3px solid #f1c21b}
+.wn-note span{flex:1}
+.wn-say{flex:none;width:min(640px,calc(100% - 48px));margin:0 auto 24px;background:#262626;border-bottom:1px solid #6f6f6f;padding:12px 16px}
+.wn-say p{margin:0 0 16px;color:#a8a8a8}
+.wn-say div{display:flex;align-items:center;gap:8px;font-size:12px;color:#c6c6c6}
+@media (max-width:671px){.wn-mac,.wn-bar{display:none}.wn-host{inset:0;width:auto;height:auto;border:0;border-radius:0}.wn-hide{display:none}}
 
 .ov{max-width:1200px;margin:0 auto;padding:48px 24px 96px}
 .ov h1{margin:0 0 8px;font-size:28px;font-weight:400;line-height:36px}
@@ -228,7 +250,7 @@ body{margin:0;background:#161616}
 <p class="say" role="status"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span><span>{{ line }}</span></p>
 <section class="sheet" role="dialog" aria-label="{{ sheet.title }}">
 <header class="sh-h"><span class="chat-icon {{ sheet.icon }}" aria-hidden="true"></span><h2>{{ sheet.title }}</h2><sc-if value="{{ sheet.expand }}"><a class="x" href="{{ sheet.expand }}" aria-label="Larger view (⌘↩)"><span class="chat-icon chat-icon--expand" aria-hidden="true"></span></a></sc-if><a class="x" href="Commands.dc.html" aria-label="Close"><span class="chat-icon chat-icon--close" aria-hidden="true"></span></a></header>
-<sc-for list="{{ sheet.fields }}" as="f"><div class="fld {{ f.cls }}"><label for="{{ f.id }}">{{ f.label }}</label><input id="{{ f.id }}" value="{{ f.value }}" placeholder="{{ f.placeholder }}"></div></sc-for>
+<sc-for list="{{ sheet.fields }}" as="f"><div class="fld {{ f.cls }}"><label for="{{ f.id }}">{{ f.label }}</label><input id="{{ f.id }}" type="{{ f.type }}" value="{{ f.value }}" placeholder="{{ f.placeholder }}"></div></sc-for>
 <sc-for list="{{ sheet.groups }}" as="g">
 <div class="grp"><h3>{{ g.title }}</h3>
 <sc-for list="{{ g.rows }}" as="r"><a class="row {{ r.cls }}" href="{{ r.href }}"><span class="chat-icon {{ r.icon }}" aria-hidden="true"></span><span class="row-t"><b>{{ r.title }}</b><small>{{ r.detail }}</small></span><span class="row-x {{ r.asideCls }}">{{ r.aside }}</span></a></sc-for>
@@ -295,6 +317,22 @@ in OCaml, C++, Java and more.
 <footer class="sh-f wd-f"><span class="helper">Your SSH keys and config are used; TeaIDE installs itself on the host and its agents run there.</span><span class="grow"></span><a class="ter" href="Chats.dc.html">Ask an agent instead</a><a class="sec" href="Commands.dc.html">Cancel</a><a class="pri" href="{{ connectHref }}">Connect</a></footer>
 </section>
 </sc-if>
+<sc-if value="{{ windows }}">
+<div class="ws">
+<section class="wn wn-mac" aria-label="This Mac's window">
+<div class="wn-bar" aria-hidden="true"><i></i><i></i><i></i><span>TeaIDE · This Mac</span></div>
+<header class="wn-app"><span class="wn-place"><span class="chat-icon chat-icon--home" aria-hidden="true"></span>This Mac</span><span>sqlgg · Chats</span></header>
+<div class="wn-main"><p class="wn-you">Why does the CTE test fail?</p><p>The parser drops the UNION branch. The fix is in review.</p></div>
+</section>
+<section class="wn wn-host" aria-label="devbox's window">
+<div class="wn-bar" aria-hidden="true"><i></i><i></i><i></i><span>TeaIDE · devbox</span></div>
+<header class="wn-app"><span class="wn-place {{ placeCls }}"><span class="chat-icon cmd-ic--virtual-machine" aria-hidden="true"></span>devbox<small>{{ link }}</small></span><span>api · Chats</span><span class="grow"></span><span class="wn-hide">Share</span><span class="wn-hide">Commands ⌘K</span></header>
+<div class="wn-main"><p class="wn-you">Run the tests</p><p>All 214 tests pass in <b>~/src/api</b> on devbox.</p>
+<sc-if value="{{ trouble }}"><div class="wn-note" role="status"><span>{{ trouble }}</span><a class="ter" href="#">{{ troubleDo }}</a></div></sc-if></div>
+<div class="wn-say"><p>{{ sayHint }}</p><div><span class="chat-icon chat-icon--chat" aria-hidden="true"></span>{{ claudeThere }}</div></div>
+</section>
+</div>
+</sc-if>
 <sc-if value="{{ showDock }}">
 <nav class="dock {{ dockCls }}" aria-label="Dock">
 <sc-for list="{{ dock }}" as="d"><a class="dk" href="{{ d.href }}"><span class="dk-sq"><span class="chat-icon chat-icon--{{ d.glyph }}" aria-hidden="true"></span></span><small>{{ d.label }}</small></a></sc-for>
@@ -332,7 +370,9 @@ class Component extends DCLogic {
     const hostRows = active => hosts.map(([title, detail, aside, asideCls], i) => ({ title, detail, aside, asideCls, icon: 'cmd-ic--virtual-machine', cls: i === active ? 'on' : '', href: go(title === 'devbox' ? 'ssh-folder' : 'ssh-host') }));
     const sec = (label, href) => ({ cls: 'sec', label, href: href || 'Commands.dc.html' });
     const pri = (label, href) => ({ cls: 'pri', label, href: href || '#' });
-    const sheet = o => Object.assign({ expand: '', fields: [], groups: [], steps: [], notes: [], buttons: [], askInstead: true, hasSteps: false }, o);
+    const sheet = o => { const made = Object.assign({ expand: '', fields: [], groups: [], steps: [], notes: [], buttons: [], askInstead: true, hasSteps: false }, o); made.fields = made.fields.map(f => Object.assign({ type: 'text' }, f)); return made; };
+    const folders = [['api', '~/src/api · git repository', 'on'], ['infra', '~/src/infra · git repository', ''], ['scratch', '~/scratch · folder', '']]
+      .map(([title, detail, cls]) => ({ icon: 'chat-icon--folder', title, detail, cls, href: '#', aside: '', asideCls: '' }));
     const S = {
       ssh: {
         words: 'connect ssh', also: 'ssh · connect to a server · open a remote machine',
@@ -360,16 +400,49 @@ class Component extends DCLogic {
       },
       'ssh-folder': {
         words: 'connect to devbox', also: 'or after any host connects',
-        line: 'devbox is ready. Pick a folder there to open as a project.',
-        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'devbox',
+        line: 'devbox is ready. Pick a folder; it opens in a window of its own.',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Connected to devbox', askInstead: false,
           fields: [{ id: 'f-remote', label: 'Folder on devbox', value: '~/', placeholder: '' }],
-          groups: [{ title: 'Recent on devbox', rows: [
-            { icon: 'chat-icon--folder', title: 'api', detail: '~/src/api · git repository', cls: 'on', href: '#', aside: '', asideCls: '' },
-            { icon: 'chat-icon--folder', title: 'infra', detail: '~/src/infra · git repository', cls: '', href: '#', aside: '', asideCls: '' },
-            { icon: 'chat-icon--folder', title: 'scratch', detail: '~/scratch · folder', cls: '', href: '#', aside: '', asideCls: '' }] }],
-          notes: ['Tab completes a folder, Enter opens it. The project runs on devbox; its agents work there.'],
-          buttons: [sec('Disconnect', go('disconnect')), pri('Open')] }),
-        opens: 'The host\'s folders, with a path field', then: 'Enter opens the folder as a project on that host', tag: 'Built', tagCls: 'built', today: 'Launcher field (OnHost, OpenRemote)'
+          groups: [{ title: 'Folders on devbox', rows: folders },
+            { title: 'Agents there use', rows: [{ icon: 'chat-icon--chat', title: 'Claude Code on devbox', detail: 'signed in as dev@example.com', cls: '', href: '#', aside: 'Ready', asideCls: 'ok' }] }],
+          notes: ['Files, commands, chats and Claude in that window are devbox\'s. This window stays on your Mac.'],
+          buttons: [sec('Disconnect', go('disconnect')), pri('Open in a new window', go('ssh-window'))] }),
+        opens: 'The host\'s folders and whose Claude works there', then: 'Open starts a separate window for the host', tag: 'Partly', tagCls: 'part', today: 'The sheet closes after connecting; a folder opens from the CLI only'
+      },
+      'ssh-no-claude': {
+        words: 'connect to devbox', also: 'when Claude Code is missing or signed out there',
+        line: 'devbox is ready, but Claude Code there is not signed in.',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Connected to devbox', askInstead: false,
+          fields: [{ id: 'f-remote', label: 'Folder on devbox', value: '~/', placeholder: '' }],
+          groups: [{ title: 'Folders on devbox', rows: folders },
+            { title: 'Agents there use', rows: [{ icon: 'chat-icon--chat', title: 'Claude Code on devbox', detail: 'not signed in', cls: '', href: '#', aside: 'Sign in there', asideCls: 'act' }] }],
+          notes: ['You can open the folder now. Chats there wait for the sign-in; your Mac\'s Claude is never used instead.'],
+          buttons: [sec('Disconnect', go('disconnect')), pri('Open in a new window', go('ssh-window-no-claude'))] }),
+        opens: 'The same sheet, with what is missing', then: 'Sign in there, or open without chats', tag: 'None', tagCls: 'none', today: 'Nothing says so'
+      },
+      'ssh-window': {
+        words: 'devbox\'s window', also: 'beside your Mac\'s', kind: 'windows',
+        window: { link: 'Connected', sayHint: 'Ask about api on devbox', claudeThere: 'Claude on devbox · dev@example.com' },
+        opens: 'A window for the host: its files, terminal, chats and Claude', then: 'The Mac\'s window stays as it was', tag: 'None', tagCls: 'none', today: 'A browser page from teaide remote, with no host named'
+      },
+      'ssh-window-no-claude': {
+        words: 'devbox\'s window, no Claude', also: 'signed out there', kind: 'windows',
+        window: { link: 'Connected', trouble: 'Claude Code on devbox is not signed in. Chats here wait for it.', troubleDo: 'Sign in there', sayHint: 'Sign in to Claude on devbox to chat here', claudeThere: 'Claude on devbox · not signed in' },
+        opens: 'The same window, saying what is missing', then: 'Sign in there; the Mac\'s Claude is never used', tag: 'None', tagCls: 'none', today: 'Nothing says so'
+      },
+      'ssh-window-lost': {
+        words: 'devbox\'s window, link lost', also: 'the network dropped', kind: 'windows',
+        window: { placeCls: 'off', link: 'Reconnecting…', trouble: 'devbox is not answering. Its agents keep working there.', troubleDo: 'Try now', sayHint: 'Waiting for devbox', claudeThere: 'Claude on devbox · dev@example.com' },
+        opens: 'The same window while the link is down', then: 'It reconnects by itself and never moves to the Mac', tag: 'Partly', tagCls: 'part', today: 'Reconnects, without naming the host'
+      },
+      'ssh-password': {
+        words: 'connect to staging', also: 'a host that has no key of yours',
+        line: 'staging asks for a password. You type it once.',
+        sheet: sheet({ icon: 'cmd-ic--virtual-machine', title: 'Password for staging', askInstead: false,
+          fields: [{ id: 'f-pass', type: 'password', label: 'deploy@staging.example.com', value: '', placeholder: 'Password on staging' }],
+          notes: ['TeaIDE uses it once to add this Mac\'s SSH key to staging, and does not keep it.'],
+          buttons: [sec('Cancel'), pri('Connect', go('ssh-host'))] }),
+        opens: 'One password field', then: 'The key is added; next time there is no question', tag: 'None', tagCls: 'none', today: 'Refused; ssh-copy-id in a terminal'
       },
       'ssh-new': {
         words: 'connect ssh root@10.0.0.7', also: 'an address TeaIDE has not seen',
@@ -499,7 +572,7 @@ class Component extends DCLogic {
     };
     const s = params.get('s');
     const dock = [['Chats', 'chat', 'chats'], ['Code', 'editor', 'file'], ['Terminal', 'terminal', 'terminal'], ['Store', 'store', 'store']].map(([label, glyph, id]) => ({ label, glyph, href: go(id) }));
-    const off = { showDock: false, sshWide: false, hostGroups: [], hostFacts: [], hostFolders: [], connectHref: '', wide: false, side: [], entries: [], compact: '', overview: false, home: false, sheeted: false, palette: false, terminal: false, app: false, dock, dockCls: '', rows: [], cliOnly: [], sheet: { groups: [] }, words: '', line: '', src: '', appTitle: '' };
+    const off = { windows: false, placeCls: '', link: '', trouble: '', troubleDo: '', sayHint: '', claudeThere: '', showDock: false, sshWide: false, hostGroups: [], hostFacts: [], hostFolders: [], connectHref: '', wide: false, side: [], entries: [], compact: '', overview: false, home: false, sheeted: false, palette: false, terminal: false, app: false, dock, dockCls: '', rows: [], cliOnly: [], sheet: { groups: [] }, words: '', line: '', src: '', appTitle: '' };
     const st = S[s];
     if (!st) {
       return Object.assign(off, {
@@ -556,6 +629,7 @@ class Component extends DCLogic {
           ['teaide', 'repository · fix-cte · 5 changed', 'changed', 'today']
         ].map(([name, git, gitCls, when]) => ({ name, git, gitCls, when, icon: gitCls === 'none' ? dirIcon : repo, cls: name === 'sqlgg' ? 'on' : '' })) });
     }
+    if (kind === 'windows') return Object.assign(off, { windows: true }, st.window);
     if (kind === 'terminal') return Object.assign(off, { terminal: true, line: st.line });
     if (kind === 'palette') return Object.assign(off, { showDock: true, home: true, palette: true, words: st.words, sheet: st.sheet, dockCls: 'hidden' });
     return Object.assign(off, { showDock: true, home: true, sheeted: true, words: st.words, line: st.line, sheet: st.sheet, dockCls: 'hidden' });
