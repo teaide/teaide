@@ -49,6 +49,7 @@ hooks density =
         , secret = \_ _ -> Pressed
         , typed = \_ _ _ -> Pressed
         , cleared = \_ msg -> msg
+        , started = \_ _ -> Pressed
         , presented = \_ _ -> Pressed
         , pointed = \_ -> Pressed
         , pointer = \_ _ _ -> Pressed
