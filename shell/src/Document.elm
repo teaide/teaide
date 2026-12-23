@@ -5,7 +5,7 @@ module Document exposing (Block(..), Box(..), Cell(..), Column, Item, Level(..),
 
 import Language exposing (Language)
 import Place exposing (Place)
-import Suggestion exposing (Closure(..), Suggestion)
+import Suggestion exposing (Closure(..), Elsewhere, Suggestion)
 import Web
 
 
@@ -14,7 +14,9 @@ type Block
     | Paragraph (List Span)
     | Program { language : Language, code : String }
     | Live { widget : String, closure : Closure }
-    | Suggested Suggestion
+    | Suggested Suggestion (List Elsewhere)
+    | Also Elsewhere
+    | Compared { before : List String, after : List String }
     | Quote (List Block)
     | Callout Notice (List Block)
     | Bullets (List Item)
@@ -32,7 +34,7 @@ type Level
     | Minor
 
 
-{-| GitHub's alerts: `> [!NOTE]` and its kin.
+{-| GitHub's alerts, `> [!NOTE]` and its kin, and what the agent checked and did not.
 -}
 type Notice
     = Note
@@ -40,6 +42,7 @@ type Notice
     | Important
     | Warning
     | Caution
+    | Checked
 
 
 type Span
@@ -336,15 +339,56 @@ blocks root source =
                             [ Live { widget = second, closure = closure } ]
 
                         Just "suggestion" ->
-                            [ Suggested (Suggestion.fromSuggestion root second shown closure) ]
+                            [ Suggested (Suggestion.fromSuggestion root second shown closure) [] ]
 
                         Just "diff" ->
-                            List.map Suggested (Suggestion.fromDiff root second shown closure)
+                            List.map (\change -> Suggested change []) (Suggestion.fromDiff root second shown closure)
+
+                        Just "before" ->
+                            [ Compared { before = shown, after = [] } ]
+
+                        Just "after" ->
+                            [ Compared { before = [], after = shown } ]
+
+                        Just "also" ->
+                            case Place.linked root second of
+                                Just place ->
+                                    [ Also { place = place, words = String.join " " (List.drop 2 (String.words opened.info)), code = String.join "\n" (List.map (outdent (Maybe.withDefault 0 (List.minimum (List.map indent (List.filter (String.trim >> (/=) "") shown))))) shown) } ]
+
+                                Nothing ->
+                                    program
 
                         _ ->
-                            [ Program { language = Language.ofFence opened.info, code = String.join "\n" shown } ]
+                            program
+
+                program =
+                    [ Program { language = Language.ofFence opened.info, code = String.join "\n" shown } ]
             in
-            go (List.drop 1 after) (List.reverse drawn ++ done)
+            go (List.drop 1 after)
+                (case ( drawn, done ) of
+                    ( [ Also elsewhere ], (Suggested change others) :: earlier ) ->
+                        Suggested change (others ++ [ elsewhere ]) :: earlier
+
+                    ( [ Compared now ], (Compared was) :: earlier ) ->
+                        if List.isEmpty was.after && List.isEmpty now.before then
+                            Compared { before = was.before, after = now.after } :: earlier
+
+                        else
+                            drawn ++ done
+
+                    ( [ Compared now ], (Suggested change others) :: (Compared was) :: earlier ) ->
+                        if List.isEmpty was.after && List.isEmpty now.before then
+                            Suggested change others :: Compared { before = was.before, after = now.after } :: earlier
+
+                        else
+                            Suggested change others :: Compared now :: Compared was :: earlier
+
+                    ( [ Compared now ], (Suggested change others) :: earlier ) ->
+                        Suggested change others :: Compared now :: earlier
+
+                    _ ->
+                        List.reverse drawn ++ done
+                )
 
         quoted lines done =
             let
@@ -499,7 +543,7 @@ blocks root source =
 
 notices : List ( String, Notice )
 notices =
-    [ ( "NOTE", Note ), ( "TIP", Tip ), ( "IMPORTANT", Important ), ( "WARNING", Warning ), ( "CAUTION", Caution ) ]
+    [ ( "NOTE", Note ), ( "TIP", Tip ), ( "IMPORTANT", Important ), ( "WARNING", Warning ), ( "CAUTION", Caution ), ( "CHECKED", Checked ) ]
 
 
 joined : List String -> String

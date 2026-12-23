@@ -40,6 +40,12 @@ await page.evaluate(() => {
       links: all("a").map((each) => each.getAttribute("href")),
       files: all("[data-file]").map((each) => each.dataset.file),
       tables: all("table").map((table) => [...table.rows].map((row) => row.cells.length)),
+      changed: all(".ra-change li").map((row) => {
+        const { text, marks } = row.querySelector("x-code").doc;
+        return { kind: row.dataset.line, number: row.querySelector(".ra-number").textContent, text, left: marks.reduceRight((rest, { from, to }) => rest.slice(0, from) + rest.slice(to), text), marks };
+      }),
+      order: all(".ra-compare, .ra-change, .ra-place").map((each) => each.className.split(" ").at(-1) + (each.closest(".ra-change") && !each.matches(".ra-change") ? " inside" : "")),
+      sides: all(".ra-side").map((each) => each.dataset.side),
       programs: all(".ra-code x-code").map((each) => each.doc.text),
       asked: all("output").map((each) => each.textContent),
       words: main.textContent + "\n" + code.join("\n"),
@@ -75,11 +81,12 @@ const block = fc.oneof(
   fc.tuple(fc.constantFrom("", "[!NOTE]\n> ", "[!WARNING]\n> ", "[!OTHER]\n> "), prose).map(([kind, text]) => `> ${kind}${text}`),
   fc.tuple(fc.constantFrom("", "ocaml", "sh", "constructor", "text"), program).map(([language, code]) => "```" + language + "\n" + code + "\n```"),
   fc.array(fc.tuple(fc.constantFrom("-", "+", " "), word), { minLength: 1, maxLength: 4 }).map((lines) => "```suggestion src/a.ml\n" + lines.map((line) => line.join("")).join("\n") + "\n```"),
+  fc.tuple(fc.constantFrom("before", "after", "also src/a.ml:3 w200x", "suggestion src/a.ml:7"), fc.array(fc.tuple(fc.constantFrom("$ ", "", "-", "+"), word), { maxLength: 3 })).map(([info, lines]) => "```" + info + "\n" + lines.map((line) => line.join("")).join("\n") + "\n```"),
   table,
 );
 const answer = fc.array(block, { minLength: 1, maxLength: 6 }).map((blocks) => blocks.join("\n\n"));
 const cut = fc.tuple(answer, fc.double({ min: 0, max: 1, noNaN: true })).map(([text, share]) => text.slice(0, Math.ceil(text.length * share)));
-const noise = fc.array(fc.oneof(fc.constantFrom("*", "**", "_", "`", "```", "~~~", "[", "](", ")", "|", "\n", "\n\n", "> ", "- ", "1. ", "# ", "---", ":", "\\", "!", "<", ">", " ", "\t", "\r\n", "--- a\n+++ b\n", "```diff\n", "```widget "), word, target, hostile), { maxLength: 40 }).map((parts) => parts.join(""));
+const noise = fc.array(fc.oneof(fc.constantFrom("*", "**", "_", "`", "```", "~~~", "[", "](", ")", "|", "\n", "\n\n", "> ", "- ", "1. ", "# ", "---", ":", "\\", "!", "<", ">", " ", "\t", "\r\n", "--- a\n+++ b\n", "```diff\n", "```widget ", "```before\n", "```after\n", "```also src/a.ml:3 ", "> [!CHECKED]\n"), word, target, hostile), { maxLength: 40 }).map((parts) => parts.join(""));
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -99,7 +106,7 @@ const known = new Set("div p h3 h4 h5 ul ol li a button code pre strong em del b
 await holds("no HTML of its own, only http(s) links, only files inside the checkout", fc.oneof(answer, cut, noise), (_, said) =>
   said.tags.every((tag) => known.has(tag)) &&
   said.handlers.length === 0 &&
-  said.links.every((href) => /^https?:\/\/[^@/]+(\/[^@]*)?$/i.test(href)) &&
+  said.links.every((href) => /^https?:\/\/[^@/?#]+([/?#].*)?$/i.test(href)) &&
   said.files.every((file) => /^[^/~:][^:]*:\d+$/.test(file) && !file.split("/").includes("..")),
 );
 await holds("every word that came is on the screen, wherever the text stops", fc.oneof(answer, cut), (text, said) => (text.match(/w\d{3}x/g) ?? []).every((each) => said.words.includes(each)));
@@ -107,6 +114,15 @@ await holds("a table's rows are as wide as its header", fc.oneof(table, answer, 
 await holds("code is kept to the letter", program.map((code) => "```ocaml\n" + code + "\n```"), (text, said) => said.programs.length === 1 && said.programs[0] === text.slice("```ocaml\n".length, -"\n```".length));
 const edit = fc.tuple(fc.constantFrom("-", "+"), fc.array(fc.tuple(fc.constantFrom("-", "+", " "), fc.oneof(word, hostile, fc.constantFrom("```", "````", "```diff", "", "a:", "~~~"))), { maxLength: 5 })).map(([sign, lines]) => "`````suggestion src/a.ml\n" + [`${sign}w100x`, ...lines.map((line) => line.join(""))].join("\n") + "\n`````");
 await holds("a change that was applied reads as one short line, whatever is in it", edit, (_, said) => said.asked.length === 1 && said.asked[0] === "Apply the change to src/a.ml");
+const shuffled = fc.constantFrom(["before", "after", "suggestion", "also"], ["suggestion", "before", "after", "also"], ["suggestion", "also", "before", "after"]).map((kinds) => kinds.map((kind) => "```" + { before: "before\nw100x", after: "after\nw200x", suggestion: "suggestion src/a.ml:3\n-w100x\n+w200x", also: "also src/b.ml:4 w300x\n  w400x" }[kind] + "\n```").join("\n\n"));
+await holds("what is printed then and now stands before the change, and the other place inside it, whatever the order", shuffled, (_, said) => said.order.join() === "ra-compare,ra-change,ra-place inside" && said.sides.join() === "before,after");
+const line = fc.array(fc.constantFrom("a", "bc", "f", " ", "(", ")", "_", "%s", ":", "->", "\"", "é", "🙂"), { minLength: 1, maxLength: 14 }).map((parts) => "x" + parts.join("") + "x");
+const swap = fc.tuple(line, line, fc.integer({ min: 1, max: 9999 })).map(([old, next, at]) => "```suggestion src/a.ml:" + at + "\n-" + old + "\n+" + next + "\n```");
+await holds("the parts marked as different are the whole difference, and both lines keep the number", swap, (text, { changed: [gone, came, ...more] }) =>
+  more.length === 0 &&
+  [gone, came].every((row) => row.number === text.match(/:(\d+)\n/)[1] && row.marks.every(({ from, to }, index) => from < to && to <= row.text.length && (index === 0 || row.marks[index - 1].to < from))) &&
+  (gone.left.replace(/ /g, "") === came.left.replace(/ /g, "") || (gone.marks.length === 0 && came.marks.length === 0)),
+);
 check("no page errors", errors.length === 0, errors.slice(0, 3).join("\n"));
 await browser.close();
 const failed = results.filter((result) => !result.ok);

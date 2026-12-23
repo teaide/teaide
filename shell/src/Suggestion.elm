@@ -1,4 +1,4 @@
-module Suggestion exposing (Closure(..), Line(..), Marked, Suggestion, Target(..), asked, counts, fromDiff, fromSuggestion, marked, request)
+module Suggestion exposing (Closure(..), Elsewhere, Line(..), Marked, Part, Suggestion, Target(..), asked, counts, differing, fromDiff, fromSuggestion, marked, request, sameIn)
 
 {-| A change an agent suggests in a `suggestion` or a `diff` fence: the file it is for, its lines, the words that start an agent on it, and how those words read in the chat.
 -}
@@ -13,11 +13,13 @@ type Closure
     | Whole
 
 
+{-| A line of the change, or a jump to the line numbers, before and after, that a diff's `@@` names.
+-}
 type Line
     = Kept String
     | Added String
     | Removed String
-    | Skipped
+    | Skipped (Maybe { old : Int, new : Int })
 
 
 {-| The file the change is for: not said, inside the project, or somewhere TeaIDE will not touch.
@@ -28,14 +30,28 @@ type Target
     | Outside String
 
 
+{-| The change, and the line of the file its first line stands on, when it is known.
+-}
 type alias Suggestion =
-    { target : Target, lines : List Line, closure : Closure }
+    { target : Target, at : Maybe Int, lines : List Line, closure : Closure }
 
 
-{-| A line with the part of it that differs from the line it replaces, as offsets into its text.
+{-| Another place with the same problem: where, what is wrong there in a few words, and its code.
+-}
+type alias Elsewhere =
+    { place : Place.Place, words : String, code : String }
+
+
+{-| A part of a line, as offsets into its text.
+-}
+type alias Part =
+    { from : Int, to : Int }
+
+
+{-| A line with its number in the file and the parts of it that differ from the line it stands against.
 -}
 type alias Marked =
-    { line : Line, mark : Maybe { from : Int, to : Int } }
+    { line : Line, number : Maybe Int, marks : List Part }
 
 
 targeted : Maybe String -> String -> Target
@@ -45,6 +61,24 @@ targeted root name =
 
     else
         Maybe.withDefault (Outside name) (Maybe.map Inside (Place.inside root name))
+
+
+jump : String -> Maybe { old : Int, new : Int }
+jump line =
+    let
+        numbered sign word =
+            if String.startsWith sign word then
+                Maybe.andThen String.toInt (List.head (String.split "," (String.dropLeft 1 word)))
+
+            else
+                Nothing
+    in
+    case String.words line of
+        "@@" :: old :: new :: _ ->
+            Maybe.map2 (\before after -> { old = before, new = after }) (numbered "-" old) (numbered "+" new)
+
+        _ ->
+            Nothing
 
 
 signed : String -> Line
@@ -65,7 +99,7 @@ signed line =
 
         _ ->
             if String.startsWith "@@" line then
-                Skipped
+                Skipped (jump line)
 
             else
                 Kept line
@@ -77,11 +111,19 @@ fromSuggestion root name body closure =
         first line =
             String.left 1 line
 
+        placed =
+            if String.contains ":" name then
+                Maybe.map Place.file (Place.linked root name)
+
+            else
+                Nothing
+
         reads =
             List.any (\line -> List.member (first line) [ "+", "-" ]) body
                 && List.all (\line -> List.member (first line) [ "+", "-", " ", "" ] || String.startsWith "@@" line) body
     in
-    { target = targeted root name
+    { target = Maybe.withDefault (targeted root name) (Maybe.map (Tuple.first >> Inside) placed)
+    , at = Maybe.map Tuple.second placed
     , lines =
         if reads then
             List.map signed body
@@ -118,7 +160,7 @@ fromDiff root name body closure =
                 done
 
             else
-                { target = target, lines = List.reverse lines, closure = closure } :: done
+                { target = target, at = Nothing, lines = List.reverse lines, closure = closure } :: done
 
         walk left target lines done =
             case left of
@@ -166,7 +208,7 @@ fromDiff root name body closure =
     in
     case walk body (targeted root name) [] [] of
         [] ->
-            [ { target = targeted root name, lines = [], closure = closure } ]
+            [ { target = targeted root name, at = Nothing, lines = [], closure = closure } ]
 
         found ->
             found
@@ -186,129 +228,313 @@ counts suggestion =
                 Kept _ ->
                     tally
 
-                Skipped ->
+                Skipped _ ->
                     tally
         )
         { added = 0, removed = 0 }
         suggestion.lines
 
 
-marked : List Line -> List Marked
-marked lines =
+pieces : String -> List String
+pieces text =
     let
-        plain line =
-            { line = line, mark = Nothing }
-
-        shared one other =
-            let
-                along left right count =
-                    case ( left, right ) of
-                        ( a :: as_, b :: bs ) ->
-                            if a == b then
-                                along as_ bs (count + 1)
-
-                            else
-                                count
-
-                        _ ->
-                            count
-            in
-            along one other 0
-
         wordy c =
             Char.isAlphaNum c || c == '_'
 
-        snapped one other count =
-            let
-                before =
-                    List.reverse (List.take count one)
-
-                trailing chars =
-                    case chars of
-                        c :: rest ->
-                            if wordy c then
-                                1 + trailing rest
-
-                            else
-                                0
-
-                        [] ->
-                            0
-
-                splits chars =
-                    Maybe.withDefault False (Maybe.map wordy (List.head (List.drop count chars)))
-            in
-            if splits one || splits other then
-                count - trailing before
-
-            else
-                count
-
-        paired gone came =
-            let
-                old =
-                    String.toList gone
-
-                new =
-                    String.toList came
-
-                start =
-                    snapped old new (shared old new)
-
-                rest chars =
-                    List.reverse (List.drop start chars)
-
-                end =
-                    snapped (rest old) (rest new) (shared (rest old) (rest new))
-
-                size chars =
-                    String.length (String.fromList chars)
-
-                within text chars =
-                    let
-                        from =
-                            size (List.take start chars)
-
-                        to =
-                            String.length text - size (List.take end (rest chars))
-                    in
-                    if from < to && String.trim (String.left from text ++ String.dropLeft to text) /= "" then
-                        Just { from = from, to = to }
+        go chars word done =
+            case chars of
+                c :: rest ->
+                    if wordy c then
+                        go rest (c :: word) done
 
                     else
-                        Nothing
+                        go rest [] (String.fromChar c :: ended word done)
+
+                [] ->
+                    List.reverse (ended word done)
+
+        ended word done =
+            if List.isEmpty word then
+                done
+
+            else
+                String.fromList (List.reverse word) :: done
+    in
+    go (String.toList text) [] []
+
+
+{-| A run of a line's text that both lines have, or that only one of them does.
+-}
+type Run
+    = Same String
+    | Only { old : String, new : String }
+
+
+differing : String -> String -> { old : List Part, new : List Part }
+differing old new =
+    let
+        along left right =
+            case ( left, right ) of
+                ( a :: as_, b :: bs ) ->
+                    if a == b then
+                        1 + along as_ bs
+
+                    else
+                        0
+
+                _ ->
+                    0
+
+        before =
+            pieces old
+
+        after =
+            pieces new
+
+        start =
+            along before after
+
+        end =
+            along (List.reverse (List.drop start before)) (List.reverse (List.drop start after))
+
+        middle all =
+            List.take (List.length all - start - end) (List.drop start all)
+
+        ( gone, came ) =
+            ( middle before, middle after )
+
+        longest =
+            let
+                row piece ( above, _ ) =
+                    let
+                        step ( other, diagonal, up ) ( left, cells ) =
+                            let
+                                best =
+                                    if piece == other then
+                                        let
+                                            ( count, path ) =
+                                                diagonal
+                                        in
+                                        ( count + String.length piece, piece :: path )
+
+                                    else if Tuple.first up >= Tuple.first left then
+                                        up
+
+                                    else
+                                        left
+                            in
+                            ( best, best :: cells )
+
+                        made =
+                            List.reverse (Tuple.second (List.foldl step ( ( 0, [] ), [] ) (List.map3 (\other diagonal up -> ( other, diagonal, up )) came (( 0, [] ) :: above) above)))
+                    in
+                    ( made, Maybe.withDefault ( 0, [] ) (List.head (List.reverse made)) )
             in
-            ( { line = Removed gone, mark = within gone old }, { line = Added came, mark = within came new } )
+            if List.length gone * List.length came > 10000 then
+                []
+
+            else
+                List.reverse (Tuple.second (Tuple.second (List.foldl row ( List.map (\_ -> ( 0, [] )) came, ( 0, [] ) ) gone)))
+
+        until piece left =
+            case left of
+                next :: rest ->
+                    if next == piece then
+                        ( [], rest )
+
+                    else
+                        Tuple.mapFirst ((::) next) (until piece rest)
+
+                [] ->
+                    ( [], [] )
+
+        aligned common left right =
+            case common of
+                piece :: rest ->
+                    let
+                        ( dropped, left_ ) =
+                            until piece left
+
+                        ( added, right_ ) =
+                            until piece right
+                    in
+                    Only { old = String.concat dropped, new = String.concat added } :: Same piece :: aligned rest left_ right_
+
+                [] ->
+                    [ Only { old = String.concat left, new = String.concat right } ]
+
+        gathered runs =
+            case runs of
+                (Same a) :: (Only only) :: (Same b) :: rest ->
+                    if only.old == "" && only.new == "" then
+                        gathered (Same (a ++ b) :: rest)
+
+                    else
+                        Same a :: gathered (Only only :: Same b :: rest)
+
+                run :: rest ->
+                    run :: gathered rest
+
+                [] ->
+                    []
+
+        settled runs =
+            case runs of
+                (Only a) :: (Same between) :: (Only b) :: rest ->
+                    if String.length (String.trim between) < 3 && a /= { old = "", new = "" } && b /= { old = "", new = "" } then
+                        settled (Only { old = a.old ++ between ++ b.old, new = a.new ++ between ++ b.new } :: rest)
+
+                    else
+                        Only a :: Same between :: settled (Only b :: rest)
+
+                _ ->
+                    runs
+
+        parts side from runs =
+            case runs of
+                (Same text) :: rest ->
+                    parts side (from + String.length text) rest
+
+                (Only only) :: rest ->
+                    let
+                        text =
+                            side only
+
+                        to =
+                            from + String.length text
+                    in
+                    if String.trim text /= "" then
+                        { from = to - String.length (String.trimLeft text), to = from + String.length (String.trimRight text) } :: parts side to rest
+
+                    else if to > from then
+                        { from = from, to = to } :: parts side to rest
+
+                    else
+                        parts side to rest
+
+                [] ->
+                    []
+
+        runs_ =
+            settled (gathered (aligned longest gone came))
+
+        offset =
+            String.length (String.concat (List.take start before))
+
+        shown text found =
+            if found == [ { from = 0, to = String.length text } ] then
+                []
+
+            else
+                found
+    in
+    { old = shown old (parts .old offset runs_), new = shown new (parts .new offset runs_) }
+
+
+marked : Suggestion -> List Marked
+marked suggestion =
+    let
+        margin =
+            let
+                width line =
+                    case line of
+                        Skipped _ ->
+                            Nothing
+
+                        Kept text ->
+                            indent text
+
+                        Added text ->
+                            indent text
+
+                        Removed text ->
+                            indent text
+
+                indent text =
+                    if String.trim text == "" then
+                        Nothing
+
+                    else
+                        Just (String.length text - String.length (dedented text))
+
+                dedented text =
+                    if String.startsWith " " text then
+                        dedented (String.dropLeft 1 text)
+
+                    else
+                        text
+            in
+            Maybe.withDefault 0 (List.minimum (List.filterMap width suggestion.lines))
+
+        bare text =
+            String.dropLeft (min margin (String.length text - String.length (String.trimLeft text))) text
 
         settled gone came done =
             if List.length gone == List.length came then
                 let
                     pairs =
-                        List.map2 paired gone came
+                        List.map2 (\( old, a ) ( new, b ) -> ( ( old, a, differing old new ), ( new, b ) )) gone came
                 in
-                List.map Tuple.second pairs ++ List.map Tuple.first pairs ++ done
+                List.map (\( ( _, _, parts ), ( text, number ) ) -> { line = Added text, number = number, marks = parts.new }) pairs
+                    ++ List.map (\( ( text, number, parts ), _ ) -> { line = Removed text, number = number, marks = parts.old }) pairs
+                    ++ done
 
             else
-                List.map (Added >> plain) came ++ List.map (Removed >> plain) gone ++ done
+                List.map (\( text, number ) -> { line = Added text, number = number, marks = [] }) came
+                    ++ List.map (\( text, number ) -> { line = Removed text, number = number, marks = [] }) gone
+                    ++ done
 
-        walk left gone came done =
+        next =
+            Maybe.map ((+) 1)
+
+        walk left old new gone came done =
             case ( left, came ) of
                 ( (Removed text) :: rest, [] ) ->
-                    walk rest (text :: gone) [] done
+                    walk rest (next old) new (( bare text, old ) :: gone) [] done
+
+                ( (Removed text) :: rest, _ ) ->
+                    walk rest (next old) new [ ( bare text, old ) ] [] (settled gone came done)
 
                 ( (Added text) :: rest, _ ) ->
-                    walk rest gone (text :: came) done
+                    walk rest old (next new) gone (( bare text, new ) :: came) done
+
+                ( (Kept text) :: rest, _ ) ->
+                    walk rest (next old) (next new) [] [] ({ line = Kept (bare text), number = new, marks = [] } :: settled gone came done)
+
+                ( (Skipped at) :: rest, _ ) ->
+                    walk rest (Maybe.map .old at) (Maybe.map .new at) [] [] ({ line = Skipped at, number = Nothing, marks = [] } :: settled gone came done)
 
                 ( [], _ ) ->
                     List.reverse (settled gone came done)
-
-                ( (Removed text) :: rest, _ ) ->
-                    walk rest [ text ] [] (settled gone came done)
-
-                ( line :: rest, _ ) ->
-                    walk rest [] [] (plain line :: settled gone came done)
     in
-    walk lines [] [] []
+    walk suggestion.lines suggestion.at suggestion.at [] [] []
+
+
+fenced : String -> String -> String
+fenced info body =
+    let
+        fence ticks =
+            if String.contains ticks body then
+                fence (ticks ++ "`")
+
+            else
+                ticks
+    in
+    fence "```" ++ info ++ "\n" ++ body ++ "\n" ++ fence "```"
+
+
+same : String
+same =
+    "Fix the same in "
+
+
+sameIn : Elsewhere -> String
+sameIn elsewhere =
+    let
+        at =
+            Place.view elsewhere.place
+    in
+    same ++ at.path ++ ":" ++ String.fromInt at.line ++ ":\n\n" ++ fenced "" (elsewhere.words ++ "\n" ++ elsewhere.code)
 
 
 opening : String
@@ -330,21 +556,17 @@ request suggestion =
                 Removed text ->
                     "-" ++ text
 
-                Skipped ->
+                Skipped (Just at) ->
+                    "@@ -" ++ String.fromInt at.old ++ " +" ++ String.fromInt at.new ++ " @@"
+
+                Skipped Nothing ->
                     "@@"
 
         body =
             String.join "\n" (List.map written suggestion.lines)
 
-        fence ticks =
-            if String.contains ticks body then
-                fence (ticks ++ "`")
-
-            else
-                ticks
-
         ordered place =
-            opening ++ place ++ ":\n\n" ++ fence "```" ++ "diff\n" ++ body ++ "\n" ++ fence "```"
+            opening ++ place ++ ":\n\n" ++ fenced "diff" body
 
         tally =
             counts suggestion
@@ -379,7 +601,7 @@ asked text =
         words =
             Maybe.withDefault text (after "Do it: " text)
 
-        fenced rest =
+        closed rest =
             let
                 ticks =
                     String.left (String.length rest - String.length (trimmed rest)) rest
@@ -389,7 +611,19 @@ asked text =
             in
             case String.split ticks (trimmed rest) of
                 [ _, "" ] ->
-                    after "diff\n" (trimmed rest)
+                    Just ()
+
+                _ ->
+                    Nothing
+
+        headed start said =
+            case Maybe.map (String.split ":\n\n```") (after start words) of
+                Just (place :: body) ->
+                    if String.contains "\n" place then
+                        Nothing
+
+                    else
+                        Maybe.andThen (\_ -> said place) (closed ("```" ++ String.join ":\n\n```" body))
 
                 _ ->
                     Nothing
@@ -401,13 +635,9 @@ asked text =
             else
                 Maybe.map (\path -> "Apply the change to " ++ path) (after " to " place)
     in
-    case Maybe.map (String.split ":\n\n```") (after opening words) of
-        Just (place :: body) ->
-            if String.contains "\n" place then
-                Nothing
+    case headed opening named of
+        Just said ->
+            Just said
 
-            else
-                Maybe.andThen (\_ -> named place) (fenced ("```" ++ String.join ":\n\n```" body))
-
-        _ ->
-            Nothing
+        Nothing ->
+            headed same (\place -> Just (same ++ place))

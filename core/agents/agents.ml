@@ -4543,8 +4543,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              and support it with observations. Name a place in the project as `path/from/its/root:line`, which opens it. Compare things \
              in a table; use headings only in a long answer; name the language on every code fence; keep `> [!NOTE]` and \
              `> [!WARNING]` for what the person must not miss. When you propose a small edit to a file instead of making it, write it \
-             in a fence opened with ```suggestion path/from/its/root, its lines starting with -, + or a space: the person can apply it \
-             with one press. A fence opened with ```widget Name shows that running widget in the answer. Short answers stay plain sentences. Projects live anywhere on this computer, never \
+             in a fence opened with ```suggestion path/from/its/root:line, that line being its first, its lines starting with -, + or a space: the \
+             person can apply it with one press. When the edit changes what a person sees or a command prints, show it first in two \
+             fences, ```before and ```after, a command as $ command. For another place with the same problem, put right after the edit \
+             a fence opened with ```also path/from/its/root:line What is wrong, in two to four words, holding the line itself: \
+             the person can have it fixed too. Then say in one line under `> [!CHECKED]` what you checked and what you did not. A fence opened with ```widget Name shows that running widget in the answer. Short answers stay plain sentences. Projects live anywhere on this computer, never \
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
              the one this chat is in: find it, then call Node.moveChat with its folder; that opens it and moves this chat there, \

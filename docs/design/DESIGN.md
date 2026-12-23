@@ -36,7 +36,7 @@ The shell sets `data-theme` on `<html>` (`shell/www/connect.js`); Carbon's theme
 | Row hover / picked inside the editor area | `$layer-hover-01`, `$layer-selected-01` | | |
 | Fields: composer, command centre | `$field-01`, `$field-hover` | | |
 | Status | `$support-success`, `$support-error`, `$support-warning`, `$support-info` | | |
-| Code | Carbon's `$syntax-*` tokens (`elements/js/syntax.js`); in g100 the blue 50, red 50 and gray 50 ones take step 40 (`shell/kit/theme.scss`) | | |
+| Code | Carbon's `$syntax-*` tokens (`elements/js/syntax.js`); in g100 the blue 50, red 50 and gray 50 ones take step 40, and strings are orange 30 (orange 70 in g10), apart from plain text (`shell/kit/theme.scss`) | | |
 | Tiles' tints | `$tag-background-*` mixed 22 % into `$layer-01` | | |
 
 Contrast: primary and secondary text pass WCAG AA on every surface in both themes; so do the syntax colours on `$layer-01` and on a diff's tinted lines (g100's blue 50 keywords fell to 4.0:1 on an added word, hence step 40); text in a tone (`tone-danger`) takes the `$text-*` token, never the `$support-*` one meant for icons; `$text-helper` passes AA on `$background` and `$layer-01` in both (g10: 4.6:1 on #f4f4f4), so it may carry hints but never a fact someone has to read to decide. Placeholder text is a hint only.

@@ -1,4 +1,4 @@
-module Place exposing (Path, Place, inside, linked, mentioned, spoken, view)
+module Place exposing (Path, Place, file, inside, linked, mentioned, spoken, view)
 
 {-| A place in the project an agent's words name: a file inside the checkout, and a line of it. A path that leaves the checkout is never one.
 -}
@@ -45,6 +45,11 @@ inside root written =
 spoken : Path -> String
 spoken (Path path) =
     path
+
+
+file : Place -> ( Path, Int )
+file (Place path line) =
+    ( path, line )
 
 
 view : Place -> { path : String, line : Int }

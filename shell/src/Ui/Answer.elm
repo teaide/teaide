@@ -1,4 +1,4 @@
-module Ui.Answer exposing (Done(..), Kind(..), Line(..), Tone(..), bullets, callout, change, code, fileLink, heading, inlineCode, numbers, page, paragraph, picture, quote, rule, task, unlinked, webLink, widget)
+module Ui.Answer exposing (Done(..), Kind(..), Line(..), Output(..), Rank(..), Tone(..), bullets, callout, change, checked, code, compare, fileLink, heading, inlineCode, numbers, page, paragraph, picture, place, quote, rule, task, unlinked, webLink, widget)
 
 {-| How an agent's answer reads in a chat (board G, rich answers): prose at the thread's size, and one family of blocks, a hairline frame with 8 px corners and a bar, for a table, code, a live widget and a suggested change.
 -}
@@ -30,13 +30,43 @@ type Done
     | Done
 
 
-{-| A line of a suggested change, with the part of it that differs from the line it stands against.
+type alias Part =
+    { from : Int, to : Int }
+
+
+{-| A line of a suggested change: its number when it is known, its text, and the parts that differ from the line it stands against.
 -}
 type Line
-    = Kept String
-    | Added String (Maybe { from : Int, to : Int })
-    | Removed String (Maybe { from : Int, to : Int })
+    = Kept (Maybe Int) String
+    | Added (Maybe Int) String (List Part)
+    | Removed (Maybe Int) String (List Part)
     | Skipped
+
+
+{-| A line of a terminal: the command, or what it printed, with the parts that differ.
+-}
+type Output
+    = Command String
+    | Printed String (List Part)
+
+
+{-| Whether a change's Apply is the answer's one primary button.
+-}
+type Rank
+    = Leading
+    | Following
+
+
+{-| A file as it is named, and the place in it that a press opens.
+-}
+type alias File msg =
+    { name : String, link : Maybe { path : String, line : Int, open : msg } }
+
+
+{-| Another place with the same problem, and what opens and fixes it.
+-}
+type alias Elsewhere msg =
+    { words : String, file : File msg, grammar : String, code : String, fix : Maybe msg }
 
 
 page : List (Html msg) -> Html msg
@@ -108,6 +138,11 @@ callout tone label body =
         (Html.span [ class "ra-callout-label" ] [ Ui.Os.glyph glyph, Html.text label ] :: body)
 
 
+checked : List (Html msg) -> Html msg
+checked body =
+    Html.div [ class "ra-checked", attribute "role" "note" ] body
+
+
 rule : Html msg
 rule =
     Html.hr [ class "w-md-rule" ] []
@@ -145,15 +180,14 @@ fileLink file words =
         words
 
 
-coloured : { grammar : String, text : String, mark : Maybe { from : Int, to : Int } } -> Html msg
+coloured : { grammar : String, text : String, marks : List Part } -> Html msg
 coloured spec =
     Html.node "x-code"
         [ property "doc"
             (Encode.object
                 [ ( "grammar", Encode.string spec.grammar )
                 , ( "text", Encode.string spec.text )
-                , ( "from", Encode.int (Maybe.withDefault 0 (Maybe.map .from spec.mark)) )
-                , ( "to", Encode.int (Maybe.withDefault 0 (Maybe.map .to spec.mark)) )
+                , ( "marks", Encode.list (\part -> Encode.object [ ( "from", Encode.int part.from ), ( "to", Encode.int part.to ) ]) spec.marks )
                 ]
             )
         ]
@@ -169,11 +203,60 @@ code block =
                 [ Ui.Os.glyph "copy", Html.span [ class "hs-copy-word" ] [ Html.text "Copy" ], Html.span [ class "hs-copied-word" ] [ Html.text "Copied" ] ]
             ]
         , Html.pre [ attribute "tabindex" "0", attribute "role" "region", attribute "aria-label" (block.label ++ " code") ]
-            [ Html.code [] [ coloured { grammar = block.grammar, text = block.text, mark = Nothing } ] ]
+            [ Html.code [] [ coloured { grammar = block.grammar, text = block.text, marks = [] } ] ]
         ]
 
 
-change : { file : Maybe String, grammar : String, added : Int, removed : Int, lines : List Line, apply : Maybe msg } -> Html msg
+placed : File msg -> Html msg
+placed file =
+    Maybe.withDefault (Html.span [ class "ra-path" ] [ Html.text file.name ])
+        (Maybe.map (\link -> fileLink link [ Html.text file.name ]) file.link)
+
+
+place : Elsewhere msg -> Html msg
+place other =
+    Html.div [ class "ra-place" ]
+        (Html.div []
+            [ Html.div []
+                (Html.text
+                    (if other.words == "" then
+                        "Also in "
+
+                     else
+                        other.words ++ " in "
+                    )
+                    :: [ placed other.file ]
+                )
+            , Html.code [] [ coloured { grammar = other.grammar, text = other.code, marks = [] } ]
+            ]
+            :: List.filterMap identity
+                [ Maybe.map (\fix -> Html.button [ class "hs-secondary ra-apply", attribute "type" "button", Html.Events.onClick fix ] [ Html.text "Fix this too" ]) other.fix ]
+        )
+
+
+compare : { before : List Output, after : List Output } -> Html msg
+compare sides =
+    let
+        printed line =
+            case line of
+                Command text ->
+                    Html.div [ attribute "data-output" "command" ] [ Html.text text ]
+
+                Printed text marks ->
+                    Html.div [] [ coloured { grammar = "", text = text, marks = marks } ]
+
+        side name label lines =
+            if List.isEmpty lines then
+                []
+
+            else
+                [ Html.div [ class "ra-side", attribute "data-side" name ] [ Html.strong [] [ Html.text label ], Html.code [] (List.map printed lines) ] ]
+    in
+    Html.section [ class "ra-block ra-compare", attribute "aria-label" "Before and after" ]
+        (side "before" "Before" sides.before ++ side "after" "After" sides.after)
+
+
+change : { file : Maybe (File msg), grammar : String, added : Int, removed : Int, lines : List Line, rank : Rank, apply : Maybe msg, elsewhere : List (Elsewhere msg) } -> Html msg
 change suggested =
     let
         lined count what =
@@ -186,40 +269,74 @@ change suggested =
                    )
                 ++ what
 
-        row kind sign text mark =
+        row kind number sign text marks =
             Html.li [ attribute "data-line" kind ]
-                [ Html.span [ class "ra-sign" ] [ Html.text sign ], Html.code [] [ coloured { grammar = suggested.grammar, text = text, mark = mark } ] ]
+                [ Html.span [ class "ra-number" ] [ Html.text (Maybe.withDefault "" (Maybe.map String.fromInt number)) ]
+                , Html.span [ class "ra-sign" ] [ Html.text sign ]
+                , Html.code [] [ coloured { grammar = suggested.grammar, text = text, marks = marks } ]
+                ]
+
+        primary =
+            case suggested.rank of
+                Leading ->
+                    "hs-primary ra-apply"
+
+                Following ->
+                    "hs-secondary ra-apply"
+
+        unnumbered lines =
+            let
+                numbered each =
+                    case each of
+                        Kept number _ ->
+                            number
+
+                        Added number _ _ ->
+                            number
+
+                        Removed number _ _ ->
+                            number
+
+                        Skipped ->
+                            Nothing
+            in
+            if List.isEmpty (List.filterMap numbered lines) then
+                Just (attribute "data-numbers" "none")
+
+            else
+                Nothing
 
         line each =
             case each of
-                Kept text ->
-                    row "kept" "" text Nothing
+                Kept number text ->
+                    row "kept" number "" text []
 
-                Added text mark ->
-                    row "added" "+" text mark
+                Added number text marks ->
+                    row "added" number "+" text marks
 
-                Removed text mark ->
-                    row "removed" "−" text mark
+                Removed number text marks ->
+                    row "removed" number "−" text marks
 
                 Skipped ->
-                    Html.li [ attribute "data-line" "skipped" ] [ Html.span [ class "ra-sign" ] [ Html.text "⋯" ] ]
+                    Html.li [ attribute "data-line" "skipped" ] [ Html.span [ class "ra-number" ] [], Html.span [ class "ra-sign" ] [ Html.text "⋯" ] ]
     in
-    Html.section [ class "ra-block ra-change", attribute "aria-label" ("Suggested change" ++ Maybe.withDefault "" (Maybe.map (\file -> " to " ++ file) suggested.file)) ]
+    Html.section [ class "ra-block ra-change", attribute "aria-label" ("Suggested change" ++ Maybe.withDefault "" (Maybe.map (\file -> " to " ++ file.name) suggested.file)) ]
         [ Html.div [ class "ra-head" ]
             ([ Ui.Os.glyph "code"
              , Html.span [ class "ra-label" ]
                 (Html.strong [] [ Html.text "Suggested change" ]
-                    :: Maybe.withDefault [] (Maybe.map (\file -> [ Html.text " · ", Html.span [ class "ra-path" ] [ Html.text file ] ]) suggested.file)
+                    :: Maybe.withDefault [] (Maybe.map (\file -> [ Html.text " · ", placed file ]) suggested.file)
                 )
              , Html.span [ class "ra-counts", attribute "role" "img", attribute "aria-label" (lined suggested.added "added" ++ ", " ++ lined suggested.removed "removed") ]
                 [ Html.span [ class "ra-plus" ] [ Html.text ("+" ++ String.fromInt suggested.added) ]
                 , Html.span [ class "ra-minus" ] [ Html.text ("−" ++ String.fromInt suggested.removed) ]
                 ]
              ]
-                ++ Maybe.withDefault [] (Maybe.map (\apply -> [ Html.button [ class "hs-secondary ra-apply", attribute "type" "button", Html.Events.onClick apply ] [ Html.text "Apply" ] ]) suggested.apply)
+                ++ Maybe.withDefault [] (Maybe.map (\apply -> [ Html.button [ class primary, attribute "type" "button", Html.Events.onClick apply ] [ Html.text "Apply" ] ]) suggested.apply)
             )
         , Html.div [ class "ra-lines", attribute "tabindex" "0", attribute "role" "region", attribute "aria-label" "Lines of the suggested change" ]
-            [ Html.ol [] (List.map line suggested.lines) ]
+            [ Html.ol (List.filterMap identity [ unnumbered suggested.lines ]) (List.map line suggested.lines) ]
+        , Html.div [ class "ra-elsewhere" ] (List.map place suggested.elsewhere)
         ]
 
 

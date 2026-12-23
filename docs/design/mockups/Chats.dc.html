@@ -414,6 +414,36 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .ra-face{width:20px;height:20px;border-radius:50%;background:#8a3ffc;color:#fff;font-size:9px;line-height:20px;font-weight:600;text-align:center;letter-spacing:.02em}
 
 .ra-actions{display:flex;flex-wrap:wrap;gap:8px}
+/* A livelier answer (?answers=fix), approved 2026-12-23: the whole palette in code, only the words that differ marked, before and after as they look in the terminal, a place as a card with its line */
+.ra-fix .chat-patch-line{grid-template-columns:44px 28px minmax(0,1fr);padding:2px 16px 2px 0;min-width:0;width:100%;box-sizing:border-box}
+.ra-fix .chat-patch-lines{min-width:0;width:100%}
+.ra-fix .chat-patch-line code{white-space:pre-wrap;overflow-wrap:anywhere;padding-inline-start:4ch;text-indent:-4ch}
+.ra-fix .ra-no{font:12px/22px 'IBM Plex Mono',monospace;color:var(--chat-secondary);text-align:end;padding-inline-end:8px}
+.ra-fix .t-str{color:#ffb784;display:inline-block;text-indent:0;max-width:100%}
+.ra-fix .ra-head .ra-file{font-size:12px;line-height:16px}
+.ra-fix .ra-peek{border-top:1px solid var(--ra-line)}
+.ra-fix .t-pun{white-space:nowrap}
+.ra-fix .chat-patch-line{align-items:start}
+.ra-fix .chat-patch-line .chat-line-sign{line-height:22px}
+.ra-fix mark{-webkit-box-decoration-break:clone;box-decoration-break:clone;border-radius:3px;padding:1px 0}
+.ra-fix .ra-head{padding-inline-end:4px}
+.ra-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--ra-line)}
+.ra-side{display:flex;flex-direction:column;gap:8px;padding:12px 16px 16px;background:var(--ra-layer);min-width:0}
+.ra-side-label{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;font-weight:600}
+.ra-side-label i{width:8px;height:8px;border-radius:50%;background:var(--ra-tone)}
+.ra-side.was{--ra-tone:#fa4d56}.ra-side.now{--ra-tone:#42be65;background:color-mix(in srgb,#42be65 7%,var(--ra-layer))}
+.ra-term{font:14px/20px 'IBM Plex Mono',monospace;overflow-wrap:anywhere}
+.ra-term div:first-child{color:var(--chat-secondary)}
+.ra-term .bad{color:#ff8389;text-decoration:underline wavy #fa4d56 1px;text-underline-offset:4px;white-space:pre}
+.ra-term .good{color:#6fdc8c}
+.ra-peek{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:12px 4px 12px 16px;background:var(--cds-background,#161616)}
+.ra-peek mark{color:inherit;background:color-mix(in srgb,#fa4d56 45%,transparent)}
+.ra-peek-text{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ra-peek-top{font-size:14px;line-height:20px}
+.ra .ra-peek-code{font:12px/16px 'IBM Plex Mono',monospace;color:var(--chat-secondary);overflow-wrap:anywhere}
+.chats-draft.phone .ra-compare{grid-template-columns:minmax(0,1fr)}
+@media (max-width:719px){.ra-compare{grid-template-columns:minmax(0,1fr)}}
+
 /* One decision card for every consent (?consent=draft, draft 2026-12-22). */
 .ra-decision{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;background:var(--ra-layer);border-radius:16px}
 .ra-decision-label{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;font-weight:600;color:#ff7eb6}
@@ -783,6 +813,29 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </div>
 <!-- After Apply (?answers=suggestion&applied=draft): the person's words are short, never the diff. An answer with an Apply has no Do it. -->
 <sc-if value="{{ suggestionApplied }}"><p class="delivery-you">Apply the change to src/telemetry.ml</p></sc-if>
+</sc-if>
+
+<sc-if value="{{ rich.fix }}">
+<!-- A livelier answer, approved 2026-12-23: the answer, what the person will see, the change with its one more place, what was checked. -->
+<div class="ra ra-fix">
+<p>Yes. When a file will not open, the message has a stray space and hides <strong>why</strong>.</p>
+<section class="ra-block ra-compare" aria-label="The message for a missing schema.sql, before and after">
+<div class="ra-side was"><span class="ra-side-label"><i aria-hidden="true"></i>Before</span><div class="ra-term"><div>$ sqlgg schema.sql</div><div>cannot open file<span class="bad"> </span>: schema.sql</div></div></div>
+<div class="ra-side now"><span class="ra-side-label"><i aria-hidden="true"></i>After</span><div class="ra-term"><div>$ sqlgg schema.sql</div><div>cannot open file schema.sql: <span class="good" style="white-space:nowrap">No such file or directory</span></div></div></div>
+</section>
+<section class="ra-block ra-change chat-patch" aria-label="Suggested change to src/cli.ml">
+<div class="ra-head"><span class="chat-icon chat-icon--editor" aria-hidden="true"></span><span class="ra-label"><b>Suggested change</b> · <a class="ra-file" href="Editor.dc.html">src/cli.ml:416</a></span><span class="chat-patch-stats" aria-label="1 line added, 1 line removed"><span class="chat-patch-plus" aria-hidden="true">+1</span><span class="chat-patch-minus" aria-hidden="true">−1</span></span><button class="ra-primary" onClick="{{ applyChange }}">Apply</button></div>
+<div class="chat-patch-scroll" role="region" aria-label="Lines of the suggested change">
+<ol class="chat-patch-lines">
+<li class="chat-patch-line removed"><span class="ra-no">416</span><span class="chat-line-sign">−</span><code><span class="t-pun">|</span> <span class="t-lbl">f</span> <span class="t-pun">-&gt;</span> (<span class="t-ctl">try</span> <span class="t-type">Unix</span>.<span class="t-fn">realpath</span> f <span class="t-ctl">with</span> <span class="t-type">Unix</span>.<span class="t-type">Unix_error</span> <mark>_</mark> <span class="t-pun">-&gt;</span> <span class="t-fn">fatal</span> <span class="t-str">"cannot open file<mark> </mark>: %s"</span> f)</code></li>
+<li class="chat-patch-line added"><span class="ra-no">416</span><span class="chat-line-sign">+</span><code><span class="t-pun">|</span> <span class="t-lbl">f</span> <span class="t-pun">-&gt;</span> (<span class="t-ctl">try</span> <span class="t-type">Unix</span>.<span class="t-fn">realpath</span> f <span class="t-ctl">with</span> <span class="t-type">Unix</span>.<span class="t-type">Unix_error</span> <mark>(error, _, _)</mark> <span class="t-pun">-&gt;</span> <span class="t-fn">fatal</span> <span class="t-str">"cannot open file<mark> %s</mark>: %s"</span> f <mark>(<span class="t-type">Unix</span>.<span class="t-fn">error_message</span> error)</mark>)</code></li>
+</ol>
+</div>
+<div class="ra-peek"><span class="ra-peek-text"><span class="ra-peek-top">Same stray space in <a class="ra-file" href="Editor.dc.html">src/main.ml:217</a></span><span class="ra-peek-code">| <span class="t-type">None</span> <span class="t-pun">-&gt;</span> <span class="t-type">Error</span>.<span class="t-fn">log</span> <span class="t-str">"cannot open file<mark> </mark>: %s"</span> filename; f <span class="t-type">None</span></span></span><button class="ra-secondary" onClick="{{ applyChange }}">Fix this too</button></div>
+</section>
+<p class="ra-source ra-checked">No test expects the old text. Not built yet.</p>
+</div>
+<sc-if value="{{ suggestionApplied }}"><p class="delivery-you">Apply the change to src/cli.ml</p></sc-if>
 </sc-if>
 
 <sc-if value="{{ rich.chart }}">
@@ -1185,6 +1238,7 @@ class Component extends DCLogic {
       { state: 'inline', model: models.claude, title: 'Bucket interval', preview: 'Where is the bucket interval set?' },
       { state: 'widget', model: models.openai, title: 'Break timer', preview: 'Add a break timer to this chat' },
       { state: 'suggestion', model: models.claude, title: 'Configured resolution', preview: 'Can the query use the configured resolution?' },
+      { state: 'fix', model: models.claude, title: 'Unclear error', preview: 'Is there an unclear error message in src/cli.ml?' },
       { state: 'chart', model: models.claude, title: 'Checkout latency', preview: 'Show me checkout latency for the last hour' },
       { state: 'grafana', model: models.claude, title: 'Checkout at 14:10', preview: 'Why did checkout slow down at 14:10?' },
       { state: 'alerts', model: models.openai, title: 'Overnight', preview: 'What happened overnight?' },
@@ -1418,7 +1472,7 @@ class Component extends DCLogic {
       addWidget: (e) => { e.currentTarget.querySelector('span:last-child').textContent = 'On Home'; },
       pickEvery: (e) => { const b = e.currentTarget; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', String(x === b))); this.eyeLeft = parseInt(b.textContent, 10) * 60; },
       restNow: () => { this.eyeLeft = 0; },
-      suggestionApplied: s.suggestionApplied, applyChange: (e) => { if (activeChat?.state === 'suggestion') set({ suggestionApplied: true }); else e.currentTarget.textContent = 'Started'; }, directoryQuestion: ['preview', 'kept'].includes(s.stream) ? 'Build a recorder with playback.' : activeChat?.preview, directoryAnswer: activeChat?.answer,
+      suggestionApplied: s.suggestionApplied, applyChange: (e) => { if (['suggestion', 'fix'].includes(activeChat?.state)) set({ suggestionApplied: true }); else e.currentTarget.textContent = 'Started'; }, directoryQuestion: ['preview', 'kept'].includes(s.stream) ? 'Build a recorder with playback.' : activeChat?.preview, directoryAnswer: activeChat?.answer,
       widgetCheckpoint: activeChat?.id === 'telemetry' && ['preview', 'kept'].includes(s.stream),
       widgetCheckpointOpen: s.stream === 'preview',
       widgetCheckpointKept: s.stream === 'kept',

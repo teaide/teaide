@@ -138,6 +138,30 @@ let owned = 1
 Apply starts an agent that makes the change on this chat's branch and shows it under **Changes** to accept.`,
   },
 };
+states.fix = {
+  asked: "Is there an unclear error message in src/cli.ml?",
+  answer: `Yes. When a file will not open, the message has a stray space and hides **why**.
+
+\`\`\`before
+$ sqlgg schema.sql
+cannot open file : schema.sql
+\`\`\`
+\`\`\`after
+$ sqlgg schema.sql
+cannot open file schema.sql: No such file or directory
+\`\`\`
+
+\`\`\`suggestion src/cli.ml:416
+-    | f -> (try Unix.realpath f with Unix.Unix_error _ -> fatal "cannot open file : %s" f)
++    | f -> (try Unix.realpath f with Unix.Unix_error (error, _, _) -> fatal "cannot open file %s: %s" f (Unix.error_message error))
+\`\`\`
+\`\`\`also src/main.ml:217 Same stray space
+| None -> Error.log "cannot open file : %s" filename; f None
+\`\`\`
+
+> [!CHECKED]
+> No test expects the old text. Not built yet.`,
+};
 const request = "Apply this suggested change to src/telemetry.ml:\n\n```diff\n-  let resolution = Some (Time.minutes 1) in\n+  let resolution = Some resolution in\n```";
 const brief = "Use the configured resolution";
 const done = "The query uses the configured resolution now.";
@@ -297,6 +321,22 @@ try {
   await shoot(page, "inline-opened-1440");
   await page.getByRole("button", { name: "Back to chat" }).click();
 
+  await ask("fix");
+  const fix = answered(page);
+  await fix.locator(".ra-side").nth(1).waitFor({ timeout: 20000 });
+  const sides = await fix.locator(".ra-side").evaluateAll((all) => all.map((side) => ({ left: side.getBoundingClientRect().left, marks: [...side.querySelectorAll("mark")].map((mark) => mark.textContent).join("") })));
+  check("before and after stand side by side, with what differs marked", sides.length === 2 && sides[0].left < sides[1].left && sides[0].marks === ":" && sides[1].marks === ": No such file or directory", JSON.stringify(sides));
+  const lines = fix.locator(".ra-lines");
+  check(
+    "a long line wraps inside the change, with its number and only the words that differ marked",
+    (await lines.evaluate((element) => element.scrollWidth <= element.clientWidth)) && (await fix.locator(".ra-number").allInnerTexts()).join() === "416,416" && (await fix.locator('[data-line="added"] mark').allInnerTexts()).join("") === "(error, _, _)%s(Unix.error_message error)",
+    JSON.stringify(await fix.locator("[data-line] mark").allInnerTexts()),
+  );
+  const tints = await fix.locator('[data-line="removed"] x-code span').evaluateAll((all) => Object.fromEntries(all.map((each) => [each.textContent, getComputedStyle(each).color])));
+  check("OCaml's modules, calls, control words and strings have their own colours", new Set([tints.Unix, tints.realpath, tints.try, tints.f]).size === 4 && tints.Unix === tints.Unix_error, JSON.stringify(tints));
+  check("the answer's first Apply is its one primary button", (await fix.locator(".hs-primary").allInnerTexts()).join() === "Apply" && (await fix.getByRole("button", { name: "Fix this too" }).count()) === 1);
+  await shoot(page, "fix-1440");
+
   await ask("suggestion");
   const change = answered(page).locator(".ra-change");
   check(
@@ -312,7 +352,7 @@ try {
   await phone.setViewportSize({ width: 390, height: 844 });
   await phone.goto(address.href);
   await phone.locator('[data-dock="view:threads"]:visible').first().click();
-  for (const name of ["table", "code", "headings", "callout", "inline", "widget", "suggestion"]) {
+  for (const name of ["table", "code", "headings", "callout", "inline", "widget", "suggestion", "fix"]) {
     const back = phone.locator(".ch-list-back:visible, .ch-back:visible").first();
     if (await back.count()) await back.click();
     await phone.locator(".ch-row[data-chat]").filter({ hasText: states[name].asked }).first().click();
@@ -336,6 +376,10 @@ try {
   check("Apply starts an agent that makes the change in the chat's checkout", readFileSync(join(project, "src/telemetry.ml"), "utf8") === after);
   check("the person's bubble says what was applied, not the diff", (await page.locator(".ch-you").last().innerText()).includes("Apply the change to src/telemetry.ml") && !(await page.locator(".ch-main").innerText()).includes("```"));
   await shoot(page, "applied-1440");
+  await page.locator(".ch-row[data-chat]").filter({ hasText: states.fix.asked }).first().click();
+  await page.getByRole("button", { name: "Fix this too" }).click();
+  await page.locator(".ch-you").filter({ hasText: "Fix the same in src/main.ml:217" }).waitFor({ timeout: 20000 });
+  check("Fix this too asks for that place, in one short line", !(await page.locator(".ch-you").last().innerText()).includes("filename"));
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {
   failed += 1;

@@ -80,20 +80,27 @@ end = struct
         found
 end
 
-(** What the element shows: the code, the grammar that colours it, and the part that differs in a change (empty for none). *)
+(** What the element shows: the code, the grammar that colours it, and the parts that differ in a change. *)
 module Doc : sig
-  type t = private { grammar : string; text : string; from : int; until : int }
+  type part = { from : int; until : int }
+  type t = private { grammar : string; text : string; marks : part list }
 
   val of_json : Js.Json.t -> t option
 end = struct
-  type t = { grammar : string; text : string; from : int; until : int }
+  type part = { from : int; until : int }
+  type t = { grammar : string; text : string; marks : part list }
 
   let of_json json =
     Option.bind (Js.Json.decodeObject json) (fun fields ->
         let text name = Option.bind (Js.Dict.get fields name) Js.Json.decodeString in
-        let place name = Option.fold ~none:0 ~some:int_of_float (Option.bind (Js.Dict.get fields name) Js.Json.decodeNumber) in
+        let part json =
+          Option.bind (Js.Json.decodeObject json) (fun ends ->
+              let edge name = Option.map int_of_float (Option.bind (Js.Dict.get ends name) Js.Json.decodeNumber) in
+              Option.bind (edge "from") (fun from -> Option.map (fun until -> { from; until }) (edge "to")))
+        in
+        let marks = Option.fold ~none:[] ~some:(fun parts -> List.filter_map part (Array.to_list parts)) (Option.bind (Js.Dict.get fields "marks") Js.Json.decodeArray) in
         Option.bind (text "grammar") (fun grammar ->
-            Option.map (fun text -> { grammar; text; from = place "from"; until = place "to" }) (text "text")))
+            Option.map (fun text -> { grammar; text; marks }) (text "text")))
 end
 
 external parse : parser -> string -> tree = "parse" [@@mel.send]
@@ -114,7 +121,7 @@ external replace : host -> node array -> unit = "replaceChildren" [@@mel.send] [
 let () =
   mount document (rules carbon);
   define "x-code" [| "doc" |] (fun host ->
-      let paint ({ grammar; text; from; until } : Doc.t) =
+      let paint ({ grammar; text; marks } : Doc.t) =
         let drawn = ref [] in
         let at = ref 0 in
         let span tag classes words =
@@ -123,27 +130,25 @@ let () =
           set_class made classes;
           made
         in
+        let within outer inner =
+          append outer inner;
+          outer
+        in
         let piece classes start stop =
-          if start < stop then begin
-            let words = span "span" classes (Js.String.slice ~start ~end_:stop text) in
-            let shown =
-              if start >= from && stop <= until then begin
-                let mark = span "mark" "" "" in
-                append mark words;
-                mark
-              end
-              else words
-            in
-            drawn := shown :: !drawn
-          end
+          let words = span "span" classes (Js.String.slice ~start ~end_:stop text) in
+          if List.exists (fun (mark : Doc.part) -> start >= mark.from && stop <= mark.until) marks then within (span "mark" "" "") words else words
         in
         let put words classes =
           let start = !at in
           let stop = start + Js.String.length words in
-          let inside edge = max start (min stop edge) in
-          piece classes start (inside from);
-          piece classes (inside from) (inside until);
-          piece classes (inside until) stop;
+          let edges =
+            List.sort_uniq Int.compare
+              (start :: stop :: List.concat_map (fun (mark : Doc.part) -> List.filter (fun edge -> edge > start && edge < stop) [ mark.from; mark.until ]) marks)
+          in
+          let rec pieces = function from :: (until :: _ as rest) -> piece classes from until :: pieces rest | [ _ ] | [] -> [] in
+          let shown = pieces edges in
+          drawn :=
+            (if Js.Re.test ~str:words [%mel.re "/^(\".*\"|[^\\w\\s]{2,})$/"] then [ List.fold_left within (span "span" "x-whole" "") shown ] else List.rev shown) @ !drawn;
           at := stop
         in
         Option.fold

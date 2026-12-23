@@ -55,11 +55,13 @@
   }
   --cds-syntax-invalid: #ff8389;
   --cds-syntax-angle-bracket: #a8a8a8;
+  --cds-syntax-string: #ffb784;
 }
 
 // Carbon's g10 for the Mobile arrangement when the system is light, or anywhere with ?theme=g10 (shell/www/connect.js sets data-theme)
 :root[data-theme="g10"] {
   @include theme.theme(themes.$g10);
+  --cds-syntax-string: #8a3800;
 }
 
 @include type.type-classes;

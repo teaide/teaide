@@ -1,6 +1,6 @@
 module Markdown exposing (Reading, applicable, view, widgets)
 
-{-| GitHub-flavoured Markdown (`Document`) drawn as an answer reads (`Ui.Answer`): headings, paragraphs, lists with task boxes, callouts, quotes, tables, code with its language and Copy, a `suggestion` or `diff` fence as a suggested change, a `widget Name` fence as that widget, live, when the caller can, inline code, places in the project and links.
+{-| GitHub-flavoured Markdown (`Document`) drawn as an answer reads (`Ui.Answer`): headings, paragraphs, lists with task boxes, callouts, quotes, tables, code with its language and Copy, a `suggestion` or `diff` fence as a suggested change, with the `also` places after it, `before` and `after` fences as what is printed then and now, a `widget Name` fence as that widget, live, when the caller can, inline code, places in the project and links.
 -}
 
 import Document exposing (Block(..), Box(..), Cell(..), Level(..), Notice(..), Side(..), Span(..))
@@ -48,30 +48,35 @@ widgets source =
         []
 
 
-applicable : Reading msg -> String -> List msg
-applicable reading source =
+requests : List Block -> List String
+requests blocks =
     let
         within block =
             case block of
-                Suggested suggestion ->
-                    List.filterMap identity [ Maybe.andThen reading.apply (Suggestion.request suggestion) ]
+                Suggested suggestion _ ->
+                    List.filterMap identity [ Suggestion.request suggestion ]
 
                 Quote inner ->
-                    List.concatMap within inner
+                    requests inner
 
                 Callout _ inner ->
-                    List.concatMap within inner
+                    requests inner
 
                 Bullets items ->
-                    List.concatMap (.nested >> List.concatMap within) items
+                    List.concatMap (.nested >> requests) items
 
                 Numbers _ items ->
-                    List.concatMap (.nested >> List.concatMap within) items
+                    List.concatMap (.nested >> requests) items
 
                 _ ->
                     []
     in
-    List.concatMap within (Document.parse reading.root source)
+    List.concatMap within blocks
+
+
+applicable : Reading msg -> String -> List msg
+applicable reading source =
+    List.filterMap reading.apply (requests (Document.parse reading.root source))
 
 
 view : Reading msg -> String -> Html msg
@@ -184,7 +189,29 @@ view reading source =
                 Prose words ->
                     Ui.DataTable.Prose (inline words)
 
-        suggested suggestion =
+        linked place =
+            let
+                at =
+                    Place.view place
+            in
+            Maybe.map (\open -> { path = at.path, line = at.line, open = open }) (reading.file place)
+
+        leading =
+            List.head (requests (Document.parse reading.root source))
+
+        elsewhere other =
+            let
+                at =
+                    Place.view other.place
+            in
+            { words = other.words
+            , file = { name = at.path ++ ":" ++ String.fromInt at.line, link = linked other.place }
+            , grammar = Language.grammar (Language.ofFile at.path)
+            , code = other.code
+            , fix = reading.apply (Suggestion.sameIn other)
+            }
+
+        suggested suggestion others =
             let
                 ( file, grammar ) =
                     case suggestion.target of
@@ -192,36 +219,85 @@ view reading source =
                             ( Nothing, "" )
 
                         Suggestion.Inside path ->
-                            ( Just (Place.spoken path), Language.grammar (Language.ofFile (Place.spoken path)) )
+                            let
+                                spoken_ =
+                                    Place.spoken path ++ Maybe.withDefault "" (Maybe.map (\line_ -> ":" ++ String.fromInt line_) suggestion.at)
+                            in
+                            ( Just { name = spoken_, link = Maybe.andThen linked (Place.linked reading.root spoken_) }, Language.grammar (Language.ofFile (Place.spoken path)) )
 
                         Suggestion.Outside name ->
-                            ( Just name, "" )
+                            ( Just { name = name, link = Nothing }, "" )
 
                 tally =
                     Suggestion.counts suggestion
 
-                line { line, mark } =
-                    case line of
-                        Suggestion.Kept text ->
-                            Ui.Answer.Kept text
-
-                        Suggestion.Added text ->
-                            Ui.Answer.Added text mark
-
-                        Suggestion.Removed text ->
-                            Ui.Answer.Removed text mark
-
-                        Suggestion.Skipped ->
-                            Ui.Answer.Skipped
+                request =
+                    Suggestion.request suggestion
             in
             Ui.Answer.change
                 { file = file
                 , grammar = grammar
                 , added = tally.added
                 , removed = tally.removed
-                , lines = List.map line (Suggestion.marked suggestion.lines)
-                , apply = Maybe.andThen reading.apply (Suggestion.request suggestion)
+                , lines =
+                    List.map
+                        (\each ->
+                            case each.line of
+                                Suggestion.Kept text ->
+                                    Ui.Answer.Kept each.number text
+
+                                Suggestion.Added text ->
+                                    Ui.Answer.Added each.number text each.marks
+
+                                Suggestion.Removed text ->
+                                    Ui.Answer.Removed each.number text each.marks
+
+                                Suggestion.Skipped _ ->
+                                    Ui.Answer.Skipped
+                        )
+                        (Suggestion.marked suggestion)
+                , rank =
+                    if request == leading then
+                        Ui.Answer.Leading
+
+                    else
+                        Ui.Answer.Following
+                , apply = Maybe.andThen reading.apply request
+                , elsewhere = List.map elsewhere others
                 }
+
+        compared sides =
+            let
+                command line =
+                    String.startsWith "$ " line
+
+                ( was, now ) =
+                    ( List.filter (not << command) sides.before, List.filter (not << command) sides.after )
+
+                differences =
+                    if List.length was == List.length now then
+                        List.map2 Suggestion.differing was now
+
+                    else
+                        []
+
+                side pick lines =
+                    let
+                        go left marks =
+                            case ( left, marks ) of
+                                ( line :: rest, _ ) ->
+                                    if command line then
+                                        Ui.Answer.Command line :: go rest marks
+
+                                    else
+                                        Ui.Answer.Printed line (Maybe.withDefault [] (List.head marks)) :: go rest (List.drop 1 marks)
+
+                                ( [], _ ) ->
+                                    []
+                    in
+                    go lines (List.map pick differences)
+            in
+            Ui.Answer.compare { before = side .old sides.before, after = side .new sides.after }
 
         noticed notice =
             case notice of
@@ -239,6 +315,9 @@ view reading source =
 
                 Caution ->
                     Ui.Answer.callout Ui.Answer.Warning "Caution"
+
+                Checked ->
+                    Ui.Answer.checked
 
         block each =
             case each of
@@ -274,8 +353,14 @@ view reading source =
                         Whole ->
                             [ Maybe.withDefault (Ui.Answer.paragraph [ Ui.Answer.inlineCode live.widget, Html.text " is not running here." ]) (reading.widget live.widget) ]
 
-                Suggested suggestion ->
-                    [ suggested suggestion ]
+                Suggested suggestion others ->
+                    [ suggested suggestion others ]
+
+                Also other ->
+                    [ Ui.Answer.place (elsewhere other) ]
+
+                Compared sides ->
+                    [ compared sides ]
 
                 Quote inner ->
                     [ Ui.Answer.quote (List.concatMap block inner) ]

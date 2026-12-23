@@ -29,7 +29,7 @@ import {
   selectNextOccurrence,
   selectSelectionMatches,
 } from "@codemirror/search";
-import { oCaml } from "@codemirror/legacy-modes/mode/mllike";
+import { language as ocaml } from "../../_build/default/elements/out/elements/ocaml_code.mjs";
 import { elm } from "@codemirror/legacy-modes/mode/elm";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
@@ -64,7 +64,7 @@ const look = EditorView.theme(
 );
 
 const languages = [
-  [/\.(ml|mli|mll|mly)$/, "ocaml", () => StreamLanguage.define(oCaml)],
+  [/\.(ml|mli|mll|mly)$/, "ocaml", () => ocaml()],
   [/\.elm$/, "elm", () => StreamLanguage.define(elm)],
   [/\.(ts|mts|cts)$/, "typescript", () => javascript({ typescript: true })],
   [/\.tsx$/, "tsx", () => javascript({ typescript: true, jsx: true })],
