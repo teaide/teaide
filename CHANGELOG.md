@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.8 · 2026-12-23
+
+- **Commands in a chat start at once, in any size of project.** They run in the project itself, inside your system's sandbox, instead of in a copy made for every command.
+- **Stop stops.** It ends the running command and everything the command started, and the chat takes your next message.
+- **Discard covers what commands changed,** not only the agent's own edits.
+- A chat answers without waiting for the code index or for a slow integration.
+- A terminal command that only reads no longer asks for permission.
+- Linux: a command cannot create the settings files your project doesn't have yet, such as `.mcp.json`.
+
 ## 0.1.7 · 2026-12-22
 
 - **A widget's sound plays for whoever pressed play,** guests and phones included. If a widget has to ask first, the ask names who pressed, and once you allow it the sound plays for them. If the browser holds it back, the player says "Press play to hear it."
