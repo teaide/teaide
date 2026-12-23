@@ -781,6 +781,8 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </section>
 <p>Apply starts an agent that makes the change on this chat's branch and shows it under <strong>Changes</strong> to accept.</p>
 </div>
+<!-- After Apply (?answers=suggestion&applied=draft): the person's words are short, never the diff. An answer with an Apply has no Do it. -->
+<sc-if value="{{ suggestionApplied }}"><p class="delivery-you">Apply the change to src/telemetry.ml</p></sc-if>
 </sc-if>
 
 <sc-if value="{{ rich.chart }}">
@@ -1039,6 +1041,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [],
       stream: preview.get('activity'),
+      suggestionApplied: preview.get('applied') === 'draft',
       directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')),
       directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : preview.get('delete') === 'open' ? 'tests' : null,
       fullDiff: false,
@@ -1415,7 +1418,7 @@ class Component extends DCLogic {
       addWidget: (e) => { e.currentTarget.querySelector('span:last-child').textContent = 'On Home'; },
       pickEvery: (e) => { const b = e.currentTarget; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', String(x === b))); this.eyeLeft = parseInt(b.textContent, 10) * 60; },
       restNow: () => { this.eyeLeft = 0; },
-      applyChange: (e) => { e.currentTarget.textContent = 'Started'; }, directoryQuestion: ['preview', 'kept'].includes(s.stream) ? 'Build a recorder with playback.' : activeChat?.preview, directoryAnswer: activeChat?.answer,
+      suggestionApplied: s.suggestionApplied, applyChange: (e) => { if (activeChat?.state === 'suggestion') set({ suggestionApplied: true }); else e.currentTarget.textContent = 'Started'; }, directoryQuestion: ['preview', 'kept'].includes(s.stream) ? 'Build a recorder with playback.' : activeChat?.preview, directoryAnswer: activeChat?.answer,
       widgetCheckpoint: activeChat?.id === 'telemetry' && ['preview', 'kept'].includes(s.stream),
       widgetCheckpointOpen: s.stream === 'preview',
       widgetCheckpointKept: s.stream === 'kept',

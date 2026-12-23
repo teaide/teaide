@@ -1,4 +1,4 @@
-module Markdown exposing (Reading, view, widgets)
+module Markdown exposing (Reading, applicable, view, widgets)
 
 {-| GitHub-flavoured Markdown (`Document`) drawn as an answer reads (`Ui.Answer`): headings, paragraphs, lists with task boxes, callouts, quotes, tables, code with its language and Copy, a `suggestion` or `diff` fence as a suggested change, a `widget Name` fence as that widget, live, when the caller can, inline code, places in the project and links.
 -}
@@ -46,6 +46,32 @@ widgets source =
 
     else
         []
+
+
+applicable : Reading msg -> String -> List msg
+applicable reading source =
+    let
+        within block =
+            case block of
+                Suggested suggestion ->
+                    List.filterMap identity [ Maybe.andThen reading.apply (Suggestion.request suggestion) ]
+
+                Quote inner ->
+                    List.concatMap within inner
+
+                Callout _ inner ->
+                    List.concatMap within inner
+
+                Bullets items ->
+                    List.concatMap (.nested >> List.concatMap within) items
+
+                Numbers _ items ->
+                    List.concatMap (.nested >> List.concatMap within) items
+
+                _ ->
+                    []
+    in
+    List.concatMap within (Document.parse reading.root source)
 
 
 view : Reading msg -> String -> Html msg

@@ -4539,8 +4539,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         in
         let instructed ~acting ~changing =
           "Decide what the message needs, then " ^ acting
-          ^ ". A question, or text to write: read what helps, then give your final reply in plain text: start with a direct answer \
-             and support it with observations, citing files as path:line in Markdown. Projects live anywhere on this computer, never \
+          ^ ". A question, or text to write: read what helps, then give your final reply in Markdown, which the chat draws: start with a direct answer \
+             and support it with observations. Name a place in the project as `path/from/its/root:line`, which opens it. Compare things \
+             in a table; use headings only in a long answer; name the language on every code fence; keep `> [!NOTE]` and \
+             `> [!WARNING]` for what the person must not miss. When you propose a small edit to a file instead of making it, write it \
+             in a fence opened with ```suggestion path/from/its/root, its lines starting with -, + or a space: the person can apply it \
+             with one press. A fence opened with ```widget Name shows that running widget in the answer. Short answers stay plain sentences. Projects live anywhere on this computer, never \
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
              the one this chat is in: find it, then call Node.moveChat with its folder; that opens it and moves this chat there, \

@@ -12,6 +12,7 @@ import Markdown
 import Place
 import Protocol exposing (ChatEntry(..), ChatRow, ChatState(..), ChatThread, ModelSetup(..), QuestionFault(..), SessionRef(..))
 import Steps
+import Suggestion
 import Surface
 import Trail
 import Ui.Chat
@@ -1906,7 +1907,7 @@ doIt text model =
         Showing shown ->
             case shown.session of
                 ThreadSession thread ->
-                    Just ( { model | pane = Showing { shown | saying = Sending { text = "Do it", uploads = [] } } }, Protocol.ChatStart { conversation = thread.conversation, text = text } )
+                    Just ( { model | pane = Showing { shown | saying = Sending { text = Maybe.withDefault "Do it" (Suggestion.asked text), uploads = [] } } }, Protocol.ChatStart { conversation = thread.conversation, text = text } )
 
                 GoalSession _ ->
                     Nothing
@@ -2959,7 +2960,7 @@ view event drawn =
                     moved line
 
                 ChatSaid said ->
-                    [ Maybe.withDefault (Ui.Chat.You { text = said.text, attached = kept said.attachments, from = voice said.by })
+                    [ Maybe.withDefault (Ui.Chat.You { text = Maybe.withDefault said.text (Suggestion.asked said.text), attached = kept said.attachments, from = voice said.by })
                         (List.head
                             (List.filterMap
                                 (\attachment ->
@@ -3516,6 +3517,22 @@ view event drawn =
                                             else
                                                 [ Ui.Chat.Changed { files = List.length files, added = sum.added, removed = sum.removed, open = event (Surfaced Surface.ToChanges) } ]
 
+                                    suggestedLast =
+                                        List.foldl
+                                            (\found suggested ->
+                                                case found of
+                                                    ChatSaid _ ->
+                                                        []
+
+                                                    ChatAnswered answered ->
+                                                        suggested ++ Markdown.applicable (reading thread.session) answered.text
+
+                                                    _ ->
+                                                        suggested
+                                            )
+                                            []
+                                            thread.entries
+
                                     ( seenAll, lastTurn, built ) =
                                         List.foldl
                                             (\found ( seen, inTurn, done ) ->
@@ -3534,7 +3551,7 @@ view event drawn =
                                                 (\found ->
                                                     case ( found, shown.saying ) of
                                                         ( ChatOffered _, Writing ) ->
-                                                            True
+                                                            List.isEmpty suggestedLast
 
                                                         ( ChatOffered _, _ ) ->
                                                             False

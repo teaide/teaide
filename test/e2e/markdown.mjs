@@ -41,6 +41,7 @@ await page.evaluate(() => {
       files: all("[data-file]").map((each) => each.dataset.file),
       tables: all("table").map((table) => [...table.rows].map((row) => row.cells.length)),
       programs: all(".ra-code x-code").map((each) => each.doc.text),
+      asked: all("output").map((each) => each.textContent),
       words: main.textContent + "\n" + code.join("\n"),
     };
   };
@@ -93,7 +94,7 @@ const holds = async (name, arbitrary, property) => {
     check(name, false, String(error.message ?? error).split("\n").slice(0, 6).join(" "));
   }
 };
-const known = new Set("div p h3 h4 h5 ul ol li a button code pre strong em del br hr blockquote section header span table thead tbody tr th td x-code x-icon mark svg path".split(" "));
+const known = new Set("div p h3 h4 h5 ul ol li a button code pre strong em del br hr blockquote section header span table thead tbody tr th td x-code x-icon mark svg path output".split(" "));
 
 await holds("no HTML of its own, only http(s) links, only files inside the checkout", fc.oneof(answer, cut, noise), (_, said) =>
   said.tags.every((tag) => known.has(tag)) &&
@@ -104,6 +105,8 @@ await holds("no HTML of its own, only http(s) links, only files inside the check
 await holds("every word that came is on the screen, wherever the text stops", fc.oneof(answer, cut), (text, said) => (text.match(/w\d{3}x/g) ?? []).every((each) => said.words.includes(each)));
 await holds("a table's rows are as wide as its header", fc.oneof(table, answer, cut, noise), (_, said) => said.tables.every((rows) => rows.every((cells) => cells === rows[0])));
 await holds("code is kept to the letter", program.map((code) => "```ocaml\n" + code + "\n```"), (text, said) => said.programs.length === 1 && said.programs[0] === text.slice("```ocaml\n".length, -"\n```".length));
+const edit = fc.tuple(fc.constantFrom("-", "+"), fc.array(fc.tuple(fc.constantFrom("-", "+", " "), fc.oneof(word, hostile, fc.constantFrom("```", "````", "```diff", "", "a:", "~~~"))), { maxLength: 5 })).map(([sign, lines]) => "`````suggestion src/a.ml\n" + [`${sign}w100x`, ...lines.map((line) => line.join(""))].join("\n") + "\n`````");
+await holds("a change that was applied reads as one short line, whatever is in it", edit, (_, said) => said.asked.length === 1 && said.asked[0] === "Apply the change to src/a.ml");
 check("no page errors", errors.length === 0, errors.slice(0, 3).join("\n"));
 await browser.close();
 const failed = results.filter((result) => !result.ok);

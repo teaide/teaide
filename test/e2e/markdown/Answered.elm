@@ -6,6 +6,7 @@ port module Answered exposing (main)
 import Browser
 import Html
 import Markdown
+import Suggestion
 
 
 port texts : (String -> msg) -> Sub msg
@@ -31,7 +32,8 @@ main =
         , view =
             \text ->
                 Html.main_ []
-                    [ Markdown.view
+                    [ Html.section [] (List.map (\said -> Html.output [] [ Html.text said ]) (Markdown.applicable { root = Just "/work/alpha", widget = \_ -> Nothing, file = \_ -> Nothing, apply = Suggestion.asked } text))
+                    , Markdown.view
                         { root = Just "/work/alpha"
                         , widget = \_ -> Nothing
                         , file = \_ -> Just Pressed

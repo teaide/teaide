@@ -304,6 +304,7 @@ try {
     (await change.locator(".ra-counts").innerText()).replace(/\s+/g, " ") === "+1 −1" && (await change.locator("li").first().locator("mark").allInnerTexts()).join("") === "(Time.minutes 1)" && (await change.locator("li").nth(1).locator("mark").allInnerTexts()).join("") === "resolution",
     JSON.stringify(await change.locator("mark").allInnerTexts()),
   );
+  check("an answer with an Apply has no Do it beside it", (await page.locator(".ch-main").getByRole("button", { name: "Do it", exact: true }).count()) === 0);
   await shoot(page, "suggestion-1440");
 
   const phone = await context.newPage();
@@ -333,6 +334,7 @@ try {
   await change.getByRole("button", { name: "Apply" }).click();
   await page.locator(".ch-thread").getByText(done).waitFor({ timeout: 60000 });
   check("Apply starts an agent that makes the change in the chat's checkout", readFileSync(join(project, "src/telemetry.ml"), "utf8") === after);
+  check("the person's bubble says what was applied, not the diff", (await page.locator(".ch-you").last().innerText()).includes("Apply the change to src/telemetry.ml") && !(await page.locator(".ch-main").innerText()).includes("```"));
   await shoot(page, "applied-1440");
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {

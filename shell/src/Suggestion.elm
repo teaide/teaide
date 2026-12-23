@@ -1,6 +1,6 @@
-module Suggestion exposing (Closure(..), Line(..), Marked, Suggestion, Target(..), counts, fromDiff, fromSuggestion, marked, request)
+module Suggestion exposing (Closure(..), Line(..), Marked, Suggestion, Target(..), asked, counts, fromDiff, fromSuggestion, marked, request)
 
-{-| A change an agent suggests in a `suggestion` or a `diff` fence: the file it is for, its lines, and the words that start an agent on it.
+{-| A change an agent suggests in a `suggestion` or a `diff` fence: the file it is for, its lines, the words that start an agent on it, and how those words read in the chat.
 -}
 
 import Place
@@ -311,6 +311,11 @@ marked lines =
     walk lines [] [] []
 
 
+opening : String
+opening =
+    "Apply this suggested change"
+
+
 request : Suggestion -> Maybe String
 request suggestion =
     let
@@ -338,8 +343,8 @@ request suggestion =
             else
                 ticks
 
-        asked place =
-            "Apply this suggested change" ++ place ++ ":\n\n" ++ fence "```" ++ "diff\n" ++ body ++ "\n" ++ fence "```"
+        ordered place =
+            opening ++ place ++ ":\n\n" ++ fence "```" ++ "diff\n" ++ body ++ "\n" ++ fence "```"
 
         tally =
             counts suggestion
@@ -355,7 +360,54 @@ request suggestion =
             Nothing
 
         ( Whole, Unnamed, _ ) ->
-            Just (asked "")
+            Just (ordered "")
 
         ( Whole, Inside path, _ ) ->
-            Just (asked (" to " ++ Place.spoken path))
+            Just (ordered (" to " ++ Place.spoken path))
+
+
+asked : String -> Maybe String
+asked text =
+    let
+        after prefix whole =
+            if String.startsWith prefix whole then
+                Just (String.dropLeft (String.length prefix) whole)
+
+            else
+                Nothing
+
+        words =
+            Maybe.withDefault text (after "Do it: " text)
+
+        fenced rest =
+            let
+                ticks =
+                    String.left (String.length rest - String.length (trimmed rest)) rest
+
+                trimmed left =
+                    Maybe.withDefault left (Maybe.map trimmed (after "`" left))
+            in
+            case String.split ticks (trimmed rest) of
+                [ _, "" ] ->
+                    after "diff\n" (trimmed rest)
+
+                _ ->
+                    Nothing
+
+        named place =
+            if place == "" then
+                Just "Apply the suggested change"
+
+            else
+                Maybe.map (\path -> "Apply the change to " ++ path) (after " to " place)
+    in
+    case Maybe.map (String.split ":\n\n```") (after opening words) of
+        Just (place :: body) ->
+            if String.contains "\n" place then
+                Nothing
+
+            else
+                Maybe.andThen (\_ -> named place) (fenced ("```" ++ String.join ":\n\n```" body))
+
+        _ ->
+            Nothing
