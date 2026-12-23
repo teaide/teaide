@@ -25,6 +25,7 @@ const place = (name) => {
   const asked = join(home, "claude-asked");
   const works = [{ work: "new", words: "who answers here", brief: "who answers here (brief)", files: {}, done: `Claude of ${name}.` }];
   written(join(home, "bin", "claude"), `#!/bin/sh\n[ "$1" = auth ] && exec echo '{"loggedIn":true,"email":"${name}@example.invalid"}'\necho "$(pwd) $*" >> '${asked}'\nFAKE_WORK='${JSON.stringify(works)}' exec '${process.execPath}' '${join(here, "fake-claude-work.mjs")}' "$@"\n`, 0o755);
+  for (let n = 10; n < 30; n += 1) mkdirSync(join(home, `folder-${n}`), { recursive: true });
   written(join(home, ".profile"), `export PATH="${home}/bin:$PATH"\n`);
   const project = join(home, "api");
   written(join(project, "README.md"), `${name}\n`);
@@ -72,6 +73,10 @@ try {
   const sheet = window.getByRole("dialog", { name: "Connected to devbox", exact: true });
   await sheet.waitFor({ timeout: 60000 });
   await sheet.getByText("signed in as host@example.invalid", { exact: true }).waitFor({ timeout: 15000 });
+  const claudeRow = await sheet.locator(".cs-row", { hasText: "Claude Code on devbox" }).boundingBox();
+  const footer = await sheet.locator(".cs-foot").boundingBox();
+  assert.ok(claudeRow.height >= 40 && claudeRow.y + claudeRow.height <= footer.y, "Whose Claude it is stays in sight above many folders.");
+  assert.ok(await sheet.getByText("signed in as host@example.invalid").evaluate((node) => { const at = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(at.x + 4, at.y + at.height / 2)); }), "Nothing cuts it off.");
   await sheet.locator(".cs-row", { hasText: "api" }).click();
   if (shots) await window.screenshot({ path: join(shots, "ssh-connected-1440.png") });
   await window.setViewportSize({ width: 390, height: 844 });
@@ -79,7 +84,11 @@ try {
   await window.setViewportSize({ width: 1440, height: 900 });
   const opens = context.waitForEvent("page", { timeout: 60000 });
   await sheet.getByRole("button", { name: "Open in a new window", exact: true }).click();
+  const starting = window.getByRole("dialog", { name: "Opening api on devbox", exact: true });
+  await starting.waitFor({ timeout: 1000 });
+  if (shots) await window.screenshot({ path: join(shots, "ssh-opening-1440.png") });
   const page = await opens;
+  await starting.waitFor({ state: "detached" });
   await sheet.waitFor({ state: "detached" });
   console.log("ok    connecting shows the host's folders and whose Claude is there, and a folder opens in a window of its own");
   await page.locator('.hs-dock [data-dock="view:threads"]').click({ timeout: 40000 });

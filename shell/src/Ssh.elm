@@ -46,11 +46,17 @@ type Stage
     | Arrived Arrival
 
 
-{-| A connected host whose folder is being chosen: the folder typed or picked, what the host holds, and why the last try
-to open one failed.
+{-| A connected host whose folder is being chosen: the folder typed or picked, what the host holds, and how
+opening it stands.
 -}
 type alias Arrival =
-    { target : String, folder : String, place : Load Place, refused : Maybe String }
+    { target : String, folder : String, place : Load Place, attempt : Attempt }
+
+
+type Attempt
+    = Choosing
+    | Launching
+    | Refused String
 
 
 type alias Place =
@@ -195,7 +201,7 @@ look target under =
 
 opening : Sheet -> Arrival -> ( Model, List Order )
 opening sheet arrival =
-    ( Open { sheet | stage = Arrived { arrival | refused = Nothing } }
+    ( Open { sheet | stage = Arrived { arrival | attempt = Launching } }
     , [ call ("open:" ++ arrival.target) "node" "open" [ ( "folder", Encode.string arrival.folder ), ( "host", Encode.string arrival.target ) ] ]
     )
 
@@ -258,7 +264,7 @@ update msg model =
                 Typed text ->
                     case sheet.stage of
                         Arrived arrival ->
-                            ( Open { sheet | stage = Arrived { arrival | folder = text, refused = Nothing } }, [] )
+                            ( Open { sheet | stage = Arrived { arrival | folder = text, attempt = Choosing } }, [] )
 
                         _ ->
                             ( Open { sheet | target = text, stage = Picking Nothing }, [] )
@@ -314,7 +320,12 @@ update msg model =
                             ( model, [] )
 
                         Arrived arrival ->
-                            opening sheet arrival
+                            case arrival.attempt of
+                                Launching ->
+                                    ( model, [] )
+
+                                _ ->
+                                    opening sheet arrival
 
                 Resized ->
                     case sheet.size of
@@ -344,7 +355,12 @@ update msg model =
                             ( Open { sheet | stage = Picking Nothing }, [ call "disconnect" "node" "disconnect" [ ( "host", Encode.string connecting.target ) ] ] )
 
                         Arrived arrival ->
-                            ( Open { sheet | stage = Picking Nothing, connected = List.filter ((/=) arrival.target) sheet.connected }, [ call "disconnect" "node" "disconnect" [ ( "host", Encode.string arrival.target ) ] ] )
+                            case arrival.attempt of
+                                Launching ->
+                                    ( Open { sheet | stage = Arrived { arrival | attempt = Choosing } }, [] )
+
+                                _ ->
+                                    ( Open { sheet | stage = Picking Nothing, connected = List.filter ((/=) arrival.target) sheet.connected }, [ call "disconnect" "node" "disconnect" [ ( "host", Encode.string arrival.target ) ] ] )
 
                 Ask ->
                     ( Closed, [ AskAgent ] )
@@ -455,7 +471,7 @@ answered key result model =
                         case ( sheet.stage, result ) of
                             ( Connecting connecting, Ok _ ) ->
                                 if "ssh:connect:" ++ connecting.target == key then
-                                    ( Open { sheet | stage = Arrived { target = connecting.target, folder = "~", place = Loading, refused = Nothing } }, [ look connecting.target "~" ] )
+                                    ( Open { sheet | stage = Arrived { target = connecting.target, folder = "~", place = Loading, attempt = Choosing } }, [ look connecting.target "~" ] )
 
                                 else
                                     ( model, [] )
@@ -497,11 +513,16 @@ answered key result model =
 
                     else if String.startsWith "ssh:open:" key then
                         case ( sheet.stage, Result.andThen (Result.mapError Decode.errorToString << Decode.decodeValue (Decode.at [ "project", "url" ] Decode.string)) result ) of
-                            ( Arrived _, Ok url ) ->
-                                ( Closed, [ Joined, Visit url ] )
+                            ( Arrived arrival, answered ) ->
+                                case ( arrival.attempt, answered ) of
+                                    ( Launching, Ok url ) ->
+                                        ( Closed, [ Joined, Visit url ] )
 
-                            ( Arrived arrival, Err text ) ->
-                                ( Open { sheet | stage = Arrived { arrival | refused = Just text } }, [] )
+                                    ( Launching, Err text ) ->
+                                        ( Open { sheet | stage = Arrived { arrival | attempt = Refused text } }, [] )
+
+                                    _ ->
+                                        ( model, [] )
 
                             _ ->
                                 ( model, [] )
@@ -682,6 +703,9 @@ view toMsg model =
                         there =
                             "Claude Code on " ++ arrival.target
 
+                        named =
+                            Maybe.withDefault arrival.folder (List.head (List.reverse (List.filter ((/=) "") (String.split "/" arrival.folder))))
+
                         claudeRow place =
                             Ui.Sheet.standing
                                 (case place.claude of
@@ -727,26 +751,46 @@ view toMsg model =
                                     , Ui.Sheet.group "Agents there use" [ claudeRow place ]
                                     ]
                     in
-                    Ui.Sheet.arrived
-                        { icon = "virtual-machine"
-                        , title = "Connected to " ++ arrival.target
-                        , said = arrival.target ++ " is ready. Pick a folder; it opens in a window of its own."
-                        , close = toMsg Close
-                        , keys = [ ( Ui.Sheet.Escape, toMsg Close ), ( Ui.Sheet.Enter, toMsg Connect ), ( Ui.Sheet.Tab, toMsg Looked ) ]
-                        , body = Ui.Sheet.field { id = "ssh-folder", label = "Folder on " ++ arrival.target, value = arrival.folder, placeholder = "~/project", onInput = toMsg << Typed } :: inside
-                        , help =
-                            case ( arrival.refused, arrival.place ) of
-                                ( Just why, _ ) ->
-                                    why
+                    case arrival.attempt of
+                        Launching ->
+                            Ui.Sheet.waiting
+                                { icon = "virtual-machine"
+                                , title = "Opening " ++ named ++ " on " ++ arrival.target
+                                , said = named ++ " is starting on " ++ arrival.target ++ "."
+                                , close = toMsg Close
+                                , keys = [ ( Ui.Sheet.Escape, toMsg Cancel ) ]
+                                , body =
+                                    [ Ui.Sheet.steps
+                                        [ { step = Ui.Sheet.Done, text = "Connected to " ++ arrival.target, aside = "" }
+                                        , { step = Ui.Sheet.Now, text = "Starting TeaIDE in " ++ named, aside = "" }
+                                        , { step = Ui.Sheet.Ahead, text = "Opening its window", aside = "" }
+                                        ]
+                                    ]
+                                , help = "Its window opens by itself when it is ready."
+                                , cancel = toMsg Cancel
+                                }
 
-                                ( Nothing, Broken why ) ->
-                                    why
+                        _ ->
+                            Ui.Sheet.arrived
+                                { icon = "virtual-machine"
+                                , title = "Connected to " ++ arrival.target
+                                , said = arrival.target ++ " is ready. Pick a folder; it opens in a window of its own."
+                                , close = toMsg Close
+                                , keys = [ ( Ui.Sheet.Escape, toMsg Close ), ( Ui.Sheet.Enter, toMsg Connect ), ( Ui.Sheet.Tab, toMsg Looked ) ]
+                                , body = Ui.Sheet.field { id = "ssh-folder", label = "Folder on " ++ arrival.target, value = arrival.folder, placeholder = "~/project", onInput = toMsg << Typed } :: inside
+                                , help =
+                                    case ( arrival.attempt, arrival.place ) of
+                                        ( Refused why, _ ) ->
+                                            why
 
-                                _ ->
-                                    "Files, commands, chats and Claude in that window are " ++ arrival.target ++ "'s. This window stays on this computer."
-                        , leave = { label = "Disconnect", onPress = toMsg Cancel }
-                        , primary = { label = "Open in a new window", onPress = toMsg Connect }
-                        }
+                                        ( _, Broken why ) ->
+                                            why
+
+                                        _ ->
+                                            "Files, commands, chats and Claude in that window are " ++ arrival.target ++ "'s. This window stays on this computer."
+                                , leave = { label = "Disconnect", onPress = toMsg Cancel }
+                                , primary = { label = "Open in a new window", onPress = toMsg Connect }
+                                }
 
                 Picking refusal ->
                     case sheet.size of

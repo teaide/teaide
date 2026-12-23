@@ -45,7 +45,7 @@
 
 /* The first prompt sits in its own slide and moves with it. */
 .hs-prompt-top { position: absolute; inset: 80px 0 auto; inline-size: min(560px, calc(100% - 48px)); margin-inline: auto; display: flex; flex-direction: column; align-items: start; gap: 8px; }
-.hs-prompt-top .hs-ask { inline-size: 100%; }
+.hs-prompt-top .hs-ask { flex: none; inline-size: 100%; }
 .hs-ask { box-sizing: border-box; block-size: 48px; padding: 0 16px; border: 0; border-block-end: 1px solid #6f6f6f; border-radius: 0; background: #262626; color: #f4f4f4; font: inherit; font-size: 16px; }
 .hs-ask::placeholder { color: #6f6f6f; }
 .hs-ask:focus { outline: 2px solid #fff; outline-offset: -2px; }
@@ -1884,6 +1884,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .cs-sheet { flex: 0 1 auto; min-block-size: 0; overflow: hidden; display: flex; flex-direction: column; gap: 16px; padding: 16px; background: #262626; border: 1px solid #393939; border-radius: 16px; box-shadow: 0 24px 64px rgba(0, 0, 0, .5); color: #f4f4f4; font-size: 14px; line-height: 20px; }
 .cs-sheet > * { flex: none; }
 .cs-sheet > .cs-group { flex: 0 1 auto; min-block-size: 0; overflow: auto; }
+.cs-sheet > .cs-group:has(div.cs-row) { flex: none; }
 .cs-head { display: flex; align-items: center; gap: 8px; block-size: 32px; }
 .cs-head h2 { margin: 0; flex: 1; font-size: 16px; font-weight: 600; line-height: 24px; }
 .cs-x { all: unset; cursor: pointer; box-sizing: border-box; inline-size: 32px; block-size: 32px; display: grid; place-items: center; color: #c6c6c6; }
@@ -1999,3 +2000,5 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .cs-split .cs-detail { padding: 12px; }
   .cs-detail .cs-facts { grid-template-columns: 112px 1fr; font-size: 12px; }
 }
+.hs-booting { position: fixed; inset: 0; display: grid; place-content: center; margin: 0; font: 14px/20px "IBM Plex Sans", system-ui, sans-serif; color: #c6c6c6; animation: hs-booting 1ms 600ms backwards; }
+@keyframes hs-booting { from { visibility: hidden; } }

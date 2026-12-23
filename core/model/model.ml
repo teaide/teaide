@@ -858,6 +858,11 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                 ran)
             (function
               | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+              | Unix.Unix_error (EAGAIN, _, _) ->
+                  Lwt.return_error
+                    (`Model
+                      (Protocol.Request_failed
+                         { report = "Claude Code did not start: the machine this chat runs on allows no more processes. Close projects you do not use there, or raise its limit, then send again." }))
               | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ Printexc.to_string problem })))
   in
   match (chat, t.provider) with
