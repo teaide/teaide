@@ -50,7 +50,7 @@ for spec in $machines; do
   # shellcheck disable=SC2016
   orb -m "$machine" sh -c '
     set -eu
-    rsync -a --delete --exclude=/_build --exclude=/dist --exclude=node_modules --exclude=.git --exclude=/demo/projects "$1/" "$HOME/teaide-src/"
+    rsync -a --delete --exclude=/_build --exclude=/dist --exclude=node_modules --exclude=.git --exclude=/.claude --exclude=/.teaide --exclude=/.playwright-mcp --exclude=/demo/projects "$1/" "$HOME/teaide-src/"
     cd "$HOME/teaide-src"
     TEAIDE_OPAM_SWITCH=teaide scripts/package-linux.sh --assets "$1/_build/default"
     version=$(tr -d " \n" < VERSION)

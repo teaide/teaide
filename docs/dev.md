@@ -268,7 +268,7 @@ OCAMLPATH=$HOME/Home/puppetx/_build/install/default/lib dune build --root . ./si
 ```
 The server binary is built for Linux in the build machine of its processor (`teaide-build-arm64` for the Oracle Ampere host), from a copy of the checkout with `vendor/teagent` filled in, as `make linux` copies it:
 ```
-orb -m teaide-build-arm64 sh -c 'rsync -a --delete --exclude=/_build --exclude=/dist --exclude=node_modules --exclude=.git --exclude=/demo/projects "$1/" ~/cloud-src/ && cd ~/cloud-src && eval "$(opam env --switch=teaide --set-switch)" && scripts/package-cloud.sh' sh "$PWD"
+orb -m teaide-build-arm64 sh -c 'rsync -a --delete --exclude=/_build --exclude=/dist --exclude=node_modules --exclude=.git --exclude=/.claude --exclude=/.teaide --exclude=/.playwright-mcp --exclude=/demo/projects "$1/" ~/cloud-src/ && cd ~/cloud-src && eval "$(opam env --switch=teaide --set-switch)" && scripts/package-cloud.sh' sh "$PWD"
 orb -m teaide-build-arm64 cat /home/$USER/cloud-src/dist/teaide-cloud-linux-arm64 > teaide-cloud-linux-arm64
 ```
 Deploying, on a fresh host (`HOST` is `ubuntu@<address>`; on OrbStack use `orb -m MACHINE` and the Mac's paths instead of `scp`/`ssh`):
