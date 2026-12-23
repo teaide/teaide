@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9 · 2026-12-23
+
+- **Try a widget while the agent still works on it.** Its preview in the chat takes your presses at once; before, it looked live but did nothing until the agent was done.
+
 ## 0.1.8 · 2026-12-23
 
 - **Commands in a chat start at once, in any size of project.** They run in the project itself, inside your system's sandbox, instead of in a copy made for every command.
