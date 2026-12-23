@@ -32,7 +32,7 @@ let line = function
   | Creates file -> "mkdir -p src; echo made > " ^ file
   | Builds -> "mkdir -p out; echo built > out/x"
 
-let alive marker = Sys.command (Filename.quote_command "pgrep" [ "-f"; marker ] ~stdout:"/dev/null") = 0
+let alive seconds = Sys.command (Filename.quote_command "pgrep" [ "-f"; "[s]leep " ^ seconds ] ~stdout:"/dev/null") = 0
 
 let () =
   let step = Gen.(oneof [ map (fun file -> Rewrites file) (oneof_list files); map (fun file -> Removes file) (oneof_list files); map (fun file -> Creates file) (oneof_list files); pure Builds ]) in
@@ -75,6 +75,7 @@ let () =
                     ([ "cat .env .teaide/private"; "echo x > " ^ Filename.quote outside; "mv .git gone"; "git status --short" ] @ List.map (fun path -> "echo x >> " ^ Filename.quote path) hidden)))
           in
           List.map text hidden = before && text outside = None
+          && (not (Sys.file_exists (Filename.concat dir ".mcp.json")))
           && (not (List.exists (fun line -> String.ends_with ~suffix:"hidden" line) (String.split_on_char '\n' ran.output)))
           && List.mem " M src/b.ml" (String.split_on_char '\n' ran.output));
       case "files under a folder git ignores cost a command nothing" (fun () ->
@@ -95,13 +96,13 @@ let () =
                    work))
           in
           let told = match ran.record with Recorded changes -> List.map (fun (change : Tools.change) -> (change.path :> string)) changes | Untold -> [] in
-          ran.ending = Halted && told = [ "made.txt" ] && not (alive ("sleep " ^ marker)));
+          ran.ending = Halted && told = [ "made.txt" ] && not (alive marker));
       case "a command over its time is killed, and one that ends leaves nothing behind" (fun () ->
           let dir = project () in
           let marker = string_of_int (800_000 + (Unix.getpid () mod 100_000)) in
           let within = Duration.of_seconds 1. in
           let over = Lwt_main.run (ran ~within dir Files ("sleep " ^ marker)) and left = Lwt_main.run (ran dir Files ("sleep " ^ marker ^ " & echo done")) in
-          over.ending = Overran within && left.ending = Exited (Exited 0) && left.output = "done\n" && not (alive ("sleep " ^ marker)));
+          over.ending = Overran within && left.ending = Exited (Exited 0) && left.output = "done\n" && not (alive marker));
       case "a folder outside git is no checkout" (fun () -> Lwt_main.run (Checkout_shell.Checkout.of_folder (Pbt.temp_dir "teaide-pbt-plain")) |> Option.is_none);
       case "a folder inside a repository and a worktree both record by their own paths" (fun () ->
           let dir = project () in

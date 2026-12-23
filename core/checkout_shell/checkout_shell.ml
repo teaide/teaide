@@ -160,7 +160,12 @@ module Sandbox = struct
 
   let program t = Derived.Word.said to_json t
 
-  let sealed t { checkout; writing; scratch; secret; opened; fixed } =
+  let placeholders t { writing; fixed; _ } =
+    match (t, writing) with
+    | Bubblewrap, Files -> List.filter (fun path -> not (Sys.file_exists path)) fixed
+    | Bubblewrap, Nothing | Seatbelt, (Nothing | Files) -> []
+
+  let sealed t ({ checkout; writing; scratch; secret; opened; fixed } as reach) =
     let seatbelt () =
       let subpaths paths = String.concat " " (List.map (Printf.sprintf "(subpath %S)") paths) in
       let rule verdict paths = match paths with [] -> "" | _ :: _ -> Printf.sprintf "(%s %s)\n" verdict (subpaths paths) in
@@ -195,6 +200,7 @@ module Sandbox = struct
       @ List.concat_map masked secret
       @ bound (match writing with Nothing -> Read_only | Files -> Writable) checkout.folder
       @ List.concat_map (bound Read_only) (there fixed)
+      @ List.concat_map (fun path -> [ Derived.Word.said binding_to_json Read_only; "/dev/null"; path ]) (placeholders t reach)
       @ List.concat_map masked (there [ Filename.concat checkout.folder (Derived.Word.said Settings.to_json Teaide) ])
       @ List.concat_map (bound Read_only) opened
       @ List.concat_map masked (List.map (Filename.concat checkout.folder) (split '\000' (Option.value ~default:"" dotenvs)))
@@ -231,7 +237,7 @@ let run (checkout : Checkout.t) writing { within; halted } command =
         let+ sealed = Sandbox.sealed sandbox reach in
         let shell, arguments = Toolchain.wrapped ~root:checkout.folder "/bin/sh" [ "-c"; command ] in
         let supervised =
-          "trap 'kill -9 -$job; exit 143' TERM\nset -m\n\"$@\" </dev/null 2>&1 &\njob=$!\nexec 2>/dev/null\nwait $job\ncode=$?\nkill -9 -$job\nexit $code"
+          "trap 'kill -9 -$job; exit 143' TERM\nif command -v setsid >/dev/null; then setsid \"$@\" </dev/null 2>&1 &\nelse set -m; \"$@\" </dev/null 2>&1 &\nfi\njob=$!\nexec 2>/dev/null\nwait $job\ncode=$?\nkill -9 -$job\nexit $code"
         in
         let env =
           Array.of_list
@@ -252,6 +258,7 @@ let run (checkout : Checkout.t) writing { within; halted } command =
             heard channel
       in
       let ended () =
+        let placed = Sandbox.placeholders sandbox reach in
         let* process = ran () in
         Lwt.finalize
           (fun () ->
@@ -264,7 +271,10 @@ let run (checkout : Checkout.t) writing { within; halted } command =
               ])
           (fun () ->
             process#kill Sys.sigterm;
-            Lwt.map ignore process#close)
+            let+ _ = process#close in
+            List.iter
+              (fun path -> match Unix.lstat path with { st_kind = S_REG; st_size = 0; _ } -> Unix.unlink path | _ -> () | exception Unix.Unix_error _ -> ())
+              placed)
       in
       let recorded work = Duration.timeout (Duration.of_seconds 10.) ~late:None work in
       Lwt.finalize

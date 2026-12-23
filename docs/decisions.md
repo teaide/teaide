@@ -4904,6 +4904,9 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
   inside submodules are not told.
 - **Stop kills the command's process group** and still records what it wrote. A process that starts a session of its own
   (`setsid`) escapes the group.
+- **On Linux** the command runs in a session of its own (`setsid`), since `dash` makes no process group without a
+  terminal. bwrap can only cover a path that exists, so a settings file the checkout lacks (`.mcp.json`, `.envrc`) is
+  held by an empty read-only one for as long as the command runs, and it is removed after.
 - **Still in a copy**: a folder with no git commit, a changing command of a model on a key in a question, goals'
   workers and widgets' commands. Stop now ends the first two.
 - **Stop reaches integrations too.** A call the turn no longer waits for sends MCP's `notifications/cancelled`; TeaIDE's
