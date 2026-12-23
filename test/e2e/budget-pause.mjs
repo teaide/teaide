@@ -73,9 +73,9 @@ try {
     const start = { elm: "Node.startWork { work = Just Node.New }", imports: ["Node"], mcp: ["node__start_work", { work: "new" }] };
     openai = await startOpenai({ asks: [{ words: request, calls: [start], say: "On it." }], plans: [{ words: request, turns: [{ say: ["```json", JSON.stringify({ target: "project", no_work: answer }), "```"].join("\n") }] }] });
     writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "openai", base_url: openai.url, model: "qwen3-coder" }));
-    writeFileSync(join(repo, ".teaide", "agents.json"), JSON.stringify({ budget: Number(process.env.BUDGET ?? 15700) }));
+    writeFileSync(join(repo, ".teaide", "agents.json"), JSON.stringify({ budget: Number(process.env.BUDGET ?? 16400) }));
     const { page, thread } = await opened(browser, repo, "ledger", request);
-    const paused = thread.locator("[data-filed]").filter({ hasText: /^Paused: used its budget of 15,700 tokens\. Continue\?/ });
+    const paused = thread.locator("[data-filed]").filter({ hasText: /^Paused: used its budget of 16,400 tokens\. Continue\?/ });
     await paused.waitFor({ timeout: 60000 }).catch(async (error) => {
       throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await shown(thread)));
     });
