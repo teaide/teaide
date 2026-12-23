@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.11 · 2026-12-23
+
+- **Answers are easier to read.** Tables, code in colour with a Copy button, notes and checklists are drawn as such, and a file with a line number opens in the editor at that line.
+- **A suggested change is one press away.** You see the lines that change, with only the differing words marked, and Apply asks the agent to make the edit.
+- **See what a fix changes before you take it.** The agent can show what a command prints before and after, point to another place with the same problem, with "Fix this too" beside it, and say what it checked and what it didn't.
+- **A widget can sit inside an answer,** live, where the agent talks about it.
+- OCaml code has its full colours, in chats and in the editor.
+
 ## 0.1.10 · 2026-12-23
 
 - **A server over SSH is a place of its own.** Connect, and TeaIDE shows the server's folders and which Claude Code account is signed in there. A folder opens in a new window, whose files, terminal, chats and Claude are the server's; the window's bar and the model under its chat field name the server.
