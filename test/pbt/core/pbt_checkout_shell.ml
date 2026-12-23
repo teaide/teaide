@@ -22,7 +22,7 @@ let project () =
 let ran ?(within = Duration.of_seconds 30.) ?(halted = fst (Lwt.wait ())) dir writing line =
   let open Lwt.Syntax in
   let* checkout = Checkout_shell.Checkout.of_folder dir in
-  Lwt.map (function Ok ran -> ran | Error (`Checkout_shell Checkout_shell.No_sandbox) -> Test.fail_report "no sandbox") (Checkout_shell.run (Option.get checkout) writing { within; halted } line)
+  Lwt.map (function Ok ran -> ran | Error (`Checkout_shell (Checkout_shell.No_sandbox | Barred _)) -> Test.fail_report "no sandbox") (Checkout_shell.run (Option.get checkout) writing { within; halted } line)
 
 let files = [ "a.ml"; "src/b.ml"; "new.txt"; "made.txt"; "src/made.ml" ]
 

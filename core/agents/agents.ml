@@ -4428,7 +4428,13 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         let placed checkout writing after =
           Lwt.map
             (function
-              | Error (`Checkout_shell Checkout_shell.No_sandbox) -> refused "this computer has no sandbox to run it in: sandbox-exec on macOS, bwrap on Linux" after
+              | Error (`Checkout_shell Checkout_shell.No_sandbox) ->
+                  refused "this computer has no sandbox to run a command in, so nothing ran: macOS brings sandbox-exec; on Linux the person installs the package bubblewrap. Tell them." after
+              | Error (`Checkout_shell (Barred words)) ->
+                  refused
+                    ("this Linux does not let bwrap make the sandbox a command runs in, so nothing ran. bwrap says: " ^ words
+                   ^ ". The usual cause is a system that keeps programs from making user namespaces: Ubuntu 24.04 does it with the setting kernel.apparmor_restrict_unprivileged_userns, which only the person may change, as an administrator. Tell them.")
+                    after
               | Ok (ran : Checkout_shell.t) ->
                   let untold =
                     match ran.record with

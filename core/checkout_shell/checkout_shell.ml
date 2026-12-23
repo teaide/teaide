@@ -40,7 +40,7 @@ type writing = Nothing | Files
 type ending = Exited of Exit_status.t | Overran of Duration.t | Halted
 type record = Recorded of Tools.change list | Untold
 type t = { output : string; ending : ending; record : record }
-type error = No_sandbox
+type error = No_sandbox | Barred of string
 type limits = { within : Duration.t; halted : unit Lwt.t }
 
 (** Settings in a checkout that something outside the sandbox obeys. *)
@@ -276,11 +276,22 @@ let run (checkout : Checkout.t) writing { within; halted } command =
               (fun path -> match Unix.lstat path with { st_kind = S_REG; st_size = 0; _ } -> Unix.unlink path | _ -> () | exception Unix.Unix_error _ -> ())
               placed)
       in
+      let barred ending =
+        match (sandbox, ending) with
+        | Sandbox.Seatbelt, _ | Bubblewrap, (Exited (Exited 0) | Overran _ | Halted) -> Lwt.return_none
+        | Bubblewrap, Exited _ ->
+            Lwt_process.with_process_full
+              (Sandbox.program sandbox, [| "bwrap"; "--ro-bind"; "/"; "/"; "--unshare-all"; "/bin/sh"; "-c"; ":" |])
+              (fun probe ->
+                let* words = Lwt_io.read probe#stderr in
+                Lwt.map (fun status -> match Exit_status.of_unix status with Exited 0 -> None | _ -> Some (String.trim words)) probe#status)
+      in
       let recorded work = Duration.timeout (Duration.of_seconds 10.) ~late:None work in
       Lwt.finalize
         (fun () ->
           let* before = match writing with Nothing -> Lwt.return_some [] | Files -> recorded (Before.taken checkout) in
           let* ending = ended () in
+          let* barred = barred ending in
           let+ changes =
             match writing with
             | Nothing -> Lwt.return_some []
@@ -297,5 +308,8 @@ let run (checkout : Checkout.t) writing { within; halted } command =
             decode 0;
             Buffer.contents clean
           in
-          Ok { output; ending; record = Option.fold ~none:Untold ~some:(fun changes -> Recorded changes) changes })
+          Option.fold
+            ~none:(Ok { output; ending; record = Option.fold ~none:Untold ~some:(fun changes -> Recorded changes) changes })
+            ~some:(fun words -> Error (`Checkout_shell (Barred words)))
+            barred)
         (fun () -> Lwt.map ignore (Lwt_process.exec ("/bin/rm", [| "rm"; "-rf"; scratch |])))

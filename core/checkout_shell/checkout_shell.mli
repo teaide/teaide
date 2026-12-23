@@ -30,7 +30,9 @@ type t = {
   record : record;
 }
 
-type error = No_sandbox  (** Neither [sandbox-exec] nor [bwrap] is on this machine. *)
+type error =
+  | No_sandbox  (** Neither [sandbox-exec] nor [bwrap] is on this machine. *)
+  | Barred of string  (** The system does not let the sandbox start, in the sandbox's own words. *)
 
 (** When a command is killed. *)
 type limits = { within : Duration.t; halted : unit Lwt.t }
