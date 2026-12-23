@@ -1,11 +1,11 @@
-module Ui.DataTable exposing (Paging(..), Row, Selection(..), Size(..), Zebra(..), search, searching, toolbar, view)
+module Ui.DataTable exposing (Cell(..), Paging(..), Row, Selection(..), Side(..), Size(..), Zebra(..), reading, search, searching, toolbar, view)
 
 {-| Carbon's data table (C-TABLE): one grid for the header and every row, so each column shares its x; its title,
 description and toolbar above, radio selection, and Carbon pagination under it once the rows pass a page.
 -}
 
-import Html
-import Html.Attributes exposing (attribute)
+import Html exposing (Html)
+import Html.Attributes exposing (attribute, class)
 import Html.Events
 import Html.Keyed
 import Json.Decode
@@ -47,6 +47,51 @@ type Paging
 -}
 type alias Row msg =
     { key : String, cells : List (Ui.Block msg) }
+
+
+{-| Where a read-only table's column stands its words.
+-}
+type Side
+    = AtStart
+    | AtEnd
+
+
+{-| A read-only table's cell: words, a figure or a name of the machine's in Plex Mono, or nothing to show.
+-}
+type Cell msg
+    = Prose (List (Html msg))
+    | Mono (List (Html msg))
+    | Absent String
+
+
+reading : { label : String, columns : List { title : List (Html msg), side : Side }, rows : List (List (Cell msg)) } -> Html msg
+reading table =
+    let
+        sided side =
+            case side of
+                AtStart ->
+                    []
+
+                AtEnd ->
+                    [ attribute "data-side" "end" ]
+
+        cell column drawn =
+            case drawn of
+                Prose words ->
+                    Html.td (sided column.side) words
+
+                Mono words ->
+                    Html.td (attribute "data-face" "mono" :: sided column.side) words
+
+                Absent words ->
+                    Html.td (attribute "data-face" "absent" :: sided column.side) [ Html.text words ]
+    in
+    Html.div [ class "ra-block ra-table", attribute "tabindex" "0", attribute "role" "region", attribute "aria-label" ("Table: " ++ table.label) ]
+        [ Html.table [ class "cds--data-table cds--data-table--md" ]
+            [ Html.thead [] [ Html.tr [] (List.map (\column -> Html.th (attribute "scope" "col" :: sided column.side) [ Html.div [ class "cds--table-header-label" ] column.title ]) table.columns) ]
+            , Html.tbody [] (List.map (\row -> Html.tr [] (List.map2 cell table.columns row)) table.rows)
+            ]
+        ]
 
 
 view :

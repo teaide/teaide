@@ -6727,7 +6727,11 @@ packView model toasting =
                                                                                     InTheSystemLayer
                                                                     in
                                                                     Maybe.map
-                                                                        (\hosted -> Html.node "x-surface" [ attribute "surface" widget ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = asks } ("w-" ++ widget) hosted) ])
+                                                                        (\hosted ->
+                                                                            { title = Maybe.withDefault hosted.title (List.head (List.filterMap (\app -> if app.widget == hosted.id then Just app.title else Nothing) (Dict.values model.board.inChats)))
+                                                                            , body = Html.node "x-surface" [ attribute "surface" widget ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = asks } ("w-" ++ widget) hosted) ]
+                                                                            }
+                                                                        )
                                                                         (Dict.get widget model.board.hosted)
                                                             , pinned = Browsing.pinned FromBrowser (browserRoom model) model.browsing
                                                             }

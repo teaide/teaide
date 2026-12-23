@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Listing(..), Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Removal, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, headTrashId, inkOf, keepId, list, newId, order, reminder, rowId, trashId, thread, tone, unopened, view)
+module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Listing(..), Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Removal, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, headTrashId, inkOf, keepId, list, liveWidget, newId, order, reminder, rowId, trashId, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -12,6 +12,7 @@ import Json.Decode
 import Json.Encode
 import Protocol
 import Steps
+import Ui.Answer
 import Ui.Editor
 import Ui.Os
 
@@ -778,6 +779,31 @@ cover shown =
         ]
 
 
+liveWidget : { title : String, body : Html msg, pin : Maybe (Pin msg) } -> Html msg
+liveWidget shown =
+    let
+        pressed label msg =
+            Html.button [ class "hs-ghost", attribute "type" "button", Html.Events.onClick msg ] [ Ui.Os.glyph "pin", Html.text label ]
+    in
+    Ui.Answer.widget
+        { title = shown.title
+        , actions =
+            Maybe.withDefault []
+                (Maybe.map
+                    (\pin ->
+                        case pin of
+                            OnHome unpin ->
+                                [ pressed "On Home" unpin ]
+
+                            OffHome add ->
+                                [ pressed "Add to Home" add ]
+                    )
+                    shown.pin
+                )
+        , body = shown.body
+        }
+
+
 thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, adder : Maybe (Ui.Os.Adder msg), onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, removal : Maybe { removal : Removal msg, next : Maybe String }, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
@@ -1274,26 +1300,7 @@ thread shown =
                             :: Maybe.withDefault []
                                 (Maybe.map
                                     (\body ->
-                                        [ Html.section [ class "ch-widget-live", attribute "aria-label" (made.title ++ ", a live widget") ]
-                                            [ Html.header [ class "ch-widget-header" ]
-                                                (Html.span [] [ Html.strong [] [ Html.text made.title ], Html.text " · live widget" ]
-                                                    :: Maybe.withDefault []
-                                                        (Maybe.map
-                                                            (\pin ->
-                                                                [ case pin of
-                                                                    OnHome unpin ->
-                                                                        button "hs-ghost" { label = "On Home", onPress = unpin }
-
-                                                                    OffHome add ->
-                                                                        button "hs-ghost" { label = "Add to Home", onPress = add }
-                                                                ]
-                                                            )
-                                                            made.pin
-                                                        )
-                                                )
-                                            , body
-                                            ]
-                                        ]
+                                        [ liveWidget { title = made.title, body = body, pin = made.pin } ]
                                     )
                                     made.body
                                 )

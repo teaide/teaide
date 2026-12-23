@@ -52,7 +52,7 @@ type alias Model =
 -}
 type Opening
     = ToDiff { diff : String, path : String }
-    | ToFile String
+    | ToFile { path : String, line : Int }
     | ToChanges
 
 
@@ -230,8 +230,8 @@ open opening context current =
                 ToDiff found ->
                     Just (DiffOf found)
 
-                ToFile path ->
-                    Just (FileAt { path = path, line = 1 })
+                ToFile at ->
+                    Just (FileAt at)
 
                 ToChanges ->
                     Maybe.map diffOf (List.head (undecided context.changes ++ context.changes))

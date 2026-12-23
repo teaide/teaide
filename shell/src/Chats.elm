@@ -9,6 +9,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Markdown
+import Place
 import Protocol exposing (ChatEntry(..), ChatRow, ChatState(..), ChatThread, ModelSetup(..), QuestionFault(..), SessionRef(..))
 import Steps
 import Surface
@@ -2326,7 +2327,7 @@ view :
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
         , now : Float
-        , inChats : { permissions : List { goal : Protocol.GoalId, card : Ui.Chat.Turn msg }, cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : WidgetDrawing -> String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
+        , inChats : { permissions : List { goal : Protocol.GoalId, card : Ui.Chat.Turn msg }, cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : WidgetDrawing -> String -> Maybe { title : String, body : Html msg }, pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
         }
     -> List (Html msg)
 view event drawn =
@@ -2926,6 +2927,32 @@ view event drawn =
                 GuestOfChat _ ->
                     Nothing
 
+        reading session =
+            let
+                tileOf name =
+                    "tab:doc:widget:" ++ name
+
+                served found =
+                    case Maybe.map .kind (Maybe.andThen .place shownThread) of
+                        Just Protocol.GeneralProject ->
+                            Nothing
+
+                        _ ->
+                            Just found
+            in
+            { root = Maybe.map (\location -> location.checkout.path) (Maybe.andThen .place shownThread)
+            , widget = \name -> Maybe.map (\found -> Ui.Chat.liveWidget { title = found.title, body = found.body, pin = homing (tileOf name) }) (drawn.inChats.draw LiveWidget name)
+            , file = \place_ -> served (event (Surfaced (Surface.ToFile (Place.view place_))))
+            , apply =
+                \words ->
+                    case session of
+                        ThreadSession _ ->
+                            Maybe.andThen served (starting (event (DidIt words)))
+
+                        GoalSession _ ->
+                            Nothing
+            }
+
         entry session found =
             case found of
                 ChatMovedLine line ->
@@ -2950,7 +2977,7 @@ view event drawn =
                     ]
 
                 ChatAnswered answer ->
-                    [ Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text) ]
+                    [ Ui.Chat.Answer (Markdown.view (reading session) answer.text) ]
 
                 ChatAsked question ->
                     [ Ui.Chat.Asked question ]
@@ -2969,7 +2996,7 @@ view event drawn =
                             [ Ui.Chat.Read
                                 { path = relative read.path
                                 , looking = lookingAt (Trail.FileAt { path = relative read.path, line = 1 })
-                                , open = event (Surfaced (Surface.ToFile (relative read.path)))
+                                , open = event (Surfaced (Surface.ToFile { path = relative read.path, line = 1 }))
                                 }
                             ]
 
@@ -3137,7 +3164,7 @@ view event drawn =
                     [ Ui.Chat.Offer { label = "Do it", onPress = event (DidIt offered.text) } ]
 
                 ChatAgentSaid said ->
-                    [ spoken said.agent said.answering (Ui.Chat.Answer (Markdown.view (\_ -> Nothing) said.text)) ]
+                    [ spoken said.agent said.answering (Ui.Chat.Answer (Markdown.view (reading session) said.text)) ]
 
                 ChatAgentActed done ->
                     case done.action of
@@ -3208,7 +3235,7 @@ view event drawn =
                     [ Ui.Chat.WidgetRunning
                         { widget = name
                         , title = made.title
-                        , body = drawn.inChats.draw LiveWidget name
+                        , body = Maybe.map .body (drawn.inChats.draw LiveWidget name)
                         , undo = starting (event (UndidWidget made.question made.widget))
                         , pin = homing tile
                         }
@@ -3533,10 +3560,10 @@ view event drawn =
                                         (Maybe.andThen
                                             (\preview ->
                                                 Maybe.map
-                                                    (\body ->
+                                                    (\widget ->
                                                         [ Ui.Chat.WidgetPreview
                                                             { title = preview.title
-                                                            , body = body
+                                                            , body = widget.body
                                                             , keep = event (KeptWidgetPreview preview.question preview.revision)
                                                             , revise = event RevisedWidgetPreview
                                                             }
@@ -4082,7 +4109,7 @@ view event drawn =
                             Maybe.withDefault Ui.Chat.Directory (Maybe.map Ui.Chat.Sidebar (whole (event Back)))
                 }
         , surface =
-            case Maybe.andThen (\widget -> Maybe.map (Tuple.pair widget) (drawn.inChats.draw LiveWidget widget)) model.beside of
+            case Maybe.andThen (\widget -> Maybe.map (\found -> ( widget, found.body )) (drawn.inChats.draw LiveWidget widget)) model.beside of
                 Just ( widget, body ) ->
                     Just
                         (Ui.Chat.beside

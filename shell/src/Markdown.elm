@@ -1,40 +1,26 @@
-module Markdown exposing (view, widgets)
+module Markdown exposing (Reading, view, widgets)
 
-{-| GitHub-flavoured Markdown drawn with Carbon type and list classes: headings, paragraphs, lists with task boxes, quotes, tables, fenced code (a `suggestion` fence is a suggested change, a `widget Name` fence draws that widget in place, live, when the caller can), rules, inline code, emphasis, strikethrough and links. Raw HTML stays text; an image shows its alt text, so nothing is fetched.
+{-| GitHub-flavoured Markdown (`Document`) drawn as an answer reads (`Ui.Answer`): headings, paragraphs, lists with task boxes, callouts, quotes, tables, code with its language and Copy, a `suggestion` or `diff` fence as a suggested change, a `widget Name` fence as that widget, live, when the caller can, inline code, places in the project and links.
 -}
 
+import Document exposing (Block(..), Box(..), Cell(..), Level(..), Notice(..), Side(..), Span(..))
 import Html exposing (Html)
-import Html.Attributes exposing (attribute, class, property)
-import Json.Encode
+import Language
+import Place exposing (Place)
+import Suggestion exposing (Closure(..))
+import Ui.Answer
+import Ui.DataTable
+import Web
 
 
-{-| A block of a document, parsed from its lines.
+{-| What the reader's host can do with an answer: the checkout's folder, the drawing of a widget by name, opening a file, and starting an agent on a suggested change.
 -}
-type Block
-    = Heading Int String
-    | Paragraph String
-    | Fence String (List String)
-    | Quote (List Block)
-    | Items Order (List Item)
-    | Table (List String) (List (List String))
-    | Rule
-
-
-type Order
-    = Bullet
-    | Numbered
-
-
-{-| Whether a list item is a task, and whether it is done.
--}
-type Box
-    = Plain
-    | Unticked
-    | Ticked
-
-
-type alias Item =
-    { box : Box, text : String, nested : List Block }
+type alias Reading msg =
+    { root : Maybe String
+    , widget : String -> Maybe (Html msg)
+    , file : Place -> Maybe msg
+    , apply : String -> Maybe msg
+    }
 
 
 {-| The widgets a document's `widget Name` fences name, in order, each once.
@@ -62,452 +48,243 @@ widgets source =
         []
 
 
-view : (String -> Maybe (Html msg)) -> String -> Html msg
-view embedded source =
+view : Reading msg -> String -> Html msg
+view reading source =
     let
-        indent line =
-            String.length line - String.length (String.trimLeft line)
+        inline spans =
+            List.map span spans
 
-        marker line =
-            let
-                trimmed =
-                    String.trimLeft line
+        span each =
+            case each of
+                Words text ->
+                    Html.text text
 
-                number =
-                    String.toList trimmed |> takeWhile Char.isDigit |> String.fromList
+                Code text ->
+                    Ui.Answer.inlineCode text
 
-                after =
-                    String.dropLeft (String.length number) trimmed
-            in
-            if String.startsWith "- " trimmed || String.startsWith "* " trimmed || String.startsWith "+ " trimmed then
-                Just ( Bullet, String.dropLeft 2 trimmed )
+                Strong inside ->
+                    Html.strong [] (inline inside)
 
-            else if number /= "" && String.length number < 10 && (String.startsWith ". " after || String.startsWith ") " after) then
-                Just ( Numbered, String.dropLeft 2 after )
+                Emphasis inside ->
+                    Html.em [] (inline inside)
 
-            else
-                Nothing
+                Struck inside ->
+                    Html.del [] (inline inside)
 
-        takeWhile keep chars =
-            case chars of
-                c :: rest ->
-                    if keep c then
-                        c :: takeWhile keep rest
+                Link address inside ->
+                    Ui.Answer.webLink (Web.href address) (inline inside)
 
-                    else
-                        []
-
-                [] ->
-                    []
-
-        span keep lines =
-            case lines of
-                line :: rest ->
-                    if keep line then
-                        let
-                            ( kept, after ) =
-                                span keep rest
-                        in
-                        ( line :: kept, after )
-
-                    else
-                        ( [], lines )
-
-                [] ->
-                    ( [], [] )
-
-        rule trimmed =
-            String.length trimmed >= 3 && List.any (\c -> String.all (\x -> x == c || x == ' ') trimmed && String.contains (String.fromChar c) trimmed) [ '-', '*', '_' ]
-
-        headingOf trimmed =
-            let
-                level =
-                    String.toList trimmed |> takeWhile (\c -> c == '#') |> List.length
-            in
-            if level >= 1 && level <= 6 && String.slice level (level + 1) trimmed == " " then
-                Just ( level, String.trim (String.dropLeft level trimmed) )
-
-            else
-                Nothing
-
-        cellsOf line =
-            let
-                inner =
-                    String.trim line
-                        |> (\t -> if String.startsWith "|" t then String.dropLeft 1 t else t)
-                        |> (\t -> if String.endsWith "|" t then String.dropRight 1 t else t)
-            in
-            List.map String.trim (String.split "|" inner)
-
-        separator line =
-            let
-                trimmed =
-                    String.trim line
-            in
-            String.startsWith "|" trimmed && String.contains "-" trimmed && String.all (\c -> List.member c [ '|', '-', ':', ' ' ]) trimmed
-
-        starts line =
-            let
-                trimmed =
-                    String.trim line
-            in
-            trimmed
-                == ""
-                || String.startsWith "```" trimmed
-                || String.startsWith "~~~" trimmed
-                || String.startsWith ">" trimmed
-                || headingOf trimmed /= Nothing
-                || (indent line < 2 && marker line /= Nothing)
-                || rule trimmed
-
-        paragraph first rest =
-            let
-                ( more, after ) =
-                    span (\l -> not (starts l)) rest
-            in
-            ( Paragraph (String.join " " (List.map String.trim (first :: more))), after )
-
-        blocks lines =
-            case lines of
-                [] ->
-                    []
-
-                line :: rest ->
+                File place inside ->
                     let
-                        trimmed =
-                            String.trim line
+                        at =
+                            Place.view place
                     in
-                    if trimmed == "" then
-                        blocks rest
+                    Maybe.withDefault (Ui.Answer.inlineCode (spoken inside))
+                        (Maybe.map (\open -> Ui.Answer.fileLink { path = at.path, line = at.line, open = open } (inline inside)) (reading.file place))
 
-                    else if String.startsWith "```" trimmed || String.startsWith "~~~" trimmed then
-                        let
-                            fence =
-                                String.left 3 trimmed
+                Unlinked inside ->
+                    Ui.Answer.unlinked (inline inside)
 
-                            ( body, after ) =
-                                span (\l -> not (String.startsWith fence (String.trim l))) rest
-                        in
-                        Fence (String.trim (String.dropLeft 3 trimmed)) body :: blocks (List.drop 1 after)
+                Picture alt ->
+                    Ui.Answer.picture alt
 
-                    else
-                        case headingOf trimmed of
-                            Just ( level, title ) ->
-                                Heading level title :: blocks rest
+                Break ->
+                    Html.br [] []
 
-                            Nothing ->
-                                if rule trimmed && marker line == Nothing then
-                                    Rule :: blocks rest
+        spoken inside =
+            String.concat
+                (List.map
+                    (\each ->
+                        case each of
+                            Words text ->
+                                text
 
-                                else if String.startsWith ">" trimmed then
-                                    let
-                                        ( quoted, after ) =
-                                            span (\l -> String.startsWith ">" (String.trim l)) lines
+                            Code text ->
+                                text
 
-                                        unquoted l =
-                                            let
-                                                t =
-                                                    String.dropLeft 1 (String.trim l)
-                                            in
-                                            if String.startsWith " " t then
-                                                String.dropLeft 1 t
+                            Strong within ->
+                                spoken within
 
-                                            else
-                                                t
-                                    in
-                                    Quote (blocks (List.map unquoted quoted)) :: blocks after
+                            Emphasis within ->
+                                spoken within
 
-                                else
-                                    case marker line of
-                                        Just ( order, _ ) ->
-                                            let
-                                                base =
-                                                    indent line
+                            Struck within ->
+                                spoken within
 
-                                                belongs l =
-                                                    String.trim l == "" || indent l > base || (indent l == base && marker l /= Nothing)
+                            Link _ within ->
+                                spoken within
 
-                                                ( listed, after ) =
-                                                    span belongs lines
+                            File _ within ->
+                                spoken within
 
-                                                ( kept, rejoined ) =
-                                                    let
-                                                        trailing =
-                                                            List.reverse listed |> takeWhile (\l -> String.trim l == "") |> List.length
-                                                    in
-                                                    ( List.take (List.length listed - trailing) listed, List.drop (List.length listed - trailing) listed ++ after )
+                            Unlinked within ->
+                                spoken within
 
-                                                gather items pending =
-                                                    case pending of
-                                                        [] ->
-                                                            List.reverse items
+                            Picture alt ->
+                                alt
 
-                                                        first :: more ->
-                                                            let
-                                                                ( inner, others ) =
-                                                                    span (\l -> String.trim l == "" || indent l > base) more
+                            Break ->
+                                " "
+                    )
+                    inside
+                )
 
-                                                                text =
-                                                                    Maybe.withDefault "" (Maybe.map Tuple.second (marker first))
-
-                                                                ( box, words ) =
-                                                                    if String.startsWith "[ ] " text then
-                                                                        ( Unticked, String.dropLeft 4 text )
-
-                                                                    else if String.startsWith "[x] " text || String.startsWith "[X] " text then
-                                                                        ( Ticked, String.dropLeft 4 text )
-
-                                                                    else
-                                                                        ( Plain, text )
-                                                            in
-                                                            gather ({ box = box, text = words, nested = blocks (List.map (String.dropLeft (base + 2)) inner) } :: items) others
-                                            in
-                                            Items order (gather [] kept) :: blocks rejoined
-
-                                        Nothing ->
-                                            case rest of
-                                                next :: body ->
-                                                    if String.startsWith "|" trimmed && separator next then
-                                                        let
-                                                            ( rows, after ) =
-                                                                span (\l -> String.startsWith "|" (String.trim l)) body
-                                                        in
-                                                        Table (cellsOf line) (List.map cellsOf rows) :: blocks after
-
-                                                    else
-                                                        let
-                                                            ( block, after ) =
-                                                                paragraph line rest
-                                                        in
-                                                        block :: blocks after
-
-                                                [] ->
-                                                    [ Paragraph trimmed ]
-
-        closing delimiter chars =
+        item each =
             let
-                size =
-                    List.length delimiter
-
-                look before remaining =
-                    if List.take size remaining == delimiter && not (List.isEmpty before) then
-                        Just ( List.reverse before, List.drop size remaining )
-
-                    else
-                        case remaining of
-                            c :: more ->
-                                look (c :: before) more
-
-                            [] ->
-                                Nothing
+                words =
+                    inline each.spans ++ List.concatMap block each.nested
             in
-            look [] chars
+            case each.box of
+                Plain ->
+                    words
 
-        spans chars pending done =
+                Unticked ->
+                    Ui.Answer.task Ui.Answer.Todo words
+
+                Ticked ->
+                    Ui.Answer.task Ui.Answer.Done words
+
+        cell each =
+            case each of
+                Absent words ->
+                    Ui.DataTable.Absent words
+
+                Number words ->
+                    Ui.DataTable.Mono (inline words)
+
+                Technical words ->
+                    Ui.DataTable.Mono (inline words)
+
+                Prose words ->
+                    Ui.DataTable.Prose (inline words)
+
+        suggested suggestion =
             let
-                flushed =
-                    if List.isEmpty pending then
-                        done
+                ( file, grammar ) =
+                    case suggestion.target of
+                        Suggestion.Unnamed ->
+                            ( Nothing, "" )
 
-                    else
-                        Html.text (String.fromList (List.reverse pending)) :: done
+                        Suggestion.Inside path ->
+                            ( Just (Place.spoken path), Language.grammar (Language.ofFile (Place.spoken path)) )
 
-                wrapped delimiter rest node =
-                    case closing delimiter rest of
-                        Just ( inside, after ) ->
-                            spans after [] (node (spans inside [] []) :: flushed)
+                        Suggestion.Outside name ->
+                            ( Just name, "" )
 
-                        Nothing ->
-                            spans rest (List.reverse delimiter ++ pending) done
+                tally =
+                    Suggestion.counts suggestion
 
-                boundary =
-                    case pending of
-                        c :: _ ->
-                            not (Char.isAlphaNum c)
+                line { line, mark } =
+                    case line of
+                        Suggestion.Kept text ->
+                            Ui.Answer.Kept text
 
-                        [] ->
-                            True
+                        Suggestion.Added text ->
+                            Ui.Answer.Added text mark
 
-                bracketed rest =
-                    case closing [ ']', '(' ] rest of
-                        Just ( label, after ) ->
-                            case closing [ ')' ] after of
-                                Just ( url, remaining ) ->
-                                    Just ( String.fromList label, String.fromList url, remaining )
+                        Suggestion.Removed text ->
+                            Ui.Answer.Removed text mark
 
-                                Nothing ->
-                                    Nothing
-
-                        Nothing ->
-                            Nothing
-
-                linked url label =
-                    if String.startsWith "http://" url || String.startsWith "https://" url || String.startsWith "mailto:" url then
-                        Html.a [ class "cds--link", attribute "href" url, attribute "target" "_blank", attribute "rel" "noopener noreferrer" ] label
-
-                    else
-                        Html.span [ class "w-md-link" ] label
+                        Suggestion.Skipped ->
+                            Ui.Answer.Skipped
             in
-            case chars of
-                [] ->
-                    List.reverse flushed
+            Ui.Answer.change
+                { file = file
+                , grammar = grammar
+                , added = tally.added
+                , removed = tally.removed
+                , lines = List.map line (Suggestion.marked suggestion.lines)
+                , apply = Maybe.andThen reading.apply (Suggestion.request suggestion)
+                }
 
-                '`' :: rest ->
-                    case closing [ '`' ] rest of
-                        Just ( inside, after ) ->
-                            spans after [] (Html.code [ class "w-md-code" ] [ Html.text (String.fromList inside) ] :: flushed)
+        noticed notice =
+            case notice of
+                Note ->
+                    Ui.Answer.callout Ui.Answer.Info "Note"
 
-                        Nothing ->
-                            spans rest ('`' :: pending) done
+                Tip ->
+                    Ui.Answer.callout Ui.Answer.Info "Tip"
 
-                '*' :: '*' :: rest ->
-                    wrapped [ '*', '*' ] rest (Html.strong [])
+                Important ->
+                    Ui.Answer.callout Ui.Answer.Info "Important"
 
-                '_' :: '_' :: rest ->
-                    if boundary then
-                        wrapped [ '_', '_' ] rest (Html.strong [])
+                Warning ->
+                    Ui.Answer.callout Ui.Answer.Warning "Warning"
 
-                    else
-                        spans rest ('_' :: '_' :: pending) done
+                Caution ->
+                    Ui.Answer.callout Ui.Answer.Warning "Caution"
 
-                '~' :: '~' :: rest ->
-                    wrapped [ '~', '~' ] rest (Html.del [])
-
-                '*' :: rest ->
-                    wrapped [ '*' ] rest (Html.em [])
-
-                '_' :: rest ->
-                    if boundary then
-                        wrapped [ '_' ] rest (Html.em [])
-
-                    else
-                        spans rest ('_' :: pending) done
-
-                '!' :: '[' :: rest ->
-                    case bracketed rest of
-                        Just ( alt, _, remaining ) ->
-                            spans remaining [] (Html.span [ class "w-md-image" ] [ Html.text alt ] :: flushed)
-
-                        Nothing ->
-                            spans rest ('[' :: '!' :: pending) done
-
-                '[' :: rest ->
-                    case bracketed rest of
-                        Just ( label, url, remaining ) ->
-                            spans remaining [] (linked url (spans (String.toList label) [] []) :: flushed)
-
-                        Nothing ->
-                            spans rest ('[' :: pending) done
-
-                'h' :: 't' :: 't' :: 'p' :: rest ->
-                    let
-                        url =
-                            'h' :: 't' :: 't' :: 'p' :: takeWhile (\c -> c /= ' ' && c /= ')' && c /= '>') rest
-
-                        text =
-                            String.fromList url
-                    in
-                    if boundary && (String.startsWith "http://" text || String.startsWith "https://" text) then
-                        spans (List.drop (List.length url) chars) [] (linked text [ Html.text text ] :: flushed)
-
-                    else
-                        spans rest ('p' :: 't' :: 't' :: 'h' :: pending) done
-
-                c :: rest ->
-                    spans rest (c :: pending) done
-
-        inline text =
-            spans (String.toList text) [] []
-
-        render block =
-            case block of
+        block each =
+            case each of
                 Heading level title ->
-                    let
-                        size =
-                            case level of
-                                1 ->
-                                    "cds--type-heading-04"
+                    [ Ui.Answer.heading
+                        (case level of
+                            Title ->
+                                Ui.Answer.Section
 
-                                2 ->
-                                    "cds--type-heading-03"
+                            Section ->
+                                Ui.Answer.Section
 
-                                3 ->
-                                    "cds--type-heading-02"
+                            Subsection ->
+                                Ui.Answer.Subsection
 
-                                _ ->
-                                    "cds--type-heading-01"
-                    in
-                    Html.node ("h" ++ String.fromInt (min 6 (level + 1))) [ class size ] (inline title)
+                            Document.Minor ->
+                                Ui.Answer.Minor
+                        )
+                        (inline title)
+                    ]
 
-                Paragraph text ->
-                    Html.p [ class "cds--type-body-01" ] (inline text)
+                Paragraph words ->
+                    [ Ui.Answer.paragraph (inline words) ]
 
-                Fence info lines ->
-                    case Maybe.andThen embedded (widgetNamed info) of
-                        Just drawn ->
-                            Html.div [ class "w-md-widget", attribute "data-fence" info ] [ drawn ]
+                Program program ->
+                    [ Ui.Answer.code { label = Language.label program.language, grammar = Language.grammar program.language, text = program.code } ]
 
-                        Nothing ->
-                            fenced info lines
+                Live live ->
+                    case live.closure of
+                        Growing ->
+                            []
+
+                        Whole ->
+                            [ Maybe.withDefault (Ui.Answer.paragraph [ Ui.Answer.inlineCode live.widget, Html.text " is not running here." ]) (reading.widget live.widget) ]
+
+                Suggested suggestion ->
+                    [ suggested suggestion ]
 
                 Quote inner ->
-                    Html.blockquote [ class "w-md-quote" ] (List.map render inner)
+                    [ Ui.Answer.quote (List.concatMap block inner) ]
 
-                Items order items ->
-                    let
-                        entry item =
-                            Html.li [ class "cds--list__item" ]
-                                ((case item.box of
-                                    Plain ->
-                                        []
+                Callout notice inner ->
+                    [ noticed notice (List.concatMap block inner) ]
 
-                                    Unticked ->
-                                        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "checkbox"), class "w-md-box" ] [] ]
+                Bullets items ->
+                    [ Ui.Answer.bullets (List.map item items) ]
 
-                                    Ticked ->
-                                        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "checkbox--checked"), class "w-md-box" ] [] ]
-                                 )
-                                    ++ inline item.text
-                                    ++ List.map render item.nested
+                Numbers first items ->
+                    [ Ui.Answer.numbers first (List.map item items) ]
+
+                Table columns rows ->
+                    [ Ui.DataTable.reading
+                        { label = String.join ", " (List.map (.title >> spoken) columns)
+                        , columns =
+                            List.map
+                                (\column ->
+                                    { title = inline column.title
+                                    , side =
+                                        case column.side of
+                                            AtStart ->
+                                                Ui.DataTable.AtStart
+
+                                            AtEnd ->
+                                                Ui.DataTable.AtEnd
+                                    }
                                 )
-                    in
-                    case order of
-                        Bullet ->
-                            Html.ul [ class "cds--list--unordered" ] (List.map entry items)
-
-                        Numbered ->
-                            Html.ol [ class "cds--list--ordered" ] (List.map entry items)
-
-                Table header rows ->
-                    tabled header rows
+                                columns
+                        , rows = List.map (List.map cell) rows
+                        }
+                    ]
 
                 Rule ->
-                    Html.hr [ class "w-md-rule" ] []
-
-        widgetNamed info =
-            case String.words info of
-                "widget" :: name :: _ ->
-                    Just name
-
-                _ ->
-                    Nothing
-
-        fenced info lines =
-            if info == "suggestion" then
-                Html.div [ class "w-md-suggestion" ]
-                    [ Html.div [ class "cds--type-label-01 w-md-suggestion-title" ] [ Html.text "Suggested change" ]
-                    , Html.pre [ class "w-md-pre" ] (List.map (\l -> Html.div [ class "w-md-added" ] [ Html.text ("+ " ++ l) ]) lines)
-                    ]
-
-            else
-                Html.pre [ class "w-md-pre", attribute "data-language" info ] [ Html.code [] [ Html.text (String.join "\n" lines) ] ]
-
-        tabled header rows =
-            Html.div [ class "w-md-table" ]
-                [ Html.table [ class "cds--data-table cds--data-table--sm" ]
-                    [ Html.thead [] [ Html.tr [] (List.map (\cell -> Html.th [] [ Html.div [ class "cds--table-header-label" ] (inline cell) ]) header) ]
-                    , Html.tbody [] (List.map (\row -> Html.tr [] (List.map (\cell -> Html.td [] (inline cell)) row)) rows)
-                    ]
-                ]
+                    [ Ui.Answer.rule ]
     in
-    Html.div [ class "w-markdown" ] (List.map render (blocks (String.lines source)))
+    Ui.Answer.page (List.concatMap block (Document.parse reading.root source))

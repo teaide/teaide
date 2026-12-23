@@ -400,10 +400,93 @@
 .ch-thread { inline-size: min(720px, calc(100% - 48px)); margin-inline: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 24px 0; }
 .ch-you { align-self: flex-end; max-inline-size: 520px; margin: 0; padding: 10px 14px; background: #262626; color: #f4f4f4; border-radius: 14px; font-size: 15px; line-height: 22px; overflow-wrap: anywhere; animation: hs-in 0.3s cubic-bezier(0, 0, 0.3, 1); }
 .ch-agent { margin: 0; font-size: 15px; line-height: 24px; color: #f4f4f4; overflow-wrap: anywhere; }
-.ch-agent :is(p, ul, ol, pre) { margin: 0 0 12px; }
+.ch-agent :is(p, ul, ol, pre):not(.w-markdown *) { margin: 0 0 12px; }
 .ch-agent > :last-child > :last-child, .ch-agent > :last-child { margin-block-end: 0; }
 .ch-agent code { font-family: "IBM Plex Mono", monospace; font-size: 14px; }
-.ch .w-md-code { background: #262626; color: #f4f4f4; }
+.ch-agent .w-md-code { padding: 1px 5px; font: 14px/20px "IBM Plex Mono", monospace; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle-00); border-radius: 4px; color: inherit; overflow-wrap: anywhere; }
+
+/* An answer (board G, rich answers): prose at the thread's size, and one family of blocks, a hairline frame with 8 px corners */
+.w-markdown { display: flex; flex-direction: column; min-inline-size: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.ch-agent .w-markdown { font-size: 15px; line-height: 24px; letter-spacing: 0; }
+.w-markdown > *, .w-markdown :is(li, blockquote, .ra-callout, .ra-task) > :is(p, ul, ol, pre, blockquote) { margin: 0; }
+.w-markdown p { font: inherit; letter-spacing: inherit; }
+.w-markdown > * + * { margin-block-start: 16px; }
+.w-markdown > * + :is(h3, h4, h5) { margin-block-start: 24px; }
+.w-markdown > :is(h3, h4, h5) + * { margin-block-start: 8px; }
+.w-markdown :is(strong, b) { font-weight: 600; }
+.w-markdown :is(em) { font-style: italic; }
+.w-markdown del { color: var(--cds-text-secondary); }
+.w-markdown :is(ul, ol):not(.ra-lines > ol) { display: flex; flex-direction: column; gap: 4px; padding-inline-start: 24px; font: inherit; }
+.w-markdown > ul, .w-markdown li > ul { list-style: disc; }
+.w-markdown > ol, .w-markdown li > ol { list-style: decimal; }
+.w-markdown li::marker { color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
+.w-markdown ol > li { padding-inline-start: 4px; }
+.w-markdown li > :is(p, ul, ol, .ra-block, .ra-callout, .ra-quote) { margin-block-start: 4px; }
+.w-markdown li > :is(.ra-block, .ra-callout) { margin-block: 8px; }
+.w-markdown :is(ul, ol):has(> li > .ra-task) { padding: 0; list-style: none; }
+.ra-task { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: start; }
+.ra-task > .hs-glyph { inline-size: 16px; block-size: 16px; margin-block-start: 4px; color: var(--cds-text-secondary); }
+.ra-task[data-task="done"] { color: var(--cds-text-secondary); }
+.ra-task[data-task="done"] > .hs-glyph { color: var(--cds-text-primary); }
+.w-markdown .ra-link { all: unset; cursor: pointer; display: inline; font: inherit; color: var(--cds-link-primary); text-decoration: underline 1px; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.w-markdown .ra-link:hover { color: var(--cds-link-primary-hover); }
+.w-markdown .ra-link:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
+.w-markdown .ra-link > .hs-glyph { display: inline-block; inline-size: 16px; block-size: 16px; vertical-align: -3px; margin-inline-start: 4px; }
+.w-markdown .ra-file { font: 14px/20px "IBM Plex Mono", monospace; }
+.ra-block { min-inline-size: 0; border: 1px solid var(--cds-border-subtle-00); border-radius: 8px; overflow: hidden; }
+.ra-head { display: flex; align-items: center; gap: 8px; min-block-size: 40px; box-sizing: border-box; padding: 4px 4px 4px 16px; border-block-end: 1px solid var(--cds-border-subtle-00); }
+.ra-label { flex: 1; min-inline-size: 0; font-size: 12px; line-height: 16px; color: var(--cds-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ra-label > strong { color: var(--cds-text-primary); }
+.ra-head .hs-glyph { flex: none; inline-size: 16px; block-size: 16px; }
+.ra-copy { gap: 8px; block-size: 32px; line-height: 18px; white-space: nowrap; }
+.ra-copy:hover { background: var(--cds-layer-01); }
+.ra-copy:focus-visible, .ra-apply:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.ra-copy .hs-copied-word, .ra-copy[data-copied] .hs-copy-word { display: none; }
+.ra-copy[data-copied] .hs-copied-word { display: inline; }
+.w-markdown .ra-code > pre { margin: 0; padding: 12px 16px; background: var(--cds-layer-01); font: 14px/20px "IBM Plex Mono", monospace; white-space: pre; overflow-x: auto; tab-size: 2; overflow-wrap: normal; }
+.w-markdown :is(.ra-code, .ra-lines) code { padding: 0; font: inherit; background: none; }
+:is(.ra-code > pre, .ra-table, .ra-lines):focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.ra-table { overflow-x: auto; overflow-wrap: normal; }
+.ra-table .cds--data-table { inline-size: 100%; min-inline-size: max-content; border-collapse: collapse; }
+.ra-table .cds--data-table :is(th, td) { block-size: 40px; padding: 0 16px; text-align: start; vertical-align: middle; white-space: nowrap; color: var(--cds-text-primary); }
+.ra-table .cds--data-table th { font-size: 14px; line-height: 18px; font-weight: 600; background: var(--cds-layer-accent-01); }
+.ra-table .cds--data-table th > .cds--table-header-label { padding: 0; text-align: inherit; }
+.ra-table .cds--data-table td { font-size: 14px; line-height: 18px; background: var(--cds-layer-01); border-block: 1px solid var(--cds-border-subtle-00); border-block-end: 0; }
+.ra-table .cds--data-table tr:hover > td { background: var(--cds-layer-hover-01); }
+.ra-table .cds--data-table [data-side="end"] { text-align: end; font-variant-numeric: tabular-nums; }
+.ra-table .cds--data-table :is([data-face="mono"], .w-md-code) { font: 14px/20px "IBM Plex Mono", monospace; }
+.ra-table .cds--data-table .w-md-code { padding: 0; border: 0; background: none; }
+.ra-table .cds--data-table [data-face="absent"] { color: var(--cds-text-helper); }
+.ra-callout { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; font-size: 14px; line-height: 20px; background: var(--cds-layer-01); border-inline-start: 3px solid var(--ra-tone); }
+.ra-callout[data-tone="info"] { --ra-tone: var(--cds-support-info); }
+.ra-callout[data-tone="warning"] { --ra-tone: var(--cds-support-warning); }
+.ra-callout-label { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 600; }
+.ra-callout-label > .hs-glyph { flex: none; inline-size: 16px; block-size: 16px; color: var(--ra-tone); }
+.ra-quote { display: flex; flex-direction: column; gap: 8px; margin-block-end: 0; margin-inline: 0; padding-inline-start: 16px; border-inline-start: 2px solid var(--cds-border-subtle-01); color: var(--cds-text-secondary); }
+.ra-change > .ra-head { gap: 12px; }
+.ra-change > .ra-head > .hs-glyph { color: var(--cds-text-secondary); }
+.ra-change > .ra-head > .ra-label { white-space: normal; overflow-wrap: anywhere; }
+.ra-path { font-family: "IBM Plex Mono", monospace; }
+.ra-counts { display: inline-flex; gap: 8px; font: 14px/20px "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ra-plus, [data-line="added"] > .ra-sign { color: var(--cds-support-success); }
+.ra-minus, [data-line="removed"] > .ra-sign { color: var(--cds-text-error); }
+.ra-apply { block-size: 32px; padding: 0 12px; white-space: nowrap; }
+.ra-lines { overflow: auto; max-block-size: 260px; background: var(--cds-layer-01); }
+.w-markdown .ra-lines > ol { display: block; inline-size: max-content; min-inline-size: 100%; margin: 0; padding: 0; list-style: none; }
+.w-markdown .ra-lines li { display: grid; grid-template-columns: 24px auto; align-items: center; box-sizing: border-box; min-block-size: 26px; padding-inline: 0 16px; font: 13px/22px "IBM Plex Mono", monospace; white-space: pre; overflow-wrap: normal; }
+.ra-sign { text-align: center; color: var(--cds-text-secondary); }
+.ra-lines li[data-line="added"] { --ra-tone: var(--cds-support-success); }
+.ra-lines li[data-line="removed"] { --ra-tone: var(--cds-text-error); }
+.ra-lines li:is([data-line="added"], [data-line="removed"]) { box-shadow: inset 3px 0 var(--ra-tone); background: color-mix(in srgb, var(--ra-tone) 13%, var(--cds-layer-01)); }
+.ra-lines mark { color: inherit; background: color-mix(in srgb, var(--ra-tone) 28%, transparent); }
+.ch-widget-header .hs-ghost { gap: 8px; block-size: 32px; white-space: nowrap; }
+.ch-widget-header .hs-ghost > .hs-glyph { flex: none; inline-size: 16px; block-size: 16px; }
+.ch-widget-live { background: var(--cds-layer-01); }
+.ch-widget-header { background: var(--cds-background); }
+@media (max-width: 719px), (pointer: coarse) {
+  .ra-head, .ch-widget-header { min-block-size: 44px; }
+  .ra-copy, .ra-apply, .ch-widget-header .hs-ghost { block-size: 44px; }
+}
 .ch-empty { color: #c6c6c6; }
 .ch-decision, .ch-blocked { box-sizing: border-box; padding: 18px; background: #262626; border-block-start: 2px solid #ff7eb6; animation: hs-in 0.3s cubic-bezier(0, 0, 0.3, 1); }
 .ch-decision-label { margin: 0 0 6px; font-size: 12px; line-height: 16px; color: #ff7eb6; }

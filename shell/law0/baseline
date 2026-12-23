@@ -13,7 +13,6 @@ own-class src/FirstRun.elm 43
 own-class src/Home.elm 61
 own-class src/Hosts.elm 10
 own-class src/Main.elm 69
-own-class src/Markdown.elm 17
 own-class src/Modal.elm 2
 own-class src/Notices.elm 1
 own-class src/Palette.elm 34
@@ -40,7 +39,6 @@ div src/FirstRun.elm 6
 div src/Home.elm 8
 div src/Hosts.elm 15
 div src/Main.elm 36
-div src/Markdown.elm 7
 div src/Notices.elm 2
 div src/Palette.elm 19
 div src/Patch.elm 1
@@ -65,7 +63,6 @@ span src/FirstRun.elm 14
 span src/Home.elm 30
 span src/Hosts.elm 2
 span src/Main.elm 11
-span src/Markdown.elm 2
 span src/Notices.elm 2
 span src/Palette.elm 20
 span src/Patch.elm 1
@@ -78,6 +75,6 @@ span src/Threads.elm 5
 span src/Widget.elm 33
 css www/canvas.css 45
 css www/first-run.css 220
-css www/shell.css 300
+css www/shell.css 291
 css www/start.css 62
 css www/workbench.css 451

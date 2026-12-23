@@ -299,7 +299,7 @@ view actions talk shown =
                                        )
 
                             Answered answered ->
-                                Html.div [ class "ask-answer" ] [ Markdown.view (\_ -> Nothing) answered.text ]
+                                Html.div [ class "ask-answer" ] [ Markdown.view { root = Nothing, widget = \_ -> Nothing, file = \_ -> Nothing, apply = \_ -> Nothing } answered.text ]
                                     :: sources answered.sources
                                     ++ [ Html.div []
                                             [ Html.node "cds-button"

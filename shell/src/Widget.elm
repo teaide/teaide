@@ -2270,9 +2270,11 @@ view widget =
 
         Markdown markdown ->
             Markdown.view
-                (\name ->
-                    List.head (List.filterMap (\( embedded, body ) -> if embedded == name then Just (view (Embedded { name = name, body = body })) else Nothing) markdown.embeds)
-                )
+                { root = Nothing
+                , widget = \name -> List.head (List.filterMap (\( embedded, body ) -> if embedded == name then Just (view (Embedded { name = name, body = body })) else Nothing) markdown.embeds)
+                , file = \_ -> Nothing
+                , apply = \_ -> Nothing
+                }
                 markdown.source
 
         ReviewDiff review ->
