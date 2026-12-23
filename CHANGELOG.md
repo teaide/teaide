@@ -7,7 +7,7 @@
 - **Discard covers what commands changed,** not only the agent's own edits.
 - A chat answers without waiting for the code index or for a slow integration.
 - A terminal command that only reads no longer asks for permission.
-- Linux: a command cannot create the settings files your project doesn't have yet, such as `.mcp.json`.
+- Linux: a command cannot create the settings files your project doesn't have yet, such as `.mcp.json`; and when your system bars the sandbox, as Ubuntu 24.04 does by default, the agent says so and which setting it is.
 
 ## 0.1.7 · 2026-12-22
 
