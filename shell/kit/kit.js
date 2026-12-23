@@ -132,6 +132,7 @@ import "@carbon/web-components/es/components/ui-shell/switcher-item.js";
 import "@carbon/web-components/es/components/ui-shell/switcher-divider.js";
 import "@carbon/web-components/es/components/user-avatar/index.js";
 import "../node_modules/@carbon-labs/wc-empty-state/es/components/empty-state/empty-state.js";
+import "../../_build/default/elements/out/elements/x_code.mjs";
 import "../../_build/default/elements/out/elements/x_diff.mjs";
 import "../../_build/default/elements/out/elements/x_editor.mjs";
 import "../../_build/default/elements/out/elements/x_canvas.mjs";
@@ -161,8 +162,7 @@ customElements
   .get("cds-table-toolbar-search")
   .elementStyles.push(css`:host(cds-table-toolbar-search) { transition: flex 150ms cubic-bezier(0.5, 0, 0.1, 1); }`);
 
-// The patches below hook Lit's update and updated, which run on every render: a custom element's connectedCallback is
-// read once, when the element is defined, so a patch of it would never run.
+// The patches below hook Lit's update and updated: a connectedCallback is read once, when its element is defined.
 
 // A content switcher is the tablist its items' tabs belong to (Carbon gives the items' buttons role=tab, the host none)
 const switcher = customElements.get("cds-content-switcher").prototype;

@@ -1,7 +1,7 @@
 (melange.emit
  (target out)
  (alias elements)
- (modules document_save host phone_seal phone_release phone x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy x_paged x_preview x_terminal x_files x_naming x_split x_review collab_watchers collab_comments)
+ (modules document_save host phone_seal phone_release phone x_code x_diff x_editor x_canvas x_chart x_icon x_controlled x_lazy x_paged x_preview x_terminal x_files x_naming x_split x_review collab_watchers collab_comments)
  (libraries geometry skew)
  (preprocess
   (pps melange.ppx))
