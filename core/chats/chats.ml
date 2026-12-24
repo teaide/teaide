@@ -731,6 +731,17 @@ let shown t session =
             | last :: _, Opening when last.id = turn.id && not (List.exists (fun (g : goal) -> List.exists (fun (item : item) -> item.at >= at) g.items) (owned t c)) ->
                 Option.to_list (Option.map (fun asked -> (at, Answers reply_to, Protocol.Chat_offered { text = asked })) (List.find_map doubtful c.turns))
             | _ -> [])
+        | Unanswered { fault = Ask_stopped { cause = Budget_spent }; reply_to }
+          when List.exists
+                 (fun (asked : Chat.Conversation.turn) ->
+                   match asked.turn with
+                   | Said { text; _ } when asked.id = reply_to ->
+                       List.exists
+                         (fun (g : goal) -> String.equal g.text text && List.exists (fun (item : item) -> item.at >= seconds asked.stamp) g.items)
+                         (owned t c)
+                   | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> false)
+                 c.turns ->
+            []
         | Unanswered { fault; reply_to } -> [ (at, Answers reply_to, Chat_unanswered { fault }) ]
         | Moved { into; kind; by } -> [ (at, During at, Chat_moved_line { into; kind; by }) ]
         | Acted action -> [ (at, During at, Chat_acted { action }) ])

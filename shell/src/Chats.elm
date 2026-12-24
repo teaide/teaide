@@ -2693,8 +2693,13 @@ view event drawn =
                 AskHoleOpen hole ->
                     "it left a question open: " ++ hole.question
 
-                AskStopped _ ->
-                    "it was stopped"
+                AskStopped { cause } ->
+                    case cause of
+                        Protocol.BudgetSpent ->
+                            "it used its budget"
+
+                        _ ->
+                            "it was stopped"
 
                 AskCrashed crashed ->
                     "it broke while it worked: " ++ crashed.reason

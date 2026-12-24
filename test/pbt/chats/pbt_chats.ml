@@ -566,6 +566,34 @@ let () =
             ~some:(fun (shown : Protocol.chat_thread) ->
               List.filter_map (function Protocol.Chat_offered { text } -> Some text | _ -> None) shown.entries = expected)
             (Chats.shown (Chats.of_events log [ asking ]) (Thread_session { conversation = thread 0 })));
+      Test.make ~name:"chats: a turn stopped by its budget is told as not answered only when no work of the chat took its words" ~count
+        Gen.(pair (oneof_list [ `Handed_over; `Handed_over_and_continued; `Kept ]) (oneof_list Protocol.[ Budget_spent; Person_stopped; Core_restarted ]))
+        (fun (work, cause) ->
+          let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
+          let event at change : Chat.Event.t =
+            { id = ulid (at + 1); conversation = ulid 0; stamp = Chat.Stamp.next Chat.Stamp.zero ~now:(1_000_000 + at); author; change }
+          in
+          let asking =
+            Chat.Conversation.of_events (event 0 (Titled "Asked"))
+              [
+                event 1 (Turn { turn = Said { text = "goal 0"; context = [] }; quoted = None });
+                event 2 (Turn { turn = Unanswered { reply_to = ulid 2; fault = Ask_stopped { cause } }; quoted = None });
+              ]
+          in
+          let paused = events [ Create 0; Context (0, 0); End (0, Over_budget { spent = 2; budget = 1; over = None }) ] in
+          let log =
+            match work with
+            | `Kept -> []
+            | `Handed_over -> paused
+            | `Handed_over_and_continued -> paused @ [ { Protocol.seq = 9; ts = 2009.; session = Session_id "s"; body = Goal_budget_raised { goal = goal 0; previous = 1; budget = 4; by = "Ada" } } ]
+          in
+          Option.fold ~none:false
+            ~some:(fun (shown : Protocol.chat_thread) ->
+              let count matches = List.length (List.filter matches shown.entries) in
+              count (function Protocol.Chat_unanswered _ -> true | _ -> false)
+              = (match (work, cause) with (`Handed_over | `Handed_over_and_continued), Budget_spent -> 0 | _ -> 1)
+              && count (function Protocol.Chat_paused _ -> true | _ -> false) = (match work with `Handed_over -> 1 | `Handed_over_and_continued | `Kept -> 0))
+            (Chats.shown (Chats.of_events log [ asking ]) (Thread_session { conversation = thread 0 })));
       Test.make ~name:"chats: some of the words above read as doubtful asks" ~count:1 Gen.unit (fun () ->
           List.exists
             (fun asked -> match (Sessions.Words.read ~scope:Conversation asked, Sessions.Words.read asked) with Question _, Follow _ -> true | _ -> false)
