@@ -123,7 +123,7 @@ let () =
         | `Waiting -> Ok ()
         | `Answered -> Error "answered"));
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
-  write (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) {|{ "provider": "command", "command": "/bin/sh", "args": ["-c", "exit 3"] }|};
+  write (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) {|{ "provider": "command", "command": "/bin/sh", "args": ["-c", "echo no such model >&2; exit 3"] }|};
   Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-agents-config" "");
   check "an untrusted folder's command model is refused"
     (match Model.read ~project with Error (`Model Protocol.Setup_untrusted) -> Ok () | Ok _ | Error _ -> Error "read");
@@ -133,7 +133,7 @@ let () =
   | Ok model ->
       check "a model command that exits before it reads a long prompt is a fault of the turn, not a lost call"
         (match Lwt_main.run (Model.turn model ~cue:(Planning { goal = "g" }) ~limit:Model.longest ~system:(String.make 400_000 'x') [ { Llm.role = User; parts = [ Text "task" ] } ]) with
-        | Error (`Model (Protocol.Command_exited { code = 3; _ })) -> Ok ()
+        | Error (`Model (Protocol.Command_exited { code = 3; said = Some "no such model"; _ })) -> Ok ()
         | Error (`Model fault) -> Error (Yojson.Basic.to_string (Protocol.model_fault_to_json fault))
         | Ok _ -> Error "answered"
         | exception problem -> Error ("raised " ^ Printexc.to_string problem)));

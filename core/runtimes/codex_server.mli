@@ -26,7 +26,7 @@ type settings = { cwd : string; model : string; effort : string; tools : (string
 type turned = { reply : Streaming.Reply.t; thread : string; turn : string }
 
 (** The server on this wire, once it answered [initialize]. *)
-val opened : Wire.t -> (t, string) result Lwt.t
+val opened : Wire.t -> (t, Problem.t) result Lwt.t
 
 (** One turn, one at a time per server. Cancelling it interrupts the turn and keeps the server. *)
 val turn :
@@ -36,7 +36,7 @@ val turn :
   operation:operation ->
   heard:(Streaming.Event.t -> unit) ->
   control:(steer option -> unit) ->
-  (turned, string) result Lwt.t
+  (turned, Problem.t) result Lwt.t
 
 (** Whether the wire is still open. *)
 val live : t -> [ `Live | `Closed ]

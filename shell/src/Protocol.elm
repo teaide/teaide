@@ -2586,7 +2586,7 @@ broughtRuntimeDecoder =
             )
 
 type ModelFault
-    = CommandExited { command : String, code : Int }
+    = CommandExited { command : String, code : Int, said : Maybe String }
     | CommandKilled { command : String, signal : Int }
     | RequestFailed { report : String }
     | AnswerGarbled { report : String }
@@ -2594,6 +2594,8 @@ type ModelFault
     | Declined { category : String }
     | UsageLimit { runtime : BroughtRuntime, resets : Maybe String }
     | SignedOut { runtime : BroughtRuntime }
+    | RuntimeMissing { runtime : BroughtRuntime }
+    | RuntimeClosed { runtime : BroughtRuntime, version : Maybe String, code : Maybe Int, said : List String }
     | Overloaded
     | ProviderFailed { message : Maybe String }
     | ReplayUnmatched { cue : String }
@@ -2609,10 +2611,11 @@ modelFaultDecoder =
                 case constructor of
                     "command_exited" ->
                         Decode.index 1
-                            (Decode.map2
-                                (\command code -> CommandExited { command = command, code = code })
+                            (Decode.map3
+                                (\command code said -> CommandExited { command = command, code = code, said = said })
                                 (Decode.field "command" Decode.string)
                                 (Decode.field "code" Decode.int)
+                                (Decode.oneOf [ Decode.field "said" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                             )
 
                     "command_killed" ->
@@ -2665,6 +2668,23 @@ modelFaultDecoder =
                             (Decode.map
                                 (\runtime -> SignedOut { runtime = runtime })
                                 (Decode.field "runtime" broughtRuntimeDecoder)
+                            )
+
+                    "runtime_missing" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\runtime -> RuntimeMissing { runtime = runtime })
+                                (Decode.field "runtime" broughtRuntimeDecoder)
+                            )
+
+                    "runtime_closed" ->
+                        Decode.index 1
+                            (Decode.map4
+                                (\runtime version code said -> RuntimeClosed { runtime = runtime, version = version, code = code, said = said })
+                                (Decode.field "runtime" broughtRuntimeDecoder)
+                                (Decode.oneOf [ Decode.field "version" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                                (Decode.oneOf [ Decode.field "code" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                                (Decode.field "said" (Decode.list Decode.string))
                             )
 
                     "overloaded" ->

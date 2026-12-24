@@ -668,7 +668,7 @@ let protocol =
           name = "model_fault";
           cases =
             [
-              case "command_exited" [ field "command" String; field "code" Int ];
+              case "command_exited" [ field "command" String; field "code" Int; field "said" (Option String) ];
               case "command_killed" [ field "command" String; field "signal" Int ];
               case "request_failed" [ field "report" String ];
               case "answer_garbled" [ field "report" String ];
@@ -677,6 +677,9 @@ let protocol =
               case "declined" [ field "category" String ];
               case "usage_limit" [ field "runtime" (Variant "brought_runtime"); field "resets" (Option String) ];
               case "signed_out" [ field "runtime" (Variant "brought_runtime") ];
+              (* The program that runs the person's own Claude Code or Codex: not on the machine, or it ended before it answered. *)
+              case "runtime_missing" [ field "runtime" (Variant "brought_runtime") ];
+              case "runtime_closed" [ field "runtime" (Variant "brought_runtime"); field "version" (Option String); field "code" (Option Int); field "said" (List String) ];
               case "overloaded" [];
               case "provider_failed" [ field "message" (Option String) ];
               case "replay_unmatched" [ field "cue" String ];

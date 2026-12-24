@@ -3007,7 +3007,7 @@ view event drawn =
                                 Ui.Chat.Blocked
                                     { title = notice.title
                                     , body = notice.body
-                                    , snippets = []
+                                    , snippets = notice.said
                                     , way = Just { label = "Choose another model", onPress = event (ModelSwitch (Maybe.map .session pickedSession)) }
                                     }
                             )

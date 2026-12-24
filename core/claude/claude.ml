@@ -162,8 +162,6 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
           Yojson.Basic.to_string (mcp_to_json { servers = { teaide = { type_ = Stdio; command; args } } });
           "--allowedTools";
           "mcp__teaide";
-          "--permission-prompts";
-          "none";
         ])
     @ choices t
     @ [ "--system-prompt-file"; prefix.file; "--input-format"; "stream-json"; "--replay-user-messages" ]

@@ -5,7 +5,7 @@ open Derived.Lenient
 type turned = { reply : Streaming.Reply.t; session : string; mark : string; cost : float option }
 
 (** Whether the wire is open, or why it closed. *)
-type standing = Open | Gone of string
+type standing = Open | Gone of Problem.t
 
 type spent = { dollars : float option [@key "costUSD"] [@option] } [@@deriving of_json]
 
@@ -24,21 +24,24 @@ type line = {
 type t = {
   wire : Wire.t;
   mutable listener : Derived.Foreign.t -> unit;  (** The running turn's ear for each line. *)
-  mutable closing : string -> unit;  (** The running turn's ear for the wire closing. *)
+  mutable closing : Problem.t -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
+  gone : Problem.t Lwt.t;  (** Resolves once the wire closed. *)
   mutable total : float;  (** [total_cost_usd] as the process last reported it. *)
 }
 
 let opened wire =
-  let t = { wire; listener = ignore; closing = ignore; standing = Open; total = 0. } in
+  let gone, go = Lwt.wait () in
+  let t = { wire; listener = ignore; closing = ignore; standing = Open; gone; total = 0. } in
   let rec read () =
     let* line = Wire.receive wire in
     match line with
     | None ->
-        let reason = "Claude Code closed." in
+        let+ ended = Wire.ended wire in
+        let reason = match t.standing with Gone reason -> reason | Open -> Problem.Ended ended in
         t.standing <- Gone reason;
-        t.closing reason;
-        Lwt.return_unit
+        Lwt.wakeup_later go reason;
+        t.closing reason
     | Some json ->
         t.listener json;
         read ()
@@ -68,7 +71,8 @@ let turn t history ~heard ~control =
           (fun () -> Lwt.map Result.ok (Wire.send t.wire (Claude.said message)))
           (fun problem ->
             decr pending;
-            Lwt.return_error (match problem with Failure report -> report | problem -> Printexc.to_string problem))
+            let told = Problem.Told (match problem with Failure report -> report | problem -> Printexc.to_string problem) in
+            Lwt.map Result.error (Duration.timeout (Duration.of_seconds 4.) ~late:told (Lwt.protected t.gone)))
       in
       t.closing <- (fun reason -> settle (Error reason));
       t.listener <-
@@ -127,7 +131,7 @@ let turn t history ~heard ~control =
           t.listener <- ignore;
           t.closing <- ignore;
           Lwt.async (fun () ->
-              t.standing <- Gone "The turn was stopped.";
+              t.standing <- Gone (Told "The turn was stopped.");
               Wire.close t.wire));
       let* written = write history in
       (match written with
@@ -137,12 +141,12 @@ let turn t history ~heard ~control =
             (Some
                (fun said ->
                  match Lwt.state finished with
-                 | Sleep -> write [ { Llm.role = User; parts = [ Text said ] } ]
+                 | Sleep -> Lwt.map (Result.map_error Problem.words) (write [ { Llm.role = User; parts = [ Text said ] } ])
                  | Return _ | Fail _ -> Lwt.return_error "The turn ended before it could take the message.")));
       finished
 
 let live t = match t.standing with Open -> `Live | Gone _ -> `Closed
 
 let closed t =
-  t.standing <- Gone "Claude Code was stopped.";
+  t.standing <- Gone (Told "Claude Code was stopped.");
   Wire.close t.wire

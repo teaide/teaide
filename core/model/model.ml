@@ -573,7 +573,8 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
   let spoken ~command ~argv ~environment ~prompt speaks =
     Lwt.catch
       (fun () ->
-        let process = Lwt_process.open_process ?cwd:t.cwd ~env:environment (command, Array.of_list argv) in
+        let process = Lwt_process.open_process_full ?cwd:t.cwd ~env:environment (command, Array.of_list argv) in
+        let stderr = Runtimes.Last_words.heard ~name:command process#stderr in
       let listened parse reply line =
           List.fold_left
             (fun reply event ->
@@ -606,8 +607,9 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                   (fun () -> Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit)))
                printed)
             (fun ((), printed) ->
+              Lwt.bind (Lwt.both process#status (Runtimes.Last_words.said stderr)) (fun (status, said) ->
               Lwt.map
-                (fun status ->
+                (fun (_ : Unix.process_status) ->
                   match (status, printed) with
                   | Unix.WEXITED 0, `Plain output ->
                       Ok { reply = { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }; counted = Estimated; thinking = ""; cost = None }
@@ -615,9 +617,9 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                       match streamed reply with
                       | Error (`Model (Protocol.Answer_garbled _)) -> Error (`Model (Protocol.Answer_garbled { report = command ^ " ended its stream without a result" }))
                       | other -> other)
-                  | Unix.WEXITED code, _ -> Error (`Model (Protocol.Command_exited { command; code }))
+                  | Unix.WEXITED code, _ -> Error (`Model (Protocol.Command_exited { command; code; said = (match said with [] -> None | said -> Some (String.concat "\n" said)) }))
                   | (Unix.WSIGNALED signal | Unix.WSTOPPED signal), _ -> Error (`Model (Protocol.Command_killed { command; signal })))
-                process#close)
+                process#close))
         in
         Lwt.on_cancel answered (fun () -> process#terminate);
         answered)
@@ -693,6 +695,42 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
           | _ -> "")
         result)
   @@
+  let broken (runtime : Protocol.brought_runtime) ~named ~program problem =
+    let fault fault = Lwt.return_error (`Model fault) in
+    match problem with
+    | Runtimes.Problem.Told report -> fault (Protocol.Request_failed { report = named ^ ": " ^ report })
+    | Ended { status; said } -> (
+        let found =
+          match Filename.is_implicit program && String.equal (Filename.basename program) program with
+          | false -> (match Sys.file_exists program with true -> Some program | false -> None)
+          | true ->
+              List.find_opt Sys.file_exists
+                (List.map (fun folder -> Filename.concat folder program) (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))))
+        in
+        match found with
+        | None -> fault (Protocol.Runtime_missing { runtime })
+        | Some path ->
+            Lwt.bind
+              (Lwt.catch
+                 (fun () -> Lwt_process.pread ~timeout:(Duration.to_seconds (Duration.of_seconds 5.)) ~stdin:`Dev_null ~stderr:`Dev_null (path, [| path; "--version" |]))
+                 (function Lwt.Canceled -> Lwt.fail Lwt.Canceled | _ -> Lwt.return ""))
+              (fun printed ->
+                let version =
+                  Option.map (fun numbers -> Re.Group.get numbers 0) (Re.exec_opt (Re.compile Re.(seq [ rep1 digit; rep1 (seq [ char '.'; rep1 digit ]) ])) printed)
+                in
+                Printf.eprintf "teaide: %s %s at %s ended before it answered: %s\n%!" named (Option.value ~default:"(version unknown)" version) path
+                  (Runtimes.Problem.words problem);
+                fault
+                  (Protocol.Runtime_closed
+                     { runtime; version; code = (match status with WEXITED code -> Some code | WSIGNALED _ | WSTOPPED _ -> None); said })))
+  in
+  let unstarted runtime ~named = function
+    | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+    | Unix.Unix_error (EAGAIN, _, _) ->
+        broken runtime ~named ~program:""
+          (Runtimes.Problem.Told "it did not start: the machine this chat runs on allows no more processes. Close projects you do not use there, or raise its limit, then send again.")
+    | problem -> broken runtime ~named ~program:"" (Told (Printexc.to_string problem))
+  in
   let codex ~model ~effort ~off way =
       let cwd = Option.value ~default:(Sys.getcwd ()) t.cwd in
           let next = match way with `Chat (chat : chat) -> Native_session.towards Codex chat.next | `Helper _ -> Native_session.Opening in
@@ -761,14 +799,14 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                   }
                   ~start:(fun () ->
                     Lwt.bind (chat.tools ()) (function
-                      | Error report -> Lwt.return_error report
+                      | Error report -> Lwt.return_error (Runtimes.Problem.Told report)
                       | Ok (tools, closing) ->
                           relay := Some tools;
                           Lwt.bind (opened ()) (function
                             | Error report -> Lwt.map (fun () -> Error report) (closing ())
                             | Ok server -> Lwt.return_ok (Runtimes.Live.Codex server, closing))))
                   (function
-                    | Claude _ -> Lwt.return_error "The chat's live process is Claude Code's, not Codex's."
+                    | Claude _ -> Lwt.return_error (Runtimes.Problem.Told "The chat's live process is Claude Code's, not Codex's.")
                     | Codex server ->
                         Lwt.map
                           (fun turned ->
@@ -777,14 +815,12 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                                   (fun session ->
                                     chat.settled { runtime = Codex; session; mark = turned.turn };
                                     (turned.reply, session))
-                                  (Option.to_result ~none:"Codex named no thread." (Native_session.Id.of_string turned.thread))))
+                                  (Option.to_result ~none:(Runtimes.Problem.Told "Codex named no thread.") (Native_session.Id.of_string turned.thread))))
                           (Runtimes.Codex_server.turn server (settings !relay) ~thread ~operation ~heard ~control:(Option.value ~default:ignore control)))
           in
           Lwt.catch
-            (fun () -> Lwt.map (function Ok reply -> streamed reply | Error report -> Error (`Model (Protocol.Request_failed { report = "Codex: " ^ report }))) ran)
-            (function
-              | Lwt.Canceled -> Lwt.fail Lwt.Canceled
-              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex: " ^ Printexc.to_string problem })))
+            (fun () -> Lwt.bind ran (function Ok reply -> Lwt.return (streamed reply) | Error problem -> broken Runtime_codex ~named:"Codex" ~program:"codex" problem))
+            (unstarted Runtime_codex ~named:"Codex")
   in
   let claude_turn claude way =
       let folder = Filename.concat (Filename.get_temp_dir_name ()) "teaide-prompts" in
@@ -830,7 +866,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
               }
               ~start:(fun () ->
                 Lwt.bind (chat.tools ()) (function
-                  | Error report -> Lwt.return_error report
+                  | Error report -> Lwt.return_error (Runtimes.Problem.Told report)
                   | Ok (tools, closing) ->
                       let session =
                         match next with
@@ -843,7 +879,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                       let wire = Runtimes.Wire.spawned ?cwd:t.cwd ~environment:live.environment ~name:"claude" (Claude.program claude) (List.tl live.argv) in
                       Lwt.return_ok (Runtimes.Live.Claude (Runtimes.Claude_live.opened wire), closing)))
               (function
-                | Codex _ -> Lwt.return_error "The chat's live process is Codex's, not Claude Code's."
+                | Codex _ -> Lwt.return_error (Runtimes.Problem.Told "The chat's live process is Codex's, not Claude Code's.")
                 | Claude process ->
                     Lwt.map
                       (fun turned ->
@@ -853,26 +889,17 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                               (fun session ->
                                 (match turned.mark with "" -> () | mark -> chat.settled { runtime = Claude_code; session; mark });
                                 (turned.reply, session))
-                              (Option.to_result ~none:"Claude Code named no session." (Native_session.Id.of_string turned.session))))
+                              (Option.to_result ~none:(Runtimes.Problem.Told "Claude Code named no session.") (Native_session.Id.of_string turned.session))))
                       (Runtimes.Claude_live.turn process
                          (List.filter (fun (message : Llm.message) -> message.parts <> [ Text "" ]) ({ Llm.role = User; parts = [ Text lead ] } :: history))
                          ~heard ~control:(Option.value ~default:ignore control)))
           in
           Lwt.catch
             (fun () ->
-              Lwt.map
-                (function
-                  | Ok reply -> Result.map (fun (said : answer) -> { said with cost = !cost }) (streamed reply)
-                  | Error report -> Error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ report })))
-                ran)
-            (function
-              | Lwt.Canceled -> Lwt.fail Lwt.Canceled
-              | Unix.Unix_error (EAGAIN, _, _) ->
-                  Lwt.return_error
-                    (`Model
-                      (Protocol.Request_failed
-                         { report = "Claude Code did not start: the machine this chat runs on allows no more processes. Close projects you do not use there, or raise its limit, then send again." }))
-              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ Printexc.to_string problem })))
+              Lwt.bind ran (function
+                | Ok reply -> Lwt.return (Result.map (fun (said : answer) -> { said with cost = !cost }) (streamed reply))
+                | Error problem -> broken Runtime_claude_code ~named:"Claude Code" ~program:(Claude.program claude) problem))
+            (unstarted Runtime_claude_code ~named:"Claude Code")
   in
   match (chat, t.provider) with
   | Some chat, Plan (Claude claude) -> claude_turn claude (`Chat chat)

@@ -21,6 +21,9 @@ val send : t -> Yojson.Basic.t -> unit Lwt.t
 (** The runtime's next line; [None] once it closed. *)
 val receive : t -> Derived.Foreign.t option Lwt.t
 
+(** How the process ended and what it last said, asked after [receive] gave [None]; one that lingers is terminated. *)
+val ended : t -> Problem.ended Lwt.t
+
 (** Closes stdin, ends the process and waits for it. *)
 val close : t -> unit Lwt.t
 

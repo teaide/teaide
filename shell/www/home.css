@@ -597,7 +597,7 @@
 .ch-blocked { border-block-start-color: #f1c21b; }
 .ch-blocked-title { margin: 0 0 6px; font-size: 15px; line-height: 22px; font-weight: 600; }
 .ch-blocked-body { margin: 0 0 12px; font-size: 14px; line-height: 20px; color: #c6c6c6; overflow-wrap: anywhere; }
-.ch-blocked-code { display: block; margin: 0 0 8px; padding: 8px 12px; background: #161616; font-family: "IBM Plex Mono", monospace; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; user-select: all; }
+.ch-blocked-code { display: block; margin: 0 0 8px; padding: 8px 12px; background: #161616; font-family: "IBM Plex Mono", monospace; font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 @keyframes hs-in { from { opacity: 0; transform: translateY(8px); } }
 .ch-composer { position: absolute; inset-inline: 0; inset-block-end: 24px; display: flex; justify-content: center; }
 .ch-say { box-sizing: border-box; inline-size: min(720px, calc(100% - 48px)); block-size: 48px; padding: 0 16px; border: 0; border-block-end: 1px solid #6f6f6f; border-radius: 0; background: #262626; color: #f4f4f4; font: inherit; font-size: 15px; }

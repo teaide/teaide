@@ -10,7 +10,7 @@ let of_fault : Protocol.agent_fault -> t = function
   | Model_unreachable { fault } -> (
       let named runtime = string_of_runtime (match (runtime : Protocol.brought_runtime) with Runtime_claude_code -> Claude_code | Runtime_codex -> Codex) in
       match fault with
-      | Command_exited { command; code } -> { said = Printf.sprintf "The model is unavailable: %s exited with %d." command code; next = Set_up_model }
+      | Command_exited { command; code; said } -> { said = Printf.sprintf "The model is unavailable: %s exited with %d%s" command code (Option.fold ~none:"." ~some:(fun said -> ": " ^ said) said); next = Set_up_model }
       | Command_killed { command; signal } -> { said = Printf.sprintf "The model is unavailable: %s was killed by signal %d." command signal; next = Set_up_model }
       | Request_failed { report } -> { said = "The model is unavailable: " ^ report; next = Retry }
       | Answer_garbled { report } -> { said = "The model sent an answer that could not be read: " ^ report; next = Retry }
@@ -24,6 +24,18 @@ let of_fault : Protocol.agent_fault -> t = function
             next = Set_up_model;
           }
       | Signed_out { runtime } -> { said = Printf.sprintf "%s is signed out. Sign in to %s again, then send your message again." (named runtime) (named runtime); next = Set_up_model }
+      | Runtime_missing { runtime } -> { said = Printf.sprintf "%s is not installed on the machine this runs on. Install it there, or choose another model." (named runtime); next = Set_up_model }
+      | Runtime_closed { runtime; version; code; said } ->
+          {
+            said =
+              Printf.sprintf "%s%s closed before it answered%s" (named runtime)
+                (Option.fold ~none:"" ~some:(fun version -> " " ^ version) version)
+                (match (said, code) with
+                | [], Some code -> Printf.sprintf ", with exit code %d and no reason." code
+                | [], None -> ": the machine it runs on stopped it."
+                | said, _ -> ": " ^ String.concat "\n" said);
+            next = Set_up_model;
+          }
       | Overloaded -> { said = "The model's servers are busy. Try again in a minute."; next = Retry }
       | Provider_failed { message } -> { said = Option.fold ~none:"The model failed and gave no reason." ~some:(fun message -> "The model failed: " ^ message) message; next = Retry }
       | Replay_unmatched _ | Replay_exhausted _ ->

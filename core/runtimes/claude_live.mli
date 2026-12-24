@@ -13,7 +13,7 @@ val opened : Wire.t -> t
 
 (** One turn, one at a time per process. Cancelling it ends the process; the next turn resumes the session. *)
 val turn :
-  t -> Llm.message list -> heard:(Streaming.Event.t -> unit) -> control:((string -> (unit, string) result Lwt.t) option -> unit) -> (turned, string) result Lwt.t
+  t -> Llm.message list -> heard:(Streaming.Event.t -> unit) -> control:((string -> (unit, string) result Lwt.t) option -> unit) -> (turned, Problem.t) result Lwt.t
 
 val live : t -> [ `Live | `Closed ]
 val closed : t -> unit Lwt.t

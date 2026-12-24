@@ -48,6 +48,7 @@ run recorder
 run render
 run rich-answers
 run room
+run runtime-closed
 run secret-gate
 run security
 run share-fast

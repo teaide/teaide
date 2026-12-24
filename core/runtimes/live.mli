@@ -34,9 +34,9 @@ val using :
   t ->
   chat:string ->
   wanted ->
-  start:(unit -> (process * (unit -> unit Lwt.t), string) result Lwt.t) ->
-  (process -> ('a * Native_session.Id.t, string) result Lwt.t) ->
-  ('a, string) result Lwt.t
+  start:(unit -> (process * (unit -> unit Lwt.t), 'e) result Lwt.t) ->
+  (process -> ('a * Native_session.Id.t, 'e) result Lwt.t) ->
+  ('a, 'e) result Lwt.t
 
 (** The chats with a process running, for tests and the activity monitor. *)
 val running : t -> string list

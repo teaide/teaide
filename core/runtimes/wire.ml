@@ -19,7 +19,7 @@ type tape = {
 }
 
 type source =
-  | Process of { process : Lwt_process.process; recording : Out_channel.t option }
+  | Process of { process : Lwt_process.process_full; stderr : Last_words.t; recording : Out_channel.t option }
   | Played of tape
 
 type t = { source : source; mutable sent : Yojson.Basic.t list }
@@ -36,7 +36,7 @@ let recorded recording line =
 let spawned =
   let opened = ref 0 in
   fun ?cwd ?environment ~name program args ->
-    let process = Lwt_process.open_process ?cwd ?env:environment (program, Array.of_list (program :: args)) in
+    let process = Lwt_process.open_process_full ?cwd ?env:environment (program, Array.of_list (program :: args)) in
     let recording =
       Option.bind (Sys.getenv_opt "TEAIDE_WIRE_RECORD") (function
         | "" -> None
@@ -49,7 +49,7 @@ let spawned =
               Some channel
             with Sys_error _ -> None))
     in
-    { source = Process { process; recording }; sent = [] }
+    { source = Process { process; stderr = Last_words.heard ~name process#stderr; recording }; sent = [] }
 
 let release tape =
   let rec next () =
@@ -87,7 +87,7 @@ let tape_of_file path =
 let send t json =
   t.sent <- t.sent @ [ json ];
   match t.source with
-  | Process { process; recording } ->
+  | Process { process; recording; _ } ->
       recorded recording (given_to_json { to_ = Foreign json });
       Lwt_io.write_line process#stdin (Yojson.Basic.to_string json)
   | Played tape -> (
@@ -113,7 +113,7 @@ let send t json =
 let receive t =
   match t.source with
   | Played tape -> Lwt_stream.get tape.released
-  | Process { process; recording } ->
+  | Process { process; recording; _ } ->
       let rec next () =
         let* line = Lwt.catch (fun () -> Lwt_io.read_line_opt process#stdout) (fun _ -> Lwt.return_none) in
         match line with
@@ -127,13 +127,23 @@ let receive t =
       in
       next ()
 
+let ended t : Problem.ended Lwt.t =
+  match t.source with
+  | Played _ -> Lwt.return { Problem.status = WEXITED 0; said = [] }
+  | Process { process; stderr; _ } ->
+      let* () = Duration.timeout (Duration.of_seconds 2.) ~late:() (Lwt.map ignore (Lwt.protected process#status)) in
+      process#terminate;
+      let* status = process#status in
+      let+ said = Last_words.said stderr in
+      { Problem.status; said }
+
 let close t =
   match t.source with
   | Played tape ->
       tape.rest <- [];
       (try tape.push None with Lwt_stream.Closed -> ());
       Lwt.return_unit
-  | Process { process; recording } ->
+  | Process { process; recording; _ } ->
       let* () = Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit) in
       let* () = Lwt.pick [ Lwt.map ignore (Lwt.catch (fun () -> process#status) (fun _ -> Lwt.return (Unix.WEXITED 0))); Lwt.map (fun () -> process#terminate) (Lwt_unix.sleep 5.) ] in
       Option.iter (fun channel -> try Out_channel.close channel with Sys_error _ -> ()) recording;

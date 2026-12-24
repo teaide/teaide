@@ -519,11 +519,11 @@ modelFaultText : Protocol.ModelFault -> String
 modelFaultText fault =
     let
         noticed =
-            Maybe.withDefault "" (Maybe.map (\notice -> notice.title ++ ". " ++ notice.body) (modelNotice fault))
+            Maybe.withDefault "" (Maybe.map (\notice -> String.join ". " (notice.title :: notice.said) ++ ". " ++ notice.body) (modelNotice fault))
     in
     case fault of
         Protocol.CommandExited exited ->
-            exited.command ++ " exited with " ++ String.fromInt exited.code
+            exited.command ++ " exited with " ++ String.fromInt exited.code ++ Maybe.withDefault "" (Maybe.map (\said -> ": " ++ said) exited.said)
 
         Protocol.CommandKilled killed ->
             killed.command ++ " was killed by signal " ++ String.fromInt killed.signal
@@ -544,6 +544,12 @@ modelFaultText fault =
             noticed
 
         Protocol.SignedOut _ ->
+            noticed
+
+        Protocol.RuntimeMissing _ ->
+            noticed
+
+        Protocol.RuntimeClosed _ ->
             noticed
 
         Protocol.Overloaded ->
@@ -602,7 +608,7 @@ grouped value =
 
 {-| A provider's failure the person can act on by choosing another model: a usage limit or a sign-in gone, as a title and the line under it.
 -}
-modelNotice : Protocol.ModelFault -> Maybe { title : String, body : String }
+modelNotice : Protocol.ModelFault -> Maybe { title : String, body : String, said : List String }
 modelNotice fault =
     let
         named runtime =
@@ -618,10 +624,30 @@ modelNotice fault =
             Just
                 { title = named limit.runtime ++ "'s usage limit is reached"
                 , body = Maybe.withDefault "Choose another model to keep going." (Maybe.map (\at -> "It resets at " ++ at ++ ".") limit.resets)
+                , said = []
                 }
 
         Protocol.SignedOut out ->
-            Just { title = named out.runtime ++ " is signed out", body = "Sign in to " ++ named out.runtime ++ " again, then send your message again." }
+            Just { title = named out.runtime ++ " is signed out", body = "Sign in to " ++ named out.runtime ++ " again, then send your message again.", said = [] }
+
+        Protocol.RuntimeMissing missing ->
+            Just { title = named missing.runtime ++ " is not installed", body = "The machine this chat runs on has no " ++ named missing.runtime ++ ". Install it there, or choose another model.", said = [] }
+
+        Protocol.RuntimeClosed closed ->
+            Just
+                { title = String.join " " (named closed.runtime :: List.filterMap identity [ closed.version ]) ++ " closed before it answered"
+                , body =
+                    case ( closed.said, closed.code ) of
+                        ( [], Just code ) ->
+                            "It gave no reason, only exit code " ++ String.fromInt code ++ ". Send your message again, or choose another model."
+
+                        ( [], Nothing ) ->
+                            "The machine this chat runs on stopped it, often for lack of memory. Send your message again, or choose another model."
+
+                        _ ->
+                            "This is what it said on the machine this chat runs on. If that version is old, update it there, or choose another model."
+                , said = List.filter (List.isEmpty >> not) [ closed.said ] |> List.map (String.join "\n")
+                }
 
         _ ->
             Nothing

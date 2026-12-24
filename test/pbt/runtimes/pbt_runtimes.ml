@@ -23,7 +23,7 @@ let codex_start () =
   let wire = tape "codex-start.jsonl" in
   Lwt_main.run
     (Lwt.bind (Runtimes.Codex_server.opened wire) (function
-      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" report)
+      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" (Runtimes.Problem.words report))
       | Ok server ->
           let turn thread_is text = Runtimes.Codex_server.turn server settings ~thread:thread_is ~operation:(Prompt { text; images = [] }) ~heard:ignore ~control:ignore in
           Lwt.bind (turn (Fresh Kept) "hello one") (fun one ->
@@ -46,7 +46,7 @@ let codex_start () =
                            (fun (turned : Runtimes.Codex_server.turned) ->
                              Streaming.Reply.usage turned.reply = { Llm.input = 15; cached = 5; output = 7; written = 0 } || Test.fail_report "a turn's usage is not its own")
                            [ one; two ]
-                  | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" report)
+                  | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" (Runtimes.Problem.words report))
                 (turn (Resumed thread) "hello two"))))
 
 let codex_resume () =
@@ -54,7 +54,7 @@ let codex_resume () =
   let steered, control = steering () in
   Lwt_main.run
     (Lwt.bind (Runtimes.Codex_server.opened wire) (function
-      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" report)
+      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" (Runtimes.Problem.words report))
       | Ok server ->
           Lwt.bind
             (Runtimes.Codex_server.turn server settings ~thread:(Resumed thread) ~operation:(Prompt { text = "slow resumed"; images = [] }) ~heard:ignore ~control)
@@ -78,7 +78,7 @@ let codex_resume () =
                              && field "enabled" (field "personal" (field "mcp_servers" config)) = `Bool false)
                              || Test.fail_reportf "%s gives Codex its own shell or MCP servers, or gates TeaIDE's tools" method_)
                            (List.filter (fun (method_, _) -> List.mem method_ [ "thread/resume"; "thread/fork" ]) (methods wire))
-                  | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" report)
+                  | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" (Runtimes.Problem.words report))
                 (Runtimes.Codex_server.turn server settings ~thread:(Forked { parent = thread; through = first_turn }) ~operation:(Prompt { text = "after fork"; images = [] })
                    ~heard:ignore ~control:ignore))))
 
@@ -88,14 +88,14 @@ let codex_tools () =
   let heard = function Streaming.Event.Native_activity state -> activity := state :: !activity | _ -> () in
   Lwt_main.run
     (Lwt.bind (Runtimes.Codex_server.opened wire) (function
-      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" report)
+      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" (Runtimes.Problem.words report))
       | Ok server ->
           Lwt.map
             (function
               | Ok (turned : Runtimes.Codex_server.turned) ->
                   (Streaming.Reply.text turned.reply = "done" || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
                   && (!activity = [ None; Some (Calling_integration (Some "lane__run")) ] || Test.fail_report "the MCP call did not start and finish by name")
-              | Error report -> Test.fail_reportf "the turn failed: %s" report)
+              | Error report -> Test.fail_reportf "the turn failed: %s" (Runtimes.Problem.words report))
             (Runtimes.Codex_server.turn server settings ~thread:(Fresh Kept) ~operation:(Prompt { text = "go"; images = [] }) ~heard ~control:ignore)))
 
 let claude_start () =
@@ -124,7 +124,7 @@ let claude_start () =
                  && (Option.fold ~none:false ~some:(fun cost -> Float.abs (cost -. 0.0004686) < 1e-9) one.cost || Test.fail_report "the first turn's cost")
                  && (Option.fold ~none:false ~some:(fun cost -> Float.abs (cost -. 0.0001686) < 1e-9) two.cost || Test.fail_report "the second turn's cost is not its own")
                  && (Streaming.Reply.text two.reply = "Fake reply 3." && two.mark = "65b75cc2-c26e-4373-9264-da0bcbc7dbc9" || Test.fail_report "the second turn")
-             | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" report)
+             | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" (Runtimes.Problem.words report))
            (Runtimes.Claude_live.turn process (said "and then?") ~heard ~control:ignore)))
 
 let claude_resume () =
@@ -136,13 +136,13 @@ let claude_resume () =
       && (Streaming.Reply.text turned.reply = "Fake reply 4.\n\nFake reply 5." || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
       && (turned.mark = "e01c3b1c-c09a-4bb4-a38d-7193384ed61a" || Test.fail_report "the mark is not the queued message's answer")
       && (Streaming.Reply.usage turned.reply = { Llm.input = 24; output = 10; cached = 6; written = 8 } || Test.fail_report "the usage of both answers")
-  | Error report -> Test.fail_reportf "the turn failed: %s" report
+  | Error report -> Test.fail_reportf "the turn failed: %s" (Runtimes.Problem.words report)
 
 let claude_fork () =
   let process = Runtimes.Claude_live.opened (tape "claude-fork.jsonl") in
   match Lwt_main.run (Runtimes.Claude_live.turn process (said "after fork") ~heard:ignore ~control:ignore) with
   | Ok turned -> (turned.session = "bbbbbbbb-2222-4333-8444-555555555555" || Test.fail_report "the fork's session") && Streaming.Reply.text turned.reply = "Fake reply 6."
-  | Error report -> Test.fail_reportf "the turn failed: %s" report
+  | Error report -> Test.fail_reportf "the turn failed: %s" (Runtimes.Problem.words report)
 
 let recorded_argv name =
   List.find_map
@@ -171,10 +171,10 @@ let flags_as_recorded () =
         ours
       && List.for_all
            (fun flag -> List.assoc_opt flag (pairs ours) = List.assoc_opt flag (pairs recorded) || Test.fail_reportf "%s differs from the run the CLI accepted" flag)
-           [ "--session-id"; "--resume"; "--resume-session-at"; "--allowedTools"; "--input-format"; "--output-format"; "--permission-prompts" ]
+           [ "--session-id"; "--resume"; "--resume-session-at"; "--allowedTools"; "--input-format"; "--output-format" ]
       && List.for_all
            (fun flag -> List.assoc_opt flag (pairs ours) = List.assoc_opt flag (pairs setup) || Test.fail_reportf "%s differs from the run that loaded the person's setup" flag)
-           [ "--setting-sources"; "--settings"; "--tools"; "--allowedTools"; "--permission-prompts" ])
+           [ "--setting-sources"; "--settings"; "--tools"; "--allowedTools" ])
     [
       ("claude-start.jsonl", Claude.Opening (id "aaaaaaaa-2222-4333-8444-555555555555"));
       ("claude-resume.jsonl", Resuming (id "aaaaaaaa-2222-4333-8444-555555555555"));
@@ -199,7 +199,7 @@ let claude_own_setup () =
   let switched = Array.to_list ours.environment in
   (match Lwt_main.run (Runtimes.Claude_live.turn (Runtimes.Claude_live.opened (tape "claude-own-setup.jsonl")) (said "use your skill") ~heard ~control:ignore) with
   | Ok turned -> Streaming.Reply.text turned.reply = "done" && List.mem "Skill" !tools || Test.fail_reportf "the turn %S, tools %s" (Streaming.Reply.text turned.reply) (String.concat ", " !tools)
-  | Error report -> Test.fail_reportf "the turn failed: %s" report)
+  | Error report -> Test.fail_reportf "the turn failed: %s" (Runtimes.Problem.words report))
   && (List.for_all (fun skill -> List.mem skill (names "skills")) [ "probe-claude-skill"; "probe-user-claude-skill" ] || Test.fail_report "the project's and the person's skills were not loaded")
   && (servers = [ `String "teaide" ] || Test.fail_report "an MCP server of the person's started")
   && (names "tools" = [ "Skill"; "mcp__teaide__lane__run" ] || Test.fail_report "Claude Code kept a built-in tool besides Skill")
@@ -223,7 +223,7 @@ let idle_server_stops () =
     Lwt.return_ok (Runtimes.Live.Claude (Runtimes.Claude_live.opened (tape "claude-start.jsonl")), fun () -> Lwt.return_unit)
   in
   let turn text = function
-    | Runtimes.Live.Codex _ -> Lwt.return_error "not Claude"
+    | Runtimes.Live.Codex _ -> Lwt.return_error (Runtimes.Problem.Told "not Claude")
     | Claude process ->
         Lwt.map
           (Result.map (fun (turned : Runtimes.Claude_live.turned) -> (turned, Option.get (Native_session.Id.of_string turned.session))))
@@ -271,6 +271,45 @@ let idle_policy =
             | (_, Keep), `Due -> Test.fail_report "kept a process idle past its time")
       in
       walk (Runtimes.Live.Idle.started 0.) ~now:0. ~running:0 ~since:(Some 0.) moments)
+
+let old_claude () =
+  let known =
+    [
+      "-p"; "--setting-sources"; "--settings"; "--strict-mcp-config"; "--tools"; "--mcp-config"; "--allowedTools"; "--model"; "--fallback-model"; "--effort"; "--system-prompt-file";
+      "--input-format"; "--replay-user-messages"; "--output-format"; "--include-partial-messages"; "--verbose"; "--session-id"; "--resume"; "--fork-session"; "--resume-session-at";
+    ]
+  in
+  let id text = Option.get (Native_session.Id.of_string text) in
+  List.for_all
+    (fun session ->
+      List.for_all
+        (fun word -> (not (String.starts_with ~prefix:"--" word)) || List.mem word known || Test.fail_reportf "Claude Code 2.1.59 does not know %s and exits" word)
+        (live session).argv)
+    [
+      opening;
+      Resuming (id "aaaaaaaa-2222-4333-8444-555555555555");
+      Forking { parent = id "aaaaaaaa-2222-4333-8444-555555555555"; at = "m"; session = id "bbbbbbbb-2222-4333-8444-555555555555" };
+    ]
+
+let last_words =
+  Test.make ~name:"a runtime that ends before it answers is told by its exit code and the last lines it wrote on stderr" ~count:(Pbt.count 25)
+    Gen.(triple (int_range 0 120) (list_size (int_range 0 14) (string_size ~gen:(char_range 'a' 'z') (int_range 1 30))) (oneof_list [ Native_session.Claude_code; Codex ]))
+    (fun (code, lines, runtime) ->
+      let wire =
+        Runtimes.Wire.spawned ~name:"stub" "/bin/sh" ("-c" :: "code=$1; shift; for line in \"$@\"; do echo \"$line\" >&2; done; exit $code" :: "stub" :: string_of_int code :: lines)
+      in
+      let ended =
+        Lwt_main.run
+          (match runtime with
+          | Claude_code -> Lwt.map (Result.map ignore) (Runtimes.Claude_live.turn (Runtimes.Claude_live.opened wire) (said "hello") ~heard:ignore ~control:ignore)
+          | Codex -> Lwt.map (Result.map ignore) (Runtimes.Codex_server.opened wire))
+      in
+      match ended with
+      | Error (Ended { status = WEXITED exited; said }) ->
+          (exited = code || Test.fail_reportf "exit code %d was told as %d" code exited)
+          && (said = List.drop (max 0 (List.length lines - 8)) lines || Test.fail_reportf "it was told to have said %S" (String.concat "\n" said))
+      | Error problem -> Test.fail_reportf "told as %S" (Runtimes.Problem.words problem)
+      | Ok () -> Test.fail_report "it answered")
 
 let author = Chat.Author.person ~key:"01JD000000000000000000000A:p1" ~name:"Ada" ~colour:"purple"
 
@@ -357,6 +396,8 @@ let () =
       once "Claude Code's live flags are the ones the installed CLI accepted on tape" flags_as_recorded;
       once "Claude Code tape: the live process loads the person's CLAUDE.md and skills, a skill loads by Skill, no hook or MCP server of theirs" claude_own_setup;
       once "a chat's live process is reused between turns and stops once idle" idle_server_stops;
+      once "Claude Code's live process starts with nothing Claude Code 2.1.59 does not know" old_claude;
+      last_words;
       idle_policy;
       bookkeeping;
     ]

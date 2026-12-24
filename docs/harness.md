@@ -201,12 +201,14 @@ Where an adapter does use `fs/*` or `terminal/*`, TeaIDE as the ACP client answe
 Run on 2026-12-13 against the installed CLIs, Claude Code 2.1.346 and codex-cli 0.177.4, each pointed at a fake local endpoint (no model, no network). The recorded wires are the tapes in `test/pbt/runtimes/tapes/`.
 
 **Claude Code: answered offline.**
-- Every flag the live process uses is in `--help`: `--session-id`, `--resume`, `--fork-session`, `--input-format stream-json`, `--replay-user-messages`, `--mcp-config` (a JSON string works), `--strict-mcp-config`, `--allowedTools`, `--tools ""`, `--permission-prompts none`, `--setting-sources ""`, `--disable-slash-commands`, `--include-partial-messages`.
+- Every flag the live process uses is in `--help`: `--session-id`, `--resume`, `--fork-session`, `--input-format stream-json`, `--replay-user-messages`, `--mcp-config` (a JSON string works), `--strict-mcp-config`, `--allowedTools`, `--tools ""`, `--setting-sources ""`, `--disable-slash-commands`, `--include-partial-messages`.
 - Hidden but present in the binary: `--system-prompt-file`, and `--resume-session-at <message id>`, which needs `--resume`. That is the CLI's `resumeSessionAt`.
 - **Fork at a message works.** `--resume P --fork-session --session-id N --resume-session-at M` gives the new session N with the history up to assistant message M, and leaves P untouched. `--session-id` together with `--resume` needs `--fork-session`. So TeaIDE names the fork's id itself, and it is never the parent's.
 - The mark of a turn is the `uuid` of its last assistant message. It matches the session file `$CLAUDE_CONFIG_DIR/projects/<cwd>/<session>.jsonl`.
 - **`--safe-mode` drops `--mcp-config` servers** (init lists `mcp_servers: []`). The live process therefore runs without it. Since 2026-12-14 it loads the person's CLAUDE.md and skills and keeps their hooks and MCP servers out (§10).
 - `--allowedTools mcp__teaide` allows every TeaIDE tool with no prompt. The tool is `mcp__teaide__<integration>__<tool>`.
+- **The oldest Claude Code tried is 2.1.59** (2026-12-24, offline, a fake endpoint). `--permission-prompts` came with 2.1.259 and an older one exits on it, so TeaIDE does not pass it: without it, `-p` still denies what would ask. 2.1.59 does not know `disableSkillShellExecution`, and denies a skill's shell lines because Bash is not among `--tools`. A new flag must be one the oldest version knows (`pbt_runtimes`).
+- A process that ends before it answers is told in the chat with its version, exit code and last lines of stderr (`Runtimes.Problem`, `runtime_closed`); the core's log also names the program's path.
 - A message written to stdin while a turn runs is echoed (`isReplay`) when Claude takes it, and runs as its own turn with its own `result`. TeaIDE counts both within one TeaIDE turn.
 - `result.usage` covers its own turn. `total_cost_usd` is cumulative for the process, and carries across `--resume`. `model_usage_since_last_result.*.costUSD` is the turn's own, and TeaIDE reads that.
 

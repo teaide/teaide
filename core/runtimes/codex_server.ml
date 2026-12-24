@@ -133,16 +133,17 @@ type notice = {
 [@@deriving of_json]
 
 (** Whether the wire is open, or why it closed. *)
-type standing = Open | Gone of string
+type standing = Open | Gone of Problem.t
 
 type t = {
   wire : Wire.t;
-  requests : (int, string * (Derived.Foreign.t, string) result Lwt.u) Hashtbl.t;
+  requests : (int, string * (Derived.Foreign.t, Problem.t) result Lwt.u) Hashtbl.t;
   mutable next : int;
   loaded : (string, unit) Hashtbl.t;
   mutable listener : heard -> notice -> unit;  (** The running turn's ear for notifications. *)
-  mutable closing : string -> unit;  (** The running turn's ear for the wire closing. *)
+  mutable closing : Problem.t -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
+  gone : Problem.t Lwt.t;  (** Resolves once the wire closed. *)
 }
 
 let told of_json answer = Result.to_option (Derived.Foreign.read of_json answer)
@@ -161,22 +162,25 @@ let request t method_ params =
           result)
         (fun problem ->
           Hashtbl.remove t.requests id;
-          Lwt.return_error (match problem with Failure report -> report | problem -> Printexc.to_string problem))
+          let told = Problem.Told (match problem with Failure report -> report | problem -> Printexc.to_string problem) in
+          Lwt.map Result.error (Duration.timeout (Duration.of_seconds 4.) ~late:told (Lwt.protected t.gone)))
 
 let opened wire =
+  let gone, go = Lwt.wait () in
   let t =
-    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; listener = (fun _ _ -> ()); closing = ignore; standing = Open }
+    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; listener = (fun _ _ -> ()); closing = ignore; standing = Open; gone }
   in
   let rec read () =
     let* line = Wire.receive wire in
     match line with
     | None ->
-        let reason = "The Codex app server closed." in
+        let+ ended = Wire.ended wire in
+        let reason = match t.standing with Gone reason -> reason | Open -> Problem.Ended ended in
         t.standing <- Gone reason;
         Hashtbl.iter (fun _ (_, resolve) -> Lwt.wakeup_later resolve (Error reason)) t.requests;
         Hashtbl.reset t.requests;
-        t.closing reason;
-        Lwt.return_unit
+        Lwt.wakeup_later go reason;
+        t.closing reason
     | Some json ->
         let* () =
           match Json_rpc.read json with
@@ -191,7 +195,7 @@ let opened wire =
               Option.iter
                 (fun (_, resolve) ->
                   Hashtbl.remove t.requests id;
-                  Lwt.wakeup_later resolve (Error (Option.value ~default:"Codex rejected the request." fault.message)))
+                  Lwt.wakeup_later resolve (Error (Problem.Told (Option.value ~default:"Codex rejected the request." fault.message))))
                 (Hashtbl.find_opt t.requests id);
               Lwt.return_unit
           | Some (Notification { method_; params }) ->
@@ -216,7 +220,7 @@ let opened wire =
   | Ok _ ->
       Lwt.catch
         (fun () -> Lwt.map (fun () -> Ok t) (Wire.send wire (Json_rpc.to_json Bare (Json_rpc.notification "initialized"))))
-        (fun problem -> Lwt.return_error (Printexc.to_string problem))
+        (fun problem -> Lwt.return_error (Problem.Told (Printexc.to_string problem)))
 
 let turn t (settings : settings) ~thread ~operation ~heard ~control =
   let ( let*? ) promise run = Lwt.bind promise (function Ok value -> run value | Error _ as error -> Lwt.return error) in
@@ -257,11 +261,12 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
         | Ok result ->
             let servers = Option.bind (Option.bind (told shown_of_json result) (fun shown -> shown.config)) (fun config -> config.mcp_servers) in
             Ok (Option.fold ~none:[] ~some:(fun (Derived.Keyed.Keyed servers) -> List.filter (fun name -> name <> "teaide") (List.map fst servers)) servers)
-        | Error report -> Error ("Codex did not show its configuration, so its own MCP servers could not be kept off: " ^ report))
+        | Error (Problem.Told report) -> Error (Problem.Told ("Codex did not show its configuration, so its own MCP servers could not be kept off: " ^ report))
+        | Error (Ended _) as error -> error)
       (request t "config/read" (located_to_json { cwd = settings.cwd }))
   in
   let identified result =
-    Option.to_result ~none:"Codex did not identify its thread."
+    Option.to_result ~none:(Problem.Told "Codex did not identify its thread.")
       (Option.bind (Option.bind (told threaded_of_json result) (fun answer -> answer.thread)) (fun (thread : identified) -> thread.id))
   in
   let*? thread_id =
@@ -281,7 +286,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
         Lwt.map
           (fun result ->
             Result.bind (Result.bind result identified) (fun id ->
-                match String.equal id parent with true -> Error "Codex gave the fork its parent's thread." | false -> Ok id))
+                match String.equal id parent with true -> Error (Problem.Told "Codex gave the fork its parent's thread.") | false -> Ok id))
           (request t "thread/fork"
              (on_thread_to_json { (on_thread theirs) with parent = Some parent; through = Some through; ephemeral = Some false; no_turns = Some true }))
   in
@@ -381,7 +386,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
               emit failed;
               finished (Streaming.Reply.heard !answer failed)
           | true, _, _ ->
-              settle (Error (Option.value ~default:"Codex did not complete its turn." (Option.bind turn.error (fun (problem : problem) -> problem.message))))
+              settle (Error (Problem.Told (Option.value ~default:"Codex did not complete its turn." (Option.bind turn.error (fun (problem : problem) -> problem.message)))))
           | false, _, _ -> ())
       | _ -> ());
   Lwt.on_cancel finished (fun () ->
@@ -402,7 +407,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
           | Error report -> settle (Error report)
           | Ok started -> (
               match Option.bind (Option.bind (told begun_of_json started) (fun begun -> begun.turn)) (fun (turn : progress) -> turn.id) with
-              | None -> settle (Error "Codex did not identify its turn.")
+              | None -> settle (Error (Problem.Told "Codex did not identify its turn."))
               | Some turn_id -> (
                   native_turn := Some turn_id;
                   match operation with
@@ -413,7 +418,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
                            (fun text ->
                              Lwt.map
                                (fun response ->
-                                 Result.bind response (fun response ->
+                                 Result.bind (Result.map_error Problem.words response) (fun response ->
                                      match told accepted_of_json response with
                                      | Some { turn = Some accepted } when accepted = turn_id -> Ok ()
                                      | _ -> Error "Codex did not confirm the correction for the active turn."))
@@ -424,5 +429,5 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
 let live t = match t.standing with Open -> `Live | Gone _ -> `Closed
 
 let closed t =
-  t.standing <- Gone "The Codex app server was stopped.";
+  t.standing <- Gone (Told "The Codex app server was stopped.");
   Wire.close t.wire
