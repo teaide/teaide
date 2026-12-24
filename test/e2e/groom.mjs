@@ -150,6 +150,7 @@ try {
   check("the menu offers the other model to think with, and not the one that answers",
     (await menu.getByRole("button", { name: "Codex", exact: true }).count()) === 1 && (await menu.innerText()).includes("Think a task through first, with"), await menu.innerText());
   await menu.getByRole("button", { name: "Codex", exact: true }).click();
+  await page.locator("#ms-chat", { hasText: "qwen3-coder and Codex" }).waitFor().catch(() => {});
   check("the chip names both", /qwen3-coder and Codex/.test(await page.locator("#ms-chat").innerText()), await page.locator("#ms-chat").innerText());
   await page.locator("#ms-chat").click();
   await shoot("menu");
