@@ -15,6 +15,12 @@ type branch_name = After_chat | Called of Ownership.Branch.t
 (** A new worktree a chat moves into. *)
 type worktree = { base : base; name : branch_name }
 
+(** Whose idea it is to have two models think a task through. *)
+type call_for = Person | Agent
+
+(** A task for two models to think through, and the second one as the person named it. *)
+type groom = { called_for : call_for; partner : string option }
+
 type t =
   | Find of { name : string; under : Scope.place option }
       (** Projects whose folder, or whose git remote, is called [name] (a glob, any case): under [under], or where the scope starts. *)
@@ -29,6 +35,7 @@ type t =
   | Work of work  (** The chat of the call starts work on its request, in a turn of its own. *)
   | Worktree of worktree  (** The chat of the call moves into a new worktree of its project. *)
   | Unworktree of string  (** A worktree of the chat's project to remove, by its folder. *)
+  | Groom of groom  (** The chat's task, for two models to think through before any work. *)
 
 (** What a call names that cannot be looked up. *)
 type unfit =
@@ -53,6 +60,9 @@ val touches : asked -> Integration.Touch.t
 
 (** The tools of the node integration that ask for a lookup. *)
 val offers : asked Integration.Offer.t list
+
+(** The one that has a second model think along; a chat's own turn answers it. *)
+val groom_tool : string
 
 (** What [node.open] takes: a folder, and the machine it is on. *)
 type placing = { folder : Derived.Words.t; host : string option }

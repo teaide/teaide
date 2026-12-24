@@ -41,8 +41,9 @@ type elsewhere = {
   browser : by:Protocol.steerer -> Protocol.command -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** A command of the shared browser; a look waits up to 10 s for the next frame, so a socket runs it in the background. *)
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
-  chat_say : by:Protocol.steerer -> text:string -> attachments:Protocol.chat_upload list -> session:Protocol.session_ref option -> delivery:Protocol.chat_delivery option -> addressed:string option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_say : by:Protocol.steerer -> text:string -> attachments:Protocol.chat_upload list -> session:Protocol.session_ref option -> delivery:Protocol.chat_delivery option -> addressed:string option -> groom_with:Protocol.configured_model option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** [addressed]: the room agent the composer's To chip picked, by its key; none lets the room decide. *)
+  groom_step : by:Protocol.steerer -> conversation:Protocol.conversation_id -> groom:Protocol.groom_id -> Protocol.groom_step -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** "Do it" under an Ask thread's answer: the words start a goal of that thread, whatever they read as. *)
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
@@ -52,7 +53,7 @@ type elsewhere = {
     text:string ->
     place:Protocol.new_chat_place ->
     attachments:Protocol.chat_upload list ->
-    waiting:string option ->
+    waiting:string option -> groom_with:Protocol.configured_model option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
       (** A new chat: unfiled, which the model files by its first message, or in a project's main folder. *)

@@ -665,6 +665,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     | Ok (Work _) -> only_agents Only_agents_work "a chat's turn starts work on its request"
     | Ok (Worktree _) -> only_agents Only_agents_branch "an agent's call moves the chat it works for into a new worktree"
     | Ok (Unworktree _) -> only_agents Only_agents_unbranch "an agent's call removes a worktree of the project its chat is in"
+    | Ok (Groom _) -> only_agents Only_agents_groom "an agent's call offers to think its chat's task through"
   in
   let here () ~given:_ =
     let checkout = Recent.read root in

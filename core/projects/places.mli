@@ -7,7 +7,7 @@ type chat = { project : string; session : Protocol.session_ref }
 type message = { text : string; attachments : Protocol.chat_attachment list }
 
 (** Held words and the thread's turn that already says them, when the chat said them before it moved. *)
-type held = { message : message; said : string option }
+type held = { message : message; said : string option; groom_with : Protocol.configured_model option  (** The model to think the words through with first. *) }
 
 (** Words that waited behind the chat's turn when it moved, and who sent them. *)
 type queued = { by : Protocol.steerer; message : message }
@@ -17,7 +17,7 @@ type entry =
   | Filed of { chat : chat; filing : Protocol.chat_filing }
   | Made of Ownership.made
   | Retired of { path : string }  (** A worktree TeaIDE made is gone. *)
-  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list; said : string option }
+  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list; said : string option; groom_with : Protocol.configured_model option }
       (** Words sent where the chat is filed: a new chat's first message, or the one its move took along. *)
   | Released of { chat : chat }  (** The held message was sent. *)
   | Queued of { chat : chat; by : Protocol.steerer; text : string; attachments : Protocol.chat_attachment list }

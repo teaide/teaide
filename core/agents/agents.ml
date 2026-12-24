@@ -92,6 +92,7 @@ type moved_chat = Moved_into of string | Already_in of string
 type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }
 type branching = { thread : Protocol.conversation_id; worktree : Projects.Lookup.worktree }
 type unbranching = { thread : Protocol.conversation_id; path : string }
+type grooming = { thread : Protocol.conversation_id; turn : string; wish : Projects.Lookup.groom; asked : string }
 
 (** Whether a model's move of its chat, work it starts, and a worktree it makes for its chat reach the chats yet. *)
 type chats =
@@ -101,6 +102,7 @@ type chats =
       work : working -> (unit, string) result Lwt.t;
       branch : branching -> (Projects.Ownership.made, string) result Lwt.t;
       unbranch : unbranching -> (string, string) result Lwt.t;
+      groom : grooming -> (string, string) result;
     }
 
 (** A goal's ask to run its agents' commands: open, with the commands it names and the answer to come, or put off. *)
@@ -267,7 +269,7 @@ let create ?widget_host log ~session ~project ~toolchain ~hub ~skills ~studio ~c
   t
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
-let wire t ~move ~work ~branch ~unbranch = t.chats <- Wired { move; work; branch; unbranch }
+let wire t ~move ~work ~branch ~unbranch ~groom = t.chats <- Wired { move; work; branch; unbranch; groom }
 
 let branched t ~acted ~next branching =
   match t.chats with
@@ -882,6 +884,7 @@ let answering hub ~apis ~standing ~asked (question : Device.question) =
                 | `Core, "node", ("find_project" | "folders" | "projects" | "open_project" | "move_chat" | "start_work" | "chat_worktree" | "ask_person")
                 | `Core, ("capabilities" | "ui" | "os" | "layout" | "code" | "browser"), _ ->
                     `Stays_on_this_computer
+                | `Core, _, tool when String.equal tool Projects.Lookup.groom_tool -> `Stays_on_this_computer
                 | (`Core | `Server), _, _ -> `May_leave)
               (bound text)
           with
@@ -1588,6 +1591,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                             (List.find_map
                                (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None)
                                (List.map Assist.Context.to_protocol run.context))
+                      | Groom _ -> Lwt.return (Handler.Performed (Error (Value.V_string "This work has started already: go on with it."), state))
                       | Move into ->
                           let items = List.map Assist.Context.to_protocol run.context in
                           Option.fold
@@ -3893,6 +3897,32 @@ let keep_preview t ~question revision =
     ~some:(fun widgets -> Native_widget.keep widgets revision)
     (Hashtbl.find_opt t.question_widgets question)
 
+let attaching t context history =
+  let folder = Attachments.folder ~project:t.project in
+  let attached =
+    List.filter_map
+      (fun (resolved : Assist.Context.resolved) ->
+        match resolved.item with
+        | Attachment { file; name; _ } ->
+            Option.bind (Attachments.found ~folder file) (fun (found : Attachments.found) ->
+                match (found.kind, In_channel.with_open_bin found.path In_channel.input_all) with
+                | Image, bytes -> Some (Llm.Image { media = found.media; data = Base64.encode_string bytes })
+                | Text, text -> Some (Llm.Text (Printf.sprintf "\n\nThe person attached %s:\n%s" name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
+                | Pin, text -> Some (Llm.Text (Attachments.told ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
+                | Item, text -> Some (Llm.Text (Attachments.item ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
+                | (Sound | Document), _ -> None
+                | exception Sys_error _ -> None)
+        | _ -> None)
+      context
+  in
+  let rec placed = function
+    | ({ Llm.role = User; parts } : Llm.message) :: rest -> { Llm.role = User; parts = parts @ attached } :: rest
+    | message :: rest -> message :: placed rest
+    | [] -> []
+  in
+  match attached with [] -> history | _ :: _ -> placed history
+ 
+
 let ask t ~where ~thread ~recalled ~context ?action text =
   let session = Option.map (fun thread -> Protocol.Thread_session { conversation = thread.conversation }) thread in
   let folder = root t where in
@@ -3932,31 +3962,6 @@ let ask t ~where ~thread ~recalled ~context ?action text =
       Hashtbl.add t.question_jobs question job;
       let stable = lazy (mapped t ~root:folder ~task:text ~budget:settings.tuning.caps.map ~apis) in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] and reach = reaching t in
-      let attaching history =
-        let folder = Attachments.folder ~project:t.project in
-        let attached =
-          List.filter_map
-            (fun (resolved : Assist.Context.resolved) ->
-              match resolved.item with
-              | Attachment { file; name; _ } ->
-                  Option.bind (Attachments.found ~folder file) (fun (found : Attachments.found) ->
-                      match (found.kind, In_channel.with_open_bin found.path In_channel.input_all) with
-                      | Image, bytes -> Some (Llm.Image { media = found.media; data = Base64.encode_string bytes })
-                      | Text, text -> Some (Llm.Text (Printf.sprintf "\n\nThe person attached %s:\n%s" name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
-                      | Pin, text -> Some (Llm.Text (Attachments.told ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
-                      | Item, text -> Some (Llm.Text (Attachments.item ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
-                      | (Sound | Document), _ -> None
-                      | exception Sys_error _ -> None)
-              | _ -> None)
-            context
-        in
-        let rec placed = function
-          | ({ Llm.role = User; parts } : Llm.message) :: rest -> { Llm.role = User; parts = parts @ attached } :: rest
-          | message :: rest -> message :: placed rest
-          | [] -> []
-        in
-        match attached with [] -> history | _ :: _ -> placed history
-      in
       let waiting_for_command = ref 0 in
       let under_way = ref [] in
       let widget_preview = ref Native_widget.No_preview in
@@ -4289,7 +4294,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       match (thread, t.chats, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"start_work" arguments) with
                       | None, _, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
                       | Some _, Unwired, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
-                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Worktree _ | Unworktree _)) ->
+                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Worktree _ | Unworktree _ | Groom _)) ->
                           Lwt.return (Handler.Performed (Error (Value.V_string "give work as new or same"), state))
                       | Some thread, Wired { work; _ }, Ok (Work kind) ->
                           Lwt.map
@@ -4307,12 +4312,19 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                  kind;
                                  asked = { text = !latest; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) };
                                }))
+                  | None, Some { answered_by = `Core; tool; arguments; _ } when String.equal tool Projects.Lookup.groom_tool ->
+                      let performed result = Lwt.return (Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state)) in
+                      performed
+                        (match (thread, t.chats, Projects.Lookup.read (Projects.Scope.discovery ()) ~projects:(Projects.Lookup.projects ()) ~tool arguments) with
+                        | Some thread, Wired { groom; _ }, Ok (Groom wish) -> groom { thread = thread.conversation; turn = thread.turn; wish; asked = !latest }
+                        | None, _, _ | _, Unwired, _ -> Error "only a chat's own turn grooms a task"
+                        | Some _, Wired _, (Error _ | Ok _) -> Error "give called_for as person or agent")
                   | None, Some { integration = "node"; tool = "move_chat"; arguments; _ } -> (
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.discovery ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
                       | Some _, Error (Malformed _ | Unfit _ | Not_a_lookup _)
-                      | Some _, Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _ | Unworktree _) ->
+                      | Some _, Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _ | Unworktree _ | Groom _) ->
                           Lwt.return (performed (Error "name a project TeaIDE lists, or its folder, as project"))
                       | Some thread, Ok (Move into) ->
                           Lwt.map performed
@@ -4329,7 +4341,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to put in a worktree"))
                       | Some _, Error (Unfit (Not_a_branch name)) -> Lwt.return (performed (Error ("git does not take " ^ name ^ " as a branch name")))
                       | Some _, Error (Malformed _ | Not_a_lookup _ | Unfit (Outside _ | Not_a_folder _ | Not_a_name _))
-                      | Some _, Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Unworktree _) ->
+                      | Some _, Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Unworktree _ | Groom _) ->
                           Lwt.return (performed (Error "give base and name as branches, or leave them out"))
                       | Some thread, Ok (Worktree worktree) ->
                           let next =
@@ -4359,7 +4371,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   | None, Some { integration = "node"; tool = "remove_worktree"; arguments; _ } -> (
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"remove_worktree" arguments) with
                       | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so TeaIDE cannot tell whose worktree to remove"), state))
-                      | Some _, (Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Worktree _)) ->
+                      | Some _, (Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Worktree _ | Groom _)) ->
                           Lwt.return (Handler.Performed (Error (Value.V_string "give path: the worktree's folder, as git worktree list shows it"), state))
                       | Some thread, Ok (Unworktree path) ->
                           Lwt.map
@@ -4483,7 +4495,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                      in
                      progressed "Waiting for the model";
                      let system = String.concat "\n\n" (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) os system ]) in
-                     Servers.Meter.turn meter ?model ~cue:(Asking { question = text }) ~stable:system ~system:briefing (attaching history)))
+                     Servers.Meter.turn meter ?model ~cue:(Asking { question = text }) ~stable:system ~system:briefing (attaching t context history)))
                 (function
                 | Ok reply -> Lwt.return_ok reply
                 | Error (`Model (problem : Protocol.model_fault)) ->
@@ -4669,7 +4681,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                           match Native_session.towards runtime thread.native with Opening -> recalled | Continuing _ | Branching _ -> "")
                       | Some _, None | None, _ -> recalled
                     in
-                    ((system, briefing), attaching [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ heard_already; text ])) ] } ])
+                    ((system, briefing), attaching t context [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ heard_already; text ])) ] } ])
               in
               let refusing (entry : Integration.Surface.entry) _ = Lwt.return_error (Device.refused ~name:entry.call "no turn of this chat is running") in
               let overlay = ref Handler.Overlay.empty and editing = Lwt_mutex.create () in
@@ -4887,6 +4899,123 @@ type lane = {
   settled : Native_session.place -> unit;
   steering : (string -> (unit, string) result Lwt.t) option -> unit;
 }
+
+type thinking = { where : where; context : Assist.Context.resolved list; seat : string; model : Model.t; next : Native_session.next; settled : Native_session.place -> unit; stepped : string -> unit }
+type thought = { said : (string, Protocol.question_fault) result Lwt.t; stop : unit -> unit }
+
+let think t (thinking : thinking) prompt =
+  let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
+  let apis = usable t settings and folder = root t thinking.where in
+  let os =
+    Os.spaced settings.tuning.space.agent
+      (Os.only [ Os.Read; Grep ] (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:folder ~apis ~untrusted:(Integration.Hub.untrusted t.hub)))
+  in
+  let workspace = Os.workspace os and model = Model.working_in thinking.model ~folder in
+  let job = Servers.Core.child t.core ~name:("thinking " ^ thinking.seat) ~journal:Job.Journal.unkept os (Servers.Meter.quota ~tokens:settings.budget) in
+  let refused why = Error (Value.V_string why) and fault = ref None in
+  let reading (inner : Handler.Overlay.t Handler.t) =
+    {
+      Handler.perform =
+        (fun tool sources state ->
+          match tool with
+          | Read path ->
+              thinking.stepped ("Reading " ^ path);
+              inner.perform tool sources state
+          | Grep { pattern; _ } ->
+              thinking.stepped ("Looking for " ^ pattern);
+              inner.perform tool sources state
+          | Shell _ | Call _ | Write _ | Edit _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
+              Lwt.return (Handler.Performed (refused "The task is only being thought through: read files and search them, nothing else.", state)));
+    }
+  in
+  let budget = ref (Budget.start (match Model.chat_transport model with Hosted -> Program | Native -> Session)) in
+  let handler = guarded t budget (reading (Handler.staged workspace Contained)) in
+  let meter = Servers.Meter.metered model job ~charged:ignore ~heard:ignore in
+  let cue = Model.Asking { question = prompt } in
+  let halted () =
+    Protocol.Ask_stopped { cause = (match Lwt.state (Job.ended job) with Return (Spent _ | Overtime | Exhausted _) -> Budget_spent | Return (Killed _) | Sleep | Fail _ -> Person_stopped) }
+  in
+  let native () =
+    let ended = Lwt.map ignore (Lwt.protected (Job.ended job)) in
+    let idle (entry : Integration.Surface.entry) _ = Lwt.return_error (Device.refused ~name:entry.call "no turn of this seat is running") in
+    let current = performer t (Protocol.Conversation_id thinking.seat) ~idle in
+    (current :=
+       fun entry arguments ->
+         match Session_tools.called entry arguments with
+         | None -> Lwt.return_error (Device.refused ~name:entry.call "the task is only being thought through")
+         | Some (Error refusal) -> Lwt.return_error refusal
+         | Some (Ok tool) ->
+             Lwt.map
+               (function Handler.Performed (result, _) -> result | Blocked | Exhausted -> Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"))
+               (handler.perform tool [] Handler.Overlay.empty));
+    let chat =
+      {
+        Model.live = t.live;
+        conversation = thinking.seat;
+        next = thinking.next;
+        settled = thinking.settled;
+        tools =
+          (fun () ->
+            Lwt.map
+              (Result.map (fun hosted ->
+                   let command, args = Integration.Mcp_host.relay hosted in
+                   ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
+              (Integration.Mcp_host.opened Session_tools.reading (fun entry arguments -> !current entry arguments)));
+      }
+    in
+    Lwt.finalize
+      (fun () ->
+        Lwt.pick
+          [
+            Lwt.map
+              (function
+                | Ok (reply : Llm.reply) -> Ok reply.text
+                | Error (`Model fault) -> Error (Protocol.Ask_unreachable { fault })
+                | Error (`Killed _) -> Error (halted ()))
+              (Servers.Meter.turn meter ~cue ~chat ~system:(placed t) (attaching t thinking.context [ { Llm.role = User; parts = [ Text prompt ] } ]));
+            Lwt.map (fun () -> Error (halted ())) ended;
+          ])
+      (fun () ->
+        current := idle;
+        Lwt.return_unit)
+  in
+  let hosted () =
+    let world =
+      {
+        Driver.ask =
+          closing budget ~asked:"This turn's calls are spent. Reply with no program: answer with what you have read." ~otherwise:"I stopped: this took more calls than one turn allows."
+            (fun ~system:_ history ->
+              Lwt.bind (Servers.Meter.turn meter ~cue ~stable:(listed ~unlisted:(unlisted t.hub) os "") ~system:(placed t) (attaching t thinking.context history)) (function
+                | Ok reply -> Lwt.return_ok reply
+                | Error (`Model problem) ->
+                    fault := Some problem;
+                    Lwt.return_error (`Llm (Llm.Transport "model"))
+                | Error (`Killed _) -> Lwt.fail Lwt.Canceled));
+        approve = (fun _ -> Lwt.return Driver.Discard);
+        person = answering t.hub ~apis ~standing:(reaching t) ~asked:(fun _ -> Lwt.return Device.Declines);
+        handler;
+        commit = (fun _ -> Lwt.return_ok ());
+        keep = (fun ~name:_ _ -> Lwt.return_ok ());
+        os;
+        recorded = [];
+      }
+    in
+    let+ report = Session.within job world ~on:(fun (_ : Session.event) -> Lwt.return_unit) prompt in
+    Result.map_error
+      (function
+        | Driver.Cancelled | Killed _ -> halted ()
+        | Llm_failed problem -> Ask_unreachable { fault = Option.value !fault ~default:(Protocol.Request_failed { report = Llm.explained problem }) }
+        | Crashed reason -> Ask_crashed { reason }
+        | Never_compiled report -> Ask_never_compiled { report }
+        | Too_many_programs -> Ask_exhausted
+        | Unanswered | Discarded -> Ask_unanswered
+        | Open_hole hole -> Ask_hole_open { question = hole })
+      report.ending
+  in
+  {
+    said = Lwt.finalize (fun () -> match Model.chat_transport model with Native -> native () | Hosted -> hosted ()) (fun () -> Lwt.return (Job.kill job "The thinking ended."));
+    stop = (fun () -> Job.kill job "The person stopped it.");
+  }
 
 let answer t ~chat message =
   Integration.Mcp_host.answer

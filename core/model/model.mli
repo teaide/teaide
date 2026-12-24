@@ -27,6 +27,12 @@ type agent = { name : string; brand : string; label : string; model : t }
 
 val agents : project:string -> agent list
 
+(** The agent of a model the project set up; none for any other choice. *)
+val connected : project:string -> Protocol.configured_model -> agent option
+
+(** What the project set up, as it is chosen. *)
+val connections : project:string -> (Protocol.configured_model * agent) list
+
 (** The agent of the model a chat answers with: its own choice, else the project's. *)
 val chat_agent : project:string -> Protocol.session_ref -> agent option
 

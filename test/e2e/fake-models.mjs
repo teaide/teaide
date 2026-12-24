@@ -1,7 +1,8 @@
 // Fakes of every kind of model TeaIDE runs, driven by one scenario so each transport decides the same way: a replay
 // script (teagent), a Codex app server that calls TeaIDE's tools over MCP in a chat's turn, and an OpenAI-compatible
 // endpoint (Qwen through Ollama, vLLM or OpenRouter). A scenario names turns by the person's words:
-//   asks:  [{ words, calls: [call], say }]   a chat's turn: the calls in order, then the answer
+//   asks:  [{ words, calls: [call], say, wait }]   a chat's turn: the calls in order, then the answer; the fake Codex
+//          holds it back for wait milliseconds, when given
 //   plans: [{ words, turns: [{ call } | { say }] }]   a goal's planner, one reply per turn
 // where a call is { elm: "Node.startWork { work = Just Node.New }", imports: ["Node"], mcp: ["node__start_work", { work: "new" }] }.
 // No network: the endpoint listens on 127.0.0.1, the fake Codex is a local script. Like codex-cli 0.177.4, the fake
@@ -35,15 +36,20 @@ const reply = (scenario, prompt, told) => {
   return turns[Math.min(told, turns.length - 1)];
 };
 
-export const startOpenai = async (scenario, heard = () => {}) => {
+export const startOpenai = async (scenario, heard = () => {}, before = async () => {}) => {
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
-    request.on("end", () => {
+    request.on("end", async () => {
       const asked = JSON.parse(body);
       heard({ path: request.url, authorization: request.headers.authorization, body: asked });
       const prompt = asked.messages.map((message) => (typeof message.content === "string" ? message.content : message.content.map((part) => part.text ?? "").join(""))).join("\n\n");
       const told = asked.messages.filter((message) => message.role === "assistant").length;
+      const refused = await before(prompt);
+      if (refused) {
+        response.writeHead(refused.status, { "content-type": "application/json" });
+        return response.end(JSON.stringify({ error: { message: refused.message } }));
+      }
       const text = reply(scenario, prompt, told);
       response.writeHead(200, { "content-type": "text/event-stream" });
       const chunk = (fields) => response.write("data: " + JSON.stringify({ id: "fake", object: "chat.completion.chunk", model: asked.model, ...fields }) + "\n\n");
@@ -184,6 +190,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
         ? { names: [], results: entry.calls.map(() => ({ content: [{ type: "text", text: refusal }], isError: true })) }
         : await mcpCall(server, entry.calls.map((call) => call.mcp));
       record({ ask: entry.words, prompt, names, results, offered: offered() });
+      if (entry.wait) await new Promise((done) => setTimeout(done, entry.wait));
       answer(entry.say);
       break;
     }

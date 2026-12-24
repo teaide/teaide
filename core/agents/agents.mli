@@ -87,12 +87,16 @@ type branching = { thread : Protocol.conversation_id; worktree : Projects.Lookup
 (** A model's ask to remove a worktree of its chat's project, by its folder. *)
 type unbranching = { thread : Protocol.conversation_id; path : string }
 
+(** A model's ask to have its chat's task thought through by two models, with the words it is about. *)
+type grooming = { thread : Protocol.conversation_id; turn : string; wish : Projects.Lookup.groom; asked : string }
+
 val wire :
   t ->
   move:(moving -> (moved_chat, string) result Lwt.t) ->
   work:(working -> (unit, string) result Lwt.t) ->
   branch:(branching -> (Projects.Ownership.made, string) result Lwt.t) ->
   unbranch:(unbranching -> (string, string) result Lwt.t) ->
+  groom:(grooming -> (string, string) result) ->
   unit
 
 val start :
@@ -147,6 +151,22 @@ type lane = {
 (** Runs the turn in the lane: natively in its live runtime process (Codex, Claude Code), writing through TeaIDE's
     [lane] tools, or as a teagent session; its answer, or why it gave none. *)
 val lane : t -> lane -> (string, string) result Lwt.t
+
+(** One seat of a groom: where it reads, the key of its own live session, its model, and how its turn meets that session. *)
+type thinking = {
+  where : where;
+  context : Assist.Context.resolved list;
+  seat : string;
+  model : Model.t;
+  next : Native_session.next;
+  settled : Native_session.place -> unit;
+  stepped : string -> unit;  (** What it reads now. *)
+}
+
+type thought = { said : (string, Protocol.question_fault) result Lwt.t; stop : unit -> unit }
+
+(** One turn that can only read the project's files, in no chat's session and shown in none. *)
+val think : t -> thinking -> string -> thought
 
 (** The answer of a lane's MCP server to one JSON-RPC message of its runtime, by the lane's key ([lane.chat]): its
     [lane], [room], [capabilities] and browser tools, each call performed by the lane's running turn, and refused between turns. *)

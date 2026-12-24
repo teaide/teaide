@@ -58,10 +58,44 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot"; "interjection"; "clip" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot"; "interjection"; "clip"; "groom" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
+        { name = "groom_side"; fields = [ field "name" String; field "brand" String ] };
+        { name = "groom_line"; fields = [ field "by" (Variant "groom_seat"); field "text" String ] };
+        { name = "groom_exchange"; fields = [ field "lines" (List (Record "groom_line")) ] };
+        { name = "groom_option"; fields = [ field "title" String; field "reason" String; field "by" (List (Variant "groom_seat")) ] };
+        { name = "groom_question"; fields = [ field "question" String; field "options" (List (Record "groom_option")) ] };
+        { name = "groom_talk"; fields = [ field "said" String; field "questions" (List (Record "groom_question")); field "settled" (List (Record "groom_exchange")) ] };
+        { name = "groom_step_line"; fields = [ field "text" String; field "place" (Option (Record "citation")) ] };
+        {
+          name = "groom_task";
+          fields =
+            [
+              field "title" String;
+              field "goal" String;
+              field "within" (List String);
+              field "without" (List String);
+              field "steps" (List (Record "groom_step_line"));
+              field "done_when" (List String);
+            ];
+        };
+        {
+          name = "groom";
+          fields =
+            [
+              field "groom" (Id "groom");
+              field "conversation" (Id "conversation");
+              field "turn" String;
+              field "after" String;
+              field "words" String;
+              field "first" (Record "groom_side");
+              field "second" (Record "groom_side");
+              field "partner" (Variant "configured_model");
+              field "stage" (Variant "groom_stage");
+            ];
+        };
         { name = "blob"; fields = [ field "bytes" Int; field "digest" String ] };
         { name = "phone_ask"; fields = [ field "pairing" String; field "name" String; field "code" String; field "expires" Float ] };
         { name = "invited_chat"; fields = [ field "title" String; field "branch" (Option String) ] };
@@ -570,6 +604,37 @@ let protocol =
               case "replay_model" [ field "script" String ];
             ];
         };
+        { name = "groom_seat"; cases = [ named "first" "first_seat" []; named "second" "second_seat" [] ] };
+        { name = "groom_draft"; cases = [ named "drafting" "groom_drafting" [ field "step" (Option String) ]; named "drafted" "groom_drafted" [ field "draft" String ] ] };
+        {
+          name = "groom_stage";
+          cases =
+            [
+              named "offered" "groom_offered" [];
+              named "declined" "groom_declined" [];
+              named "reading" "groom_reading" [ field "first" (Variant "groom_draft"); field "second" (Variant "groom_draft") ];
+              named "comparing" "groom_comparing" [ field "step" (Option String) ];
+              named "asking" "groom_asking" [ field "talk" (Record "groom_talk") ];
+              named "writing" "groom_writing" [ field "talk" (Record "groom_talk"); field "step" (Option String) ];
+              named "ready" "groom_ready" [ field "talk" (Record "groom_talk"); field "task" (Record "groom_task") ];
+              named "started" "groom_started" [ field "talk" (Record "groom_talk"); field "task" (Record "groom_task") ];
+              named "stopped" "groom_stopped" [];
+              named "failed" "groom_failed" [ field "who" (Variant "groom_seat"); field "fault" (Variant "question_fault") ];
+            ];
+        };
+        {
+          name = "groom_step";
+          cases =
+            [
+              named "begin" "groom_begin" [];
+              named "decline" "groom_decline" [];
+              named "answer" "groom_answer" [ field "options" (List Int) ];
+              named "decide" "groom_decide" [];
+              named "change" "groom_change" [];
+              named "start" "groom_start" [];
+              named "stop" "groom_stop" [];
+            ];
+        };
         {
           name = "model_brand";
           cases =
@@ -1051,6 +1116,7 @@ let protocol =
               named "asked" "chat_asked" [ field "question" String; field "command" (Option String) ];
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
               named "activity" "chat_activity" [ field "steps" (List String) ];
+              named "groomed" "chat_groomed" [ field "groom" (Record "groom") ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
               named "failed" "chat_failed_reply" [ field "reason" String; field "report" (Option String) ];
               named "paused" "chat_paused" [ field "goal" (Id "goal"); field "spent" Int; field "budget" Int; field "next" Int ];
@@ -2008,6 +2074,7 @@ let protocol =
               field "cost_usd" (Option Float);
             ];
         };
+        { kind = "groom.changed"; fields = [ field "groom" (Record "groom") ] };
         { kind = "question.failed"; fields = [ field "question" (Id "question"); field "fault" (Variant "question_fault") ] };
         { kind = "viewer.set"; fields = [ field "viewer" String; field "setting" (Variant "viewer_setting") ] };
         { kind = "layout.committed"; fields = [ field "viewer" String; field "layout" String; field "change" (Variant "layout_change") ] };
@@ -2419,13 +2486,18 @@ let protocol =
               field "delivery" (Option (Variant "chat_delivery"));
               field "attachments" (Option (List (Record "chat_upload")));
               field "addressed" (Option String);
+              field "groom_with" (Option (Variant "configured_model"));
             ];
+        };
+        {
+          kind = "groom.step"; about = "Go on with a task two models think through: begin or decline it, answer its questions, change the answers, start the task, or stop.";
+          fields = [ field "conversation" (Id "conversation"); field "groom" (Id "groom"); field "step" (Variant "groom_step") ];
         };
         { kind = "chat.start"; about = "Start a chat from a conversation with a first message."; fields = [ field "conversation" (Id "conversation"); field "text" String ] };
         {
           kind = "chat.new"; about = "Start a new chat with a first message, in a place.";
           fields =
-            [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))); field "waiting" (Option String) ];
+            [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))); field "waiting" (Option String); field "groom_with" (Option (Variant "configured_model")) ];
         };
         { kind = "chat.place"; about = "Move a chat to another place: a project, a checkout or a worktree."; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
         { kind = "chat.edits_choose"; about = "Choose what becomes of a chat's edits."; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };

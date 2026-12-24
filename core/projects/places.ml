@@ -2,7 +2,7 @@ open Jsonkit.Primitives
 
 type chat = { project : string; session : Protocol.session_ref } [@@deriving json]
 type message = { text : string; attachments : Protocol.chat_attachment list }
-type held = { message : message; said : string option }
+type held = { message : message; said : string option; groom_with : Protocol.configured_model option }
 type queued = { by : Protocol.steerer; message : message }
 
 type entry =
@@ -10,7 +10,7 @@ type entry =
   | Filed of { chat : chat; filing : Protocol.chat_filing } [@name "filed"]
   | Made of Ownership.made [@name "made"]
   | Retired of { path : string } [@name "retired"]
-  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list [@default []]; said : string option [@option] [@drop_default] } [@name "held"]
+  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list [@default []]; said : string option [@option] [@drop_default]; groom_with : Protocol.configured_model option [@option] [@drop_default] } [@name "held"]
   | Released of { chat : chat } [@name "released"]
   | Queued of { chat : chat; by : Protocol.steerer; text : string; attachments : Protocol.chat_attachment list [@default []] } [@name "queued"]
   | Unqueued of { chat : chat } [@name "unqueued"]
@@ -86,7 +86,7 @@ let held t chat =
   Option.join
     (List.find_map
        (function
-         | Held { chat = held; text; attachments; said } when held = chat -> Some (Some { message = { text; attachments }; said })
+         | Held { chat = held; text; attachments; said; groom_with } when held = chat -> Some (Some { message = { text; attachments }; said; groom_with })
          | Released sent when sent.chat = chat -> Some None
          | _ -> None)
        t)
@@ -114,7 +114,7 @@ let queued t ~project =
 
 let moved t chat ~into arrived held waited =
   let there = { chat with project = into } and left = unsent t chat in
-  Option.fold ~none:[] ~some:(fun { message = { text; attachments }; said } -> [ Held { chat = there; text; attachments; said } ]) held
+  Option.fold ~none:[] ~some:(fun { message = { text; attachments }; said; groom_with } -> [ Held { chat = there; text; attachments; said; groom_with } ]) held
   @ List.map (fun _ -> Unqueued { chat }) left
   @ List.map (fun { by; message = { text; attachments } } -> Queued { chat = there; by; text; attachments }) (left @ waited)
   @ [ Filed { chat = there; filing = arrived }; Filed { chat; filing = Filing_left { into } } ]

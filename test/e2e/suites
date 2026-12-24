@@ -29,6 +29,7 @@ run find-project
 run fresh-install release
 run goal-stop
 run grafana-widget
+run groom
 run guest-cloud webkit
 run lock
 run maker-hang

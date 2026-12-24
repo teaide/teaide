@@ -52,6 +52,14 @@ let command ~agent (command : Protocol.command) =
   | Room_agent_remove { conversation; agent = key } -> "take " ^ agent (Some conversation) key ^ " out of this chat"
   | Room_owner_answer { conversation; agent = key; answer; _ } ->
       "answer " ^ agent (Some conversation) key ^ ": " ^ (match answer with Owner_yes -> "yes" | Owner_no -> "no" | Owner_always -> "yes, from now on")
+  | Groom_step { step = Groom_begin; _ } -> "have two models think this chat's task through"
+  | Groom_step { step = Groom_decline; _ } -> "start this chat's task without a second model"
+  | Groom_step { step = Groom_answer _; _ } -> "answer what the two models ask about this chat's task"
+  | Groom_step { step = Groom_decide; _ } -> "leave the questions about this chat's task to the two models"
+  | Groom_step { step = Groom_change; _ } -> "change the answers about this chat's task"
+  | Groom_step { step = Groom_start; _ } -> "start this chat's task"
+  | Groom_step { step = Groom_stop; _ } -> "stop the two models thinking this chat's task through"
+  | Chat_say { text; groom_with = Some _; _ } -> "have two models think " ^ quoted text ^ " through in this chat"
   | Chat_say { text; session; addressed = Some key; _ } ->
       "ask " ^ agent (match session with Some (Thread_session { conversation }) -> Some conversation | Some (Goal_session _) | None -> None) key ^ ": " ^ quoted text
   | Chat_say { text; addressed = None; _ } -> "say " ^ quoted text ^ " in this chat"

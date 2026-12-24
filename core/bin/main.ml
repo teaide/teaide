@@ -627,12 +627,39 @@ let () =
                   Lwt.async (fun () -> Lwt.map ignore posted.answer);
                   reply (Protocol.Chat_opened { session = Thread_session { conversation = posted.conversation } }))
           in
+          let writer_of (by : Protocol.steerer) =
+            if String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) then owner
+            else Result.fold ~ok:(fun name -> author (Collab.Relay.welcome collab name)) ~error:(fun _ -> owner) (Collab.Person.Name.of_string by.name)
+          in
+          let grooming (by : Protocol.steerer) conversation partner =
+            let session = Protocol.Thread_session { conversation } in
+            let second =
+              Option.fold ~none:(Ok ())
+                ~some:(fun (agent : Model.agent) ->
+                  Result.map ignore
+                    (Result.map_error (fun plan -> Protocol.Plan_owner_only { report = Backing.owner_only plan ~owner:(shown_owner ()) })
+                       (Backing.answering (Model.backing agent.model)
+                          ~asker:(match String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) with true -> `Owner | false -> `Someone_else))))
+                (Model.connected ~project:root_dir partner)
+            in
+            match (Result.bind (answering (Some by) (Some session)) (fun (_ : Backing.answering) -> second), Rooms.found rooms conversation, Converse.chat_state converse session) with
+            | (Error _ as refused), _, _ -> refused
+            | Ok (), Some _, _ -> Error (Protocol.Correction_refused { report = "In a room, ask one of its agents instead: a task is thought through in a chat with one agent." })
+            | Ok (), None, Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _) ->
+                Error (Correction_refused { report = "This chat is still working. Think the task through once it is done." })
+            | Ok (), None, (Some (Chat_done | Chat_failed | Chat_idle) | None) -> Ok ()
+          in
+          let groomed ~by ~attachments ~reply conversation partner text =
+            match grooming by conversation partner with
+            | Error problem -> reply (Protocol.Problem { problem })
+            | Ok () ->
+                Lwt.bind (Converse.groomed converse ~author:(writer_of by) ~attachments conversation partner text) (function
+                  | Ok () -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
+                  | Error problem -> reply (Protocol.Problem { problem }))
+          in
           let send_chat ~(by : Protocol.steerer) ~text ~attachments ~session ~delivery ~addressed ~reply =
             let opened session = reply (Protocol.Chat_opened { session }) in
-            let writer =
-              if String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) then owner
-              else Result.fold ~ok:(fun name -> author (Collab.Relay.welcome collab name)) ~error:(fun _ -> owner) (Collab.Person.Name.of_string by.name)
-            in
+            let writer = writer_of by in
             let items =
               List.map
                 (fun (attachment : Protocol.chat_attachment) ->
@@ -684,6 +711,9 @@ let () =
                     | Error problem -> refused problem
                     | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
                 | Answer -> (
+                  match Converse.groom_answered converse ~author:writer conversation text with
+                  | Some taken -> Lwt.bind taken (function Ok () -> opened session | Error problem -> refused problem)
+                  | None ->
                   match (steering (), delivery, Converse.chat_state converse session) with
                   | Some sent, _, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
                   | None, None, Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _) ->
@@ -738,7 +768,7 @@ let () =
               | None ->
                   let wake = function
                     | Protocol.Chat_queued _ -> Some ()
-                    | (Goal_ended _ | Decision_answered _ | Question_answered _ | Question_failed _ | Room_turn_ended _) when pending <> [] -> Some ()
+                    | (Goal_ended _ | Decision_answered _ | Question_answered _ | Question_failed _ | Groom_changed _ | Room_turn_ended _) when pending <> [] -> Some ()
                     | _ -> None
                   in
                   Lwt.bind (Log.awaited log ~from:seen wake) (fun () -> Lwt.bind (Lwt.pause ()) drain)
@@ -760,10 +790,14 @@ let () =
                       (Result.map_error (fun (`Attachment error) -> Protocol.Attachment_refused { name = upload.name; report = Attachments.explained error }) (Attachments.kept ~folder upload))))
               (Ok []) uploads
           in
-          let chat_say ~by ~text ~attachments:uploads ~session ~delivery ~addressed ~reply =
+          let chat_say ~by ~text ~attachments:uploads ~session ~delivery ~addressed ~groom_with ~reply =
             match uploaded uploads with
             | Error problem -> reply (Protocol.Problem { problem })
             | Ok attachments ->
+            match (groom_with, session) with
+            | Some partner, Some (Protocol.Thread_session { conversation }) -> groomed ~by ~attachments ~reply conversation partner text
+            | Some _, (Some (Goal_session _) | None) -> reply (Protocol.Problem { problem = Correction_refused { report = "Start a new chat to think a task through." } })
+            | None, _ ->
             let forwarding =
               match delivery with
               | None | Some (Protocol.Send_now | After_turn) -> session
@@ -827,6 +861,9 @@ let () =
                     (fun () -> reply refused)
               | answered -> reply answered
             in
+            match (session, held.groom_with) with
+            | Protocol.Thread_session { conversation }, Some partner -> groomed ~by ~attachments:held.message.attachments ~reply:answered conversation partner held.message.text
+            | (Thread_session _ | Goal_session _), (Some _ | None) ->
             match (session, Option.bind held.said (fun said -> Result.to_option (Chat.Ulid.of_string said))) with
             | Protocol.Thread_session { conversation }, Some said -> opened_chat ~reply:answered (Converse.resumed converse ~author:owner conversation held said)
             | (Thread_session _ | Goal_session _), _ ->
@@ -879,7 +916,7 @@ let () =
                       | Ok (pin, uploads) ->
                           chat_say ~by
                             ~text:(match String.trim words with "" -> Printf.sprintf "Pin %d" pin.pin | words -> words)
-                            ~attachments:uploads ~session:(Some session) ~delivery:None ~addressed ~reply)
+                            ~attachments:uploads ~session:(Some session) ~delivery:None ~addressed ~groom_with:None ~reply)
                   | _ -> Lwt.return_unit);
               chat_say;
               chat_start =
@@ -887,21 +924,36 @@ let () =
                   let session = Protocol.Thread_session { conversation } in
                   match (Build.code_edits, Result.map Model.chat_transport (Model.read_for ~project:root_dir (Some session))) with
                   | In_session, Ok Native ->
-                      chat_say ~by ~text:(Printf.sprintf "Do it: %s" text) ~attachments:[] ~session:(Some session) ~delivery:None ~addressed:None ~reply
+                      chat_say ~by ~text:(Printf.sprintf "Do it: %s" text) ~attachments:[] ~session:(Some session) ~delivery:None ~addressed:None ~groom_with:None ~reply
                   | In_session, (Ok Hosted | Error _) | Through_work, _ ->
                   Result.fold ~error:(fun problem -> reply (Protocol.Problem { problem })) ~ok:(fun (_ : Backing.answering) ->
                   Lwt.bind (Converse.started converse ~by ~attachments:[] conversation text) (function
                     | Ok _ -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
                     | Error problem -> reply (Protocol.Problem { problem })))
                   (answering (Some by) (Some (Thread_session { conversation }))));
+              groom_step =
+                (fun ~by ~conversation ~groom step ~reply ->
+                  let allowed =
+                    match step with
+                    | Groom_stop | Groom_change -> Ok ()
+                    | Groom_begin | Groom_decline | Groom_answer _ | Groom_decide | Groom_start ->
+                        Result.bind (Converse.groom_partner converse conversation groom) (grooming by conversation)
+                  in
+                  match allowed with
+                  | Error problem -> reply (Protocol.Problem { problem })
+                  | Ok () ->
+                      Lwt.bind (Converse.groom_stepped converse ~author:(writer_of by) conversation groom step) (function
+                        | Ok None -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
+                        | Ok (Some posted) -> opened_chat ~reply (Lwt.return_ok posted)
+                        | Error problem -> reply (Protocol.Problem { problem })));
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
               chat_new =
-                (fun ~by ~text ~place ~attachments:uploads ~waiting:key ~reply ->
+                (fun ~by ~text ~place ~attachments:uploads ~waiting:key ~groom_with ~reply ->
                   let begin_ place text uploads =
                     match uploaded uploads with
                     | Error problem -> reply (Protocol.Problem { problem })
                     | Ok attachments ->
-                        Lwt.bind (Converse.begun converse ~author:owner ~attachments place text) (function
+                        Lwt.bind (Converse.begun converse ~author:owner ~attachments ~groom_with place text) (function
                           | Error problem -> reply (Protocol.Problem { problem })
                           | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
                           | Ok (_, Here) -> Converse.release converse (released ~by ~reply))
@@ -1008,7 +1060,7 @@ let () =
                     match List.exists (fun (queued : Protocol.queued_chat_message) -> queued.number = number) (waiting ()) with
                     | false -> reply (Protocol.Problem { problem = Correction_refused { report = "This message is no longer in the queue." } })
                     | true ->
-                        chat_say ~by ~text:"" ~attachments:[] ~session:(Some session) ~delivery:(Some delivery) ~addressed:None ~reply:(function
+                        chat_say ~by ~text:"" ~attachments:[] ~session:(Some session) ~delivery:(Some delivery) ~addressed:None ~groom_with:None ~reply:(function
                           | Protocol.Problem _ as refused -> reply refused
                           | _ -> listed ())
                   in
@@ -1226,7 +1278,7 @@ let () =
                  Lwt.async (fun () ->
                      let person = Team.Door.owner door in
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
-                     Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~work:(fun working ->
+                     Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~groom:(Converse.groom_called converse ~owner) ~work:(fun working ->
                          Lwt.map
                            (Result.map_error Converse.plainly)
                            (Converse.worked converse ~by working));

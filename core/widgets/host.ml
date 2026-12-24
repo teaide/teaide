@@ -357,6 +357,7 @@ let hosted =
             ("brought.remove", Value.Irreversible { question = "take an agent out of this chat"; declined = Value.V_string "declined" });
             ("brought.answer", Value.Irreversible { question = "answer what your own agent asks you"; declined = Value.V_string "declined" });
             ("brought.ask", Value.Irreversible { question = "say this in the chat, as you, to one of its agents"; declined = Value.V_string "declined" });
+            ("brought.groom", Value.Irreversible { question = "take the next step of a task two models think through in this chat"; declined = Value.V_string "declined" });
             ("brought.undo_widget", Value.Irreversible { question = "undo this widget change"; declined = Value.V_string "declined" });
           ];
       Device.hosted ~name:"Presence" ~source:Library.presence ~calls:[ ("presence.read", Value.Pure); ("presence.typing", Value.Pure) ];

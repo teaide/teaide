@@ -25,6 +25,7 @@ let all =
       ("brought.answer", "room.owner_answer", Changes);
       ("brought.ask", "chat.say", Changes);
       ("brought.undo_widget", "widget.undo", Changes);
+      ("brought.groom", "groom.step", Changes);
       ("presence.read", "presence.read", Reads);
       ("presence.typing", "presence.typing", Shows);
       ("queue.list", "queue.list", Reads);

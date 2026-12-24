@@ -151,6 +151,7 @@ type t = {
   delivery : Delivery.message list;
   rooms : Lanes.Room.rooms;
   room_wants : room_want list;
+  grooms : (float * Protocol.groom) list;  (** Oldest first, with when each came up. *)
 }
 
 (** A part of a chat's standing: the state, and when it came to be. *)
@@ -447,7 +448,7 @@ let of_events events threads =
     | Question_failed { question = id; _ } -> question id (fun q -> { q with answering = Failed })
     | _ -> t
   in
-  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads = listed; unlisted = List.map conversation unlisted; delivery = Delivery.of_events events; rooms = Lanes.Room.of_events events; room_wants = [] } events
+  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads = listed; unlisted = List.map conversation unlisted; delivery = Delivery.of_events events; rooms = Lanes.Room.of_events events; room_wants = []; grooms = Groom.of_events events } events
 
 let seconds (stamp : Chat.Stamp.t) = Duration.to_seconds (Duration.of_ms stamp.time)
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
@@ -542,8 +543,13 @@ let thread_standing t (c : Chat.Conversation.t) =
           ~some:(fun (wanting : wanting) -> { state = Chat_needs_capability { ask = wanting.ask; capability = wanting.capability; why = wanting.why; asker = None; command = wanting.command }; at = wanting.at })
           q.wants
     | None ->
+        let groom = List.find_opt (fun (_, (groom : Protocol.groom)) -> groom.conversation = conversation c) (List.rev t.grooms) in
         Option.fold ~none:{ state = Chat_idle; at = seconds c.started }
           ~some:(fun (turn : Chat.Conversation.turn) ->
+            match (Option.map (fun (at, groom) -> (at, Groom.standing groom)) groom, turn.turn) with
+            | Some (at, Under_way step), _ -> { state = Chat_working { step = Some step; question = None; goal = None; since = Some at }; at }
+            | Some (at, Awaits_person), Said _ -> { state = Chat_done; at = Float.max at (seconds turn.stamp) }
+            | (Some (_, (Awaits_person | Over)) | None), _ ->
             { state = (match turn.turn with Answered _ -> Chat_done | Unanswered { fault = Ask_stopped { cause = Person_stopped }; _ } | Said _ | Moved _ | Acted _ -> Chat_idle | Unanswered _ -> Chat_failed); at = seconds turn.stamp })
           (List.nth_opt (List.rev c.turns) 0)
   in
@@ -699,6 +705,16 @@ let shown t session =
                                | false -> Some (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action = Action_read { path; lines = None } }))
                              q.read))
                     (List.find_opt (fun (q : question) -> q.turn = Some (Chat.Ulid.to_string turn.id)) t.questions))
+            @ List.filter_map
+                (fun (began, (groom : Protocol.groom)) ->
+                  if String.equal groom.after (Chat.Ulid.to_string turn.id) then Some (Float.max began at, Answers turn.id, Protocol.Chat_groomed { groom }) else None)
+                t.grooms
+        | Answered { text; reply_to; _ }
+          when List.exists
+                 (fun (_, (groom : Protocol.groom)) ->
+                   String.equal groom.turn (Chat.Ulid.to_string reply_to) && match groom.stage with Groom_started { task; _ } -> String.equal (Groom.told task) text | _ -> false)
+                 t.grooms ->
+            []
         | Answered { text; reply_to; _ } ->
             let doubtful (said : Chat.Conversation.turn) =
               match said.turn with

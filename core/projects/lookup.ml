@@ -5,6 +5,8 @@ type work = New_work [@name "new"] | Same_work [@name "same"] [@@deriving json, 
 type base = Default_branch | From of Ownership.Branch.t
 type branch_name = After_chat | Called of Ownership.Branch.t
 type worktree = { base : base; name : branch_name }
+type call_for = Person [@name "person"] | Agent [@name "agent"] [@@deriving json, jsonschema] [@@compact_variants]
+type groom = { called_for : call_for; partner : string option }
 
 type t =
   | Find of { name : string; under : Scope.place option }
@@ -19,6 +21,7 @@ type t =
   | Work of work
   | Worktree of worktree
   | Unworktree of string
+  | Groom of groom
 
 type unfit = Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_branch of string
 type error = Not_a_lookup of string | Malformed of string | Unfit of unfit
@@ -61,6 +64,14 @@ type branching = {
 type removing = { path : Derived.Words.t [@description "The worktree's folder, as git worktree list shows it; ~ is the home folder."] }
 [@@deriving json, jsonschema]
 
+let groom_tool = "groom_task"
+
+type grooming = {
+  called_for : call_for; [@description "\"person\" when their message asks for it, \"agent\" when it is your own idea."]
+  partner : string option; [@option] [@description "The model to think with, as the person named it; TeaIDE picks when left out."]
+}
+[@@deriving json, jsonschema]
+
 type cloning = { url : Derived.Words.t [@description "The repository: an https or ssh URL."] } [@@deriving json, jsonschema]
 
 type placing = {
@@ -82,6 +93,7 @@ type asked =
   | Branching of branching
   | Removing of removing
   | Cloning of cloning
+  | Grooming of grooming
 
 type reach = Discovery | Scoped
 
@@ -95,7 +107,7 @@ let touches : asked -> Integration.Touch.t = function
   | Opening { path } -> Root [ Derived.Words.said path ]
   | Moving { project } -> Root [ Derived.Words.said project ]
   | Removing _ -> Project
-  | Asking _ | Starting _ | Branching _ | Cloning _ -> Nothing
+  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ -> Nothing
 
 let offers : asked Integration.Offer.t list =
   [
@@ -212,6 +224,15 @@ let offers : asked Integration.Offer.t list =
         arguments = { schema = cloning_jsonschema; of_json = cloning_of_json };
         call = (fun asked -> Cloning asked);
       };
+    Offer
+      {
+        name = groom_tool;
+        about =
+          "Has a second model think the person's request through with you before any code changes: both read the code apart, settle what they can, ask the person what only they can decide, and write the task down. Call it when the person asks for it in any words. As your own idea offer it at most once in a chat, before the first change, and only when the request reaches across several parts of the project or hides a choice that is the person's: they then see a button for it and one to start now. What is small or clear, just do.";
+        access = Changes;
+        arguments = { schema = grooming_jsonschema; of_json = grooming_of_json };
+        call = (fun asked -> Grooming asked);
+      };
   ]
 
 let placing = { Derived.schema = placing_jsonschema; of_json = placing_of_json }
@@ -263,6 +284,7 @@ let resolved scope ~projects asked =
            (match String.starts_with ~prefix:"~" path with
            | true -> Option.value ~default:"/" (Sys.getenv_opt "HOME") ^ String.sub path 1 (String.length path - 1)
            | false -> path))
+  | Grooming { called_for; partner } -> Ok (Groom { called_for; partner = Derived.Words.spoken partner })
   | Opening { path } -> Result.map (fun place -> Open place) (folder (Derived.Words.said path))
   | Cloning { url } ->
       let url = Derived.Words.said url in

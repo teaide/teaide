@@ -54,9 +54,9 @@ let refused =
   let never =
     [
       Protocol.Input_submit { text = "new" };
-      Chat_new { text = "new"; place = New_in_general; attachments = None; waiting = None };
-      Chat_say { text = "hi"; session = None; delivery = None; attachments = None; addressed = None };
-      Chat_say { text = "hi"; session = Some (Goal_session { goal = Goal_id "g3" }); delivery = None; attachments = None; addressed = None };
+      Chat_new { text = "new"; place = New_in_general; attachments = None; waiting = None; groom_with = None };
+      Chat_say { text = "hi"; session = None; delivery = None; attachments = None; addressed = None; groom_with = None };
+      Chat_say { text = "hi"; session = Some (Goal_session { goal = Goal_id "g3" }); delivery = None; attachments = None; addressed = None; groom_with = None };
       File_list { query = "" };
       File_save { path = "lib/syntax.ml"; base = "b"; text = "t" };
       Widget_event { widget = Widget_id "w1"; version = None; path = `Null; text = None };
@@ -248,7 +248,7 @@ let reaches =
   [
     ("diff.accept", Hers); ("diff.return", Hers); ("diff.reject", Hers); ("diff.file_rule", Hers); ("merge.resolve", Hers);
     ("decision.answer", Hers); ("run.answer", Hers); ("capability.answer", Hers);
-    ("goal.stop", Hers); ("goal.continue", Hers); ("question.stop", Hers);
+    ("goal.stop", Hers); ("goal.continue", Hers); ("question.stop", Hers); ("groom.step", Hers);
     ("agent.stop", Hers); ("agent.retry", Hers); ("consent.answer", Hers); ("consent.revoke", Hers);
     ("comment.reply", Hers); ("thread.resolve", Hers);
     ("room.agent_pause", Hers); ("room.agent_remove", Hers); ("room.bring", Hers); ("room.offers", Hers); ("room.owner_answer", Hers);

@@ -223,10 +223,11 @@ let () =
                   let started = Protocol.Goal_id (fresh "g") in
                   Lwt.async (fun () -> goal started text [ "Analyse: " ^ text; "Implement: " ^ text; "Tests: " ^ text ]);
                   reply (Protocol.Info { info = Goal_started { goal = started } }));
-          chat_say = (fun ~by:_ ~text:_ ~attachments:_ ~session:_ ~delivery:_ ~addressed:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
+          chat_say = (fun ~by:_ ~text:_ ~attachments:_ ~session:_ ~delivery:_ ~addressed:_ ~groom_with:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
           chat_start = (fun ~by:_ ~conversation:_ ~text:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.start" } }));
+          groom_step = (fun ~by:_ ~conversation:_ ~groom:_ _ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "groom.step" } }));
           chat_action = (fun ~action ~reply -> reply (Protocol.Problem { problem = Provider_action_unavailable { action } }));
-          chat_new = (fun ~by:_ ~text:_ ~place:_ ~attachments:_ ~waiting:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.new" } }));
+          chat_new = (fun ~by:_ ~text:_ ~place:_ ~attachments:_ ~waiting:_ ~groom_with:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.new" } }));
           chat_place = (fun ~session:_ ~change:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.place" } }));
           chat_delete = (fun ~conversation:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "conversation.set" } }));
           chat_edits = (fun ~session:_ ~choice:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.edits_choose" } }));

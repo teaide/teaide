@@ -344,6 +344,7 @@ try {
 
   await page.locator("[data-chat-new]").click();
   await page.locator("#ms-chat").click();
+  await page.getByRole("dialog", { name: "Model for this chat" }).getByRole("button", { name: "Project model settings" }).click();
   const modelSettings = page.getByRole("dialog", { name: "Model", exact: true });
   await modelSettings.getByRole("radio", { name: /^Codex/ }).check();
   await modelSettings.getByRole("button", { name: "Save project default" }).click();

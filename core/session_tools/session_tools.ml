@@ -55,6 +55,10 @@ let tools =
 
 let surface hub = Integration.Surface.beside (module_name, List.map fst tools) hub
 
+let reading =
+  Integration.Surface.of_integrations
+    [ (module_name, List.filter (fun (tool : Integration.Client.tool) -> match tool.access with Reads -> true | Changes -> false) (List.map fst tools)) ]
+
 let called (entry : Integration.Surface.entry) arguments =
   Option.map
     (fun (_, read) -> Result.map_error (fun refusal -> Value.V_string (Yojson.Safe.to_string refusal)) (read arguments))

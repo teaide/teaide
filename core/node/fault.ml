@@ -29,6 +29,7 @@ module Code = struct
     | Only_agents_branch [@name "only_agents_branch"]
     | Only_agents_move [@name "only_agents_move"]
     | Only_agents_unbranch [@name "only_agents_unbranch"]
+    | Only_agents_groom [@name "only_agents_groom"]
     | Only_agents_work [@name "only_agents_work"]
     | Outside_search_roots [@name "outside_search_roots"]
     | Project_access_declined [@name "project_access_declined"]

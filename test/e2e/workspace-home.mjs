@@ -230,6 +230,7 @@ const opened = async (tab) => tab.evaluate(() => {
     inset: body && turn ? Math.round(turn.left - body.left) : -1,
   };
 });
+await settled(() => !!document.querySelector(".ch-thread [data-turn]"));
 const chatOpened = await opened(page);
 check("the goal's chat shows no raw planner JSON, and its turns sit at least 16 px in from the app's edge", !chatOpened.json && chatOpened.inset >= 16, JSON.stringify(chatOpened));
 check("its question is asked once on screen: in the thread, with no notice repeating it over the chat", await settled(() => !!document.querySelector(".ch-thread .ch-decision") && ![...document.querySelectorAll(".hs-banner .hs-held-text")].some((text) => text.textContent === document.querySelector(".ch-thread .ch-decision-question")?.textContent), null, 10000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));

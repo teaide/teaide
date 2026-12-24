@@ -1286,6 +1286,9 @@ update msg model =
                             Ui.ModelSettings.PickIn _ ->
                                 Cmd.batch [ focus "ms-title", focus "ms-picker-title" ]
 
+                            Ui.ModelSettings.ThinkWith _ _ ->
+                                focus "ms-chat"
+
                             Ui.ModelSettings.Close ->
                                 Maybe.withDefault Cmd.none (Maybe.map restore (Ui.ModelSettings.closed model.models))
 
@@ -1565,7 +1568,7 @@ update msg model =
                     ( { model | chats = Chats.trustLater model.chats }, Cmd.none )
 
                 Chats.Sent delivery ->
-                    case ( Chats.say (Maybe.withDefault (Maybe.withDefault "" (Maybe.map .name model.me)) (Maybe.map .name model.start.here.you)) delivery model.chats, model.connection ) of
+                    case ( Chats.say (Maybe.withDefault (Maybe.withDefault "" (Maybe.map .name model.me)) (Maybe.map .name model.start.here.you)) delivery (Ui.ModelSettings.partner (Maybe.map .session (Chats.selectedChat model.chats)) model.models) model.chats, model.connection ) of
                         ( Nothing, _ ) ->
                             ( model, Cmd.none )
 
@@ -1576,7 +1579,7 @@ update msg model =
                             ( notice Fault "Not sent yet: the core is still connecting. Your words stay in the field." model, Cmd.none )
 
                         ( Just ( chats, command ), _ ) ->
-                            ( { model | chats = chats }
+                            ( { model | chats = chats, models = Ui.ModelSettings.unpaired model.models }
                             , Cmd.batch
                                 [ send (Chats.routed model.chats command)
                                 , browser
@@ -1615,6 +1618,12 @@ update msg model =
 
                 Chats.Unpinned tile ->
                     startEvent (Start.UnpinnedKey tile) model
+
+                Chats.GroomPicked groom question option ->
+                    ( { model | chats = Chats.groomPicked groom question option model.chats }, Cmd.none )
+
+                Chats.GroomStepped groom step ->
+                    ( model, send (Chats.routed model.chats (Protocol.GroomStep { conversation = groom.conversation, groom = groom.groom, step = step })) )
 
                 Chats.StopQuestion question ->
                     ( model, send (Chats.routed model.chats (Protocol.QuestionStop { question = question, keep = Nothing })) )
@@ -6602,7 +6611,7 @@ packView model toasting =
                                                         , device = deviceOf model
                                                         , now = model.clock.now
                                                         , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats model.host session model.models "ms-chat"
-                                                        , modelPicker = Ui.ModelSettings.picker FromModels model.models
+                                                        , modelPicker = \thinking -> Ui.ModelSettings.picker FromModels thinking model.models
                                                         , home = List.concatMap (Springboard.tiles >> List.map .key) (Chrome.home layout model.arranged).pages
                                                         , inChats =
                                                             { permissions =

@@ -28,6 +28,7 @@ module Code : sig
     | Only_agents_branch
     | Only_agents_move
     | Only_agents_unbranch
+    | Only_agents_groom
     | Only_agents_work
     | Outside_search_roots
     | Project_access_declined

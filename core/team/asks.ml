@@ -140,7 +140,7 @@ let command held (command : Protocol.command) =
   | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs | Browser_pins | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_copy _ | Browser_hand_back -> Ok command
   | Person_active -> Ok command
   | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
-  | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_offers { conversation } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ }
+  | Groom_step { conversation; _ } | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_offers { conversation } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ }
   | Room_owner_answer { conversation; _ }
   | Spend_read { conversation } | Plan_read { conversation } | Plan_write { conversation; _ } | Plan_retitle { conversation; _ } | Plan_give { conversation; _ } ->
       ours (Thread_session { conversation })

@@ -1,4 +1,4 @@
-module Chats exposing (WidgetDrawing(..), AddressAct(..), heardOnly, heardIn, waitingAsked, worded, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, removalAsked, removed, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, stayed, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
+module Chats exposing (groomPicked, WidgetDrawing(..), AddressAct(..), heardOnly, heardIn, waitingAsked, worded, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, removalAsked, removed, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, stayed, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -15,8 +15,11 @@ import Steps
 import Suggestion
 import Surface
 import Trail
+import Ui.Answer
 import Ui.Chat
 import Ui.Editor
+import Ui.Groom
+import Ui.ModelSettings
 import Ui.Os
 import Unified
 
@@ -207,7 +210,7 @@ type RoomAct
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, the @ picker, and who answers in each room chat with the To chip's list, the chat whose deletion is asked, and those deleted here that the core still lists.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String, picks : Dict ( String, Int ) Int }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker, chose who answers, asked to delete a chat, kept it or deleted it (with the element that takes the focus).
@@ -260,11 +263,13 @@ type Event
     | MentionShut
     | Bringing BringAct
     | Addressing AddressAct
+    | GroomPicked Protocol.GroomId Int Int
+    | GroomStepped Protocol.Groom Protocol.GroomStep
 
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], stopped = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut, heard = Dict.empty, removing = Nothing, leaving = [] }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], stopped = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut, heard = Dict.empty, removing = Nothing, leaving = [], picks = Dict.empty }
 
 
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -568,6 +573,9 @@ routed model command =
                     Maybe.withDefault command (Maybe.map about asked.session)
 
                 Protocol.ChatStart _ ->
+                    relayed
+
+                Protocol.GroomStep _ ->
                     relayed
 
                 Protocol.RunAnswer _ ->
@@ -901,7 +909,7 @@ begun words waiting model =
             started model
     in
     ( { fresh | pane = Fresh { target = Here, saying = Sending { text = words, uploads = [] } } }
-    , routed model (Protocol.ChatNew { text = words, place = newPlace Here model, attachments = Nothing, waiting = waiting })
+    , routed model (Protocol.ChatNew { text = words, place = newPlace Here model, attachments = Nothing, waiting = waiting, groomWith = Nothing })
     )
 
 
@@ -939,7 +947,12 @@ newPlace target model =
 
 requeue : Protocol.ChatDelivery -> Model -> Maybe Protocol.Command
 requeue delivery model =
-    Maybe.map (\chat -> Protocol.ChatSay { text = "", session = Just chat.session, attachments = Nothing, delivery = Just delivery, addressed = Nothing }) (selectedChat model)
+    Maybe.map (\chat -> Protocol.ChatSay { text = "", session = Just chat.session, attachments = Nothing, delivery = Just delivery, addressed = Nothing, groomWith = Nothing }) (selectedChat model)
+
+
+groomPicked : Protocol.GroomId -> Int -> Int -> Model -> Model
+groomPicked groom question option model =
+    { model | picks = Dict.insert ( Protocol.groomIdToString groom, question ) option model.picks }
 
 
 delivered : Protocol.ChatDelivery -> Pane -> Maybe Protocol.ChatDelivery
@@ -976,8 +989,8 @@ delivered delivery pane =
             Nothing
 
 
-say : String -> Protocol.ChatDelivery -> Model -> Maybe ( Model, Protocol.Command )
-say you delivery model =
+say : String -> Protocol.ChatDelivery -> Maybe Protocol.ConfiguredModel -> Model -> Maybe ( Model, Protocol.Command )
+say you delivery partner model =
     let
         text =
             String.trim model.draft
@@ -1019,10 +1032,11 @@ say you delivery model =
                                     Nothing
                         )
                         (addressees you model)
+                , groomWith = partner
                 }
 
         fresh target =
-            ( cleared { model | pane = Fresh { target = target, saying = Sending message } }, Protocol.ChatNew { text = text, place = newPlace target model, attachments = attachments, waiting = Nothing } )
+            ( cleared { model | pane = Fresh { target = target, saying = Sending message } }, Protocol.ChatNew { text = text, place = newPlace target model, attachments = attachments, waiting = Nothing, groomWith = partner } )
     in
     if String.isEmpty text then
         case model.pane of
@@ -1030,7 +1044,7 @@ say you delivery model =
                 shown.thread
                     |> Maybe.andThen .queued
                     |> Maybe.andThen List.head
-                    |> Maybe.map (\first -> ( model, Protocol.ChatSay { text = "", session = Just shown.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = Just first.number }), addressed = Nothing } ))
+                    |> Maybe.map (\first -> ( model, Protocol.ChatSay { text = "", session = Just shown.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = Just first.number }), addressed = Nothing, groomWith = Nothing } ))
 
             _ ->
                 Nothing
@@ -1309,7 +1323,7 @@ bring act model =
 called : String -> Model -> Maybe Protocol.Command
 called name model =
     Maybe.map
-        (\chat -> Protocol.ChatSay { text = "@" ++ name ++ " join us here", session = Just chat.session, attachments = Nothing, delivery = delivered Protocol.AfterTurn model.pane, addressed = Nothing })
+        (\chat -> Protocol.ChatSay { text = "@" ++ name ++ " join us here", session = Just chat.session, attachments = Nothing, delivery = delivered Protocol.AfterTurn model.pane, addressed = Nothing, groomWith = Nothing })
         (selectedChat model)
 
 
@@ -2156,7 +2170,7 @@ trusted model =
                     Nothing
     in
     Maybe.andThen
-        (\message -> Maybe.map (Tuple.mapFirst (\next -> wrote model.draft { next | attached = model.attached })) (say "" Protocol.AfterTurn { model | draft = message.text, attached = message.uploads }))
+        (\message -> Maybe.map (Tuple.mapFirst (\next -> wrote model.draft { next | attached = model.attached })) (say "" Protocol.AfterTurn Nothing { model | draft = message.text, attached = message.uploads }))
         (case model.pane of
             Fresh pending ->
                 retry pending.saying
@@ -2323,7 +2337,7 @@ view :
         , writer : Ui.Chat.Writer
         , home : List String
         , modelChip : Maybe SessionRef -> Html msg
-        , modelPicker : Html msg
+        , modelPicker : Ui.ModelSettings.Thinking -> Html msg
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
@@ -2391,6 +2405,20 @@ view event drawn =
 
         roomShown =
             Maybe.andThen .room (Maybe.andThen .thread showing)
+
+        groomNow =
+            List.head
+                (List.filterMap
+                    (\found ->
+                        case found of
+                            ChatGroomed { groom } ->
+                                Just groom.stage
+
+                            _ ->
+                                Nothing
+                    )
+                    (List.reverse (Maybe.withDefault [] (Maybe.map .entries (Maybe.andThen .thread showing))))
+                )
 
         personOf steerer =
             if steerer.name == drawn.you.name then
@@ -2954,6 +2982,36 @@ view event drawn =
                             Nothing
             }
 
+        unanswered_ lead fault =
+            case fault of
+                AskStopped { cause } ->
+                    case cause of
+                        Protocol.PersonStopped ->
+                            Ui.Chat.Stopped
+
+                        _ ->
+                            Ui.Chat.Broke (lead ++ faultText fault)
+
+                AskNotOpened notOpened ->
+                    Ui.Chat.Failure { said = Ui.Chat.unopened notOpened.project notOpened.cause, report = notOpened.report }
+
+                AskUnreachable unreachable ->
+                    Maybe.withDefault (Ui.Chat.Broke (lead ++ faultText fault))
+                        (Maybe.map
+                            (\notice ->
+                                Ui.Chat.Blocked
+                                    { title = notice.title
+                                    , body = notice.body
+                                    , snippets = []
+                                    , way = Just { label = "Choose another model", onPress = event (ModelSwitch (Maybe.map .session pickedSession)) }
+                                    }
+                            )
+                            (Agents.modelNotice unreachable.fault)
+                        )
+
+                other ->
+                    Ui.Chat.Broke (lead ++ faultText other)
+
         entry session found =
             case found of
                 ChatMovedLine line ->
@@ -3005,35 +3063,59 @@ view event drawn =
                             actedLines other
 
                 ChatUnanswered unanswered ->
-                    [ case unanswered.fault of
-                          AskStopped { cause } ->
-                              case cause of
-                                  Protocol.PersonStopped ->
-                                      Ui.Chat.Stopped
+                    [ unanswered_ "Not answered: " unanswered.fault ]
 
-                                  _ ->
-                                      Ui.Chat.Broke ("Not answered: " ++ faultText unanswered.fault)
+                ChatGroomed { groom } ->
+                    let
+                        pickedKey at =
+                            ( Protocol.groomIdToString groom.groom, at )
 
-                          AskNotOpened notOpened ->
-                              Ui.Chat.Failure { said = Ui.Chat.unopened notOpened.project notOpened.cause, report = notOpened.report }
+                        reader =
+                            reading session
 
-                          AskUnreachable unreachable ->
-                              Maybe.withDefault (Ui.Chat.Broke ("Not answered: " ++ faultText unanswered.fault))
-                                  (Maybe.map
-                                      (\notice ->
-                                          Ui.Chat.Blocked
-                                              { title = notice.title
-                                              , body = notice.body
-                                              , snippets = []
-                                              , way = Just { label = "Choose another model", onPress = event (ModelSwitch (Maybe.map .session pickedSession)) }
-                                              }
-                                      )
-                                      (Agents.modelNotice unreachable.fault)
-                                  )
+                        cited place_ words =
+                            Maybe.withDefault (Ui.Answer.inlineCode words)
+                                (Maybe.andThen
+                                    (\linked -> Maybe.map (\open -> Ui.Answer.fileLink { path = place_.path, line = Maybe.withDefault 1 place_.line, open = open } [ Html.text words ]) (reader.file linked))
+                                    (Place.linked reader.root (place_.path ++ ":" ++ String.fromInt (Maybe.withDefault 1 place_.line)))
+                                )
+                    in
+                    case groom.stage of
+                        Protocol.GroomStopped ->
+                            [ Ui.Chat.Stopped ]
 
-                          other ->
-                              Ui.Chat.Broke ("Not answered: " ++ faultText other)
-                    ]
+                        Protocol.GroomDeclined ->
+                            []
+
+                        Protocol.GroomFailed { who, fault } ->
+                            [ unanswered_
+                                ((case who of
+                                    Protocol.FirstSeat ->
+                                        groom.first.name
+
+                                    Protocol.SecondSeat ->
+                                        groom.second.name
+                                 )
+                                    ++ " did not finish its part: "
+                                )
+                                fault
+                            ]
+
+                        _ ->
+                            [ Ui.Chat.Answer
+                                (Ui.Answer.page
+                                    (Ui.Groom.view
+                                        { phrase = Markdown.phrase reader
+                                        , prose = Markdown.view reader
+                                        , place = \place_ -> cited place_ (place_.path ++ Maybe.withDefault "" (Maybe.map (\line -> ":" ++ String.fromInt line) place_.line))
+                                        , picked = \at -> Dict.get (pickedKey at) model.picks
+                                        , onPick = \at option -> event (GroomPicked groom.groom at option)
+                                        , onStep = \step -> event (GroomStepped groom step)
+                                        }
+                                        groom
+                                    )
+                                )
+                            ]
 
                 ChatFailedReply failed ->
                     [ Maybe.withDefault (Ui.Chat.Broke failed.reason) (Maybe.map (\report -> Ui.Chat.Failure { said = failed.reason, report = report }) failed.report) ]
@@ -3597,7 +3679,18 @@ view event drawn =
                                                         List.map (\work -> Ui.Chat.Doing { step = agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step, lasted = Nothing }) room.working
 
                                                     _ ->
-                                                        stood shown.project thread.state
+                                                        case groomNow of
+                                                            Just (Protocol.GroomReading _) ->
+                                                                []
+
+                                                            Just (Protocol.GroomComparing _) ->
+                                                                []
+
+                                                            Just (Protocol.GroomWriting _) ->
+                                                                []
+
+                                                            _ ->
+                                                                stood shown.project thread.state
                                                )
                                         )
                                         shown.saying
@@ -4182,7 +4275,25 @@ view event drawn =
                         { draft = model.draft
                         , attached = drafted model.attached
                         , model = drawn.modelChip (Maybe.map .session pickedSession)
-                        , picker = drawn.modelPicker
+                        , picker =
+                            drawn.modelPicker
+                                (case ( Maybe.map .session pickedSession, roomShown ) of
+                                    ( Just (GoalSession _), _ ) ->
+                                        Ui.ModelSettings.Alone
+
+                                    ( _, Just _ ) ->
+                                        Ui.ModelSettings.Alone
+
+                                    _ ->
+                                        Ui.ModelSettings.InPairs
+                                )
+                        , hint =
+                            case groomNow of
+                                Just (Protocol.GroomAsking _) ->
+                                    Just "Or answer in your own words…"
+
+                                _ ->
+                                    Nothing
                         , onInput = \text -> event (Wrote text)
                         , onSend = event (Sent Protocol.AfterTurn)
                         , onAttach = event << Attached

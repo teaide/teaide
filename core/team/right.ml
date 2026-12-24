@@ -33,7 +33,7 @@ let needed : Protocol.command -> t = function
       View
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Presence_typing _ -> Comment
   | Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _ | Dictation_prepare | Dictation_audio _ -> Ask
-  | Input_submit _ | Chat_say _ | Chat_start _ | Chat_new _ | Chat_relay _ | Chat_action _ | File_save _ | Widget_create _ | Widget_create_from_bus _ | Goal_continue _
+  | Input_submit _ | Groom_step _ | Chat_say _ | Chat_start _ | Chat_new _ | Chat_relay _ | Chat_action _ | File_save _ | Widget_create _ | Widget_create_from_bus _ | Goal_continue _
   | Queue_raise _ | Queue_send _ | Queue_remove _ | Browser_pin _ | Browser_resolve _ ->
       Start_goal
   | Room_bring _ | Room_offers _ | Room_agent_pause _ | Room_agent_remove _ | Room_owner_answer _ | Decision_answer _ | Widget_undo _ | Widget_drop _ | Widget_restore _ | Integration_use _ | Goal_stop _ | Question_stop { keep = None; _ } | Agent_stop _ | Agent_retry _ | Tool_call _ | Merge_resolve _ | File_external _ | Chat_place _ | Worktree_retire _ | Chat_opener _

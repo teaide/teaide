@@ -1,0 +1,3 @@
+(test
+ (name pbt_groom)
+ (libraries pbt groom protocol yojson qcheck-core))

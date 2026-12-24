@@ -1,0 +1,5 @@
+(library
+ (name groom)
+ (public_name teaide.groom)
+ (libraries derived jsonkit plan protocol yojson)
+ (preprocess (pps jsonkit.ppx)))

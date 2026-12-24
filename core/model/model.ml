@@ -210,7 +210,11 @@ let agent_of ~project (choice : Protocol.configured_model) =
       | Codex_model { model; _ } -> named "Codex" "openai" model
       | Claude_model { model } | Anthropic_model { model } -> named "Claude" "claude" model
       | Brand_model { brand; model } -> named model (Protocol.model_brand_name brand) model
-      | Openai_model { model; _ } -> named model "openai" model
+      | Openai_model { model; _ } ->
+          let maker =
+            List.find_opt (fun brand -> String.starts_with ~prefix:(Protocol.model_brand_name brand) (String.lowercase_ascii model)) Protocol.all_of_model_brand
+          in
+          named model (Protocol.model_brand_name (Option.value ~default:Protocol.Brand_openai maker)) model
       | Command_model { command; _ } -> named (Filename.basename command) "command" (Filename.basename command)
       | Replay_model { script } ->
           let path = if Filename.is_relative script then Filename.concat project script else script in
@@ -222,6 +226,11 @@ let agent_of ~project (choice : Protocol.configured_model) =
             (Option.value ~default:"Replay" (text (fun agent -> agent.model)))
 
 let agents ~project = List.filter_map (agent_of ~project) (Model_profile.settings ~project).profiles
+
+let connections ~project =
+  List.filter_map (fun choice -> Option.map (fun agent -> (choice, agent)) (agent_of ~project choice)) (Model_profile.settings ~project).profiles
+
+let connected ~project choice = List.assoc_opt choice (connections ~project)
 
 let chat_agent ~project session =
   Option.bind

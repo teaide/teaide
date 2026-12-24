@@ -1,4 +1,4 @@
-module Markdown exposing (Reading, applicable, view, widgets)
+module Markdown exposing (Reading, applicable, phrase, view, widgets)
 
 {-| GitHub-flavoured Markdown (`Document`) drawn as an answer reads (`Ui.Answer`): headings, paragraphs, lists with task boxes, callouts, quotes, tables, code with its language and Copy, a `suggestion` or `diff` fence as a suggested change, with the `also` places after it, `before` and `after` fences as what is printed then and now, a `widget Name` fence as that widget, live, when the caller can, inline code, places in the project and links.
 -}
@@ -79,12 +79,49 @@ applicable reading source =
     List.filterMap reading.apply (requests (Document.parse reading.root source))
 
 
-view : Reading msg -> String -> Html msg
-view reading source =
-    let
-        inline spans =
-            List.map span spans
+spoken : List Span -> String
+spoken inside =
+    String.concat
+        (List.map
+            (\each ->
+                case each of
+                    Words text ->
+                        text
 
+                    Code text ->
+                        text
+
+                    Strong within ->
+                        spoken within
+
+                    Emphasis within ->
+                        spoken within
+
+                    Struck within ->
+                        spoken within
+
+                    Link _ within ->
+                        spoken within
+
+                    File _ within ->
+                        spoken within
+
+                    Unlinked within ->
+                        spoken within
+
+                    Picture alt ->
+                        alt
+
+                    Break ->
+                        " "
+            )
+            inside
+        )
+
+
+inline : Reading msg -> List Span -> List (Html msg)
+inline reading spans =
+    let
         span each =
             case each of
                 Words text ->
@@ -94,16 +131,16 @@ view reading source =
                     Ui.Answer.inlineCode text
 
                 Strong inside ->
-                    Html.strong [] (inline inside)
+                    Html.strong [] (inline reading inside)
 
                 Emphasis inside ->
-                    Html.em [] (inline inside)
+                    Html.em [] (inline reading inside)
 
                 Struck inside ->
-                    Html.del [] (inline inside)
+                    Html.del [] (inline reading inside)
 
                 Link address inside ->
-                    Ui.Answer.webLink (Web.href address) (inline inside)
+                    Ui.Answer.webLink (Web.href address) (inline reading inside)
 
                 File place inside ->
                     let
@@ -111,59 +148,39 @@ view reading source =
                             Place.view place
                     in
                     Maybe.withDefault (Ui.Answer.inlineCode (spoken inside))
-                        (Maybe.map (\open -> Ui.Answer.fileLink { path = at.path, line = at.line, open = open } (inline inside)) (reading.file place))
+                        (Maybe.map (\open -> Ui.Answer.fileLink { path = at.path, line = at.line, open = open } (inline reading inside)) (reading.file place))
 
                 Unlinked inside ->
-                    Ui.Answer.unlinked (inline inside)
+                    Ui.Answer.unlinked (inline reading inside)
 
                 Picture alt ->
                     Ui.Answer.picture alt
 
                 Break ->
                     Html.br [] []
+    in
+    List.map span spans
 
-        spoken inside =
-            String.concat
-                (List.map
-                    (\each ->
-                        case each of
-                            Words text ->
-                                text
 
-                            Code text ->
-                                text
+{-| A line of a model's words, for a place that holds no blocks.
+-}
+phrase : Reading msg -> String -> List (Html msg)
+phrase reading source =
+    case Document.parse reading.root source of
+        [ Paragraph spans ] ->
+            inline reading spans
 
-                            Strong within ->
-                                spoken within
+        _ ->
+            [ Html.text source ]
 
-                            Emphasis within ->
-                                spoken within
 
-                            Struck within ->
-                                spoken within
-
-                            Link _ within ->
-                                spoken within
-
-                            File _ within ->
-                                spoken within
-
-                            Unlinked within ->
-                                spoken within
-
-                            Picture alt ->
-                                alt
-
-                            Break ->
-                                " "
-                    )
-                    inside
-                )
-
+view : Reading msg -> String -> Html msg
+view reading source =
+    let
         item each =
             let
                 words =
-                    inline each.spans ++ List.concatMap block each.nested
+                    inline reading each.spans ++ List.concatMap block each.nested
             in
             case each.box of
                 Plain ->
@@ -181,13 +198,13 @@ view reading source =
                     Ui.DataTable.Absent words
 
                 Number words ->
-                    Ui.DataTable.Mono (inline words)
+                    Ui.DataTable.Mono (inline reading words)
 
                 Technical words ->
-                    Ui.DataTable.Mono (inline words)
+                    Ui.DataTable.Mono (inline reading words)
 
                 Prose words ->
-                    Ui.DataTable.Prose (inline words)
+                    Ui.DataTable.Prose (inline reading words)
 
         linked place =
             let
@@ -336,11 +353,11 @@ view reading source =
                             Document.Minor ->
                                 Ui.Answer.Minor
                         )
-                        (inline title)
+                        (inline reading title)
                     ]
 
                 Paragraph words ->
-                    [ Ui.Answer.paragraph (inline words) ]
+                    [ Ui.Answer.paragraph (inline reading words) ]
 
                 Program program ->
                     [ Ui.Answer.code { label = Language.label program.language, grammar = Language.grammar program.language, text = program.code } ]
@@ -380,7 +397,7 @@ view reading source =
                         , columns =
                             List.map
                                 (\column ->
-                                    { title = inline column.title
+                                    { title = inline reading column.title
                                     , side =
                                         case column.side of
                                             AtStart ->

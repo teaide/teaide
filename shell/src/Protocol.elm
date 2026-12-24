@@ -143,6 +143,13 @@ clipIdToString : ClipId -> String
 clipIdToString (ClipId value) =
     value
 
+type GroomId
+    = GroomId String
+
+groomIdToString : GroomId -> String
+groomIdToString (GroomId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -153,6 +160,109 @@ hunkDecoder =
         (Decode.field "file" Decode.string)
         (Decode.field "before" Decode.string)
         (Decode.field "after" Decode.string)
+
+type alias GroomSide =
+    { name : String, brand : String }
+
+groomSideDecoder : Decode.Decoder GroomSide
+groomSideDecoder =
+    Decode.map2
+        (\name brand ->  { name = name, brand = brand })
+        (Decode.field "name" Decode.string)
+        (Decode.field "brand" Decode.string)
+
+type alias GroomLine =
+    { by : GroomSeat, text : String }
+
+groomLineDecoder : Decode.Decoder GroomLine
+groomLineDecoder =
+    Decode.map2
+        (\by text ->  { by = by, text = text })
+        (Decode.field "by" groomSeatDecoder)
+        (Decode.field "text" Decode.string)
+
+type alias GroomExchange =
+    { lines : List GroomLine }
+
+groomExchangeDecoder : Decode.Decoder GroomExchange
+groomExchangeDecoder =
+    Decode.map
+        (\lines ->  { lines = lines })
+        (Decode.field "lines" (Decode.list groomLineDecoder))
+
+type alias GroomOption =
+    { title : String, reason : String, by : List GroomSeat }
+
+groomOptionDecoder : Decode.Decoder GroomOption
+groomOptionDecoder =
+    Decode.map3
+        (\title reason by ->  { title = title, reason = reason, by = by })
+        (Decode.field "title" Decode.string)
+        (Decode.field "reason" Decode.string)
+        (Decode.field "by" (Decode.list groomSeatDecoder))
+
+type alias GroomQuestion =
+    { question : String, options : List GroomOption }
+
+groomQuestionDecoder : Decode.Decoder GroomQuestion
+groomQuestionDecoder =
+    Decode.map2
+        (\question options ->  { question = question, options = options })
+        (Decode.field "question" Decode.string)
+        (Decode.field "options" (Decode.list groomOptionDecoder))
+
+type alias GroomTalk =
+    { said : String, questions : List GroomQuestion, settled : List GroomExchange }
+
+groomTalkDecoder : Decode.Decoder GroomTalk
+groomTalkDecoder =
+    Decode.map3
+        (\said questions settled ->  { said = said, questions = questions, settled = settled })
+        (Decode.field "said" Decode.string)
+        (Decode.field "questions" (Decode.list groomQuestionDecoder))
+        (Decode.field "settled" (Decode.list groomExchangeDecoder))
+
+type alias GroomStepLine =
+    { text : String, place : Maybe Citation }
+
+groomStepLineDecoder : Decode.Decoder GroomStepLine
+groomStepLineDecoder =
+    Decode.map2
+        (\text place ->  { text = text, place = place })
+        (Decode.field "text" Decode.string)
+        (Decode.oneOf [ Decode.field "place" (Decode.nullable citationDecoder), Decode.succeed Nothing ])
+
+type alias GroomTask =
+    { title : String, goal : String, within : List String, without : List String, steps : List GroomStepLine, doneWhen : List String }
+
+groomTaskDecoder : Decode.Decoder GroomTask
+groomTaskDecoder =
+    Decode.map6
+        (\title goal within without steps doneWhen ->  { title = title, goal = goal, within = within, without = without, steps = steps, doneWhen = doneWhen })
+        (Decode.field "title" Decode.string)
+        (Decode.field "goal" Decode.string)
+        (Decode.field "within" (Decode.list Decode.string))
+        (Decode.field "without" (Decode.list Decode.string))
+        (Decode.field "steps" (Decode.list groomStepLineDecoder))
+        (Decode.field "done_when" (Decode.list Decode.string))
+
+type alias Groom =
+    { groom : GroomId, conversation : ConversationId, turn : String, after : String, words : String, first : GroomSide, second : GroomSide, partner : ConfiguredModel, stage : GroomStage }
+
+groomDecoder : Decode.Decoder Groom
+groomDecoder =
+    (Decode.succeed
+        (\groom conversation turn after words first second partner stage ->  { groom = groom, conversation = conversation, turn = turn, after = after, words = words, first = first, second = second, partner = partner, stage = stage })
+        |> Decode.map2 (|>) (Decode.field "groom" (Decode.map GroomId Decode.string))
+        |> Decode.map2 (|>) (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+        |> Decode.map2 (|>) (Decode.field "turn" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "after" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "words" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "first" groomSideDecoder)
+        |> Decode.map2 (|>) (Decode.field "second" groomSideDecoder)
+        |> Decode.map2 (|>) (Decode.field "partner" configuredModelDecoder)
+        |> Decode.map2 (|>) (Decode.field "stage" groomStageDecoder)
+    )
 
 type alias Blob =
     { bytes : Int, digest : String }
@@ -2120,6 +2230,183 @@ configuredModelDecoder =
 
                     _ ->
                         Decode.fail ("unknown configured_model " ++ constructor)
+            )
+
+type GroomSeat
+    = FirstSeat
+    | SecondSeat
+
+groomSeatDecoder : Decode.Decoder GroomSeat
+groomSeatDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "first" ->
+                        Decode.succeed FirstSeat
+
+                    "second" ->
+                        Decode.succeed SecondSeat
+
+                    _ ->
+                        Decode.fail ("unknown groom_seat " ++ constructor)
+            )
+
+type GroomDraft
+    = GroomDrafting { step : Maybe String }
+    | GroomDrafted { draft : String }
+
+groomDraftDecoder : Decode.Decoder GroomDraft
+groomDraftDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "drafting" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\step -> GroomDrafting { step = step })
+                                (Decode.oneOf [ Decode.field "step" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
+
+                    "drafted" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\draft -> GroomDrafted { draft = draft })
+                                (Decode.field "draft" Decode.string)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown groom_draft " ++ constructor)
+            )
+
+type GroomStage
+    = GroomOffered
+    | GroomDeclined
+    | GroomReading { first : GroomDraft, second : GroomDraft }
+    | GroomComparing { step : Maybe String }
+    | GroomAsking { talk : GroomTalk }
+    | GroomWriting { talk : GroomTalk, step : Maybe String }
+    | GroomReady { talk : GroomTalk, task : GroomTask }
+    | GroomStarted { talk : GroomTalk, task : GroomTask }
+    | GroomStopped
+    | GroomFailed { who : GroomSeat, fault : QuestionFault }
+
+groomStageDecoder : Decode.Decoder GroomStage
+groomStageDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "offered" ->
+                        Decode.succeed GroomOffered
+
+                    "declined" ->
+                        Decode.succeed GroomDeclined
+
+                    "reading" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\first second -> GroomReading { first = first, second = second })
+                                (Decode.field "first" groomDraftDecoder)
+                                (Decode.field "second" groomDraftDecoder)
+                            )
+
+                    "comparing" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\step -> GroomComparing { step = step })
+                                (Decode.oneOf [ Decode.field "step" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
+
+                    "asking" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\talk -> GroomAsking { talk = talk })
+                                (Decode.field "talk" groomTalkDecoder)
+                            )
+
+                    "writing" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\talk step -> GroomWriting { talk = talk, step = step })
+                                (Decode.field "talk" groomTalkDecoder)
+                                (Decode.oneOf [ Decode.field "step" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
+
+                    "ready" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\talk task -> GroomReady { talk = talk, task = task })
+                                (Decode.field "talk" groomTalkDecoder)
+                                (Decode.field "task" groomTaskDecoder)
+                            )
+
+                    "started" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\talk task -> GroomStarted { talk = talk, task = task })
+                                (Decode.field "talk" groomTalkDecoder)
+                                (Decode.field "task" groomTaskDecoder)
+                            )
+
+                    "stopped" ->
+                        Decode.succeed GroomStopped
+
+                    "failed" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\who fault -> GroomFailed { who = who, fault = fault })
+                                (Decode.field "who" groomSeatDecoder)
+                                (Decode.field "fault" questionFaultDecoder)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown groom_stage " ++ constructor)
+            )
+
+type GroomStep
+    = GroomBegin
+    | GroomDecline
+    | GroomAnswer { options : List Int }
+    | GroomDecide
+    | GroomChange
+    | GroomStart
+    | GroomStop
+
+groomStepDecoder : Decode.Decoder GroomStep
+groomStepDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "begin" ->
+                        Decode.succeed GroomBegin
+
+                    "decline" ->
+                        Decode.succeed GroomDecline
+
+                    "answer" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\options -> GroomAnswer { options = options })
+                                (Decode.field "options" (Decode.list Decode.int))
+                            )
+
+                    "decide" ->
+                        Decode.succeed GroomDecide
+
+                    "change" ->
+                        Decode.succeed GroomChange
+
+                    "start" ->
+                        Decode.succeed GroomStart
+
+                    "stop" ->
+                        Decode.succeed GroomStop
+
+                    _ ->
+                        Decode.fail ("unknown groom_step " ++ constructor)
             )
 
 type ModelBrand
@@ -4566,6 +4853,7 @@ type ChatEntry
     | ChatAsked { question : String, command : Maybe String }
     | ChatActed { action : ChatAction }
     | ChatActivity { steps : List String }
+    | ChatGroomed { groom : Groom }
     | ChatUnanswered { fault : QuestionFault }
     | ChatFailedReply { reason : String, report : Maybe String }
     | ChatPaused { goal : GoalId, spent : Int, budget : Int, next : Int }
@@ -4625,6 +4913,13 @@ chatEntryDecoder =
                             (Decode.map
                                 (\steps -> ChatActivity { steps = steps })
                                 (Decode.field "steps" (Decode.list Decode.string))
+                            )
+
+                    "groomed" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\groom -> ChatGroomed { groom = groom })
+                                (Decode.field "groom" groomDecoder)
                             )
 
                     "unanswered" ->
@@ -9228,6 +9523,31 @@ encodeConfiguredModel value =
             Encode.list identity [ Encode.string "replay_model", Encode.object [ ( "script", Encode.string fields.script ) ] ]
 
 
+encodeGroomStep : GroomStep -> Encode.Value
+encodeGroomStep value =
+    case value of
+        GroomBegin ->
+            Encode.string "begin"
+
+        GroomDecline ->
+            Encode.string "decline"
+
+        GroomAnswer fields ->
+            Encode.list identity [ Encode.string "answer", Encode.object [ ( "options", (Encode.list (\item -> Encode.int item) fields.options) ) ] ]
+
+        GroomDecide ->
+            Encode.string "decide"
+
+        GroomChange ->
+            Encode.string "change"
+
+        GroomStart ->
+            Encode.string "start"
+
+        GroomStop ->
+            Encode.string "stop"
+
+
 encodeModelBrand : ModelBrand -> Encode.Value
 encodeModelBrand value =
     case value of
@@ -10049,6 +10369,7 @@ type Body
     | QuestionWidgetPreview { preview : ChatWidgetPreview }
     | QuestionWidgetUndone { question : QuestionId, widget : WidgetId }
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int, costUsd : Maybe Float }
+    | GroomChanged { groom : Groom }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
     | ViewerSet { viewer : String, setting : ViewerSetting }
     | LayoutCommitted { viewer : String, layout : String, change : LayoutChange }
@@ -10210,9 +10531,10 @@ type Command
     | ConversationAsk { question : String, context : Decode.Value }
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
-    | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery, attachments : Maybe (List ChatUpload), addressed : Maybe String }
+    | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery, attachments : Maybe (List ChatUpload), addressed : Maybe String, groomWith : Maybe ConfiguredModel }
+    | GroomStep { conversation : ConversationId, groom : GroomId, step : GroomStep }
     | ChatStart { conversation : ConversationId, text : String }
-    | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload), waiting : Maybe String }
+    | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload), waiting : Maybe String, groomWith : Maybe ConfiguredModel }
     | ChatPlace { session : SessionRef, change : PlaceChange }
     | ChatEditsChoose { session : SessionRef, choice : EditsChoice }
     | ChatRelay { project : String, command : Decode.Value }
@@ -10781,6 +11103,10 @@ bodyDecoder kind =
                 (Decode.field "sources" (Decode.list citationDecoder))
                 (Decode.field "tokens" Decode.int)
                 (Decode.oneOf [ Decode.field "cost_usd" (Decode.nullable Decode.float), Decode.succeed Nothing ])
+        "groom.changed" ->
+            Decode.map
+                (\groom -> GroomChanged { groom = groom })
+                (Decode.field "groom" groomDecoder)
         "question.failed" ->
             Decode.map2
                 (\question fault -> QuestionFailed { question = question, fault = fault })
@@ -11942,7 +12268,12 @@ encodeCommand command =
         ChatSay payload ->
             Encode.object
                 [ ( "kind", Encode.string "chat.say" )
-                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ), ( "addressed", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.addressed)) ) ] )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ), ( "addressed", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.addressed)) ), ( "groom_with", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeConfiguredModel present)) payload.groomWith)) ) ] )
+                ]
+        GroomStep payload ->
+            Encode.object
+                [ ( "kind", Encode.string "groom.step" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "groom", Encode.string (groomIdToString payload.groom) ), ( "step", (encodeGroomStep payload.step) ) ] )
                 ]
         ChatStart payload ->
             Encode.object
@@ -11952,7 +12283,7 @@ encodeCommand command =
         ChatNew payload ->
             Encode.object
                 [ ( "kind", Encode.string "chat.new" )
-                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "place", (encodeNewChatPlace payload.place) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ), ( "waiting", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.waiting)) ) ] )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "place", (encodeNewChatPlace payload.place) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ), ( "waiting", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.waiting)) ), ( "groom_with", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeConfiguredModel present)) payload.groomWith)) ) ] )
                 ]
         ChatPlace payload ->
             Encode.object

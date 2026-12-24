@@ -253,9 +253,11 @@ let entry =
       map2 (fun chat path -> Projects.Places.Checked_out { chat; path }) chat (oneof_list [ "/w/a"; "/w/b c" ]);
       map2 (fun chat filing -> Projects.Places.Filed { chat; filing }) chat filing;
       map3
-        (fun chat (text, said) attachments -> Projects.Places.Held { chat; text; attachments; said })
+        (fun chat (text, said, groom_with) attachments -> Projects.Places.Held { chat; text; attachments; said; groom_with })
         chat
-        (pair Pbt.utf8 (option (oneof_list [ "01MA9R9TVHJ2VXHKHSBV2BFSJP"; "01JD0000000000000000000002" ])))
+        (triple Pbt.utf8
+           (option (oneof_list [ "01MA9R9TVHJ2VXHKHSBV2BFSJP"; "01JD0000000000000000000002" ]))
+           (option (oneof_list [ Protocol.Claude_model { model = "opus" }; Codex_model { model = "gpt"; effort = "low" } ])))
         attachments;
       map (fun chat -> Projects.Places.Released { chat }) chat;
       map3
@@ -287,7 +289,7 @@ let places =
              let held =
                Option.join
                  (last (function
-                   | Projects.Places.Held { chat = waits; text; attachments; said } when waits = chat -> Some (Some { Projects.Places.message = { text; attachments }; said })
+                   | Projects.Places.Held { chat = waits; text; attachments; said; groom_with } when waits = chat -> Some (Some { Projects.Places.message = { text; attachments }; said; groom_with })
                    | Released sent when sent.chat = chat -> Some None
                    | _ -> None))
              in
@@ -333,7 +335,7 @@ let moves =
     Gen.(
       list_size (int_range 1 6)
         (triple (oneof_list keys)
-           (option (map (fun text -> ({ message = { text; attachments = [] }; said = None } : Projects.Places.held)) Pbt.utf8))
+           (option (map (fun text -> ({ message = { text; attachments = [] }; said = None; groom_with = None } : Projects.Places.held)) Pbt.utf8))
            (map
               (List.map (fun text -> ({ by = { person = "p"; name = "P" }; message = { text; attachments = [] } } : Projects.Places.queued)))
               (list_size (int_range 0 3) Pbt.utf8))))
@@ -409,7 +411,7 @@ let wire =
   oneof
     [
       map3
-        (fun text place attachments -> `Command (Protocol.Chat_new { text; place; attachments; waiting = None }))
+        (fun text place attachments -> `Command (Protocol.Chat_new { text; place; attachments; waiting = None; groom_with = None }))
         Pbt.utf8
         (oneof_list Protocol.[ New_in_general; New_in_project { folder = "/r" } ])
         (option (list_size (int_range 0 2) (map2 (fun name data -> ({ name; media = "image/png"; data } : Protocol.chat_upload)) Pbt.utf8 Pbt.utf8)));
@@ -491,13 +493,13 @@ let carried =
           files
       in
       let here = { Projects.Places.project = "/r/.git"; session = Thread_session { conversation = Conversation_id "01JD0000000000000000000000" } } in
-      (match Projects.Places.append ~home (Held { chat = here; text; attachments = List.map fst attachments; said = None }) with Ok () -> () | Error (`Places _) -> Test.fail_report "unwritten");
+      (match Projects.Places.append ~home (Held { chat = here; text; attachments = List.map fst attachments; said = None; groom_with = None }) with Ok () -> () | Error (`Places _) -> Test.fail_report "unwritten");
       let held = Projects.Places.held (Projects.Places.read ~home) here in
       List.iter
         (fun (attachment : Protocol.chat_attachment) ->
           match Attachments.carried ~from ~into attachment with Ok () -> () | Error (`Attachment error) -> Test.fail_report (Attachments.explained error))
         (Option.fold ~none:[] ~some:(fun (held : Projects.Places.held) -> held.message.attachments) held);
-      held = Some { Projects.Places.message = { text; attachments = List.map fst attachments }; said = None }
+      held = Some { Projects.Places.message = { text; attachments = List.map fst attachments }; said = None; groom_with = None }
       && List.for_all
            (fun ((attachment : Protocol.chat_attachment), bytes) ->
              match Attachments.found ~folder:into attachment.file with
@@ -658,7 +660,7 @@ let confined =
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
                   | Ok (Find { under = Some place; _ } | Listing place | Preview place | Changes place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _) | Error _ -> [])
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _ | Groom _) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached

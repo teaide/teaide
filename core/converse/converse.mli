@@ -49,6 +49,27 @@ val resumed : t -> author:Chat.Author.t -> Protocol.conversation_id -> Projects.
 (** The message a chat left unanswered because its model ran out or signed out: another model can answer it as it stands. *)
 val stalled : t -> Protocol.conversation_id -> Projects.Places.held option
 
+(** The person's words in the chat, thought through by its model and this one before any work ([Groom]). *)
+val groomed :
+  t ->
+  author:Chat.Author.t ->
+  attachments:Protocol.chat_attachment list ->
+  Protocol.conversation_id ->
+  Protocol.configured_model ->
+  string ->
+  (unit, Protocol.problem) result Lwt.t
+
+(** The person's words, taken as the answer to what a groom asks; none when it asks nothing. *)
+val groom_answered : t -> author:Chat.Author.t -> Protocol.conversation_id -> string -> (unit, Protocol.problem) result Lwt.t option
+
+val groom_partner : t -> Protocol.conversation_id -> Protocol.groom_id -> (Protocol.configured_model, Protocol.problem) result
+
+(** A step of the person's in a groom, and the turn it began, if any. *)
+val groom_stepped :
+  t -> author:Chat.Author.t -> Protocol.conversation_id -> Protocol.groom_id -> Protocol.groom_step -> (posted option, Protocol.problem) result Lwt.t
+
+val groom_called : t -> owner:Chat.Author.t -> Agents.grooming -> (string, string) result
+
 val steer : t -> author:Chat.Author.t -> Protocol.conversation_id -> string -> (unit, Protocol.problem) result Lwt.t option
 
 (** A person's turn kept in the chat with no session answering it: a room's agents take it. *)
@@ -107,6 +128,7 @@ val begun :
   t ->
   author:Chat.Author.t ->
   attachments:Protocol.chat_attachment list ->
+  groom_with:Protocol.configured_model option ->
   Protocol.new_chat_place ->
   string ->
   (Protocol.conversation_id * Projects.Placement.t, Protocol.problem) result Lwt.t

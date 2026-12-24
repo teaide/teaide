@@ -1,4 +1,4 @@
-module Brought exposing (Answer(..), Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, answer, ask, bring, offers, pause, remove, rule, undoWidget)
+module Brought exposing (Answer(..), GroomStep(..), Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, answer, ask, bring, groom, offers, pause, remove, rule, undoWidget)
 
 {-| Agents people bring into a room (board L), as the person running the widget, with that person's rights:
 `Brought.rule` sets whether people may bring their own agent and the rules for those agents (the room's owner only),
@@ -9,6 +9,8 @@ person's own terms, `Brought.pause` and `Brought.remove` pause, resume or take b
 one of them asks the person first. A brought agent's rights are the narrowest of the room's rules, the person's role
 and their terms. The room's events (`room.agents_set`, `room.agent_paused`, `room.agent_left`, `room.spent`) come
 through `Room.listen`. `Brought.undoWidget` undoes a native turn's widget change as the person who pressed.
+`Brought.groom` takes the next step of a task two models think through in a chat (`groom.changed`): its conversation,
+the groom's id and the step, as the person who pressed.
 It needs `"brought": "acts"` in app.json's rights.modules.
 
     update msg model =
@@ -356,6 +358,59 @@ remove : String -> String -> Task Problem ()
 remove conversation agent =
     Elm.Kernel.Agent.call "brought.remove"
         (Encode.object [ ( "kind", Encode.string "room.agent_remove" ), ( "payload", Encode.object [ ( "conversation", Encode.string conversation ), ( "agent", Encode.string agent ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+{-| A step of a task two models think through: accept the offer or start without it, pick an option for each question by
+its place, leave the questions to the models, go back to the questions, start the written task, or stop.
+-}
+type GroomStep
+    = BeginGroom
+    | DeclineGroom
+    | AnswerGroom (List Int)
+    | DecideForMe
+    | ChangeAnswers
+    | StartTask
+    | StopGroom
+
+
+groom : String -> String -> GroomStep -> Task Problem ()
+groom conversation id step =
+    Elm.Kernel.Agent.call "brought.groom"
+        (Encode.object
+            [ ( "kind", Encode.string "groom.step" )
+            , ( "payload"
+              , Encode.object
+                    [ ( "conversation", Encode.string conversation )
+                    , ( "groom", Encode.string id )
+                    , ( "step"
+                      , case step of
+                            BeginGroom ->
+                                Encode.string "begin"
+
+                            DeclineGroom ->
+                                Encode.string "decline"
+
+                            AnswerGroom options ->
+                                Encode.list identity [ Encode.string "answer", Encode.object [ ( "options", Encode.list Encode.int options ) ] ]
+
+                            DecideForMe ->
+                                Encode.string "decide"
+
+                            ChangeAnswers ->
+                                Encode.string "change"
+
+                            StartTask ->
+                                Encode.string "start"
+
+                            StopGroom ->
+                                Encode.string "stop"
+                      )
+                    ]
+              )
+            ]
+        )
         |> Agent.mapErr problem
         |> Agent.map (\_ -> ())
 

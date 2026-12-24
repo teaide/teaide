@@ -40,9 +40,10 @@ type elsewhere = {
     attachments:Protocol.chat_upload list ->
     session:Protocol.session_ref option ->
     delivery:Protocol.chat_delivery option ->
-    addressed:string option ->
+    addressed:string option -> groom_with:Protocol.configured_model option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
+  groom_step : by:Protocol.steerer -> conversation:Protocol.conversation_id -> groom:Protocol.groom_id -> Protocol.groom_step -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_new :
@@ -50,7 +51,7 @@ type elsewhere = {
     text:string ->
     place:Protocol.new_chat_place ->
     attachments:Protocol.chat_upload list ->
-    waiting:string option ->
+    waiting:string option -> groom_with:Protocol.configured_model option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   chat_place : session:Protocol.session_ref -> change:Protocol.place_change -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
@@ -195,8 +196,9 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Browser_forget _ ->
       elsewhere.browser ~by command ~reply
   | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
-  | Chat_say { text; session; delivery; attachments; addressed } ->
-      elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~addressed ~reply
+  | Groom_step { conversation; groom; step } -> elsewhere.groom_step ~by ~conversation ~groom step ~reply
+  | Chat_say { text; session; delivery; attachments; addressed; groom_with } ->
+      elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~addressed ~groom_with ~reply
   | Chat_start { conversation; text } -> elsewhere.chat_start ~by ~conversation ~text ~reply
   | Room_agents_rule { conversation; agents } -> elsewhere.room_rule ~by ~conversation agents ~reply
   | Room_agent_pause { conversation; agent; state } -> elsewhere.room_pause ~by ~conversation ~agent state ~reply
@@ -238,7 +240,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
                  [] (Log.since t.log 0);
            })
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
-  | Chat_new { text; place; attachments; waiting } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~waiting ~reply
+  | Chat_new { text; place; attachments; waiting; groom_with } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~waiting ~groom_with ~reply
   | Chat_place { session; change } -> elsewhere.chat_place ~session ~change ~reply
   | Conversation_set { conversation; setting = Set_deleted } -> elsewhere.chat_delete ~conversation ~reply
   | Chat_edits_choose { session; choice } -> elsewhere.chat_edits ~session ~choice ~reply

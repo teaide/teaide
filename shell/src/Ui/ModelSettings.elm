@@ -1,4 +1,4 @@
-module Ui.ModelSettings exposing (Event(..), LinkedChat, Model, Origin(..), actions, changed, chip, chosen, closed, empty, form, picker, quick, refused, saved, update)
+module Ui.ModelSettings exposing (Event(..), LinkedChat, Model, Origin(..), Thinking(..), actions, changed, chip, chosen, closed, empty, form, partner, picker, quick, refused, saved, unpaired, update)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, checked, class, disabled, id, name, selected, type_, value)
@@ -60,7 +60,7 @@ type Screen
     = Closed
     | Apps Origin
     | Settings { origin : Origin, choice : ConfiguredModel, key : String, phase : EditPhase, panel : Panel }
-    | Picking SessionRef (Maybe String)
+    | Picking (Maybe SessionRef) (Maybe String)
     | Quick { project : String, page : QuickPage, phase : EditPhase }
 
 
@@ -91,8 +91,17 @@ type EditPhase
     | Saving
 
 
+{-| Whether a chat can have a task thought through by two models: a chat with one agent can, a room or a goal cannot.
+-}
+type Thinking
+    = InPairs
+    | Alone
+
+
+{-| The project's models, each chat's choice, what the providers offer, the chat whose next message two models think through and with whom, and the screen.
+-}
 type alias Model =
-    { current : Maybe ProjectModels, choices : List ( SessionRef, Maybe ConfiguredModel ), offered : List Protocol.ProviderAction, screen : Screen }
+    { current : Maybe ProjectModels, choices : List ( SessionRef, Maybe ConfiguredModel ), offered : List Protocol.ProviderAction, paired : Maybe { chat : Maybe SessionRef, partner : ConfiguredModel }, screen : Screen }
 
 
 type Event
@@ -115,11 +124,12 @@ type Event
     | QuickScope Destination
     | QuickBack
     | UseDefault ConfiguredModel
+    | ThinkWith (Maybe SessionRef) ConfiguredModel
 
 
 empty : Model
 empty =
-    { current = Nothing, choices = [], offered = [], screen = Closed }
+    { current = Nothing, choices = [], offered = [], paired = Nothing, screen = Closed }
 
 
 actions : Model -> List Protocol.ProviderAction
@@ -194,6 +204,9 @@ saved next model =
                 Settings { phase } ->
                     if phase == Saving then Closed else model.screen
 
+                Picking Nothing _ ->
+                    Closed
+
                 Quick { page, phase } ->
                     case ( page, phase ) of
                         ( Models ProjectOnly, Saving ) ->
@@ -217,7 +230,7 @@ chosen update_ model =
         , screen =
             case model.screen of
                 Picking session _ ->
-                    if session == update_.session then Closed else model.screen
+                    if session == Just update_.session then Closed else model.screen
 
                 Quick { page, phase } ->
                     case ( page, phase ) of
@@ -574,16 +587,29 @@ update event model =
         ( Open origin, _ ) ->
             openAt origin
 
-        ( PickIn (Just session), _ ) ->
+        ( PickIn session, _ ) ->
             case Maybe.andThen .defaultLabel model.current of
                 Just _ ->
-                    ( { model | screen = Picking session Nothing }, Just (Protocol.ModelSettings { session = Just session }) )
+                    ( { model | screen = Picking session Nothing }, Just (Protocol.ModelSettings { session = session }) )
 
                 Nothing ->
                     openAt FromChats
 
-        ( PickIn Nothing, _ ) ->
-            openAt FromChats
+        ( ThinkWith session with, Picking _ _ ) ->
+            ( { model
+                | screen = Closed
+                , paired =
+                    if partner session model == Just with then
+                        Nothing
+
+                    else
+                        Just { chat = session, partner = with }
+              }
+            , Nothing
+            )
+
+        ( UseDefault choice, Picking Nothing _ ) ->
+            ( model, Just (Protocol.ModelConfigure { choice = choice, key = Nothing }) )
 
         ( Close, _ ) ->
             ( { model | screen = Closed }, Nothing )
@@ -741,49 +767,121 @@ defaultLabel model =
     Maybe.andThen (\current -> Maybe.withDefault current.defaultLabel (Maybe.map (Just << label) current.defaultChoice)) model.current
 
 
+answering : Maybe SessionRef -> Model -> Maybe ConfiguredModel
+answering session model =
+    Maybe.withDefault (Maybe.andThen .defaultChoice model.current) (Maybe.map Just (choiceFor session model))
+
+
+{-| Who could think a task through with the chat's model: every other model the project connected, or that model once more when it is the only one.
+-}
+partners : Maybe SessionRef -> Model -> List ConfiguredModel
+partners session model =
+    let
+        first =
+            Maybe.map provider (answering session model)
+
+        connected =
+            Maybe.withDefault [] (Maybe.map .profiles model.current)
+    in
+    case List.filter (\profile -> Just (provider profile) /= first) connected of
+        [] ->
+            connected
+
+        others ->
+            others
+
+
+partner : Maybe SessionRef -> Model -> Maybe ConfiguredModel
+partner session model =
+    Maybe.andThen
+        (\pair ->
+            if pair.chat == session && List.member pair.partner (partners session model) then
+                Just pair.partner
+
+            else
+                Nothing
+        )
+        model.paired
+
+
+unpaired : Model -> Model
+unpaired model =
+    { model | paired = Nothing }
+
+
+shortName : ConfiguredModel -> String
+shortName choice =
+    case provider choice of
+        Claude ->
+            "Claude"
+
+        Anthropic ->
+            "Claude"
+
+        Codex ->
+            "Codex"
+
+        Brand brand ->
+            sourceName (Brand brand)
+
+        _ ->
+            label choice
+
+
+markFor : Maybe ConfiguredModel -> Html msg
+markFor choice =
+    let
+        brand name =
+            Html.img [ attribute "src" ("/icons/models/" ++ name ++ ".svg"), attribute "alt" "", attribute "width" "16", attribute "height" "16", class "hs-glyph" ] []
+    in
+    case choice of
+        Just (CodexModel _) ->
+            brand "openai"
+
+        Just (ClaudeModel _) ->
+            brand "claude"
+
+        Just (AnthropicModel _) ->
+            brand "claude"
+
+        Just (BrandModel branded) ->
+            brand (markOf (Brand branded.brand))
+
+        Just (OpenaiModel endpoint) ->
+            if String.startsWith "qwen" (String.toLower endpoint.model) then
+                brand "qwen"
+
+            else
+                Ui.Os.glyph "bot"
+
+        Just (CommandModel _) ->
+            Ui.Os.glyph "terminal"
+
+        Just (ReplayModel _) ->
+            Ui.Os.glyph "bot"
+
+        Nothing ->
+            Ui.Os.glyph "bot"
+
+
 chip : (Event -> msg) -> Origin -> Maybe String -> Maybe SessionRef -> Model -> String -> Html msg
 chip event origin host session model anchor =
     let
         choice =
             choiceFor session model
 
+        pair =
+            case origin of
+                FromChats ->
+                    partner session model
+
+                _ ->
+                    Nothing
+
         title =
-            Maybe.withDefault "Choose a model" (Maybe.withDefault (defaultLabel model) (Maybe.map (Just << label) choice))
+            Maybe.withDefault (Maybe.withDefault "Choose a model" (Maybe.withDefault (defaultLabel model) (Maybe.map (Just << label) choice)))
+                (Maybe.map2 (\first second -> shortName first ++ " and " ++ (if shortName first == shortName second then "a second " else "") ++ shortName second) (answering session model) pair)
                 ++ Maybe.withDefault "" (Maybe.map ((++) " on ") host)
-
-        mark =
-            let
-                brand name =
-                    Html.img [ attribute "src" ("/icons/models/" ++ name ++ ".svg"), attribute "alt" "", attribute "width" "16", attribute "height" "16", class "hs-glyph" ] []
-            in
-            case Maybe.withDefault (Maybe.andThen .defaultChoice model.current) (Maybe.map Just choice) of
-                Just (CodexModel _) ->
-                    brand "openai"
-
-                Just (ClaudeModel _) ->
-                    brand "claude"
-
-                Just (AnthropicModel _) ->
-                    brand "claude"
-
-                Just (BrandModel branded) ->
-                    brand (markOf (Brand branded.brand))
-
-                Just (OpenaiModel endpoint) ->
-                    if String.startsWith "qwen" (String.toLower endpoint.model) then
-                        brand "qwen"
-
-                    else
-                        Ui.Os.glyph "bot"
-
-                Just (CommandModel _) ->
-                    Ui.Os.glyph "terminal"
-
-                Just (ReplayModel _) ->
-                    Ui.Os.glyph "bot"
-
-                Nothing ->
-                    Ui.Os.glyph "bot"
 
         trail =
             case ( origin, choice, defaultLabel model ) of
@@ -808,7 +906,7 @@ chip event origin host session model anchor =
         , id anchor
         , onClick (event (if origin == FromHome then Open FromHome else PickIn session))
         ]
-        ([ mark, Html.text title ] ++ trail)
+        (markFor (answering session model) :: Maybe.withDefault [] (Maybe.map (\second -> [ markFor (Just second) ]) pair) ++ (Html.span [ class "ms-name" ] [ Html.text title ] :: trail))
 
 
 form : (Event -> msg) -> List (Access msg) -> Model -> Html msg
@@ -1157,14 +1255,11 @@ form event apps model =
             Html.text ""
 
 
-picker : (Event -> msg) -> Model -> Html msg
-picker event model =
+picker : (Event -> msg) -> Thinking -> Model -> Html msg
+picker event thinking model =
     case model.screen of
         Picking session issue ->
             let
-                current =
-                    choiceFor (Just session) model
-
                 options =
                     Maybe.withDefault [] (Maybe.map .profiles model.current)
                         |> List.concatMap
@@ -1177,26 +1272,81 @@ picker event model =
                                         List.map (\( code, _ ) -> named code profile) known
                             )
 
-                row title sub choice =
+                row lead words sub state action =
                     Html.button
-                        [ type_ "button", class "ms-option", attribute "aria-pressed" (if choice == current then "true" else "false"), onClick (event (Use session choice)) ]
-                        [ Html.span [] [ Html.text title, Html.small [] [ Html.text sub ] ]
-                        , Html.span [ attribute "aria-hidden" "true" ] [ Html.text (if choice == current then "✓" else "") ]
-                        ]
+                        [ type_ "button", class "ms-option", attribute "aria-pressed" state, onClick (event action) ]
+                        [ lead, Html.span [] (Html.text words :: Maybe.withDefault [] (Maybe.map (\line -> [ Html.small [] [ Html.text line ] ]) sub)), Ui.Os.glyph "checkmark" ]
+
+                pressed state =
+                    if state then
+                        "true"
+
+                    else
+                        "false"
+
+                called name among profile =
+                    row (markFor (Just profile))
+                        (name profile)
+                        (if List.length (List.filter (\other -> name other == name profile) among) > 1 then
+                            Just (sourceLine profile)
+
+                         else
+                            Nothing
+                        )
+
+                ( heading, answers ) =
+                    case session of
+                        Just chat ->
+                            ( "Answers"
+                            , row (Ui.Os.glyph "bot") "Project default" (defaultLabel model) (pressed (choiceFor session model == Nothing)) (Use chat Nothing)
+                                :: List.map (\profile -> called label options profile (pressed (choiceFor session model == Just profile)) (Use chat (Just profile))) options
+                            )
+
+                        Nothing ->
+                            ( "Answers in new chats"
+                            , List.map (\profile -> called label options profile (pressed (answering Nothing model == Just profile)) (UseDefault profile)) options
+                            )
+
+                seconds =
+                    partners session model
+
+                pairs =
+                    case ( thinking, seconds ) of
+                        ( InPairs, _ :: _ ) ->
+                            Html.p [ class "ms-group ms-pair" ] [ Html.text "Think a task through first, with" ]
+                                :: List.map
+                                    (\profile ->
+                                        called
+                                            (\other ->
+                                                if Just (provider other) == Maybe.map provider (answering session model) then
+                                                    "A second " ++ shortName other
+
+                                                else
+                                                    shortName other
+                                            )
+                                            seconds
+                                            profile
+                                            (pressed (partner session model == Just profile))
+                                            (ThinkWith session profile)
+                                    )
+                                    seconds
+
+                        _ ->
+                            []
             in
-            Html.section [ class "ms-picker", attribute "role" "dialog", attribute "aria-labelledby" "ms-picker-title", escape (event Close) ]
-                ([ Html.header []
-                    [ Html.h2 [ id "ms-picker-title", attribute "tabindex" "-1" ] [ Html.text "Model for this chat" ]
-                    , Html.button [ type_ "button", class "hs-bar-button", attribute "aria-label" "Close model picker", onClick (event Close) ] [ Html.text "×" ]
-                    ]
-                 , Html.p [] [ Html.text "Your choice applies to the next model call in this chat. The current call keeps its model." ]
-                 , row "Project default" (Maybe.withDefault "" (defaultLabel model)) Nothing
-                 ]
-                    ++ List.map (\profile -> row (label profile) (sourceLine profile) (Just profile)) options
-                    ++ [ Maybe.withDefault (Html.text "") (Maybe.map (\reason -> Html.p [ attribute "role" "alert" ] [ Html.text reason ]) issue)
-                       , Html.button [ type_ "button", class "ms-option ms-accent", onClick (event (Open FromChats)) ] [ Html.text "Project model settings", Html.text "›" ]
-                       ]
-                )
+            Html.div []
+                [ Html.div [ class "ms-away", onClick (event Close) ] []
+                , Html.section [ class "ms-picker", attribute "role" "dialog", attribute "aria-labelledby" "ms-picker-title", escape (event Close) ]
+                    ([ Html.h2 [ id "ms-picker-title", class "hs-sr", attribute "tabindex" "-1" ] [ Html.text "Model for this chat" ]
+                     , Html.p [ class "ms-group" ] [ Html.text heading ]
+                     ]
+                        ++ answers
+                        ++ pairs
+                        ++ [ Maybe.withDefault (Html.text "") (Maybe.map (\reason -> Html.p [ attribute "role" "alert" ] [ Html.text reason ]) issue)
+                           , Html.button [ type_ "button", class "ms-option ms-pair", onClick (event (Open FromChats)) ] [ Ui.Os.glyph "settings", Html.text "Project model settings" ]
+                           ]
+                    )
+                ]
 
         _ ->
             Html.text ""

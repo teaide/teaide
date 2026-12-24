@@ -444,6 +444,68 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .chats-draft.phone .ra-compare{grid-template-columns:minmax(0,1fr)}
 @media (max-width:719px){.ra-compare{grid-template-columns:minmax(0,1fr)}}
 
+/* Grooming a task (?answers=groom&step=task|read|ask|ready|started), approved 2026-12-24: two models read the code and settle a raw task before any work; the person answers only what is theirs to decide */
+.gr-mark{width:16px;height:16px;flex:none;fill:currentColor}
+.ra .gr-reads{margin:0;padding:0;list-style:none;display:block;background:var(--ra-layer)}
+.gr-reads li{display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:12px;padding:12px 16px;font-size:14px;line-height:20px}
+.gr-reads li+li{border-top:1px solid var(--ra-line)}
+.gr-reads .gr-mark{margin-top:2px}
+.gr-reads .spin{margin-top:5px}
+.gr-reads small{display:block;font-size:12px;line-height:16px;margin-top:4px;color:var(--chat-secondary);overflow-wrap:anywhere}
+.gr-reads .todo{color:var(--chat-secondary)}
+.gr-q{border:0;margin:0;padding:16px;min-width:0;background:var(--ra-layer)}
+.gr-q+.gr-q{border-top:1px solid var(--ra-line)}
+.gr-q legend{float:left;width:100%;padding:0;margin-bottom:12px;font-size:16px;line-height:24px}
+.gr-opts{clear:both;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gr-opt{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:12px;align-content:start;padding:12px;border:1px solid #6f6f6f;border-radius:8px;background:var(--cds-background,#161616)}
+.gr-opt:hover{border-color:#a8a8a8}
+.gr-opt[aria-checked=true]{border-color:#4589ff;box-shadow:inset 0 0 0 1px #4589ff}
+.gr-opt:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:1px}
+.gr-dot{width:16px;height:16px;box-sizing:border-box;margin-top:2px;border:1px solid currentColor;border-radius:50%}
+.gr-opt[aria-checked=true] .gr-dot{border:5px solid #4589ff;background:#fff}
+.gr-opt b{display:block;font-size:14px;line-height:20px;font-weight:600}
+.gr-why{display:flex;gap:8px;margin-top:8px;font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.gr-why .gr-marks{display:flex;gap:4px;flex:none;color:var(--cds-text-primary,#f4f4f4)}
+.gr-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--ra-line);background:var(--ra-layer)}
+.gr-foot small{font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.ra-primary[aria-disabled=true]{background:#525252;color:#8d8d8d;cursor:not-allowed}
+.gr-body{display:flex;flex-direction:column;gap:20px;padding:16px;background:var(--ra-layer)}
+.ra .gr-body h3{font-size:20px;line-height:28px}
+.gr-body .gr-lead{display:flex;flex-direction:column;gap:4px}
+.gr-body section{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ra .gr-body h4{font-size:12px;line-height:16px;font-weight:600;color:var(--chat-secondary)}
+.ra .gr-body :is(ul,ol){font-size:14px;line-height:20px;gap:6px;padding-inline-start:20px}
+.ra .gr-body p{font-size:14px;line-height:20px}
+.gr-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.ra .gr-body a.ra-file{font-size:13px}
+.gr-talk{border:1px solid var(--ra-line);border-radius:8px;font-size:14px;line-height:20px}
+.gr-talk summary{padding:10px 16px;cursor:pointer}
+.ra .gr-talk ol{list-style:none;margin:0;padding:0;gap:0}
+.ra .gr-talk ol>li{padding:12px 16px;border-top:1px solid var(--ra-line);display:flex;flex-direction:column;gap:6px}
+.gr-say{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:12px}
+.gr-say .gr-mark{margin-top:2px}
+.gr-write{border:1px solid #6f6f6f;background:var(--chat-layer);display:flex;flex-direction:column}
+.gr-write:focus-within{outline:2px solid var(--cds-focus,#fff);outline-offset:-1px}
+.gr-write textarea{all:unset;box-sizing:border-box;width:100%;min-height:48px;padding:12px 16px 4px;font:inherit;font-size:15px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere;field-sizing:content}
+.gr-write textarea::placeholder{color:#a8a8a8}
+.gr-bar{display:flex;align-items:center;gap:4px;padding:4px 4px 4px 8px}
+.gr-bar .gr-gap{flex:1}
+.gr-bar .ra-ghost.gr-icon{width:32px;padding:0;justify-content:center}
+.gr-model{position:relative;display:flex}
+.gr-menu{position:absolute;inset-block-end:calc(100% + 8px);inset-inline-end:0;width:288px;max-width:calc(100vw - 48px);background:#262626;border:1px solid #525252;border-radius:8px;overflow:hidden;box-shadow:0 8px 24px #0009;z-index:5}
+.gr-menu button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:16px minmax(0,1fr) 16px;column-gap:12px;align-items:center;width:100%;min-height:40px;padding:8px 16px;font-size:14px;line-height:20px}
+.gr-menu button:hover{background:#333}
+.gr-menu button[aria-checked=true]{background:#393939}
+.gr-menu button:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+.gr-group{display:block;padding:12px 16px 4px;font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.gr-menu .gr-pair{margin-top:4px;border-top:1px solid #525252}
+.gr-menu button::after{content:"";width:16px;height:16px;visibility:hidden;background:currentColor;-webkit-mask:var(--gr-tick) center/16px no-repeat;mask:var(--gr-tick) center/16px no-repeat;--gr-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M13 24 4 15l1.4-1.4L13 21.2 26.6 7.6 28 9z'/%3E%3C/svg%3E")}
+.gr-menu button[aria-checked=true]::after{visibility:visible}
+.chats-draft.phone :is(.gr-opts,.gr-two){grid-template-columns:minmax(0,1fr)}
+.chats-draft.phone .gr-bar .ra-ghost.gr-icon{width:44px}
+.chats-draft.phone .gr-foot .ra-primary{height:44px}
+@media (max-width:719px){.gr-opts,.gr-two{grid-template-columns:minmax(0,1fr)}.gr-bar .ra-ghost.gr-icon{width:44px}.gr-foot .ra-primary{height:44px}}
+
 /* One decision card for every consent (?consent=draft, draft 2026-12-22). */
 .ra-decision{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;background:var(--ra-layer);border-radius:16px}
 .ra-decision-label{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;font-weight:600;color:#ff7eb6}
@@ -838,6 +900,80 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <sc-if value="{{ suggestionApplied }}"><p class="delivery-you">Apply the change to src/cli.ml</p></sc-if>
 </sc-if>
 
+<sc-if value="{{ rich.groom }}">
+<!-- Grooming a task, approved 2026-12-24. -->
+<sc-if value="{{ groom.offer }}">
+<div class="ra">
+<p>This one reaches further than it looks: ssh itself, the Connect sheet and how a password is kept. {{ groom.b.name }} and I can think it through before I touch the code, or I start now.</p>
+<div class="ra-actions" role="group" aria-label="How to go on"><button class="ra-primary" onClick="{{ groom.toRead }}">Groom with {{ groom.b.name }}</button><button class="ra-secondary" onClick="{{ groom.toStarted }}">Start now</button></div>
+</div>
+</sc-if>
+<sc-if value="{{ groom.read }}">
+<div class="ra">
+<p>I'll groom it with {{ groom.b.name }} before anyone writes code.</p>
+<section class="ra-block" aria-label="Grooming the task">
+<div class="ra-head"><span class="ra-label"><b>Grooming</b> · only reading, nothing changes</span><button class="ra-ghost" onClick="{{ groom.toTask }}">Stop</button></div>
+<ul class="gr-reads">
+<li><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg><span><b>{{ groom.a.name }}</b> drafts the task<small>Reading core/machines/failure.ml</small></span><span class="spin" aria-hidden="true"></span></li>
+<li><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg><span><b>{{ groom.b.name }}</b> drafts its own, without seeing {{ groom.a.name }}'s<small>Reading core/node/ssh.ml</small></span><span class="spin" aria-hidden="true"></span></li>
+<li class="todo"><span></span><span>Then they compare and settle what they can</span></li>
+</ul>
+</section>
+</div>
+</sc-if>
+<sc-if value="{{ groom.ask }}">
+<div class="ra">
+<p>{{ groom.b.name }} and I agree on most of it: ask for the password in the Connect sheet, hand it to ssh, keep it out of every log. <strong>Two things are yours to decide.</strong></p>
+<section class="ra-block" aria-label="Questions for you">
+<fieldset class="gr-q"><legend>Should TeaIDE remember the password?</legend><div class="gr-opts" role="radiogroup" aria-label="Should TeaIDE remember the password?">
+<button class="gr-opt" role="radio" aria-checked="{{ groom.keep }}" onClick="{{ groom.pick_keep }}"><span class="gr-dot" aria-hidden="true"></span><span><b>Yes, in the Keychain</b><span class="gr-why"><span class="gr-marks"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg></span><span>Laptops drop SSH often, and typing it each time gets old.</span></span></span></button>
+<button class="gr-opt" role="radio" aria-checked="{{ groom.never }}" onClick="{{ groom.pick_never }}"><span class="gr-dot" aria-hidden="true"></span><span><b>No, ask every time</b><span class="gr-why"><span class="gr-marks"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg></span><span>Nothing to leak. Whoever signs in daily should use a key.</span></span></span></button>
+</div></fieldset>
+<fieldset class="gr-q"><legend>What about hosts that also ask for a one-time code?</legend><div class="gr-opts" role="radiogroup" aria-label="What about hosts that also ask for a one-time code?">
+<button class="gr-opt" role="radio" aria-checked="{{ groom.later }}" onClick="{{ groom.pick_later }}"><span class="gr-dot" aria-hidden="true"></span><span><b>Leave them for later</b><span class="gr-why"><span class="gr-marks"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg></span><span>It needs a second prompt. Say so in the sheet for now.</span></span></span></button>
+<button class="gr-opt" role="radio" aria-checked="{{ groom.now }}" onClick="{{ groom.pick_now }}"><span class="gr-dot" aria-hidden="true"></span><span><b>Do them in this task</b><span class="gr-why"><span>A bigger task, but company hosts would work at once.</span></span></span></button>
+</div></fieldset>
+<div class="gr-foot"><button class="ra-primary" aria-disabled="{{ groom.waiting }}" onClick="{{ groom.toReady }}">Write the task</button><button class="ra-ghost" onClick="{{ groom.decide }}">You decide</button></div>
+</section>
+<details class="gr-talk"><summary>What they settled themselves · 3</summary><ol>
+<li><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg><span>A password saved too early locks the person out: each reconnect would send the wrong one again.</span></div><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg><span>Right. It counts only after ssh signs in with it.</span></div></li>
+<li><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg><span>ssh runs with <code>BatchMode=yes</code> in <a class="ra-file" href="Editor.dc.html">core/node/ssh.ml:13</a>, so it never asks for anything. The plan missed that.</span></div><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg><span>Added as the first step.</span></div></li>
+<li><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg><span>The password goes to ssh through its own askpass, never as an argument, where other programs could read it.</span></div><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg><span>Agreed, and the chat's log leaves it out.</span></div></li>
+</ol></details>
+</div>
+</sc-if>
+<sc-if value="{{ groom.ready }}">
+<div class="ra">
+<p>The task is ready. Nothing in the code has changed yet.</p>
+<section class="ra-block" aria-label="The groomed task">
+<div class="ra-head"><span class="ra-label"><b>Task</b> · groomed by {{ groom.a.name }} and {{ groom.b.name }}</span><button class="ra-ghost" onClick="{{ copyCode }}" aria-label="Copy the task"><span>Copy</span></button></div>
+<div class="gr-body">
+<div class="gr-lead"><h3>Sign in to an SSH host with a password</h3><p>A host that takes no key asks for its password in TeaIDE and connects.</p></div>
+<div class="gr-two">
+<section><h4>In this task</h4><ul><li>A password field in the Connect sheet</li><li>{{ groom.store }}</li><li>A wrong password says so and asks again</li><sc-if value="{{ groom.now }}"><li>A one-time code, when the host asks for one</li></sc-if></ul></section>
+<section><h4>Not in this task</h4><ul><sc-if value="{{ groom.later }}"><li>One-time codes; the sheet says they don't work yet</li></sc-if><li>Making a key for the person</li></ul></section>
+</div>
+<section><h4>Steps</h4><ol><li>Let ssh ask for a password: <a class="ra-file" href="Editor.dc.html">core/node/ssh.ml:13</a></li><li>Tell "wants a password" from "no key": <a class="ra-file" href="Editor.dc.html">core/machines/failure.ml</a></li><li>The field and its errors: <a class="ra-file" href="Editor.dc.html">shell/src/Ssh.elm</a></li><sc-if value="{{ groom.keep }}"><li>Save it in the Keychain after the first sign-in that works</li></sc-if></ol></section>
+<section><h4>Done when</h4><ul><li>A host with only a password opens its folders</li><li>The password is in no log, chat or process list</li><li>Hosts with a key connect as before</li></ul></section>
+</div>
+<div class="gr-foot"><button class="ra-primary" onClick="{{ groom.toStarted }}">Start</button><button class="ra-ghost" onClick="{{ groom.toAsk }}">Change my answers</button></div>
+</section>
+<details class="gr-talk"><summary>What they settled themselves · 3</summary><ol>
+<li><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg><span>A password saved too early locks the person out: each reconnect would send the wrong one again.</span></div><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg><span>Right. It counts only after ssh signs in with it.</span></div></li>
+<li><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg><span>ssh runs with <code>BatchMode=yes</code> in <a class="ra-file" href="Editor.dc.html">core/node/ssh.ml:13</a>, so it never asks for anything. The plan missed that.</span></div><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg><span>Added as the first step.</span></div></li>
+<li><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.a.name }}"><use href="#chat-model-{{ groom.a.icon }}"/></svg><span>The password goes to ssh through its own askpass, never as an argument, where other programs could read it.</span></div><div class="gr-say"><svg class="gr-mark" viewBox="0 0 24 24" role="img" aria-label="{{ groom.b.name }}"><use href="#chat-model-{{ groom.b.icon }}"/></svg><span>Agreed, and the chat's log leaves it out.</span></div></li>
+</ol></details>
+</div>
+</sc-if>
+<sc-if value="{{ groom.started }}">
+<div class="ra"><p>The task "Sign in to an SSH host with a password" is ready.</p></div>
+<p class="delivery-you">Start the task</p>
+<div class="ra"><p>On it. First I let ssh ask for a password, then the sheet.</p>
+<section class="ra-block" aria-label="Steps of the task"><ul class="gr-reads"><li><span class="spin" aria-hidden="true"></span><span>Let ssh ask for a password<small>core/node/ssh.ml</small></span></li><li class="todo"><span></span><span>Tell "wants a password" from "no key"</span></li><li class="todo"><span></span><span>The field and its errors</span></li><sc-if value="{{ groom.keep }}"><li class="todo"><span></span><span>Save it in the Keychain</span></li></sc-if></ul></section>
+</div>
+</sc-if>
+</sc-if>
+
 <sc-if value="{{ rich.chart }}">
 <div class="ra">
 <p>p95 crossed the 500 ms SLO at 14:10 and has stayed above it; p50 rose with it, so every order got slower, not a few.</p><figure class="ra-block ra-chart" aria-label="Line chart: checkout latency, last hour, p95 rises from about 310 to 760 ms at 14:10"><div class="ra-head"><span class="ra-label"><b>Checkout latency</b> · ms, last hour</span><span class="ra-legend"><span><i style="background:#33b1ff"></i>p95</span><span><i style="background:#8a3ffc"></i>p50</span><span><i class="dash"></i>SLO</span></span></div><div class="ra-plot-wrap"><div class="ra-wide"><svg class="ra-plot" viewBox="0 0 718 220" width="718" height="220" role="img"><line x1="52" x2="702" y1="192.0" y2="192.0" class="g"/><text x="44" y="196.0" text-anchor="end">0</text><line x1="52" x2="702" y1="147.0" y2="147.0" class="g"/><text x="44" y="151.0" text-anchor="end">200</text><line x1="52" x2="702" y1="102.0" y2="102.0" class="g"/><text x="44" y="106.0" text-anchor="end">400</text><line x1="52" x2="702" y1="57.0" y2="57.0" class="g"/><text x="44" y="61.0" text-anchor="end">600</text><line x1="52" x2="702" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">800</text><text x="52.0" y="212" text-anchor="middle">13:25</text><text x="160.3" y="212" text-anchor="middle">13:35</text><text x="268.7" y="212" text-anchor="middle">13:45</text><text x="377.0" y="212" text-anchor="middle">13:55</text><text x="485.3" y="212" text-anchor="middle">14:05</text><text x="593.7" y="212" text-anchor="middle">14:15</text><text x="702.0" y="212" text-anchor="end">14:25</text><line x1="52" x2="702" y1="79.5" y2="79.5" class="t"/><text x="702" y="73.5" text-anchor="end" class="tt">SLO 500 ms</text><polyline points="52.0,165.0 106.2,163.9 160.3,165.5 214.5,162.8 268.7,164.6 322.8,163.2 377.0,164.1 431.2,163.7 485.3,163.9 539.5,122.3 593.7,126.7 647.8,130.1 702.0,131.2" fill="none" stroke="#8a3ffc" stroke-width="1.5" stroke-linejoin="round"/><polyline points="52.0,124.5 106.2,122.3 160.3,125.6 214.5,120.0 268.7,123.4 322.8,117.8 377.0,121.1 431.2,118.9 485.3,120.0 539.5,21.0 593.7,25.5 647.8,34.5 702.0,36.7" fill="none" stroke="#33b1ff" stroke-width="1.5" stroke-linejoin="round"/></svg></div><div class="ra-narrow"><svg class="ra-plot" viewBox="0 0 356 200" width="356" height="200" role="img"><line x1="52" x2="340" y1="172.0" y2="172.0" class="g"/><text x="44" y="176.0" text-anchor="end">0</text><line x1="52" x2="340" y1="92.0" y2="92.0" class="g"/><text x="44" y="96.0" text-anchor="end">400</text><line x1="52" x2="340" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">800</text><text x="52.0" y="192" text-anchor="middle">13:25</text><text x="148.0" y="192" text-anchor="middle">13:45</text><text x="244.0" y="192" text-anchor="middle">14:05</text><text x="340.0" y="192" text-anchor="end">14:25</text><line x1="52" x2="340" y1="72.0" y2="72.0" class="t"/><text x="340" y="66.0" text-anchor="end" class="tt">SLO 500 ms</text><polyline points="52.0,148.0 76.0,147.0 100.0,148.4 124.0,146.0 148.0,147.6 172.0,146.4 196.0,147.2 220.0,146.8 244.0,147.0 268.0,110.0 292.0,114.0 316.0,117.0 340.0,118.0" fill="none" stroke="#8a3ffc" stroke-width="1.5" stroke-linejoin="round"/><polyline points="52.0,112.0 76.0,110.0 100.0,113.0 124.0,108.0 148.0,111.0 172.0,106.0 196.0,109.0 220.0,107.0 244.0,108.0 268.0,20.0 292.0,24.0 316.0,32.0 340.0,34.0" fill="none" stroke="#33b1ff" stroke-width="1.5" stroke-linejoin="round"/></svg></div></div></figure><p>Before 14:10 both lines were flat, so this is a step, not traffic: requests per second did not change.</p>
@@ -961,10 +1097,19 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <sc-if value="{{ directoryShowAnswer }}"><p>{{ directoryAnswer }}</p></sc-if>
 </sc-if>
 </div>
+<sc-if value="{{ groom.plain }}">
 <div class="delivery-composer">
 <label for="directory-reply" class="sr">Message</label>
 <input id="directory-reply" value="{{ directoryDraft }}" placeholder="Message…" onInput="{{ directoryType }}">
 </div>
+</sc-if>
+<sc-if value="{{ rich.groom }}">
+<div class="gr-write">
+<label for="groom-say" class="sr">Message</label>
+<textarea id="groom-say" rows="2" placeholder="{{ groom.hint }}">{{ groom.draft }}</textarea>
+<div class="gr-bar"><button class="ra-ghost gr-icon" aria-label="Attach a file"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M28.1,18.9L13.1,3.9c-2.5-2.6-6.6-2.6-9.2-0.1S1.3,10.5,3.9,13c0,0,0.1,0.1,0.1,0.1L6.8,16l1.4-1.4l-2.9-2.9 C3.6,10,3.6,7.1,5.3,5.4s4.6-1.8,6.3-0.1c0,0,0,0,0.1,0.1l14.9,14.9c1.8,1.7,1.8,4.6,0.1,6.3c-1.7,1.8-4.6,1.8-6.3,0.1 c0,0,0,0-0.1-0.1l-7.4-7.4c-1-1-0.9-2.6,0-3.5c1-0.9,2.5-0.9,3.5,0l4.1,4.1l1.4-1.4c0,0-4.2-4.2-4.2-4.2c-1.8-1.7-4.6-1.6-6.3,0.2 c-1.6,1.7-1.6,4.4,0,6.2l7.5,7.5c2.5,2.6,6.6,2.6,9.2,0.1S30.7,21.5,28.1,18.9z"/></svg></button><button class="ra-ghost gr-icon" aria-label="Dictate"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M23,14v3A7,7,0,0,1,9,17V14H7v3a9,9,0,0,0,8,8.94V28H11v2H21V28H17V25.94A9,9,0,0,0,25,17V14Z"/><path d="M16,22a5,5,0,0,0,5-5V7A5,5,0,0,0,11,7V17A5,5,0,0,0,16,22ZM13,7a3,3,0,0,1,6,0V17a3,3,0,0,1-6,0Z"/></svg></button><span class="gr-gap"></span><span class="gr-model"><sc-if value="{{ groom.menu }}"><span class="gr-menu" role="menu" aria-label="Models for this chat"><span class="gr-group">Answers</span><sc-for list="{{ groom.firsts }}" as="m"><button role="menuitemradio" aria-checked="{{ m.on }}" onClick="{{ m.pick }}"><svg class="gr-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-{{ m.icon }}"/></svg><span>{{ m.name }}</span></button></sc-for><span class="gr-group gr-pair">Think a task through first, with</span><sc-for list="{{ groom.seconds }}" as="m"><button role="menuitemcheckbox" aria-checked="{{ m.on }}" onClick="{{ m.pick }}"><svg class="gr-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-{{ m.icon }}"/></svg><span>{{ m.name }}</span></button></sc-for></span></sc-if><button class="ra-ghost" aria-haspopup="menu" aria-expanded="{{ groom.menu }}" onClick="{{ groom.toggleMenu }}"><sc-if value="{{ groom.alone }}"><svg class="gr-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-{{ groom.a.icon }}"/></svg>{{ groom.a.name }}</sc-if><sc-if value="{{ groom.pair }}"><svg class="gr-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-{{ groom.a.icon }}"/></svg><svg class="gr-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-{{ groom.b.icon }}"/></svg>{{ groom.a.name }} and {{ groom.b.name }}</sc-if></button></span><button class="ra-ghost gr-icon" aria-label="Send" onClick="{{ groom.send }}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M27.45,15.11l-22-11a1,1,0,0,0-1.08.12,1,1,0,0,0-.33,1L7,16,4,26.74A1,1,0,0,0,5,28a1,1,0,0,0,.45-.11l22-11a1,1,0,0,0,0-1.78Zm-20.9,10L8.76,17H18V15H8.76L6.55,6.89,24.76,16Z"/></svg></button></div>
+</div>
+</sc-if>
 </div>
 </sc-if>
 <sc-if value="{{ showFullDiff }}">
@@ -1095,6 +1240,9 @@ class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [],
       stream: preview.get('activity'),
       suggestionApplied: preview.get('applied') === 'draft',
+      groomPlace: preview.get('place') ?? 'offer', groomMenu: preview.get('menu') === 'open', groomFirst: preview.get('first') ?? 'claude', groomSecond: preview.get('second') ?? null,
+      groomStep: preview.get('step') ?? 'task',
+      groomPicks: ['ready', 'started'].includes(preview.get('step')) || preview.get('picked') === 'draft' ? { password: 'keep', code: 'later' } : {},
       directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')),
       directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : preview.get('delete') === 'open' ? 'tests' : null,
       fullDiff: false,
@@ -1239,6 +1387,7 @@ class Component extends DCLogic {
       { state: 'widget', model: models.openai, title: 'Break timer', preview: 'Add a break timer to this chat' },
       { state: 'suggestion', model: models.claude, title: 'Configured resolution', preview: 'Can the query use the configured resolution?' },
       { state: 'fix', model: models.claude, title: 'Unclear error', preview: 'Is there an unclear error message in src/cli.ml?' },
+      ...(preview.get('answers') === 'groom' ? [{ state: 'groom', model: models.claude, title: 'SSH with a password', preview: 'Add password sign-in to SSH. Some hosts at work don\'t take keys.' }] : []),
       { state: 'chart', model: models.claude, title: 'Checkout latency', preview: 'Show me checkout latency for the last hour' },
       { state: 'grafana', model: models.claude, title: 'Checkout at 14:10', preview: 'Why did checkout slow down at 14:10?' },
       { state: 'alerts', model: models.openai, title: 'Overnight', preview: 'What happened overnight?' },
@@ -1249,7 +1398,8 @@ class Component extends DCLogic {
       { state: 'incident', model: models.claude, title: 'Checkout is slow', preview: 'Checkout is slow, what is going on?' },
       ...(preview.get('consent') === 'draft' ? [{ state: 'consents', model: models.claude, title: 'Tests and Uptime', preview: 'Run the tests, then build a widget Uptime that checks the local server.' }] : []),
     ];
-    if (preview.get('answers')) groups[groups.length - 1].chats.unshift(...richStates.filter(r => r.state !== 'consents').map(r => ({ ...r, id: 'rich-' + r.state })));
+    if (preview.get('answers')) groups[groups.length - 1].chats.unshift(...richStates.filter(r => !['consents', 'groom'].includes(r.state)).map(r => ({ ...r, id: 'rich-' + r.state })));
+    if (preview.get('answers') === 'groom') groups.find(g => g.name === 'TeaIDE').chats.unshift(...richStates.filter(r => r.state === 'groom').map(r => ({ ...r, id: 'rich-groom' })));
     if (preview.get('consent') === 'draft') groups.find(g => g.name === 'TeaIDE').chats.unshift(...richStates.filter(r => r.state === 'consents').map(r => ({ ...r, id: 'rich-' + r.state })));
     if (scopeFlow) groups.unshift({ name: 'Taxonomy', checkout: 'main', tone: projectTones.Taxonomy, icon: 'folder', chats: [] });
     groups.splice(groups.length - 1, 0, ...s.createdScopes);
@@ -1461,8 +1611,26 @@ class Component extends DCLogic {
       directoryToggleIcon: s.directoryPanel ? 'collapse' : 'expand',
       directoryToggle: () => navigateDirectory({ directoryPanel: !s.directoryPanel }),
       directoryOrdinaryThread: openingThread && !makingCalculator && !s.fullDiff,
-      directoryHasAnswer: Boolean(activeChat?.answer || activeChat?.state),
+      directoryHasAnswer: Boolean(activeChat?.answer || activeChat?.state) && !(activeChat?.state === 'groom' && s.groomStep === 'task'),
       rich: Object.fromEntries(richStates.map(r => [r.state, activeChat?.state === r.state])),
+      groom: (() => {
+        const connected = { claude: { icon: 'claude', name: 'Claude' }, openai: { icon: 'openai', name: 'Codex' }, qwen: { icon: 'qwen', name: 'Qwen' } };
+        const second = s.groomSecond, other = Object.keys(connected).find(key => key !== s.groomFirst && key !== 'qwen') ?? 'claude';
+        const step = s.groomStep, picks = s.groomPicks, go = (next) => () => { set({ groomStep: next, groomMenu: false }); if (next === 'read') setTimeout(() => { if (this.state.groomStep === 'read') this.setState({ groomStep: 'ask' }); }, 4000); };
+        const pick = (question, answer) => () => set({ groomPicks: { ...s.groomPicks, [question]: answer } }), answered = Boolean(picks.password && picks.code);
+        return { ...Object.fromEntries(['task', 'offer', 'read', 'ask', 'ready', 'started'].map(name => [name, step === name])), plain: activeChat?.state !== 'groom',
+          keep: picks.password === 'keep', never: picks.password === 'never', later: picks.code === 'later', now: picks.code === 'now', waiting: !answered,
+          pick_keep: pick('password', 'keep'), pick_never: pick('password', 'never'), pick_later: pick('code', 'later'), pick_now: pick('code', 'now'),
+          store: picks.password === 'never' ? 'It asks every time and keeps nothing' : 'The Keychain keeps it after a sign-in that works',
+          decide: () => set({ groomPicks: { password: 'never', code: 'later' }, groomStep: 'ready' }),
+          menu: s.groomMenu, pair: Boolean(second), alone: !second, a: connected[s.groomFirst], b: connected[second ?? other],
+          firsts: Object.entries(connected).map(([key, m]) => ({ ...m, on: key === s.groomFirst, pick: () => set({ groomFirst: key, groomSecond: key === s.groomSecond ? null : s.groomSecond }) })),
+          seconds: Object.entries(connected).filter(([key]) => key !== s.groomFirst).map(([key, m]) => ({ ...m, on: key === second, pick: () => set({ groomSecond: key === second ? null : key }) })),
+          toggleMenu: () => set({ groomMenu: !s.groomMenu }),
+          send: () => { if (step === 'task') { if (second) go('read')(); else go(s.groomPlace === 'offer' ? 'offer' : 'started')(); } },
+          toTask: go('task'), toRead: go('read'), toAsk: go('ask'), toReady: () => { if (answered) set({ groomStep: 'ready' }); }, toStarted: go('started'),
+          draft: step === 'task' ? "Add password sign-in to SSH. Some hosts at work don't take keys." : '', hint: step === 'ask' ? 'Or answer in your own words…' : 'Message TeaIDE…' };
+      })(),
       nativeWidgetUndo,
       originalWidget: !nativeWidgetUndo,
       nativeWidgetShown: !nativeWidgetUndo || !s.nativeWidgetUndone,

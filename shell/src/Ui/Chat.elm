@@ -1901,6 +1901,7 @@ composer :
     , attached : List Attached
     , model : Html msg
     , picker : Html msg
+    , hint : Maybe String
     , onInput : String -> msg
     , onSend : msg
     , onAttach : { name : String, media : String, data : String } -> msg
@@ -2327,6 +2328,9 @@ composer field =
             ]
 
         placeholder =
+            Maybe.withDefault standing field.hint
+
+        standing =
             case ( Maybe.map (\row -> String.join " · " (List.take 1 (String.split " · " row.name))) chosenRow, field.writer, field.runs ) of
                 ( Just name, Visiting _, _ ) ->
                     "Message " ++ name ++ "…"

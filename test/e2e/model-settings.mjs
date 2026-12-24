@@ -288,7 +288,7 @@ try {
   const picker = page.getByRole("dialog", { name: "Model for this chat" });
   await picker.waitFor();
   await shoot(page, "picker-1440");
-  await picker.getByRole("button", { name: "Replay Replay", exact: true }).click();
+  await picker.getByRole("button", { name: "Replay", exact: true }).click();
   await page.getByText("This chat", { exact: true }).waitFor();
   await waitForValue(page, "#ch-say", "Keep the first chat draft.");
   await page.locator("#ms-chat").click();

@@ -2278,10 +2278,10 @@ listen : (List Happened -> msg) -> Sub msg
 
 ### Brought
 
-Agents people bring into a room, as the person running the widget: `Brought.offers conversation` (the runtimes this device can bring and the room's rule), `Brought.rule conversation (Brought.BringOwn rules)` (the room's owner only), `Brought.bring conversation Brought.Codex terms`, `Brought.pause conversation agent Brought.Paused`, `Brought.remove conversation agent` and `Brought.answer conversation agent ask Brought.Yes` (what the person's own agent asks them, from `room.owner_asked`) and `Brought.ask conversation agent text` (says text in the chat to that agent, as the person) as tasks; each one asks the person. A brought agent never gets more than the room's rules, the person's role and their terms allow. The room's events come through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules.
+Agents people bring into a room, as the person running the widget: `Brought.offers conversation` (the runtimes this device can bring and the room's rule), `Brought.rule conversation (Brought.BringOwn rules)` (the room's owner only), `Brought.bring conversation Brought.Codex terms`, `Brought.pause conversation agent Brought.Paused`, `Brought.remove conversation agent` and `Brought.answer conversation agent ask Brought.Yes` (what the person's own agent asks them, from `room.owner_asked`) and `Brought.ask conversation agent text` (says text in the chat to that agent, as the person) and `Brought.groom conversation groom Brought.StartTask` (a step of a task two models think through) as tasks; each one asks the person. A brought agent never gets more than the room's rules, the person's role and their terms allow. The room's events come through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules.
 
 ```elm
-module Brought exposing (Answer(..), Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, answer, ask, bring, offers, pause, remove, rule, undoWidget)
+module Brought exposing (Answer(..), GroomStep(..), Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, answer, ask, bring, groom, offers, pause, remove, rule, undoWidget)
 
 {-| Who answers running code for a brought agent: the room's owner, the agent's owner, or nobody inside its lane.
 -}
@@ -2386,6 +2386,20 @@ bring : String -> Runtime -> Terms -> Task Problem ()
 pause : String -> String -> State -> Task Problem ()
 
 remove : String -> String -> Task Problem ()
+
+{-| A step of a task two models think through: accept the offer or start without it, pick an option for each question by
+its place, leave the questions to the models, go back to the questions, start the written task, or stop.
+-}
+type GroomStep
+    = BeginGroom
+    | DeclineGroom
+    | AnswerGroom (List Int)
+    | DecideForMe
+    | ChangeAnswers
+    | StartTask
+    | StopGroom
+
+groom : String -> String -> GroomStep -> Task Problem ()
 
 undoWidget : { question : String, widget : String } -> Task Problem ()
 

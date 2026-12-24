@@ -4921,3 +4921,19 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
   without them; the map is there by a later message.
 - Tests: `test/pbt/core/pbt_checkout_shell.ml` (generated scripts: the record equals the disk and putting it back restores
   it; the sandbox's edges; Stop, the time limit and leftovers), `test/e2e/chat-shell.mjs`.
+
+## 2026-12-24 · Grooming a task: two models think it through before any work
+
+- **Any two connected models**, picked in the chat's model menu under "Think a task through first, with". It holds for
+  one message. A project with one model gets that model a second time, in a chat of its own. The agent can offer it
+  (`groom_task`), once in a chat, and the person's own words start it too.
+- **A person starts every round, and only Start changes code.** A round is two drafts written apart, one comparison and
+  one written task (`core/groom`, `core/converse/grooming.ml`); an answer that cannot be read is asked for once more,
+  then the round fails and says at whose seat. The seats' turns have only the tools that read
+  (`Session_tools.reading`).
+- **State is a snapshot in the log**: each step is a `groom.changed` event with the whole groom, the last one wins. A
+  round under way when the core restarts is marked failed, never resumed.
+- **Plans answer only their owner.** Every step that calls a model checks both models of the pair against who asks; a
+  guest needs both on API keys.
+- **Rooms and goals have no pair.** A room already holds several agents.
+- Tests: `test/pbt/groom/pbt_groom.ml`, `test/e2e/groom.mjs` (a fake OpenAI-compatible endpoint with a fake Codex).
