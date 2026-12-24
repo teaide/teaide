@@ -153,6 +153,8 @@ try {
   await page.locator("#ms-chat", { hasText: "qwen3-coder and Codex" }).waitFor().catch(() => {});
   check("the chip names both", /qwen3-coder and Codex/.test(await page.locator("#ms-chat").innerText()), await page.locator("#ms-chat").innerText());
   await page.locator("#ms-chat").click();
+  await menu.waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest(".ms-picker"));
   await shoot("menu");
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
