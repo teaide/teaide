@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.12 · 2026-12-24
+
+- **Think a task through with two models first.** Pick a second model in the chat's model menu. Both draft the task on their own, compare notes, and ask you only what is yours to decide. No code changes until you press Start.
+- **One model is enough.** It gives its second opinion in a separate, clean chat.
+- **A paused chat says so once,** without an extra "Not answered" line.
+
 ## 0.1.11 · 2026-12-23
 
 - **Answers are easier to read.** Tables, code in colour with a Copy button, notes and checklists are drawn as such, and a file with a line number opens in the editor at that line.
