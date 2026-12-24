@@ -39,6 +39,7 @@ const folder = (name) => {
 };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const pids = (pattern) => { try { return execFileSync("pgrep", ["-f", pattern], { encoding: "utf8" }).trim().split("\n").filter(Boolean).map(Number); } catch { return []; } };
+const ours = (pid) => { try { return execFileSync("ps", ["eww", "-o", "command=", "-p", String(pid)], { encoding: "utf8" }).includes(env.TEAIDE_HOME); } catch { return false; } };
 
 let failed = 0;
 let browser;
@@ -61,7 +62,7 @@ try {
   check("its core is gone", !alive(oldCore));
   await new Promise((done) => setTimeout(done, 2000));
   check("and the core's teaide-mcp children ended with it", oldMcp.every((pid) => !alive(pid)), JSON.stringify(oldMcp.filter(alive)));
-  check("the daemon now is the new one", pids(join(old, "bin", "teaide")).length === 0 && pids(core + " daemon run").length === 1);
+  check("the daemon now is the new one", pids(join(old, "bin", "teaide")).length === 0 && pids(core + " daemon run").filter(ours).length === 1);
 
   const again = JSON.parse(run(core, ["open", first, "--json"]));
   check("the old project opens again, on a new core", again.project.pid !== oldCore && alive(again.project.pid), JSON.stringify(again.project));
