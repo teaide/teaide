@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.13 · 2026-12-24
+
+- **Works with older Claude Code.** A chat on a server whose Claude Code is months old answers again, back to version 2.1.59. No need to update it there.
+- **When Claude Code or Codex can't start, the chat says why.** You see its version and its own words, and can choose another model right there. If it isn't installed on that machine, the chat says so.
+
 ## 0.1.12 · 2026-12-24
 
 - **Think a task through with two models first.** Pick a second model in the chat's model menu. Both draft the task on their own, compare notes, and ask you only what is yours to decide. No code changes until you press Start.
