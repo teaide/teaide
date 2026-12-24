@@ -27,3 +27,11 @@ let listed root =
       | Ok _ | Error (`Git_program Git_program.Not_installed) | exception Unix.Unix_error _ -> None)
   in
   List.sort_uniq String.compare (List.filter ours found)
+
+let most_read = 1_048_576
+
+let text root path =
+  let full = Filename.concat root path in
+  match (Unix.stat full).st_size > most_read with
+  | true | (exception Unix.Unix_error _) -> None
+  | false -> ( match In_channel.with_open_bin full In_channel.input_all with exception Sys_error _ -> None | text -> Some text)

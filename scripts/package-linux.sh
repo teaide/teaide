@@ -12,7 +12,7 @@
 #   --no-deb      make no .deb
 #   --no-rpm      make no .rpm
 #
-# The programs link libcurl (with OpenSSL and zlib) and libev statically, from scripts/build-linux-libs.sh, so they
+# The programs link libcurl (with OpenSSL and zlib), SQLite and libev statically, from scripts/build-linux-libs.sh, so they
 # need nothing of the system but glibc 2.35; the script stops when they link anything else or need a newer glibc.
 #
 # It needs opam with the switch $TEAIDE_OPAM_SWITCH (test54 by default), what scripts/build-linux-libs.sh needs, for the
@@ -84,6 +84,8 @@ cp "$built/core/bin/main.exe" "$tree/bin/teaide"
 cp "$built/integrations/teaide_mcp.exe" "$tree/bin/teaide-mcp"
 chmod 755 "$tree/bin/teaide" "$tree/bin/teaide-mcp"
 strip "$tree/bin/teaide" "$tree/bin/teaide-mcp"
+ripgrep=$("$root/scripts/fetch-ripgrep.sh")
+install -m 755 "$ripgrep/rg" "$tree/bin/rg"
 cp -RL "$assets/shell/www" "$tree/www"
 cp -RL "$assets/packs" "$tree/packs"
 cp -RL "$assets/skills" "$tree/skills"
@@ -92,6 +94,7 @@ cp "$root/packaging/macos/AppIcon.svg" "$tree/share/icons/hicolor/scalable/apps/
 sed 's|__EXEC__|teaide|' "$root/packaging/linux/teaide.desktop" > "$tree/share/applications/teaide.desktop"
 cp "$root/VERSION" "$root/THIRD_PARTY_NOTICES.md" "$tree/"
 cp -R "$root/packaging/linux/licenses" "$tree/licenses"
+cp "$ripgrep/LICENSE-MIT" "$tree/licenses/ripgrep.txt"
 chmod -R u+w,go-w,a+rX "$tree"
 
 linked=$(ldd "$tree/bin/teaide" "$tree/bin/teaide-mcp")
@@ -107,6 +110,7 @@ glibc_floor=2.35
 echo "package-linux: the programs link $(echo "$needed" | tr '\n' ' ')and need glibc $glibc"
 
 "$tree/bin/teaide" version --json | grep -q "\"version\": \"$version\"" || fail "the packaged core does not say version $version"
+"$tree/bin/rg" --version >/dev/null || fail "the packaged ripgrep does not run"
 
 tarball="$dist/$name.tar.gz"
 rm -f "$tarball"

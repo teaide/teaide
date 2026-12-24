@@ -1,7 +1,7 @@
 (library
  (name code)
  (public_name teaide.code)
- (libraries child_output git_program assist derived integration jsonkit lwt unix yojson)
+ (libraries code_sql sqlgg.sqlite3 sqlgg.traits sqlite3 child_output git_program assist derived integration jsonkit lwt re unix yojson)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) search tool index symbols symbol))))
+   ((pps jsonkit.ppx) search tool symbols symbol))))

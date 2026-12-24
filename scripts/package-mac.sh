@@ -71,6 +71,9 @@ swiftc -swift-version 5 $swift_flags -target "arm64-apple-macos$minimum" -module
 
 cp "$built/core/bin/main.exe" "$contents/Helpers/teaide"
 cp "$built/integrations/teaide_mcp.exe" "$contents/Helpers/teaide-mcp"
+ripgrep=$("$root/scripts/fetch-ripgrep.sh")
+cp "$ripgrep/rg" "$contents/Helpers/rg"
+cp "$ripgrep/LICENSE-MIT" "$contents/Resources/LICENSE-ripgrep"
 cp -RL "$built/shell/www" "$contents/Resources/www"
 cp -RL "$built/packs" "$contents/Resources/packs"
 cp -RL "$built/skills" "$contents/Resources/skills"
@@ -81,11 +84,11 @@ cp "$root/VERSION" "$contents/Resources/VERSION"
 sed "s/__VERSION__/$version/g" "$root/packaging/macos/Info.plist" > "$contents/Info.plist"
 printf 'APPL????' > "$contents/PkgInfo"
 chmod -R u+w,go-w "$app"
-chmod 755 "$contents/MacOS/TeaIDE" "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp"
+chmod 755 "$contents/MacOS/TeaIDE" "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp" "$contents/Helpers/rg"
 plutil -lint "$contents/Info.plist" >/dev/null
 
 machos=$(find "$app" -type f -exec sh -c 'file -b "$1" | grep -q "^Mach-O" && echo "$1"' sh {} \;)
-for program in "$contents/MacOS/TeaIDE" "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp"; do
+for program in "$contents/MacOS/TeaIDE" "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp" "$contents/Helpers/rg"; do
   printf '%s\n' "$machos" | grep -qxF "$program" || fail "$(basename "$program") is not a Mach-O program"
 done
 for program in $machos; do
@@ -104,12 +107,13 @@ case "$identity" in
   *) signing="--options runtime --timestamp" ;;
 esac
 # shellcheck disable=SC2086
-for program in "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp"; do codesign --force --sign "$identity" $signing "$program" 2>/dev/null; done
+for program in "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp" "$contents/Helpers/rg"; do codesign --force --sign "$identity" $signing "$program" 2>/dev/null; done
 # shellcheck disable=SC2086
 codesign --force --sign "$identity" $signing "$app" 2>/dev/null
 codesign --verify --strict --deep "$app" || fail "the signature ($identity) does not verify"
 
 "$contents/Helpers/teaide" version --json | grep -q "\"version\": \"$version\"" || fail "the bundled core does not say version $version"
+"$contents/Helpers/rg" --version >/dev/null || fail "the bundled ripgrep does not run"
 
 if [ "$image" = yes ]; then
   for tool in osascript SetFile; do command -v "$tool" >/dev/null || fail "$tool is missing; install Xcode's command line tools (xcode-select --install)"; done

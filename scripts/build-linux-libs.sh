@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds what a Linux release links statically, so that its programs need nothing of the system but glibc 2.35:
-# libcurl over the system's OpenSSL and zlib, folded into one libcurl.a; the system's libev.a; the objects of
+# libcurl over the system's OpenSSL and zlib, folded into one libcurl.a; the system's libev.a and libsqlite3.a; the objects of
 # packaging/linux/glibc_floor.c and ca_bundle.c; and link_flags.sexp, the flags that link them. docs/release.md, "Linux".
 #
 #   scripts/build-linux-libs.sh
@@ -8,7 +8,7 @@
 # It prints the folder it filled, ${XDG_CACHE_HOME:-~/.cache}/teaide/linux-libs/<arch>-<hash of what it holds>. With
 # TEAIDE_LINUX_LIBS set to it, dune links teaide and teaide-mcp with its link_flags.sexp (the root dune file);
 # scripts/package-linux.sh does so. curl's source comes from its GitHub release once, checked against the sha256
-# pinned here, and is built only for HTTP and HTTPS. It needs a C compiler, libssl-dev, zlib1g-dev and libev-dev
+# pinned here, and is built only for HTTP and HTTPS. It needs a C compiler, libssl-dev, zlib1g-dev, libev-dev and libsqlite3-dev
 # (packaging/build-machine.sh).
 set -eu
 
@@ -30,6 +30,7 @@ ssl=$(archive libssl.a libssl-dev)
 crypto=$(archive libcrypto.a libssl-dev)
 zlib=$(archive libz.a zlib1g-dev)
 ev=$(archive libev.a libev-dev)
+sqlite=$(archive libsqlite3.a libsqlite3-dev)
 mkdir -p "$cache"
 
 curl_archive="$cache/libcurl-$curl_version-$arch.a"
@@ -72,9 +73,10 @@ save
 end
 EOF
 cp "$ev" "$stage/libev.a"
+cp "$sqlite" "$stage/libsqlite3.a"
 cc -O2 -Wall -Werror -c "$root/packaging/linux/glibc_floor.c" -o "$stage/glibc_floor.o"
 cc -O2 -Wall -Werror -c "$root/packaging/linux/ca_bundle.c" -o "$stage/ca_bundle.o"
-hash=$(cd "$stage" && cat libcurl.a libev.a glibc_floor.o ca_bundle.o | sha256sum | cut -c 1-16)
+hash=$(cd "$stage" && cat libcurl.a libev.a libsqlite3.a glibc_floor.o ca_bundle.o | sha256sum | cut -c 1-16)
 libs="$cache/$arch-$hash"
 {
   printf '(-ccopt -L%s -ccopt %s/glibc_floor.o -ccopt %s/ca_bundle.o' "$libs" "$libs" "$libs"

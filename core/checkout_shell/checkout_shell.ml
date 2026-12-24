@@ -104,32 +104,48 @@ module Variable = struct
   [@@deriving to_json, enumerate] [@@compact_variants]
 end
 
-(** The checkout as git told it before a command ran. *)
+(** The checkout as git told it before a command ran: at most 64 MB of its files, those git tracks first, and none over
+    8 MB, so that a dump lying in the project is never held. *)
 module Before = struct
   type side = Absent | Held of string | Unreadable
 
   type t = (string * side) list
 
-  let side folder path =
-    match In_channel.with_open_bin (Filename.concat folder path) In_channel.input_all with
-    | text -> Held text
-    | exception Sys_error _ -> (
-        match Unix.lstat (Filename.concat folder path) with _ -> Unreadable | exception Unix.Unix_error _ -> Absent)
+  let most_of_one = 8 * 1024 * 1024
+  let most_of_all = 64 * 1024 * 1024
+
+  let side ~room folder path =
+    let file = Filename.concat folder path in
+    match Unix.lstat file with
+    | exception Unix.Unix_error _ -> Absent
+    | _ -> (
+        match (Unix.stat file).st_size > min room most_of_one with
+        | true | (exception Unix.Unix_error _) -> Unreadable
+        | false -> ( match In_channel.with_open_bin file In_channel.input_all with text -> Held text | exception Sys_error _ -> Unreadable))
 
   let differing (checkout : Checkout.t) =
     let+ tracked = git checkout.folder [ "diff"; "--name-only"; "--no-renames"; "--relative"; "--ignore-submodules=all"; "-z"; checkout.head; "--"; "." ]
     and+ untracked = git checkout.folder [ "ls-files"; "--others"; "--exclude-standard"; "-z"; "--"; "." ] in
-    Option.bind tracked (fun tracked -> Option.map (fun untracked -> List.sort_uniq String.compare (split '\000' tracked @ split '\000' untracked)) untracked)
+    Option.bind tracked (fun tracked -> Option.map (fun untracked -> split '\000' tracked @ split '\000' untracked) untracked)
 
-  let taken (checkout : Checkout.t) = Lwt.map (Option.map (List.map (fun path -> (path, side checkout.folder path)))) (differing checkout)
+  let taken (checkout : Checkout.t) =
+    let kept (room, sides) path =
+      let side = side ~room checkout.folder path in
+      ((match side with Held text -> room - String.length text | Absent | Unreadable -> room), (path, side) :: sides)
+    in
+    Lwt.map (Option.map (fun paths -> snd (List.fold_left kept (most_of_all, []) paths))) (differing checkout)
 
   let changes (checkout : Checkout.t) (t : t) =
     let committed path =
       let name = Printf.sprintf "%s:%s%s" checkout.head checkout.prefix path in
-      let* found = git checkout.folder [ "cat-file"; "-e"; name ] in
+      let* size = git checkout.folder [ "cat-file"; "-s"; name ] in
       Option.fold ~none:(Lwt.return Absent)
-        ~some:(fun _ -> Lwt.map (Option.fold ~none:Unreadable ~some:(fun text -> Held text)) (git checkout.folder [ "cat-file"; "--filters"; name ]))
-        found
+        ~some:(fun size ->
+          match int_of_string_opt (String.trim size) with
+          | None -> Lwt.return Unreadable
+          | Some size when size > most_of_one -> Lwt.return Unreadable
+          | Some _ -> Lwt.map (Option.fold ~none:Unreadable ~some:(fun text -> Held text)) (git checkout.folder [ "cat-file"; "--filters"; name ]))
+        size
     in
     let* now = differing checkout in
     Option.fold ~none:Lwt.return_none
@@ -137,8 +153,9 @@ module Before = struct
         Lwt.map Option.some
           (Lwt_list.filter_map_s
              (fun path ->
-               let+ before = Option.fold ~none:(committed path) ~some:Lwt.return (List.assoc_opt path t) in
-               match (Tools.Path.of_string path, before, side checkout.folder path) with
+               let after = side ~room:most_of_one checkout.folder path in
+               let+ before = match after with Unreadable -> Lwt.return Unreadable | Absent | Held _ -> Option.fold ~none:(committed path) ~some:Lwt.return (List.assoc_opt path t) in
+               match (Tools.Path.of_string path, before, after) with
                | Error (`Tools _), _, _ | _, Unreadable, _ | _, _, Unreadable | _, Absent, Absent -> None
                | _, Held before, Held after when String.equal before after -> None
                | Ok path, Held before, Held after -> Some { Tools.path; before = Some before; after = Some after }

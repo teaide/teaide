@@ -13,7 +13,7 @@
  (enabled_if (and (= %{system} macosx) (= %{profile} release)))
  (action (with-stdout-to link_flags.sexp (echo "(-ccopt -mmacosx-version-min=13.0)"))))
 
-; A Linux build with $TEAIDE_LINUX_LIBS (scripts/build-linux-libs.sh) links libcurl and libev into its programs.
+; A Linux build with $TEAIDE_LINUX_LIBS (scripts/build-linux-libs.sh) links libcurl, libsqlite3 and libev into its programs.
 (rule
  (enabled_if (= %{system} linux))
  (action

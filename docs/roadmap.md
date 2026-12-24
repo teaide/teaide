@@ -99,13 +99,13 @@ Order: D64, D68, D70, D66, D65 (in work). Then the destination chip, D63, D69, D
 Next, in order:
 1. **Done 2026-12-04: symbols from the language servers** (ocaml-lsp and others), ranked by references (Q4's leftover).
    - The core asks the `lsp` integration which servers run or are installed (`lsp_status`), then reads the files in their languages that have no symbols yet with `lsp_file_symbols`, 50 a call (`textDocument/documentSymbol`, the file closed again).
-   - Ranked by a lexical reference count: every file's words are in the index, so a name's count costs nothing; `textDocument/references` would be a round trip per symbol.
+   - Ranked by a lexical reference count, taken by ripgrep when asked (since 2026-12-24; the index held every file's words before); `textDocument/references` would be a round trip per symbol.
    - The map shows a served file's top-level symbols, most used first, with the outline's signature or the server's detail, and its header says "symbols from ocamllsp", "lexical", or both. A file's references also weigh its rank. The same index draws the same bytes.
    - Agents: `Code.symbol { name }` (kind, file, line, detail, where from, references, from the index); `Code.search` ranks files by symbol relevance after definitions; "where is X defined" and "найди определение X" open the definition with no model.
 2. **Done 2026-12-04: keep the index on disk** in `PROJECT/.teaide/index/`, keyed by file hashes like Cursor's tree, so a restart does not rebuild it.
-   - `tree.json`: every file's path, hash (of its extension and text), size, time and server, and the root hash; `objects/<ab>/<hash>[.<server>].json`: its outline, symbols and words.
+   - Since 2026-12-24 one SQLite file, `code-1.db`, read when asked and never held in memory (`decisions.md`); `tree.json` and `objects/` before.
    - On start the core loads it, re-reads only files whose size or time changed, and asks the servers only about new hashes; every 20 s it refreshes, asks, and writes when the root hash or the symbol count changed. A worktree's index reuses the project's by hash.
-   - Bounded: the first 20 000 files by path, 1 MB, 2 000 words and 1 000 symbols a file; past 20 000 files the rest are not indexed (the map and symbol queries miss them; `Code.search` still reads them).
+   - Bounded: the first 20 000 files by path, 1 MB and 1 000 symbols a file; past 20 000 files the rest are not indexed (the map and symbol queries miss them; `Code.search` still reads them).
    - Measured with ocamllsp (test54), no model:
 
      | | files (served) | cold | warm start | on disk | map |

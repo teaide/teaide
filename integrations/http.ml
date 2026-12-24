@@ -113,14 +113,15 @@ let http () =
               if name = "" || name.[0] = '.' || name.[0] = '_' || name = "node_modules" then found
               else walk (if relative = "" then name else Filename.concat relative name) found)
             found names
-      | false when keep relative -> (relative, try In_channel.with_open_bin absolute In_channel.input_all with Sys_error _ -> "") :: found
+      | false when keep relative -> relative :: found
       | false -> found
     in
     List.rev (walk start [])
   in
+  let text file = try In_channel.with_open_bin (Filename.concat root file) In_channel.input_all with Sys_error _ -> "" in
   let routes start =
     List.concat_map
-      (fun (file, text) -> List.map (fun route -> (file, route)) (Http_routes.routes text))
+      (fun file -> List.map (fun route -> (file, route)) (Http_routes.routes (text file)))
       (files start (fun relative -> Filename.check_suffix relative ".ml"))
   in
   let described file (route : Http_routes.route) =
@@ -212,7 +213,8 @@ let http () =
           (Result.map
              (fun start ->
                let tests =
-                 files "" (fun relative ->
+                 List.map (fun file -> (file, text file))
+                 @@ files "" (fun relative ->
                      let parts = String.split_on_char '/' relative in
                      let name = Filename.basename relative in
                      Filename.check_suffix name ".t"

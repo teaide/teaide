@@ -1,4 +1,4 @@
-(** One build's files ([bin/teaide], [bin/teaide-mcp], [www/]) and their SHA-256 manifest; install scripts take paths of [A-Za-z0-9._/-] only. *)
+(** One build's files ([bin/teaide], [bin/teaide-mcp], [bin/rg] when a release ships it, [www/]) and their SHA-256 manifest; install scripts take paths of [A-Za-z0-9._/-] only. *)
 
 type t = private {
   files : (string * string) list;  (** Each file's path in the bundle and where it is here. *)

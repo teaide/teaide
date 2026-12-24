@@ -1,7 +1,8 @@
-(** A program run to its end in the foreground, its standard error dropped. *)
+(** A program run to its end in the foreground, its standard error dropped, its output read a line at a time and never
+    held whole. *)
 
-(** How it ended: its exit code and what it printed. *)
-type t = { code : int; out : string }
+(** How it ended: its exit code and what its lines came to. *)
+type 'a t = { code : int; out : 'a }
 
 (** None when the program could not start. *)
-val run : string -> string list -> t option
+val folded : string -> string list -> ('a -> string -> 'a) -> 'a -> 'a t option

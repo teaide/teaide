@@ -80,26 +80,36 @@ let timed f =
   let value = f () in
   (value, Unix.gettimeofday () -. started)
 
+let refreshed index =
+  Result.get_ok (Code.Index.refreshed index);
+  index
+
+let kept root = refreshed (Code.Index.opened On_disk root)
+let entries index = List.filter_map (fun (file : Code.Index.file) -> Code.Index.entry index file.path) (Code.Index.files index)
+
+let collected index ~ask =
+  Code.Symbols.collected index ~ask;
+  index
+
 let measured integration root =
+  let engine = Code.Engine.found () in
   ignore (Unix.system (Filename.quote_command "rm" [ "-rf"; List.fold_left Filename.concat root [ ".teaide"; "index" ] ]));
   let ask, asked, _, closed = connected integration root in
-  let index, cold = timed (fun () -> Code.Symbols.collected (Code.Index.built root) ~ask) in
+  let _, cold = timed (fun () -> collected (kept root) ~ask) in
   let symbols = List.length (asked ()) in
   closed ();
-  let (), writing = timed (fun () -> Result.get_ok (Code.Index.saved index)) in
   let ask, asked, _, closed = connected integration root in
-  let again, warm = timed (fun () -> Code.Symbols.collected (Code.Index.loaded root) ~ask) in
+  let again, warm = timed (fun () -> collected (kept root) ~ask) in
   let warm_asked = List.length (asked ()) in
   closed ();
   let size = (Unix.open_process_args_in "du" [| "du"; "-sk"; List.fold_left Filename.concat root [ ".teaide"; "index" ] |] |> input_line) in
-  let objects = Array.fold_left (fun sum shard -> sum + Array.length (Sys.readdir (List.fold_left Filename.concat root [ ".teaide"; "index"; "objects"; shard ]))) 0 (Sys.readdir (List.fold_left Filename.concat root [ ".teaide"; "index"; "objects" ])) in
-  let map = Code.Repo_map.drawn again (Code.History.read root) ~goal:"fix the parser" ~budget:2500 in
-  let whole = Code.Repo_map.drawn again Code.History.empty ~goal:"" ~budget:1_000_000 in
+  let map = Code.Repo_map.drawn engine again (Code.History.read root) ~goal:"fix the parser" ~budget:2500 in
+  let whole = Code.Repo_map.drawn engine again Code.History.empty ~goal:"" ~budget:1_000_000 in
   Printf.printf
-    "%s\n  files %d, read by a server %d (%d asked)\n  cold (lexical + symbols): %.2f s, written in %.2f s\n  warm start (load + refresh + symbols): %.3f s, %d files asked\n  on disk: %s (%d objects)\n  map: %d bytes, %d of %d files shown; whole map %d bytes\n  header: %s\n"
-    root (List.length (Code.Index.entries again))
-    (List.length (List.filter (fun (entry : Code.Index.entry) -> Option.is_some entry.served) (Code.Index.entries again)))
-    symbols cold writing warm warm_asked size objects (String.length map.text) map.shown map.files (String.length whole.text)
+    "%s\n  files %d, read by a server %d (%d asked)\n  cold (lexical + symbols): %.2f s\n  warm start (load + refresh + symbols): %.3f s, %d files asked\n  on disk: %s\n  map: %d bytes, %d of %d files shown; whole map %d bytes\n  header: %s\n"
+    root (List.length (entries again))
+    (List.length (List.filter (fun (entry : Code.Index.entry) -> Option.is_some entry.served) (entries again)))
+    symbols cold warm warm_asked size (String.length map.text) map.shown map.files (String.length whole.text)
     (List.hd (String.split_on_char '\n' map.text))
 
 let () =
@@ -115,13 +125,14 @@ let () =
       List.iter (written root) files;
       ignore (Unix.system (Filename.quote_command "git" [ "-C"; root; "init"; "-q" ]));
       let ask, asked_files, forget, closed = connected integration root in
-      let index, cold = timed (fun () -> Code.Symbols.collected (Code.Index.built root) ~ask) in
-      let served path = Option.bind (List.find_opt (fun (entry : Code.Index.entry) -> entry.path = path) (Code.Index.entries index)) (fun (entry : Code.Index.entry) -> entry.served) in
+      let index, cold = timed (fun () -> collected (kept root) ~ask) in
+      let before = entries index in
+      let served path = Option.bind (List.find_opt (fun (entry : Code.Index.entry) -> entry.path = path) (entries index)) (fun (entry : Code.Index.entry) -> entry.served) in
       check "ocamllsp gives the symbols of every OCaml file"
         (List.for_all (fun path -> Option.fold ~none:false ~some:(fun (served : Code.Index.served) -> served.server = "ocamllsp") (served path)) [ "src/shapes.ml"; "src/shapes.mli"; "src/report.ml" ])
         (String.concat ", " (asked_files ()));
       check "a file git ignores is never asked about" (not (List.mem "ignored/hidden.ml" (asked_files ()))) (String.concat ", " (asked_files ()));
-      let map = (Code.Repo_map.drawn index Code.History.empty ~goal:"fix the area of shapes" ~budget:2500).text in
+      let map = (Code.Repo_map.drawn Scan index Code.History.empty ~goal:"fix the area of shapes" ~budget:2500).text in
       check "the map says its symbols come from ocamllsp" (String.starts_with ~prefix:"Repository map (symbols from ocamllsp)" map) map;
       (match Code.Index.definitions index "Shapes.area" with
       | first :: _ ->
@@ -129,14 +140,13 @@ let () =
             (first.path = "src/shapes.ml" && first.line = 3 && first.source = Server "ocamllsp")
             (Printf.sprintf "%s:%d %s" first.path first.line first.kind)
       | [] -> check "Shapes.area is defined" false "no definition");
-      check "the index is written" (Result.is_ok (Code.Index.saved index)) "unwritable";
       forget ();
-      let again, warm = timed (fun () -> Code.Symbols.collected (Code.Index.loaded root) ~ask) in
+      let again, warm = timed (fun () -> collected (kept root) ~ask) in
       check "a restart asks the server about no file" (asked_files () = []) (String.concat ", " (asked_files ()));
-      check "a restart keeps the same index" (Code.Index.entries again = Code.Index.entries index) "entries differ";
+      check "a restart keeps the same index" (entries again = before) "entries differ";
       written root ("src/report.ml", "let total shapes = List.fold_left (fun sum shape -> sum +. Shapes.area shape) 0. shapes\nlet biggest = 1.\n");
       forget ();
-      let changed = Code.Symbols.collected (Code.Index.refreshed again) ~ask in
+      let changed = collected (refreshed again) ~ask in
       check "a changed file and only it is asked about again" (asked_files () = [ "src/report.ml" ]) (String.concat ", " (asked_files ()));
       check "its new symbol is found" (List.exists (fun (definition : Code.Index.definition) -> definition.path = "src/report.ml") (Code.Index.definitions changed "biggest")) "no biggest";
       Printf.printf "cold %.2f s, warm %.3f s\n" cold warm;

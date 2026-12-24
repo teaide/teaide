@@ -4,3 +4,9 @@
 
 (** Paths relative to the root, sorted. *)
 val listed : string -> string list
+
+(** The most bytes of a file that are read whole: 1 MB. *)
+val most_read : int
+
+(** A file's text, none when it does not read or is over [most_read]. *)
+val text : string -> string -> string option

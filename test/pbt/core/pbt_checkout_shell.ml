@@ -103,6 +103,14 @@ let () =
           let within = Duration.of_seconds 1. in
           let over = Lwt_main.run (ran ~within dir Files ("sleep " ^ marker)) and left = Lwt_main.run (ran dir Files ("sleep " ^ marker ^ " & echo done")) in
           over.ending = Overran within && left.ending = Exited (Exited 0) && left.output = "done\n" && not (alive marker));
+      case "a dump lying in the project is not held while a command runs" (fun () ->
+          let dir = project () in
+          Out_channel.with_open_bin (Filename.concat dir "dump.sql") ignore;
+          Unix.truncate (Filename.concat dir "dump.sql") 300_000_000;
+          let before = (Gc.quick_stat ()).top_heap_words in
+          let ran = Lwt_main.run (ran dir Files "echo changed >> a.ml; echo more >> dump.sql") in
+          (match ran.record with Recorded [ change ] -> (change.path :> string) = "a.ml" | Recorded _ | Untold -> false)
+          && (Gc.quick_stat ()).top_heap_words - before < 100_000_000 / 8);
       case "a folder outside git is no checkout" (fun () -> Lwt_main.run (Checkout_shell.Checkout.of_folder (Pbt.temp_dir "teaide-pbt-plain")) |> Option.is_none);
       case "a folder inside a repository and a worktree both record by their own paths" (fun () ->
           let dir = project () in

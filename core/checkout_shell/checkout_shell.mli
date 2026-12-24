@@ -19,7 +19,7 @@ type ending =
   | Overran of Duration.t  (** Killed at its time limit. *)
   | Halted  (** Killed because the turn ended. *)
 
-(** What the command changed, files git ignores left out. *)
+(** What the command changed; files git ignores and files over 8 MB are left out. *)
 type record =
   | Recorded of Tools.change list
   | Untold  (** git did not answer in time. *)

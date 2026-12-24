@@ -33,8 +33,8 @@ val create :
   t
 
 (** Hosts [code.search] and [code.symbol] as the core's [code] integration, over the project, and keeps the project's
-    code index: loaded from [.teaide/index/] once the integrations connect, given the language servers' symbols, and
-    refreshed and written back every 20 s when it changed. An agent's own call searches its worktree with the changes
+    code index: brought up to date in [.teaide/index/] once the integrations connect and every 20 s, and given the
+    language servers' symbols. An agent's own call searches its worktree with the changes
     it staged, and only when its OS offers reading or searching the project, never in a hidden mount. Hosts the self
     map as the [ui] integration too ([list], [resolve], [entry], [open]; docs/self.md step 5): an agent's call reads the
     map narrowed for its OS, and its [open] waits for the person's consent; a shell's [open] is refused. *)

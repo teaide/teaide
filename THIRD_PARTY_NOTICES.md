@@ -34,6 +34,21 @@ The skill `skills/carbon-design/` is TeaIDE's own text. It names IBM Carbon's to
 shell already uses through `@carbon/*` packages (Apache License 2.0). `shell/www/icons/agent.svg`, the face of an
 agent whose model's maker is unknown, is Carbon's `bot` icon (32 px) from `@carbon/icons`, unmodified.
 
+## ripgrep
+
+- **Where:** the program `rg` beside `teaide` in every release; `scripts/fetch-ripgrep.sh` takes it from ripgrep's own
+  release and checks it. TeaIDE runs it to search a project's files.
+- **Original work:** https://github.com/BurntSushi/ripgrep, version 16.0.0, unmodified
+- **Copyright:** Copyright (c) 2015 Andrew Gallant
+- **Licence:** MIT or the Unlicense, at your choice; its MIT text ships as `LICENSE-ripgrep` (macOS) or
+  `licenses/ripgrep.txt` (Linux)
+
+## SQLite
+
+- **Where:** linked into the Linux programs; on macOS the system's own is used. It holds the code index.
+- **Original work:** https://sqlite.org
+- **Licence:** public domain
+
 ## axe-core
 
 - **Where:** `core/design/axe/axe.min.js`, built into the core and run in the page by every `design.critique`

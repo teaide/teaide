@@ -4937,3 +4937,24 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
   guest needs both on API keys.
 - **Rooms and goals have no pair.** A room already holds several agents.
 - Tests: `test/pbt/groom/pbt_groom.ml`, `test/e2e/groom.mjs` (a fake OpenAI-compatible endpoint with a fake Codex).
+
+## 2026-12-24 · The code index lives in SQLite, and nothing holds a project's files
+
+- **Why.** On a made-up project of 40 000 files the core grew to 1.2 GB, most of it the index: every definition and up
+  to 2 000 words a file, as OCaml values. With the index in SQLite it stays at 190 MB, what it takes with no index.
+- **SQLite for definitions** (`core/code/database.ml`, `index.ml`; the SQL in `core/code/sql`, checked by sqlgg). One
+  file a project, `.teaide/index/code-1.db`, which also keeps its worktrees' files, so a text both have is read once. A
+  damaged file is made anew; a folder that cannot be written gets a temporary one. The name carries the format.
+- **ripgrep for words** (`uses.ml`). How often a name is used is counted when asked, for the names a symbol query answers
+  with and those of the map's 40 nearest files. Releases ship `rg` beside `teaide`, so a server needs nothing
+  installed; a developer's build takes the one on the PATH, else the core's own scan.
+- **Looked at and left:** zoekt (a Go program of its own, wants ctags), tree-sitter's OCaml bindings (0.1.0, OCaml's
+  grammar only), lmdb (keys and values only, so search by name would be ours to write), `ocaml-index` (OCaml only, after
+  a build).
+- **Three places read whole files of any size.** Beside a 600 MB dump: a search without `rg` took 1.9 GB, now 7 MB; a
+  chat's changing command took 1.3 GB, now 4 MB, for `Checkout_shell` kept every untracked file's text while the command
+  ran; and `git_changes` drew an untracked file's diff at any size. Now the scan leaves out files over 1 MB, a command's
+  record keeps at most 64 MB and no file over 8 MB (a change to a larger one is not told), and a large untracked file
+  shows as large.
+- **Tests:** `test/pbt/code` and `test/pbt/core/pbt_checkout_shell.ml` hold the heap to a bound beside a 300 MB file and
+  with 100 000 definitions, and make a damaged index anew.

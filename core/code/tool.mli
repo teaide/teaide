@@ -14,9 +14,9 @@ type named = { name : string; most : int }
 (** The coded error to answer with when the arguments name nothing. *)
 val named : Yojson.Safe.t -> (named, Yojson.Safe.t) result
 
-(** The answer to a symbol query from the definitions found ([Index.definitions]): at most as many as asked, and how
-    many more. *)
-val defined : Index.definition list -> named -> Yojson.Safe.t
+(** The answer to a symbol query from the definitions found ([Index.definitions]): at most as many as asked, each with
+    how often the folder's files use its name, and how many more. *)
+val defined : Engine.t -> root:string -> Index.definition list -> named -> Yojson.Safe.t
 
 val search : (asked -> Search.t Lwt.t) -> Integration.Hub.served
 val symbol : (named -> Yojson.Safe.t Lwt.t) -> Integration.Hub.served

@@ -10,7 +10,7 @@ module Wire = struct
 end
 
 let collected index ~ask =
-  Result.fold ~error:(fun _ -> index)
+  Result.fold ~error:ignore
     ~ok:(fun status ->
       let serving =
         match Derived.read Wire.status_of_json status with
@@ -35,13 +35,13 @@ let collected index ~ask =
             let batch = List.filteri (fun at _ -> at < 50) files in
             batch :: batches (List.filteri (fun at _ -> at >= 50) files)
       in
-      List.fold_left
-        (fun index batch ->
-          Result.fold ~error:(fun _ -> index)
-            ~ok:(fun answer ->
-              List.fold_left
-                (fun index (file : Symbol.file) -> Option.fold ~none:index ~some:(fun hash -> Index.served index ~hash file) (List.assoc_opt file.path batch))
-                index (Symbol.files answer))
+      List.iter
+        (fun batch ->
+          Result.iter
+            (fun answer ->
+              Result.iter_error
+                (fun (`Index (Index.Unwritable report)) -> prerr_endline ("teaide: the symbols of the code index are not written: " ^ report))
+                (Index.served index (List.filter_map (fun (file : Symbol.file) -> Option.map (fun hash -> (hash, file)) (List.assoc_opt file.path batch)) (Symbol.files answer))))
             (ask ~tool:"lsp_file_symbols" (paths_to_json { paths = List.map fst batch } :> Yojson.Safe.t)))
-        index (batches wanted))
+        (batches wanted))
     (ask ~tool:"lsp_status" Derived.no_fields)

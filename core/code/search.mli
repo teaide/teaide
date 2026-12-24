@@ -17,17 +17,11 @@ type hit = { path : string; line : int; snippet : string; kind : kind }
 (** A file a session changed and has not written yet: its text now, or deleted. *)
 type staged = Written of { path : string; text : string } | Deleted of string
 
-(** How the files are read: ripgrep, run as this program, or the core's own scan. *)
-type engine = Ripgrep of string | Scan
-
-(** Ripgrep when [rg] runs, the scan otherwise. *)
-val engine : unit -> engine
-
 (** The hits, definitions first, then by how much their file's symbols have to do with the query ([Index.relevance]),
     then by path and line, at most the limit; and how many more there were. *)
 type t = { hits : hit list; more : int }
 
-(** Searches the index's folder; a line is a definition when the index or the file's outline says so. *)
-val run : engine -> index:Index.t -> staged:staged list -> glob:Assist.Glob.t option -> limit:int -> query -> t
+(** Searches the index's folder, reading a long line only to its first bytes; a line is a definition when the index or the file's outline says so. *)
+val run : Engine.t -> index:Index.t -> staged:staged list -> glob:Assist.Glob.t option -> limit:int -> query -> t
 val to_json : t -> Yojson.Basic.t
 val t_jsonschema : Yojson.Basic.t

@@ -76,10 +76,9 @@ type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first 
 (** The steer channel of one running agent session: its goal, its messages, and how many wait unreceived. *)
 type steer = { goal : Protocol.goal_id; channels : Value.t Kernel.Channels.t; unread : int ref }
 
-(** What briefs agents on code: how [code.search] reads files, the index of the project and of each folder a session
-    was mapped in, refreshed for the next, one pass at a time, and the project's root hash and symbol count last written
-    to disk. *)
-type code = { engine : Code.Search.engine Lazy.t; indexes : (string, Code.Index.t) Hashtbl.t; passes : Lwt_mutex.t; written : (string * int) option ref }
+(** What briefs agents on code: how files are searched, and the project's index, which also keeps those of the folders
+    its sessions work in, refreshed one pass at a time. *)
+type code = { engine : Code.Engine.t Lazy.t; index : Code.Index.t Lazy.t; passes : Lwt_mutex.t }
 
 (** A running goal's time waiting on the person: closed waits, and open ones since the first began. *)
 type waiting = Idle of float | Waiting of { open_ : int; since : float; waited : float }
@@ -256,7 +255,7 @@ let create ?widget_host log ~session ~project ~toolchain ~hub ~skills ~studio ~c
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; question_widgets = Hashtbl.create 4; rooms = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; question_widgets = Hashtbl.create 4; rooms = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Engine.found ()); index = lazy (Code.Index.opened On_disk project); passes = Lwt_mutex.create () }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -606,49 +605,23 @@ let briefed t ~context ~task ~touching ~(caps : Tuning.Caps.t) =
 
 let indexed t ~root =
   Lwt_mutex.with_lock t.code.passes (fun () ->
-      let kept = Hashtbl.find_opt t.code.indexes root and project = Hashtbl.find_opt t.code.indexes t.project in
-      let+ index =
-        Lwt_preemptive.detach
-          (fun () ->
-            match (kept, root = t.project, project) with
-            | Some index, _, _ -> Code.Index.refreshed index
-            | None, true, _ -> Code.Index.loaded root
-            | None, false, Some project -> Code.Index.grafted project ~onto:root
-            | None, false, None -> Code.Index.built root)
-          ()
-      in
-      (match Hashtbl.length t.code.indexes >= 8 with
-      | true -> Hashtbl.filter_map_inplace (fun root index -> match root = t.project with true -> Some index | false -> None) t.code.indexes
-      | false -> ());
-      Hashtbl.replace t.code.indexes root index;
-      index)
+      Lwt_preemptive.detach
+        (fun () ->
+          let index = Code.Index.grafted (Lazy.force t.code.index) ~onto:root in
+          Result.iter_error (fun (`Index (Code.Index.Unwritable report)) -> prerr_endline ("teaide: the code index is not written: " ^ report)) (Code.Index.refreshed index);
+          index)
+        ())
 
 let symbolized t =
   let* index = indexed t ~root:t.project in
-  let* index =
-    Lwt_preemptive.detach
-      (fun () ->
-        Code.Symbols.collected index ~ask:(fun ~tool arguments ->
-            Lwt_preemptive.run_in_main (fun () ->
-                Lwt.map
-                  (Result.map_error (fun error -> Yojson.Basic.to_string (Integration.Hub.error_to_json error)))
-                  (Integration.Hub.call t.hub ~integration:"lsp" ~tool arguments))))
-      ()
-  in
-  Lwt_mutex.with_lock t.code.passes (fun () ->
-      Hashtbl.replace t.code.indexes t.project index;
-      let now = (Code.Index.hash index, List.length (List.filter (fun (entry : Code.Index.entry) -> Option.is_some entry.served) (Code.Index.entries index))) in
-      match !(t.code.written) = Some now with
-      | true -> Lwt.return index
-      | false ->
-          Lwt.map
-            (fun saved ->
-              Result.fold
-                ~ok:(fun () -> t.code.written := Some now)
-                ~error:(fun (`Index (Code.Index.Unwritable report)) -> prerr_endline ("teaide: the code index is not written: " ^ report))
-                saved;
-              index)
-            (Lwt_preemptive.detach Code.Index.saved index))
+  Lwt_preemptive.detach
+    (fun () ->
+      Code.Symbols.collected index ~ask:(fun ~tool arguments ->
+          Lwt_preemptive.run_in_main (fun () ->
+              Lwt.map
+                (Result.map_error (fun error -> Yojson.Basic.to_string (Integration.Hub.error_to_json error)))
+                (Integration.Hub.call t.hub ~integration:"lsp" ~tool arguments))))
+    ()
 
 let found t ~root ~staged (asked : Code.Tool.asked) =
   let engine = Lazy.force t.code.engine in
@@ -656,7 +629,8 @@ let found t ~root ~staged (asked : Code.Tool.asked) =
   Lwt_preemptive.detach (fun () -> Code.Search.run engine ~index ~staged ~glob:asked.glob ~limit:asked.limit asked.query) ()
 
 let defined t ~root ~shown (named : Code.Tool.named) =
-  Lwt.map (fun index -> Code.Tool.defined (List.filter shown (Code.Index.definitions index named.name)) named) (indexed t ~root)
+  let engine = Lazy.force t.code.engine in
+  Lwt.bind (indexed t ~root) (Lwt_preemptive.detach (fun index -> Code.Tool.defined engine ~root (List.filter shown (Code.Index.definitions index named.name)) named))
 
 let mapped t ~root ~task ~budget ~apis =
   let guidance =
@@ -671,7 +645,7 @@ let mapped t ~root ~task ~budget ~apis =
   Lwt.catch
     (fun () ->
       let* index = indexed t ~root in
-      let+ map = Lwt_preemptive.detach (fun () -> Code.Repo_map.drawn index (Code.History.read root) ~goal:task ~budget) () in
+      let+ map = Lwt_preemptive.detach (fun () -> Code.Repo_map.drawn (Lazy.force t.code.engine) index (Code.History.read root) ~goal:task ~budget) () in
       match map.text with "" -> None | text -> Some (text ^ "\n\n" ^ guidance))
     (fun _ -> Lwt.return_none)
 
@@ -689,7 +663,7 @@ let host t =
            | Unnamed -> for_agent t (Servers.granted ~project:t.project ~apis:[] ~untrusted:[]))
            request));
   let rec indexing () =
-    let* () = Lwt.catch (fun () -> Lwt.map ignore (symbolized t)) (fun problem -> Lwt.return (prerr_endline ("teaide: the code index pass failed: " ^ Printexc.to_string problem))) in
+    let* () = Lwt.catch (fun () -> symbolized t) (fun problem -> Lwt.return (prerr_endline ("teaide: the code index pass failed: " ^ Printexc.to_string problem))) in
     let* () = Lwt_unix.sleep 20. in
     indexing ()
   in

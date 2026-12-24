@@ -64,15 +64,17 @@ let symbol serve =
     ~answer:symbols_jsonschema Reads finding
     (fun found ~given:_ -> Lwt.map Result.ok (serve (wanted found)))
 
-let defined found { name; most } =
+let defined engine ~root found { name; most } =
+  let shown = List.filteri (fun at _ -> at < most) found in
+  let count = Uses.counted engine ~root (List.map (fun (definition : Index.definition) -> definition.name) shown) in
   let called = Option.fold ~none:name ~some:(fun dot -> String.sub name (dot + 1) (String.length name - dot - 1)) (String.rindex_opt name '.') in
   (symbols_to_json
      {
        symbols =
          List.map
-           (fun ({ kind; path; line; detail; source; references; _ } : Index.definition) ->
-             { name = called; kind; file = path; line; detail; from = (match source with Lexical -> "lexical" | Server server -> server); references })
-           (List.filteri (fun at _ -> at < most) found);
+           (fun ({ name; kind; path; line; detail; source } : Index.definition) ->
+             { name = called; kind; file = path; line; detail; from = (match source with Lexical -> "lexical" | Server server -> server); references = max 0 (count name - 1) })
+           shown;
        more = max 0 (List.length found - most);
      }
     :> Yojson.Safe.t)

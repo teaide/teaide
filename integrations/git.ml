@@ -567,8 +567,9 @@ let tools root =
     | Ok (Unix.WEXITED 1, _, _) -> `Staged
     | Ok _ | Error _ -> ( match underway root with Some Merging -> `Staged | Some Rebasing | None -> `Clean)
   in
+  let most_shown = 524_288 in
   let texts before after =
-    let shape text = if String.length text > 524_288 then `Large else if String.contains text '\000' then `Binary else `Text in
+    let shape text = if String.length text > most_shown then `Large else if String.contains text '\000' then `Binary else `Text in
     match (shape before, shape after) with `Large, _ | _, `Large -> Large | `Binary, _ | _, `Binary -> Binary | `Text, `Text -> Shown { before; after }
   in
   let shown revision path = Result.value ~default:"" (run root [ "show"; revision ^ ":" ^ path ]) in
@@ -731,8 +732,10 @@ let tools root =
                  | [] -> []
                in
                let worktree path =
-                 match In_channel.with_open_bin (Filename.concat root path) In_channel.input_all with exception Sys_error _ -> "" | text -> text
+                 let start channel = In_channel.really_input_string channel (Int64.to_int (Int64.min (In_channel.length channel) (Int64.of_int (most_shown + 1)))) in
+                 match In_channel.with_open_bin (Filename.concat root path) start with exception Sys_error _ -> "" | text -> Option.value ~default:"" text
                in
+               let size path = match Unix.stat (Filename.concat root path) with exception Unix.Unix_error _ -> 0 | stat -> stat.st_size in
                let side kind ~detailed path before after =
                  match detailed with
                  | `Omitted -> { hunks = []; texts = Omitted }
@@ -764,6 +767,7 @@ let tools root =
                      let unstaged =
                        match (named, tree) with
                        | Conflicted, _ -> None
+                       | Untracked, _ when size path > most_shown -> Some { hunks = []; texts = Large }
                        | Untracked, _ -> Some (side `Unstaged ~detailed path (fun () -> "") (fun () -> worktree path))
                        | _, ' ' -> None
                        | _ -> Some (side `Unstaged ~detailed path (fun () -> shown "" path) (fun () -> worktree path))

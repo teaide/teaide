@@ -108,16 +108,29 @@ let asking root asked ~tool arguments =
            ])
   | _ -> Error "unknown tool"
 
+let refreshed index =
+  Result.get_ok (Code.Index.refreshed index);
+  index
+
+let built root = refreshed (Code.Index.opened Temporary root)
+let kept root = refreshed (Code.Index.opened On_disk root)
+let entries index = List.filter_map (fun (file : Code.Index.file) -> Code.Index.entry index file.path) (Code.Index.files index)
+
 let served_in order index =
-  List.fold_left
-    (fun index (path, hash) -> Code.Index.served index ~hash { Code.Symbol.path; server = "fakelsp"; symbols = symbols_of (Code.Index.root index) path })
-    index (order (Code.Index.unserved index))
+  Result.get_ok
+    (Code.Index.served index
+       (List.map (fun (path, hash) -> (hash, { Code.Symbol.path; server = "fakelsp"; symbols = symbols_of (Code.Index.root index) path })) (order (Code.Index.unserved index))));
+  index
+
+let collected index ~ask =
+  Code.Symbols.collected index ~ask;
+  index
 
 let defined_everywhere index =
   List.concat_map
     (fun (entry : Code.Index.entry) ->
       List.concat_map (fun name -> Code.Index.definitions index name) ("shared" :: Option.fold ~none:[] ~some:(fun (served : Code.Index.served) -> List.map (fun (symbol : Code.Symbol.t) -> symbol.name) served.symbols) entry.served))
-    (Code.Index.entries index)
+    (entries index)
 
 let () =
   Pbt.run
@@ -126,14 +139,14 @@ let () =
         Gen.(triple files (int_range 0 3000) (list_size (int_range 0 8) (oneof_list words)))
         (fun (files, budget, goal) ->
           within (fixture files) (fun root ->
-              let map = Code.Repo_map.drawn (Code.Index.built root) Code.History.empty ~goal:(String.concat " " goal) ~budget in
+              let map = Code.Repo_map.drawn Scan (built root) Code.History.empty ~goal:(String.concat " " goal) ~budget in
               Code.Repo_map.tokens map.text <= budget));
       Test.make ~name:"code: a file the goal names by its path ranks first" ~count:(Pbt.count 60) ~print:(fun (files, at, _, _) -> Printf.sprintf "named %d\n%s" at (print_files files))
         Gen.(quad files (int_range 0 13) (list_size (int_range 0 6) (oneof_list words)) (list_size (int_range 0 6) (oneof_list words)))
         (fun (files, at, before, after) ->
           let named = fst (List.nth files (at mod List.length files)) in
           within (fixture files) (fun root ->
-              let ranked = Code.Repo_map.ranked (Code.Index.built root) Code.History.empty ~goal:(String.concat " " (before @ [ named ] @ after)) in
+              let ranked = Code.Repo_map.ranked Scan (built root) Code.History.empty ~goal:(String.concat " " (before @ [ named ] @ after)) in
               match (ranked, Filename.extension named) with
               | first :: _, _ when first = named -> true
               | implementation :: interface :: _, ".mli" -> interface = named && implementation = Filename.remove_extension named ^ ".ml"
@@ -167,21 +180,66 @@ let () =
                 | _, _ -> ([], List.concat_map snd planted)
               in
               let expected = List.sort compare (("src/defines.ml", 1) :: expected) in
-              let engines = Code.Search.Scan :: (match Code.Search.engine () with Ripgrep _ as rg -> [ rg ] | Scan -> []) in
+              let engines = Code.Engine.Scan :: (match Code.Engine.found () with Ripgrep _ as rg -> [ rg ] | Scan -> []) in
               List.for_all
                 (fun engine ->
-                  let found = Code.Search.run engine ~index:(Code.Index.built root) ~staged:changes ~glob:None ~limit:200 (Code.Search.query (Option.get (Derived.Words.of_string plant))) in
+                  let found = Code.Search.run engine ~index:(built root) ~staged:changes ~glob:None ~limit:200 (Code.Search.query (Option.get (Derived.Words.of_string plant))) in
                   List.sort compare (List.map (fun (hit : Code.Search.hit) -> (hit.path, hit.line)) found.hits) = expected
                   && List.for_all
                        (fun (hit : Code.Search.hit) -> hit.kind = (match hit.path with "src/defines.ml" -> Code.Search.Definition | _ -> Use))
                        found.hits)
                 engines));
+      Test.make ~name:"code: neither engine holds a dump lying in the project, and both find the name beside it" ~count:1 Gen.unit (fun () ->
+          within (fixture [ ("a.ml", "let needle = 1\n") ]) (fun root ->
+              Out_channel.with_open_bin (Filename.concat root "dump.sql") ignore;
+              Unix.truncate (Filename.concat root "dump.sql") 300_000_000;
+              let before = (Gc.quick_stat ()).top_heap_words in
+              let index = built root in
+              List.for_all
+                (fun engine ->
+                  match (Code.Search.run engine ~index ~staged:[] ~glob:None ~limit:40 (Code.Search.query (Option.get (Derived.Words.of_string "needle")))).hits with
+                  | [ { path = "a.ml"; kind = Definition; _ } ] -> true
+                  | _ -> false)
+                [ Code.Engine.Scan; Code.Engine.found () ]
+              && (Gc.quick_stat ()).top_heap_words - before < 50_000_000 / 8));
+      Test.make ~name:"code: an index of many definitions stays on disk" ~count:1 Gen.unit (fun () ->
+          let source at = String.concat "\n" (List.init 200 (fun line -> Printf.sprintf "let value_%d_%d x = %s" at line (String.make 60 'x'))) in
+          within (fixture (List.init 500 (fun at -> (Printf.sprintf "src/m%d.ml" at, source at)))) (fun root ->
+              Gc.full_major ();
+              let before = (Gc.quick_stat ()).heap_words in
+              let index = kept root in
+              let map = Code.Repo_map.drawn (Code.Engine.found ()) index Code.History.empty ~goal:"fix value_77_5" ~budget:2500 in
+              Gc.compact ();
+              List.length (Code.Index.definitions index "value_77_5") = 1
+              && String.length map.text > 0
+              && (Gc.quick_stat ()).heap_words - before < 5_000_000 / 8));
+      Test.make ~name:"code: both engines count the same uses of a name" ~count:(Pbt.count 25) ~print:(fun (files, _) -> print_files files) Gen.(pair files name) (fun (files, name) ->
+          within (fixture (("lib/one.ml", Printf.sprintf "let %s = 1\nlet y = %s + 2 * %s9\n" name name name) :: files)) (fun root ->
+              let names = [ name; "x"; "let"; "NAME" ] in
+              let scan = Code.Uses.counted Scan ~root names and found = Code.Uses.counted (Code.Engine.found ()) ~root names in
+              scan name >= 2 && List.for_all (fun name -> scan name = found name) names));
+      Test.make ~name:"code: a damaged index is made anew" ~count:1 Gen.unit (fun () ->
+          within (fixture [ ("a.ml", "let needle = 1\n") ]) (fun root ->
+              written root (".teaide/index/code-1.db", String.make 20_000 'x');
+              written root (".teaide/index/objects/ab/old.json", "{}");
+              let index = kept root in
+              List.length (Code.Index.definitions index "needle") = 1 && not (Sys.file_exists (Filename.concat root ".teaide/index/objects"))));
+      Test.make ~name:"code: a worktree shares the texts of its project, and is forgotten once it is gone" ~count:1 Gen.unit (fun () ->
+          within (fixture [ ("a.ml", "let needle = 1\n") ]) (fun root ->
+              let index = served_in Fun.id (kept root) in
+              let other = fixture [ ("a.ml", "let needle = 1\n"); ("b.ml", "let other = 2\n") ] in
+              let worktree = refreshed (Code.Index.grafted index ~onto:other) in
+              let shared = List.map fst (Code.Index.unserved worktree) = [ "b.ml" ] && Code.Index.definitions index "other" = [] in
+              removed other;
+              written root ("c.ml", "let third = 3\n");
+              ignore (refreshed index);
+              shared && Code.Index.files worktree = [] && List.length (Code.Index.files index) = 2));
       Test.make ~name:"code: a refreshed index equals a fresh build after random edits" ~count:(Pbt.count 60)
         ~print:(fun (files, edits) -> Printf.sprintf "%s\nedits: %d" (print_files files) (List.length edits))
         Gen.(pair files (list_size (int_range 1 8) (pair (int_range 0 20) (oneof_weighted [ (3, map (fun text -> `Write text) (source ".ml")); (1, pure `Delete); (1, pure `Same) ]))))
         (fun (files, edits) ->
           within (fixture files) (fun root ->
-              let index = Code.Index.built root in
+              let index = built root in
               List.iter
                 (fun (at, edit) ->
                   let path = match List.nth_opt files at with Some (path, _) -> path | None -> Printf.sprintf "src/new%d.ml" at in
@@ -190,17 +248,15 @@ let () =
                   | `Delete -> removed (Filename.concat root path)
                   | `Same -> Option.iter (fun (_, text) -> written root (path, String.map (function 'a' -> 'b' | c -> c) text)) (List.nth_opt files at))
                 edits;
-              Code.Index.entries (Code.Index.refreshed index) = Code.Index.entries (Code.Index.built root)));
+              entries (refreshed index) = entries (built root)));
       Test.make ~name:"code: the index on disk round-trips, symbols and all" ~count:(Pbt.count 40) ~print:(fun (files, _) -> print_files files)
         Gen.(pair files bool)
         (fun (files, half) ->
           within (fixture files) (fun root ->
-              let index = served_in (fun wanted -> List.filteri (fun at _ -> half || at mod 2 = 0) wanted) (Code.Index.built root) in
-              Result.is_ok (Code.Index.saved index)
-              &&
-              let back = Code.Index.loaded root in
-              Code.Index.entries back = Code.Index.entries index
-              && Code.Index.hash back = Code.Index.hash index
+              let index = served_in (fun wanted -> List.filteri (fun at _ -> half || at mod 2 = 0) wanted) (kept root) in
+              let back = kept root in
+              entries back = entries index
+              && Code.Index.files back = Code.Index.files index
               && Code.Index.unserved back = Code.Index.unserved index
               && defined_everywhere back = defined_everywhere index));
       Test.make ~name:"code: after a restart, the changed file and only it is indexed again" ~count:(Pbt.count 40)
@@ -209,36 +265,33 @@ let () =
         (fun (files, at) ->
           let changed, text = List.nth files (at mod List.length files) in
           within (fixture files) (fun root ->
-              let index = served_in Fun.id (Code.Index.built root) in
-              Result.is_ok (Code.Index.saved index)
-              &&
+              let before = entries (served_in Fun.id (kept root)) in
               (written root (changed, text ^ "\nlet zz_changed_once = 1\n");
                let asked = ref [] in
-               let back = Code.Symbols.collected (Code.Index.loaded root) ~ask:(asking root asked) in
+               let back = collected (kept root) ~ask:(asking root asked) in
                let others (entries : Code.Index.entry list) = List.filter (fun (entry : Code.Index.entry) -> entry.path <> changed) entries in
                !asked = (match Option.bind (Code.Language.of_path changed) Code.Language.server with Some _ -> [ changed ] | None -> [])
-               && others (Code.Index.entries back) = others (Code.Index.entries index))));
+               && others (entries back) = others before)));
       Test.make ~name:"code: the same tree draws the same map, byte for byte" ~count:(Pbt.count 40)
         ~print:(fun (files, budget, _) -> Printf.sprintf "budget %d\n%s" budget (print_files files))
         Gen.(triple files (int_range 0 3000) (list_size (int_range 0 6) (oneof_list words)))
         (fun (files, budget, goal) ->
           within (fixture files) (fun root ->
               let goal = String.concat " " goal in
-              let one = served_in Fun.id (Code.Index.built root) and other = served_in List.rev (Code.Index.built root) in
-              let drawn index = (Code.Repo_map.drawn index Code.History.empty ~goal ~budget).text in
-              Result.is_ok (Code.Index.saved one)
-              && drawn one = drawn other
-              && drawn one = drawn (Code.Index.loaded root)
-              && drawn (Code.Index.built root) = drawn (Code.Index.built root)));
+              let one = served_in Fun.id (kept root) and other = served_in List.rev (built root) in
+              let drawn index = (Code.Repo_map.drawn Scan index Code.History.empty ~goal ~budget).text in
+              drawn one = drawn other
+              && drawn one = drawn (kept root)
+              && drawn (built root) = drawn (built root)));
       Test.make ~name:"code: symbols never come from files git ignores or from .teaide" ~count:(Pbt.count 25) ~print:print_files files (fun files ->
           let hidden = [ ("ignored/a.ml", "let made_a = 1\n"); ("trace.log", "made_trace\n"); ("deep/ignored/b.ts", "export const made_b = 1;\n"); (".teaide/index/x.ml", "let made_x = 1\n"); (".teaide/worktrees/a1/src/y.ml", "let made_y = 1\n") ] in
           within (fixture ((".gitignore", "ignored/\n*.log\n") :: hidden @ files)) (fun root ->
               git root [ "init"; "-q" ];
               let asked = ref [] in
-              let index = Code.Symbols.collected (Code.Index.built root) ~ask:(asking root asked) in
+              let index = collected (built root) ~ask:(asking root asked) in
               let outside path = List.mem_assoc path hidden in
               (not (List.exists outside !asked))
-              && (not (List.exists (fun (entry : Code.Index.entry) -> outside entry.path) (Code.Index.entries index)))
+              && (not (List.exists (fun (entry : Code.Index.entry) -> outside entry.path) (entries index)))
               && List.for_all (fun name -> Code.Index.definitions index name = []) [ "made_a"; "made_b"; "made_x"; "made_y"; "made_trace" ]
               && List.for_all (fun (path, _) -> List.mem path !asked || Option.bind (Code.Language.of_path path) Code.Language.server = None) files));
       Test.make ~name:"code: a search and a symbol are read with an option given, null or left out, and a blank one is refused" ~count:(Pbt.count 200)

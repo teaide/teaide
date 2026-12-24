@@ -50,7 +50,8 @@ let local ~executable =
        Array.sort compare names;
        names)
   in
-  let files = List.sort compare ([ ("bin/teaide", program); ("bin/teaide-mcp", mcp) ] @ walk "" []) in
+  let ripgrep = List.find_opt Sys.file_exists (List.map (fun dir -> Filename.concat dir "rg") near) in
+  let files = List.sort compare ([ ("bin/teaide", program); ("bin/teaide-mcp", mcp) ] @ Option.to_list (Option.map (fun path -> ("bin/rg", real path)) ripgrep) @ walk "" []) in
   match
     List.map
       (fun (path, source) -> Printf.sprintf "%s  %s\n" Digestif.SHA256.(to_hex (digest_string (In_channel.with_open_bin source In_channel.input_all))) path)
@@ -132,7 +133,7 @@ let release_script ~home ~work ~(published : Published.t) ~digest source =
         Printf.sprintf "echo \"%s  $archive\" | checksum -c - >/dev/null 2>&1 || { rm -rf \"$work\"; echo %s; exit 0; }" digest (Derived.Word.said outcome_to_json Mismatched);
         "tar -x -z -f \"$archive\" -C \"$work/tree\"";
         "incoming=\"$work/tree/" ^ published.folder ^ "\"";
-        "(cd \"$incoming\" && find bin/teaide bin/teaide-mcp www -type f | LC_ALL=C sort | while IFS= read -r path; do checksum \"$path\"; done > MANIFEST)";
+        "(cd \"$incoming\" && find bin www -type f | LC_ALL=C sort | while IFS= read -r path; do checksum \"$path\"; done > MANIFEST)";
         "build=$(cd \"$incoming\" && checksum MANIFEST | cut -d \" \" -f 1)";
       ]
     @ settled

@@ -4,6 +4,7 @@
 
 - **Works with older Claude Code.** A chat on a server whose Claude Code is months old answers again, back to version 2.1.59. No need to update it there.
 - **When Claude Code or Codex can't start, the chat says why.** You see its version and its own words, and can choose another model right there. If it isn't installed on that machine, the chat says so.
+- **Far less memory on big projects.** What TeaIDE knows about your code now lives on disk. On a test project of 40,000 files it went from 1.2 GB of memory to 190 MB, and a large data file lying in the project is no longer read into memory. Search is quick on every machine, with nothing to install.
 
 ## 0.1.12 · 2026-12-24
 

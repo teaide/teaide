@@ -106,7 +106,7 @@ TeaIDE.app/Contents/
   Resources/AppIcon.icns, VERSION, THIRD_PARTY_NOTICES.md
 ```
 
-- **Libraries.** The core and `teaide-mcp` link only `/usr/lib/libSystem` and `/usr/lib/libcurl`, which every Mac has;
+- **Libraries.** The core and `teaide-mcp` link only `/usr/lib/libSystem`, `/usr/lib/libcurl` and `/usr/lib/libsqlite3`, which every Mac has;
   the build checks this with `otool -L` and stops if another library appears. Nothing is carried in
   `Contents/Frameworks`.
 - **The launcher.** It is Swift built with `swiftc`, with no Xcode project and no code but Apple's frameworks, so it
@@ -233,11 +233,12 @@ What it makes, in `dist/`:
 teaide-<VERSION>-linux-<arch>/        arch: amd64 or arm64
   bin/teaide                          the core (core/bin/main.exe), stripped
   bin/teaide-mcp                      the integrations' server
+  bin/rg                              ripgrep, static, from its own release (scripts/fetch-ripgrep.sh)
   www/  packs/  skills/               the shell, the workspace packs, the built-in skills
   share/applications/teaide.desktop   a menu entry (Exec=teaide)
   share/icons/hicolor/scalable/apps/teaide.svg
   VERSION  THIRD_PARTY_NOTICES.md
-  licenses/                           those of libcurl, OpenSSL, zlib and libev, linked into the programs
+  licenses/                           those of libcurl, OpenSSL, zlib and libev, linked into the programs, and of ripgrep
 teaide-<VERSION>-linux-<arch>.tar.gz  that folder
 teaide_<VERSION>_<arch>.deb           that folder as /opt/teaide, /usr/bin/teaide, the menu entry and the icon
 teaide-<VERSION>-1.<rpm arch>.rpm     the same files for dnf and zypper; rpm arch: x86_64 or aarch64
@@ -249,11 +250,11 @@ The core finds its parts as for the app (`Node.Bundle.folder`, "What is inside" 
 so `/usr/bin/teaide` and `~/.local/bin/teaide`, which are links, work too.
 
 **Libraries.** The programs need nothing of the system but glibc 2.35 or later (`libc.so.6`, `libm.so.6` and the
-loader), so the tarball starts right after a person's install, with no `sudo` first. libcurl and libev are linked in
+loader), so the tarball starts right after a person's install, with no `sudo` first. libcurl, SQLite and libev are linked in
 statically: `scripts/build-linux-libs.sh`, which `package-linux.sh` runs before it builds, builds libcurl (its version
 and sha256 pinned in the script, downloaded once from curl's GitHub release into `~/.cache/teaide/linux-libs`) for
 HTTP and HTTPS only, over the build machine's OpenSSL and zlib, folds the three into one `libcurl.a`, takes the
-machine's `libev.a`, and writes the flags that link them; the root `dune` file gives those flags to `teaide` and
+machine's `libev.a` and `libsqlite3.a`, and writes the flags that link them; the root `dune` file gives those flags to `teaide` and
 `teaide-mcp` when `TEAIDE_LINUX_LIBS` names that folder. Without it (a developer's build on Linux) the programs link
 the system's libraries as before. `package-linux.sh` stops when a packaged program links anything beside `libc` and
 `libm`, or needs a glibc newer than 2.35. Two small objects go in with them:

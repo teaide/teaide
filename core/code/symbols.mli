@@ -2,5 +2,5 @@
     are installed (not through npx), and [lsp_file_symbols] reads the files in their languages that have no symbols
     yet, 50 a call. What fails leaves the files as they were, lexical. *)
 
-(** The index with the symbols the servers gave, through [ask], which calls one of the [lsp] integration's tools. *)
-val collected : Index.t -> ask:(tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result) -> Index.t
+(** Writes to the index the symbols the servers give, through [ask], which calls one of the [lsp] integration's tools. *)
+val collected : Index.t -> ask:(tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result) -> unit
