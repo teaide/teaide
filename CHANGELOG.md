@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.14 · 2026-12-25
+
+- **See the agent's plan while it works.** Work of several steps starts with a list in the chat: what is done and how long it took, what is running now, what comes next. A step that failed stays unticked.
+- **Charts and key numbers in an answer.** Ask how something changed over time and the agent can draw it as a line chart, or show the few numbers that matter with how they moved.
+- **Next steps are buttons.** Under an answer the agent can offer to apply the fix it described, run the tests or open the file. Running anything asks for permission as before.
+- **Dictation keeps your last words.** The end of a phrase could be lost when you pressed Stop, and "Listening" now shows only once the microphone is really on.
+- **Charts in widgets no longer pile up** each time their data changes.
+
 ## 0.1.13 · 2026-12-24
 
 - **Works with older Claude Code.** A chat on a server whose Claude Code is months old answers again, back to version 2.1.59. No need to update it there.
