@@ -1484,6 +1484,13 @@ dictated told model =
         audio take step =
             Just (Protocol.DictationAudio { take = take, step = step })
 
+        piece take chunk =
+            if chunk.take == take then
+                audio take (Protocol.TakeChunk { number = chunk.number, pcm = chunk.pcm })
+
+            else
+                Nothing
+
         stop =
             case model.dictation of
                 Preparing _ _ ->
@@ -1521,13 +1528,10 @@ dictated told model =
             ( { model | dictation = Recording caret (Just take) }, audio take Protocol.TakeStart )
 
         ( Ui.Chat.DictationChunk chunk, Recording _ (Just take) ) ->
-            ( model
-            , if chunk.take == take then
-                audio take (Protocol.TakeChunk { number = chunk.number, pcm = chunk.pcm })
+            ( model, piece take chunk )
 
-              else
-                Nothing
-            )
+        ( Ui.Chat.DictationChunk chunk, Transcribing _ take ) ->
+            ( model, piece take chunk )
 
         ( Ui.Chat.DictationFinished finished, Transcribing _ take ) ->
             ( model
@@ -4436,7 +4440,10 @@ view event drawn =
                                     Hearing _ ->
                                         Ui.Chat.MicrophoneHearing
 
-                                    Recording _ _ ->
+                                    Recording _ Nothing ->
+                                        Ui.Chat.MicrophoneOpening
+
+                                    Recording _ (Just _) ->
                                         Ui.Chat.MicrophoneRecording
 
                                     Transcribing _ _ ->

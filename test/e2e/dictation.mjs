@@ -1,6 +1,7 @@
 // Composer dictation, in its order: with nothing on the machine the browser recogniser hears, and without one the
 // microphone says why; a stub whisper.cpp on the machine wins over the browser and gets the take streamed in chunks;
-// a cloud endpoint set in the config wins over both.
+// a cloud endpoint set in the config wins over both. The composer says Listening only once the microphone has opened,
+// and what was said right before the stop is kept.
 // Replay only, a scratch home, no model. Usage: node dictation.mjs [build dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -92,6 +93,11 @@ const noRecogniser = () => {
   delete window.webkitSpeechRecognition;
 };
 
+const slowMicrophone = () => {
+  const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = (wanted) => new Promise((settle) => { window.opening = () => settle(open(wanted)); });
+};
+
 let browser;
 let address;
 const stage = async (init) => {
@@ -106,6 +112,7 @@ const stage = async (init) => {
   await page.locator("#ch-say").waitFor();
   return { context, page, say: page.locator("#ch-say"), mic: page.locator("[data-dictate]"), status: page.locator('p.ch-runs[role="status"]') };
 };
+const listening = (status) => status.getByText(/Listening/).waitFor({ timeout: 20000 }).then(() => true, () => false);
 const quiet = async (page) => (await page.locator("audio").count()) === 0;
 const draftHas = (say, words, ms) => say.evaluate((node, [wanted, limit]) => new Promise((done) => { const t = Date.now(); const poll = () => node.value.includes(wanted) || Date.now() - t > limit ? done(node.value) : setTimeout(poll, 50); poll(); }), [words, ms]);
 
@@ -150,7 +157,7 @@ try {
   {
     const { context, page, say, mic, status } = await stage(fakeRecogniser);
     await mic.click();
-    await status.waitFor({ timeout: 10000 }).catch(() => {});
+    await listening(status);
     await page.waitForTimeout(2000);
     await mic.click();
     const heard = await draftHas(say, "Открой проект sqlgg", 20000);
@@ -159,6 +166,24 @@ try {
     check("whisper stub: there is no audio element", await quiet(page));
     check("whisper stub: data-recording is gone once it finishes", (await mic.getAttribute("data-recording")) === null);
     check("whisper stub: the status line is gone", (await status.count()) === 0);
+    await say.fill("");
+    await mic.click();
+    await listening(status);
+    await page.waitForTimeout(300);
+    await mic.click();
+    const short = await draftHas(say, "Открой проект sqlgg", 20000);
+    check("whisper stub: words said right before the stop are kept", short.includes("Открой проект sqlgg"), JSON.stringify(short));
+    await context.close();
+  }
+
+  {
+    const { context, page, mic, status } = await stage(slowMicrophone);
+    await mic.click();
+    await status.waitFor({ timeout: 10000 });
+    await page.waitForFunction(() => window.opening !== undefined, null, { timeout: 10000 });
+    check("a microphone still opening is starting, not listening", /Starting dictation/.test(await status.innerText()), JSON.stringify(await status.innerText()));
+    await page.evaluate(() => window.opening());
+    check("and it listens once it has opened", await listening(status));
     await context.close();
   }
 
@@ -168,7 +193,7 @@ try {
       const { context, page, say, mic, status } = await stage(fakeRecogniser);
       await say.fill("");
       await mic.click();
-      await status.waitFor({ timeout: 10000 }).catch(() => {});
+      await listening(status);
       await page.waitForTimeout(1500);
       await mic.click();
       const heard = await draftHas(say, "Run the tests in sqlgg", 20000);

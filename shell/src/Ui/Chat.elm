@@ -225,6 +225,7 @@ type Microphone
     = MicrophoneOff
     | MicrophoneStarting
     | MicrophoneHearing
+    | MicrophoneOpening
     | MicrophoneRecording
     | MicrophoneWriting
     | MicrophoneUnable String
@@ -2161,6 +2162,9 @@ composer field =
                 MicrophoneHearing ->
                     Just (field.dictation.on DictationStopped)
 
+                MicrophoneOpening ->
+                    Just (field.dictation.on DictationStopped)
+
                 MicrophoneRecording ->
                     Just (field.dictation.on DictationStopped)
 
@@ -2214,6 +2218,9 @@ composer field =
                         MicrophoneHearing ->
                             ( [ attribute "data-listen" "speech" ], live )
 
+                        MicrophoneOpening ->
+                            ( [ attribute "data-listen" "record" ], live )
+
                         MicrophoneRecording ->
                             ( [ attribute "data-listen" "record" ], live )
 
@@ -2243,6 +2250,9 @@ composer field =
 
                 MicrophoneHearing ->
                     line "status" (Ui.Os.word Ui.Os.Quiet "Listening · press the microphone, Enter or Esc to stop")
+
+                MicrophoneOpening ->
+                    line "status" (Ui.Os.word Ui.Os.Quiet "Starting dictation…")
 
                 MicrophoneRecording ->
                     line "status" (Ui.Os.word Ui.Os.Quiet "Listening · press the microphone, Enter or Esc to stop")
