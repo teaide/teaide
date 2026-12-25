@@ -321,4 +321,24 @@ let () =
                           :: checks ))
                   (Display.Lane.seen Shown Display.Lane.empty, [])
                   versions)));
+      Test.make ~name:"somebody looks exactly while an open session has asked for a surface; one that only listens does not count" ~count
+        ~print:(fun steps -> String.concat " " (List.map (fun (step, at) -> Printf.sprintf "%s%d" (match step with `Listen -> "listen" | `Draw -> "draw" | `Leave -> "leave") at) steps))
+        Gen.(list_size (int_range 0 20) (pair (oneof_list [ `Listen; `Draw; `Leave ]) (int_range 0 3)))
+        (fun steps ->
+          let display = Display.create () in
+          let sessions = Array.init 4 (fun _ -> None) in
+          List.for_all
+            (fun (step, at) ->
+              (match (step, sessions.(at)) with
+              | `Listen, None -> sessions.(at) <- Some (Display.attach display ~send:(fun _ -> Lwt.return_unit) (), `Listens)
+              | `Draw, Some (session, _) ->
+                  Display.seen session (Widget_id "A") Shown;
+                  sessions.(at) <- Some (session, `Draws)
+              | `Leave, Some (session, _) ->
+                  Display.detach session;
+                  sessions.(at) <- None
+              | `Listen, Some _ | (`Draw | `Leave), None -> ());
+              Display.presence display
+              = if Array.exists (function Some (_, `Draws) -> true | Some (_, `Listens) | None -> false) sessions then Attended else Unattended)
+            steps);
     ]

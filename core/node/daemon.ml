@@ -519,11 +519,11 @@ and install t host =
       in
       let foreign = Result.to_option (Result.map (fun platform -> Filename.concat (Home.bundles t.home) (Platform.to_string platform ^ ".tar")) platform) in
       let kept () =
-        match remote_build with
-        | Some build ->
+        match (remote_build, version) with
+        | Some build, Some installed when String.equal installed Version.number ->
             host.installed <- Some build;
             Lwt.return_ok ()
-        | None ->
+        | (Some _ | None), _ ->
             Lwt.return_error
               (Fault.json
                  {
@@ -532,7 +532,8 @@ and install t host =
                    remote = Some (Result.to_option (Result.map Platform.to_string platform));
                    fix =
                      Some
-                       (Printf.sprintf "TeaIDE %s has no release for it; build TeaIDE on a %s machine, run `teaide bundle FILE` there, and put the file at %s"
+                       (Printf.sprintf "%sTeaIDE %s, which runs here, has no release to put there; build TeaIDE on a %s machine, run `teaide bundle FILE` there, and put the file at %s"
+                          (Option.fold ~none:"" ~some:(fun installed -> Printf.sprintf "it holds TeaIDE %s, another version; " installed) version)
                           Version.number
                           (Result.fold ~ok:Platform.to_string ~error:(fun _ -> "matching") platform)
                           (Option.value ~default:(Home.bundles t.home) foreign));

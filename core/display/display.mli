@@ -34,7 +34,7 @@ val behind : t -> Protocol.widget_id -> unit
 val shown : t -> Protocol.widget_id -> Protocol.visibility
 val sighted : t -> unit Lwt.t
 
-(** Whether any compositor is attached. *)
+(** Whether any compositor draws surfaces; one that only listens, as the daemon does, is not counted. *)
 type presence = Attended | Unattended
 
 val presence : t -> presence

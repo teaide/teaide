@@ -34,8 +34,8 @@ end
 (** A frame the kernel keeps, with the length of its tree's text. *)
 type kept = { version : int; tree : Yojson.Safe.t; length : int Lazy.t }
 
-(** Whether a session's socket is still open. *)
-type standing = Attached | Detached
+(** What a session's socket is: open and only listening, as the daemon's is; open and drawing surfaces; or closed. *)
+type standing = Listening | Drawing | Detached
 
 (** Whether a surface's frames reach a compositor: sent, or withheld from it. *)
 type reach = Sent | Withheld
@@ -126,18 +126,24 @@ let shown t (Protocol.Widget_id key) =
 
 let sighted t = Lwt_condition.wait t.sighting
 
-(** Whether any compositor is attached. *)
+(** Whether any compositor draws surfaces. *)
 type presence = Attended | Unattended
 
-let presence t = match Hashtbl.length t.sessions with 0 -> Unattended | _ -> Attended
+let presence t =
+  Hashtbl.fold (fun _ session presence -> match session.standing with Drawing -> Attended | Listening | Detached -> presence) t.sessions Unattended
 
 let attach t ?(alias = Fun.id) ?(reaches = fun _ -> Sent) ~send () =
   incr t.counter;
-  let session = { id = !(t.counter); display = t; send; alias; reaches; names = Hashtbl.create 4; lanes = Hashtbl.create 32; standing = Attached } in
+  let session = { id = !(t.counter); display = t; send; alias; reaches; names = Hashtbl.create 4; lanes = Hashtbl.create 32; standing = Listening } in
   Hashtbl.replace t.sessions session.id session;
   session
 
-let attached session change = match session.standing with Attached -> change () | Detached -> ()
+let attached session change =
+  match session.standing with
+  | Listening | Drawing ->
+      session.standing <- Drawing;
+      change ()
+  | Detached -> ()
 
 let keyed session asked =
   let key = session.alias asked in

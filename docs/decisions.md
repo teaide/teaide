@@ -4982,7 +4982,15 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
   - **Nothing rested.** A source is now read once while no compositor is attached (`Display.presence`,
     `Hub.attend`), again once one is, never twice at a time, and rests nine times as long as it took. The code index
     follows the same rule.
-- **Measured** on the same project: 77 MB for the core and 9 MB for git's server with no window, at most 140 MB with one.
+- **Looking is asking for a surface.** The daemon stays connected to each core to read its log, so a session counts as
+  somebody looking only once it asks for a surface (`Display.standing`); counting every session kept git reading for good
+  after the window closed.
+- **Measured** on macOS, the same project: 77 MB for the core and 9 MB for git's server with no window, at most 140 MB
+  with one. On Linux with three projects (600,000, 40,000 and 1 files), two windows opened and closed: 0.1.13 took
+  4.8 GB, still growing, and 208 CPU seconds in 80; now 1.3 GB, level for two minutes, its largest core 407 MB, and
+  under a tenth of one processor.
+- **A host's older TeaIDE is never used in place of this one.** When this version has no release to put there, the
+  connect fails with `binary_mismatch` and names the version the host holds; it used to run the old one silently.
 - **A tree row that gains children is a new row** (`Widget.elm`): Carbon's `cds-tree-node` does not see children that
   come after it was drawn as a leaf.
 - **Left:** the agent-facing `search_files` still walks up to 200,000 files a call.

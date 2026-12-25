@@ -4,7 +4,7 @@
 // names the bundle route. With no curl or wget on the host, this machine downloads the tarball and copies it over ssh;
 // once the host has curl, it downloads the tarball itself; each time the build lands in <remote home>/versions/<build>,
 // the remote daemon starts and a project opens, and its page answers through the loopback port. A second connect finds
-// the version there and installs nothing; a tarball that does not match SHA256SUMS is refused.
+// the version there and installs nothing; another version there with no release to replace it is refused by name; a tarball that does not match SHA256SUMS is refused.
 // Every ssh file is a scratch one (--ssh-config, its own key and known_hosts); the container is removed at the end.
 // Usage: node remote-linux.mjs [build dir] [tarball]   (dist/teaide-<VERSION>-linux-arm64.tar.gz by default: `make linux`)
 import "./lifetime.mjs";
@@ -58,7 +58,7 @@ const serving = spawn(
      const [served, log] = process.argv.slice(1);
      const server = createServer((request, response) => {
        const path = join(served, decodeURIComponent(new URL(request.url, "http://x").pathname));
-       appendFileSync(log, JSON.stringify({ path: request.url, from: request.socket.remoteAddress.replace(/^::ffff:/, "") }) + "\\n");
+       appendFileSync(log, JSON.stringify({ method: request.method, path: request.url, from: request.socket.remoteAddress.replace(/^::ffff:/, "") }) + "\\n");
        if (!path.startsWith(served + "/") || !existsSync(path)) return response.writeHead(404).end("not found");
        response.writeHead(200, { "content-type": "application/octet-stream" }).end(readFileSync(path));
      });
@@ -125,7 +125,7 @@ try {
   const answers = (url) => run("curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", url]).stdout === "200";
   const opened = (said) => (said.stdout.match(/^(http:\/\/127\.0\.0\.1:\d+\S*)$/m) ?? [])[1];
   const installing = (said) => said.stderr.split("\n").filter((line) => line.includes("Installing TeaIDE"));
-  const tarballs = (from) => fetched().filter((entry) => entry.path.endsWith(".tar.gz") && from(entry.from)).length;
+  const tarballs = (from) => fetched().filter((entry) => entry.method === "GET" && entry.path.endsWith(".tar.gz") && from(entry.from)).length;
   const local = (address) => address === "127.0.0.1";
   const platform = arch === "amd64" ? "Linux x86_64" : "Linux aarch64";
 
@@ -162,6 +162,15 @@ try {
     "a second connect finds the version there and installs nothing",
     again.status === 0 && installing(again).length === 0 && inside("ls /home/person/.teaide-copied/versions | wc -l").stdout.trim() === "1",
     `exit ${again.status} ${installing(again).join(" | ")} ${again.stderr.trim().slice(-300)}`,
+  );
+
+  run(core, ["disconnect", "linux-e2e"], { env: copied.env });
+  inside("cd /home/person/.teaide-copied/current && echo 0.0.1 > VERSION");
+  const stale = connect("stale", `http://127.0.0.1:${port}/missing`, ".teaide-copied");
+  check(
+    "another version there that cannot be brought up to date is not used: the connect fails and names it",
+    stale.status === 12 && /it holds TeaIDE 0\.0\.1/.test(stale.stdout + stale.stderr),
+    `exit ${stale.status}: ${(stale.stdout + stale.stderr).trim().slice(-400)}`,
   );
 
   const curl = inside("DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl >/dev/null && echo yes");

@@ -2,7 +2,8 @@
 
 ## 0.1.14 · 2026-12-25
 
-- **A server no longer runs out of memory on a big repository.** TeaIDE read the whole project when it started and went on reading after you closed the window. On a test project of 600,000 files it took 3.4 GB in a minute; now it stays under 150 MB, reads a folder when you open it, and rests while no window is open.
+- **A server no longer runs out of memory on a big repository.** TeaIDE read the whole project when it started and went on reading after you closed the window. With three test projects open, the largest of 600,000 files, it took 4.8 GB on Linux and kept growing; now it levels off at 1.3 GB, reads a folder when you open it, and rests while no window is open.
+- **A server never stays on an older TeaIDE silently.** If its copy can't be updated, connecting says which version is there and why.
 - **See the agent's plan while it works.** Work of several steps starts with a list in the chat: what is done and how long it took, what is running now, what comes next. A step that failed stays unticked.
 - **Charts and key numbers in an answer.** Ask how something changed over time and the agent can draw it as a line chart, or show the few numbers that matter with how they moved.
 - **Next steps are buttons.** Under an answer the agent can offer to apply the fix it described, run the tests or open the file. Running anything asks for permission as before.
