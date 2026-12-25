@@ -1,11 +1,12 @@
 // <x-chat-dictation> is the microphone of the Chats composer and of widgets' recordings. Pressed in the composer it
 // tells what this browser can hear with ("dictation-pressed": { ear: "speech" | "record" | "none", before, after }); the
 // app answers with data-listen. "record" streams the microphone (data-input, else the system default) to the core as one
-// take named data-take: "dictation-started" ({ take }), "dictation-chunk" ({ take, number, pcm }, 16 kHz mono 16-bit PCM
-// in base64) every half second, and "dictation-finished" ({ take, chunks }) once data-listen goes. "speech" runs the
-// browser's recogniser ("dictation-heard": { final, interim }); one whose service refuses is not offered again
-// ("dictation-unserved"). Faults are "dictation-failed" ({ report }); a stop before the microphone opened is
-// "dictation-ended". With data-inputs it lists the audio inputs the OS names ("dictation-inputs": { inputs: [{ id, name }] }).
+// take named data-take: "dictation-started" ({ take }) with the first sound, "dictation-chunk" ({ take, number, pcm },
+// 16 kHz mono 16-bit PCM in base64) every half second, and "dictation-finished" ({ take, chunks }) once data-listen goes
+// and the sound still on its way is in. "speech" runs the browser's recogniser ("dictation-heard": { final, interim });
+// one whose service refuses is not offered again ("dictation-unserved"). Faults are "dictation-failed" ({ report }); a
+// stop before the first sound is "dictation-ended". With data-inputs it lists the audio inputs the OS names
+// ("dictation-inputs": { inputs: [{ id, name }] }).
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
 const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
 const rate = 16000;
@@ -99,6 +100,7 @@ class ChatDictation extends HTMLElement {
     let over = false;
     let opened = false;
     let release = () => {};
+    let next = async () => {};
     let from = rate;
     let pending = new Float32Array(0);
     let offset = 0;
@@ -137,20 +139,17 @@ class ChatDictation extends HTMLElement {
         };
         if (over) return;
         from = context.sampleRate;
-        const source = context.createMediaStreamSource(stream);
         const listener = context.createScriptProcessor(4096, 1, 1);
         listener.addEventListener("audioprocess", event => {
-          const fresh = event.inputBuffer.getChannelData(0);
-          const grown = new Float32Array(pending.length + fresh.length);
-          grown.set(pending);
-          grown.set(fresh, pending.length);
-          pending = grown;
+          pending = new Float32Array([...pending, ...event.inputBuffer.getChannelData(0)]);
+          if (opened || over) return;
+          opened = true;
+          this.#tell("dictation-started", { take });
+          timer = setInterval(flush, every);
         });
-        source.connect(listener);
+        next = () => Promise.race([new Promise(done => listener.addEventListener("audioprocess", done, { once: true })), new Promise(done => setTimeout(done, every))]);
+        context.createMediaStreamSource(stream).connect(listener);
         listener.connect(context.destination);
-        opened = true;
-        this.#tell("dictation-started", { take });
-        timer = setInterval(flush, every);
       })
       .catch(error => {
         if (over) return;
@@ -160,7 +159,8 @@ class ChatDictation extends HTMLElement {
     return {
       stop: () => {
         over = true;
-        started.then(() => {
+        started.then(async () => {
+          if (opened) await next().then(next);
           release();
           if (!opened) return this.#tell("dictation-ended", {});
           flush();

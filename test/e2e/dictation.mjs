@@ -162,7 +162,7 @@ try {
     await mic.click();
     const heard = await draftHas(say, "Открой проект sqlgg", 20000);
     check("whisper stub: the draft gets the recognised words", heard.includes("Открой проект sqlgg"), JSON.stringify(heard));
-    await page.waitForTimeout(500);
+    await status.waitFor({ state: "detached", timeout: 20000 }).catch(() => {});
     check("whisper stub: there is no audio element", await quiet(page));
     check("whisper stub: data-recording is gone once it finishes", (await mic.getAttribute("data-recording")) === null);
     check("whisper stub: the status line is gone", (await status.count()) === 0);
