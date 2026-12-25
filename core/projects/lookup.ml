@@ -251,7 +251,7 @@ let offers : asked Integration.Offer.t list =
       {
         name = plan_tool;
         about =
-          "Shows the person your plan for this message as a list of steps in the chat, and keeps it current. Call it when the message takes three or more steps, before the first one, and again each time a step begins or is done, with every step of the plan. TeaIDE times the steps. Mark the last one done before your final reply. A question, or one small step, needs no plan.";
+          "Shows the person your plan for this message as a list of steps in the chat, and keeps it current. Call it when the message takes three or more steps, before the first one, and again each time a step begins or is done, with every step of the plan. TeaIDE times the steps. A step is done only when what it says has happened: one that failed or could not run, such as a build that did not go through, stays todo to the end, and your reply says why. Bring the plan up to date before your final reply. A question, or one small step, needs no plan.";
         access = Reads;
         arguments = { schema = planning_jsonschema; of_json = planning_of_json };
         call = (fun asked -> Planning asked);

@@ -212,6 +212,10 @@ const run = async (transport) => {
       (await thread.getByRole("list", { name: "Plan" }).count()) === 1 && (await thread.locator('.ra-plan [data-stage="finished"]').count()) === 2 && logged(general).filter((event) => event.kind === "question.planned").length === 3,
       await thread.innerText());
     await shot("plan");
+    if (transport === "replay") {
+      const heard = readFileSync(join(general, ".teaide/replay/received.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((turn) => turn.cue === "question: " + words.plan).map((turn) => turn.last)[0] ?? "";
+      check(transport, "a chat's turn is told of the plan before how to write its answer", heard.includes("Node.plan") && heard.indexOf("Node.plan") < heard.indexOf("final reply in Markdown"), heard.slice(0, 400));
+    }
 
     await ask(words.fix);
     await header.filter({ hasText: /^sqlgg/ }).waitFor({ timeout: 60000 });

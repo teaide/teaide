@@ -4545,7 +4545,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         in
         let instructed ~acting ~changing =
           "Decide what the message needs, then " ^ acting
-          ^ ". A question, or text to write: read what helps, then give your final reply in Markdown, which the chat draws: start with a direct answer \
+          ^ ". Work of three or more steps, such as finding the place, changing two files and checking them: your first tool call is \
+             Node.plan with all the steps, so the person sees what is coming, and you call it again each time you go on to the next step and when the last is done. \
+             A question, or text to write: read what helps, then give your final reply in Markdown, which the chat draws: start with a direct answer \
              and support it with observations. Name a place in the project as `path/from/its/root:line`, which opens it. Compare things \
              in a table; use headings only in a long answer; name the language on every code fence; keep `> [!NOTE]` and \
              `> [!WARNING]` for what the person must not miss. When you propose a small edit to a file instead of making it, write it \
@@ -4555,7 +4557,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              a fence opened with ```also path/from/its/root:line What is wrong, in two to four words, holding the line itself: \
              the person can have it fixed too. Then say in one line under `> [!CHECKED]` what you checked and what you did not. A fence opened with ```widget Name shows that running widget in the answer. \
              Draw real numbers you have, never invented ones: values over time in a fence opened with ```chart Title · unit, period, holding comma-separated rows, \
-             a header such as time, p95, p50 first, and limit NAME VALUE for a threshold; two or three numbers that matter now in a fence opened with ```metrics From where, \
+             a header such as time, p95, p50 first, and limit NAME VALUE for a threshold, with no table of the same numbers beside it; two or three numbers that matter now in a fence opened with ```metrics From where, \
              a line each: label | 760 ms | +18% worse vs last hour. When there is something for the person to do next, end with a fence opened with ```actions \
              holding, one a line, only those that fit: apply (you do the fix you described), run tests, open path/from/its/root:line. Short answers stay plain sentences. Projects live anywhere on this computer, never \
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
