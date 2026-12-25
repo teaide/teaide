@@ -16,7 +16,7 @@ type build =
   | Built of { stamp : float; outcome : outcome }
 
 (** Where a build stands. *)
-type phase = Building [@name "building"] | Passed [@name "passed"] | Failed [@name "failed"] [@@deriving to_json] [@@compact_variants]
+type phase = Building [@name "building"] | Passed [@name "passed"] | Failed [@name "failed"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 (** A build as a client reads it; one that has not ended yet has no time and no output. *)
 type built = {
@@ -26,7 +26,7 @@ type built = {
   problems : Ocaml_output.problem list;
   output : string option; [@option] [@drop_default]
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 (** A program that could not start, and why. *)
 type unstartable = { program : string; report : string } [@@deriving to_json]
@@ -38,7 +38,7 @@ type refused = { program : string; status : int; output : string } [@@deriving t
 type coded = { code : string } [@@deriving of_json]
 
 (** Whether the switch holds the project's libraries. *)
-type ready = Ready [@name "ready"] | Unchecked [@name "unchecked"] | Missing [@name "missing"] [@@deriving to_json] [@@compact_variants]
+type ready = Ready [@name "ready"] | Unchecked [@name "unchecked"] | Missing [@name "missing"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 type readiness = {
   state : ready;
@@ -46,22 +46,22 @@ type readiness = {
   missing : string list option; [@option] [@drop_default]
   fix : string option; [@option] [@drop_default]
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 (** Whether a tool is on the toolchain's path. *)
-type present = Found [@name "found"] | Absent [@name "missing"] [@@deriving to_json] [@@compact_variants]
+type present = Found [@name "found"] | Absent [@name "missing"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 type tool = { name : string; state : present; version : string option; [@option] [@drop_default] path : string option [@option] [@drop_default] }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 (** The project's toolchain. *)
-type toolchain = { source : Toolchain.source; readiness : readiness; prefix : string option; tools : tool list } [@@deriving to_json]
+type toolchain = { source : Toolchain.source; readiness : readiness; prefix : string option; tools : tool list } [@@deriving to_json, jsonschema]
 
 (** The targets to build. *)
 type targets = { targets : string option [@option] [@description "Targets separated by spaces, e.g. @check or example/3-router/router.exe"] }
 [@@deriving of_json, jsonschema]
 
-type units = { units : Ocaml_output.described list } [@@deriving to_json]
+type units = { units : Ocaml_output.described list } [@@deriving to_json, jsonschema]
 
 (** A file to promote. *)
 type promoting = { path : string option [@option] [@description "A file to promote; all files by default"] } [@@deriving of_json, jsonschema]
@@ -69,17 +69,17 @@ type promoting = { path : string option [@option] [@description "A file to promo
 type promoted = { promoted : string list } [@@deriving to_json]
 
 (** An installed package. *)
-type package = { name : string; version : string; latest : string; scope : Ocaml_output.scope } [@@deriving to_json]
+type package = { name : string; version : string; latest : string; scope : Ocaml_output.scope } [@@deriving to_json, jsonschema]
 
-type packages = { switch : string option; packages : package list } [@@deriving to_json]
+type packages = { switch : string option; packages : package list } [@@deriving to_json, jsonschema]
 
 (** How many packages have a licence of one family. *)
-type family = { family : Ocaml_output.family; count : int } [@@deriving to_json]
+type family = { family : Ocaml_output.family; count : int } [@@deriving to_json, jsonschema]
 
 (** A package's licences. *)
-type licensed = { name : string; version : string; licenses : string list; family : Ocaml_output.family } [@@deriving to_json]
+type licensed = { name : string; version : string; licenses : string list; family : Ocaml_output.family } [@@deriving to_json, jsonschema]
 
-type licenses = { families : family list; packages : licensed list } [@@deriving to_json]
+type licenses = { families : family list; packages : licensed list } [@@deriving to_json, jsonschema]
 
 let run program arguments =
   let reading, writing = Unix.pipe ~cloexec:true () in
@@ -292,7 +292,7 @@ let ocaml () =
                 (listed [ "list"; "--available"; "--columns=name,version" ])))
   in
   [
-    Tool.typed ~name:"ocaml_toolchain"
+    Tool.typed ~name:"ocaml_toolchain" ~answer:toolchain_jsonschema
       ~about:
         "The project's OCaml toolchain: where it comes from (the opam switch or command prefix .teaide/toolchain.json names, a \
          local _opam, or the environment TeaIDE started in), its folder, whether its switch holds every library the project's \
@@ -331,7 +331,7 @@ let ocaml () =
                      ];
                })
              (Toolchain.detect root)));
-    Tool.typed ~name:"ocaml_build"
+    Tool.typed ~name:"ocaml_build" ~answer:built_jsonschema
       ~about:
         "Build with dune now (default target @check, which type-checks everything) and answer how it ended, how long it took and \
          every error, warning and alert with its place."
@@ -344,12 +344,12 @@ let ocaml () =
                    Mutex.protect lock (fun () -> Option.iter (fun outcome -> state := Built { stamp = newest folder; outcome }) (unlocked outcome));
                    described outcome (ended outcome))
                  (build folder (match targets with [] -> [ "@check" ] | given -> given)))));
-    Tool.typed ~name:"ocaml_problems"
+    Tool.typed ~name:"ocaml_problems" ~answer:built_jsonschema
       ~about:
         "The latest dune build's errors, warnings and alerts; when a source changed since it began, a new @check build starts in \
          the background and state is building until it ends (then passed or failed). Read it repeatedly to watch the build."
       Reads Derived.nothing built_to_json (fun () -> Result.map_error failure (Result.map watched (project ())));
-    Tool.typed ~name:"ocaml_describe"
+    Tool.typed ~name:"ocaml_describe" ~answer:units_jsonschema
       ~about:
         "The project's libraries and executables from dune describe: each with its folder, modules (and in sources, each module's .ml and .mli) and the libraries it requires; \
          origin is project or installed."
@@ -373,12 +373,12 @@ let ocaml () =
            let* status, output = dune folder ("promote" :: List.map within paths) in
            if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
            else Ok { promoted = List.map (fun path -> placed folder path) (Ocaml_output.promoted output) }));
-    Tool.typed ~name:"ocaml_packages"
+    Tool.typed ~name:"ocaml_packages" ~answer:packages_jsonschema
       ~about:
         "The opam packages installed in the project's switch, each with its version, the newest version opam knows and its scope: \
          direct (the project's .opam files depend on it), test (only for tests or docs) or transitive."
       Reads Derived.nothing packages_to_json (fun () -> Result.map_error failure (packages ()));
-    Tool.typed ~name:"ocaml_licenses"
+    Tool.typed ~name:"ocaml_licenses" ~answer:licenses_jsonschema
       ~about:
         "The licence of every opam package installed in the project's switch, from its opam metadata, with its family: \
          permissive (MIT, ISC, BSD, Apache…), linking exception (LGPL with the OCaml linking exception), weak copyleft (LGPL \

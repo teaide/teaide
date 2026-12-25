@@ -220,6 +220,12 @@ type reach = { title : string; module_name : string; call : string; tool : Clien
 type unconnected = { name : string; title : string; category : string; module_name : string; standing : standing }
 and standing = Demo_double | No_calls
 
+(** How a source's reading stands: under way, or done and due again at a time. *)
+type reading = Under_way | Due of float
+
+(** Whether anyone is there to see what the sources say. *)
+type attention = Watched | Unwatched
+
 type t = {
   project : string;
   path : string list;
@@ -228,6 +234,8 @@ type t = {
   control : Device.t list;
   cache : (string, Yojson.Safe.t) Hashtbl.t;
   wanted : (string, source) Hashtbl.t;
+  readings : (string, reading) Hashtbl.t;
+  mutable attention : attention;
   generation : int ref;
   signal : unit Lwt_condition.t;
   origin : string Lwt.t;
@@ -391,6 +399,37 @@ let fetch t name (source : source) =
   | Some { link = Off | Failed _; _ } | None ->
       Lwt.return (kept (unread_to_json { error = Foreign (error_to_json (`Hub (Unavailable source.integration))) } :> Yojson.Safe.t))
   | Some { link = Starting | Restarting _ | Needs_secrets _ | Needs_auth _ | Authorizing _ | Ready { service = Rest _; _ }; _ } -> Lwt.return_unit
+
+let taken t name source =
+  match Hashtbl.find_opt t.readings name with
+  | Some Under_way -> Lwt.return_unit
+  | Some (Due _) | None ->
+      let started = Unix.gettimeofday () in
+      Hashtbl.replace t.readings name Under_way;
+      Lwt.finalize
+        (fun () -> fetch t name source)
+        (fun () ->
+          let ended = Unix.gettimeofday () in
+          Hashtbl.replace t.readings name (Due (ended +. (9. *. (ended -. started))));
+          Lwt.return_unit)
+
+let reread t =
+  let now = Unix.gettimeofday () in
+  List.iter
+    (fun (name, source) ->
+      match Hashtbl.find_opt t.readings name with
+      | Some (Due at) when at > now -> ()
+      | Some (Under_way | Due _) | None -> Lwt.async (fun () -> taken t name source))
+    (List.of_seq (Hashtbl.to_seq t.wanted))
+
+let attention t = t.attention
+
+let attend t attention =
+  match (t.attention, attention) with
+  | Unwatched, Watched ->
+      t.attention <- Watched;
+      reread t
+  | (Watched | Unwatched), _ -> t.attention <- attention
 
 let own =
   [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding"; "capabilities" ]
@@ -613,9 +652,9 @@ let rec connect t entry =
           | other -> Derived.Object.map (fun (key, value) -> (key, shortened value)) other
         in
         let sampled (tool : Client.tool) =
-          match (tool.access, Result.map (fun (taken : Theirs.taken) -> taken.required) (Derived.read Theirs.taken_of_json tool.schema)) with
-          | Reads, Ok (None | Some []) -> Lwt.map (fun result -> (tool, Option.map shortened (Result.to_option result))) (Client.call client tool.name Derived.no_fields)
-          | Reads, (Ok (Some (_ :: _)) | Error _) | Changes, _ -> Lwt.return (tool, None)
+          match (tool.access, tool.answer, Result.map (fun (taken : Theirs.taken) -> taken.required) (Derived.read Theirs.taken_of_json tool.schema)) with
+          | Reads, None, Ok (None | Some []) -> Lwt.map (fun result -> (tool, Option.map shortened (Result.to_option result))) (Client.call client tool.name Derived.no_fields)
+          | Reads, None, (Ok (Some (_ :: _)) | Error _) | Reads, Some _, _ | Changes, _, _ -> Lwt.return (tool, None)
         in
         Lwt.bind (Lwt_list.map_p sampled tools) (fun sampled ->
             match generated config sampled with
@@ -916,6 +955,8 @@ let start ~project ~path =
              ~calls:[ ("integration.set", Value.Pure); ("integration.connect", Value.Pure) ]);
       cache = Hashtbl.create 32;
       wanted = Hashtbl.create 32;
+      readings = Hashtbl.create 32;
+      attention = Watched;
       generation = ref 0;
       signal = Lwt_condition.create ();
       origin;
@@ -925,8 +966,9 @@ let start ~project ~path =
   List.iter (fun entry -> Lwt.async (fun () -> connect t entry)) t.entries;
   Lwt.async (fun () -> reload t);
   let rec refresh () =
-    Lwt.bind (Lwt_unix.sleep 3.) (fun () ->
-        Lwt.bind (Lwt_list.iter_p (fun (name, source) -> fetch t name source) (List.of_seq (Hashtbl.to_seq t.wanted))) refresh)
+    Lwt.bind (Duration.sleep (Duration.of_seconds 3.)) (fun () ->
+        (match t.attention with Watched -> reread t | Unwatched -> ());
+        refresh ())
   in
   Lwt.async refresh;
   t
@@ -1062,7 +1104,7 @@ let read t names =
       | _, Some source ->
           if not (Hashtbl.mem t.wanted name) then begin
             Hashtbl.replace t.wanted name source;
-            Lwt.async (fun () -> fetch t name source)
+            Lwt.async (fun () -> taken t name source)
           end;
           Some (name, Option.value ~default:`Null (Hashtbl.find_opt t.cache name))
       | _, None -> None)
@@ -1070,7 +1112,10 @@ let read t names =
 
 let keep t names =
   Hashtbl.filter_map_inplace (fun name source -> if List.mem name names then Some source else None) t.wanted;
-  Hashtbl.filter_map_inplace (fun name value -> if Hashtbl.mem t.wanted name then Some value else None) t.cache
+  Hashtbl.filter_map_inplace (fun name value -> if Hashtbl.mem t.wanted name then Some value else None) t.cache;
+  Hashtbl.filter_map_inplace
+    (fun name reading -> match (reading, Hashtbl.mem t.wanted name) with Due _, false -> None | (Under_way | Due _), _ -> Some reading)
+    t.readings
 
 let tool t ~integration ~tool =
   match List.find_opt (fun entry -> entry.config.name = integration) t.entries with

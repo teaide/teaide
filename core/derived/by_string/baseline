@@ -284,7 +284,7 @@ integrations/demo_posthog.ml 0 0 2
 integrations/demo_sentry.ml 57 6 8
 integrations/demo_stripe.ml 20 6 2
 integrations/demo_work.ml 1 1 0
-integrations/files.ml 25 11 0
+integrations/files.ml 25 9 0
 integrations/files_search.ml 1 5 0
 integrations/git.ml 12 25 2
 integrations/http.ml 0 9 7

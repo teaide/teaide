@@ -202,7 +202,7 @@ type status =
   | Conflicted [@name "conflicted"]
 [@@deriving to_json, jsonschema] [@@compact_variants]
 
-type entry = { path : string; status : status } [@@deriving to_json]
+type entry = { path : string; status : status } [@@deriving to_json, jsonschema]
 
 let name_status output =
   let entry code path =
@@ -286,8 +286,8 @@ type incoming = {
 }
 [@@deriving of_json, jsonschema]
 
-type incoming_branch = { name : string; ahead : int; base : string; files : entry list } [@@deriving to_json]
-type incoming_answer = { branch : string; incoming : incoming_branch list } [@@deriving to_json]
+type incoming_branch = { name : string; ahead : int; base : string; files : entry list } [@@deriving to_json, jsonschema]
+type incoming_answer = { branch : string; incoming : incoming_branch list } [@@deriving to_json, jsonschema]
 type preview = { branch : string [@description "The branch to bring in"] } [@@deriving of_json, jsonschema]
 type preview_file = { path : string; status : status; texts : texts } [@@deriving to_json]
 type preview_answer = { branch : string; into : string; base : string; ahead : int; files : preview_file list } [@@deriving to_json]
@@ -344,9 +344,9 @@ type branch_rename_answer = { from : string; branch : string } [@@deriving to_js
 type merge = { branch : string [@description "The branch or commit to merge"] } [@@deriving of_json, jsonschema]
 type merge_answer = { output : string; head : string } [@@deriving to_json]
 type rebase = { onto : string [@description "The branch or commit to rebase onto"] } [@@deriving of_json, jsonschema]
-type conflicts_file = { path : string; language : string; regions : int } [@@deriving to_json]
-type progress = Merge [@name "merge"] | Rebase [@name "rebase"] | Nothing [@name "none"] [@@deriving to_json] [@@compact_variants]
-type conflicts_answer = { operation : progress; files : conflicts_file list } [@@deriving to_json]
+type conflicts_file = { path : string; language : string; regions : int } [@@deriving to_json, jsonschema]
+type progress = Merge [@name "merge"] | Rebase [@name "rebase"] | Nothing [@name "none"] [@@deriving to_json, jsonschema] [@@compact_variants]
+type conflicts_answer = { operation : progress; files : conflicts_file list } [@@deriving to_json, jsonschema]
 
 type choice = Ours [@name "ours"] | Theirs [@name "theirs"] | Both [@name "both"] | Resolved [@name "resolved"]
 [@@deriving json, jsonschema] [@@compact_variants]
@@ -357,8 +357,8 @@ type resolve = { path : string; [@description "Path from the project root"] choi
 type resolve_answer = { path : string; choice : choice } [@@deriving to_json]
 type fetch_answer = { remotes : string list; output : string } [@@deriving to_json]
 type push_answer = { branch : string; output : string } [@@deriving to_json]
-type remote = { name : string; url : string } [@@deriving to_json]
-type remotes_answer = { remotes : remote list } [@@deriving to_json]
+type remote = { name : string; url : string } [@@deriving to_json, jsonschema]
+type remotes_answer = { remotes : remote list } [@@deriving to_json, jsonschema]
 
 type checkout_pull_request = {
   number : Derived.Number.t; [@description "The pull request number"]
@@ -368,8 +368,8 @@ type checkout_pull_request = {
 [@@deriving of_json, jsonschema]
 
 type checkout_pull_request_answer = { branch : string; number : int; remote : string; head : string } [@@deriving to_json]
-type tag = { name : string; hash : string; date : string; subject : string } [@@deriving to_json]
-type tags_answer = { tags : tag list } [@@deriving to_json]
+type tag = { name : string; hash : string; date : string; subject : string } [@@deriving to_json, jsonschema]
+type tags_answer = { tags : tag list } [@@deriving to_json, jsonschema]
 
 type tag_create = {
   name : string; [@description "The tag name"]
@@ -382,9 +382,9 @@ type tag_create_answer = { tag : string; hash : string } [@@deriving to_json]
 type graph = { limit : Derived.Number.t option [@option] [@description "How many commits, 100 by default"] } [@@deriving of_json, jsonschema]
 
 type graph_commit = { hash : string; parents : string list; refs : string list; author : string; date : string; subject : string; lane : int }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type graph_answer = { commits : graph_commit list } [@@deriving to_json]
+type graph_answer = { commits : graph_commit list } [@@deriving to_json, jsonschema]
 
 type hotspots = {
   since : string option; [@option] [@description "How far back, as git understands it (e.g. 1.year, 6.months); all history by default"]
@@ -392,8 +392,8 @@ type hotspots = {
 }
 [@@deriving of_json, jsonschema]
 
-type hotspots_file = { path : string; commits : int; lines : int; score : int } [@@deriving to_json]
-type hotspots_answer = { files : hotspots_file list } [@@deriving to_json]
+type hotspots_file = { path : string; commits : int; lines : int; score : int } [@@deriving to_json, jsonschema]
+type hotspots_answer = { files : hotspots_file list } [@@deriving to_json, jsonschema]
 
 type churn = {
   since : string option; [@option] [@description "How far back, as git understands it (e.g. 6.months, 2.years); 1.year by default"]
@@ -401,8 +401,8 @@ type churn = {
 }
 [@@deriving of_json, jsonschema]
 
-type churn_file = { path : string; total : int; counts : int list } [@@deriving to_json]
-type churn_answer = { months : string list; files : churn_file list } [@@deriving to_json]
+type churn_file = { path : string; total : int; counts : int list } [@@deriving to_json, jsonschema]
+type churn_answer = { months : string list; files : churn_file list } [@@deriving to_json, jsonschema]
 
 type file_history = {
   path : string; [@description "Path from the project root"]
@@ -426,10 +426,10 @@ type blame_answer = { lines : blame_line list } [@@deriving to_json]
 type owners = { path : string option [@option] [@description "A file or directory from the project root; the whole repository by default"] }
 [@@deriving of_json, jsonschema]
 
-type rule = { pattern : string; owners : string list; line : int } [@@deriving to_json]
-type decisive = { pattern : string; line : int } [@@deriving to_json]
-type problem = { line : int; text : string; why : string } [@@deriving to_json]
-type author = { name : string; email : string; commits : int; added : int; removed : int } [@@deriving to_json]
+type rule = { pattern : string; owners : string list; line : int } [@@deriving to_json, jsonschema]
+type decisive = { pattern : string; line : int } [@@deriving to_json, jsonschema]
+type problem = { line : int; text : string; why : string } [@@deriving to_json, jsonschema]
+type author = { name : string; email : string; commits : int; added : int; removed : int } [@@deriving to_json, jsonschema]
 
 type owners_answer = {
   file : string option;
@@ -440,7 +440,7 @@ type owners_answer = {
   rule : decisive option;
   authors : author list;
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 type show = { hash : string [@description "A commit hash or reference"] } [@@deriving of_json, jsonschema]
 
@@ -777,7 +777,7 @@ let tools root =
                in
                { branch = current_or_head (); files; left_out })
              (run root ([ "status"; "--porcelain=v1"; "-z"; "-uall"; "--"; "." ] @ List.map (fun (untracked, _) -> ":(exclude)" ^ untracked) collapsed))));
-    Tool.typed ~name:"git_incoming"
+    Tool.typed ~name:"git_incoming" ~answer:incoming_answer_jsonschema
       ~about:
         "Local branches with commits the current branch lacks, only those named or under a prefix when asked: how many commits, the commit they forked from it \
          at, and the files they change since then." Reads { schema = incoming_jsonschema; of_json = incoming_of_json } incoming_answer_to_json
@@ -984,7 +984,7 @@ let tools root =
                Result.bind
                  (settled root Rebasing (overwriting (run root [ "rebase"; onto ])))
                  (fun output -> Result.map (fun hash -> { output = String.trim output; head = hash }) (head ())))));
-    Tool.typed ~name:"git_conflicts" ~about:"The merge or rebase in progress and its conflicted files, with how many conflict regions each holds."
+    Tool.typed ~name:"git_conflicts" ~answer:conflicts_answer_jsonschema ~about:"The merge or rebase in progress and its conflicted files, with how many conflict regions each holds."
       Reads Derived.nothing conflicts_answer_to_json (fun () ->
         Result.map_error failure
           (Result.map
@@ -1092,7 +1092,7 @@ let tools root =
            in
            let+ output = networked target in
            { branch = name; output = String.trim output }));
-    Tool.typed ~name:"git_remotes" ~about:"The remotes with the URL each fetches from." Reads Derived.nothing remotes_answer_to_json (fun () ->
+    Tool.typed ~name:"git_remotes" ~answer:remotes_answer_jsonschema ~about:"The remotes with the URL each fetches from." Reads Derived.nothing remotes_answer_to_json (fun () ->
         Result.map_error failure
           (Result.map
              (fun output ->
@@ -1124,7 +1124,7 @@ let tools root =
            let+ commit = head () in
            { branch = name; number; remote; head = commit }));
 
-    Tool.typed ~name:"git_tags" ~about:"The tags, newest first, with the commit each points at." Reads Derived.nothing tags_answer_to_json (fun () ->
+    Tool.typed ~name:"git_tags" ~answer:tags_answer_jsonschema ~about:"The tags, newest first, with the commit each points at." Reads Derived.nothing tags_answer_to_json (fun () ->
         Result.map_error failure
           (Result.map
              (fun output ->
@@ -1160,7 +1160,7 @@ let tools root =
                let+ hash = run root [ "rev-parse"; "--short"; target ^ "^{commit}" ] in
                { tag = name; hash = String.trim hash }));
 
-    Tool.typed ~name:"git_graph" ~about:"The commit graph of every branch and tag, newest first, each commit with its parents and the lane it is drawn in."
+    Tool.typed ~name:"git_graph" ~answer:graph_answer_jsonschema ~about:"The commit graph of every branch and tag, newest first, each commit with its parents and the lane it is drawn in."
       Reads { schema = graph_jsonschema; of_json = graph_of_json } graph_answer_to_json (fun { limit } ->
         Result.map_error failure
           (Result.map
@@ -1219,7 +1219,7 @@ let tools root =
                   string_of_int (Derived.Number.value ~default:100 limit);
                   "--format=%h%x1f%p%x1f%an%x1f%ar%x1f%D%x1f%s";
                 ])));
-    Tool.typed ~name:"git_hotspots"
+    Tool.typed ~name:"git_hotspots" ~answer:hotspots_answer_jsonschema
       ~about:
         "Files that change often and are large, where bugs and conflicts gather: the commits that touched each file (churn), its lines now, and score = \
          commits × lines, highest first." Reads { schema = hotspots_jsonschema; of_json = hotspots_of_json } hotspots_answer_to_json (fun { since; limit } ->
@@ -1247,7 +1247,7 @@ let tools root =
                         (List.sort (fun (p1, c1, s1) (p2, c2, s2) -> compare (c2 * s2, p1) (c1 * s1, p2)) scored));
                })
              (run root ([ "log"; "--format="; "--name-only"; "--no-renames" ] @ Option.fold ~none:[] ~some:(fun since -> [ "--since=" ^ since ]) since))));
-    Tool.typed ~name:"git_churn"
+    Tool.typed ~name:"git_churn" ~answer:churn_answer_jsonschema
       ~about:
         "Where work happens, month by month: the files changed in the most commits over the period, each with its commits per month (counts line up with \
          months, oldest first, every month of the period included) and its total." Reads { schema = churn_jsonschema; of_json = churn_of_json }
@@ -1364,7 +1364,7 @@ let tools root =
                    in
                    { lines = List.rev rows })
                  (run root [ "blame"; "--porcelain"; "--"; path ]))));
-    Tool.typed ~name:"git_owners"
+    Tool.typed ~name:"git_owners" ~answer:owners_answer_jsonschema
       ~about:
         "Who owns a path: the CODEOWNERS file GitHub reads (.github/, the root, then docs/), its rules in file order and the lines GitHub skips, the owners of \
          the path by the last matching rule, and the ten most active authors under the path by lines added and removed (all history, no merges)." Reads

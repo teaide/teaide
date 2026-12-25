@@ -49,7 +49,7 @@ type state =
   | Failed [@name "failed"]
   | Errored [@name "errored"]
   | Stopped [@name "stopped"]
-[@@deriving json] [@@compact_variants]
+[@@deriving json, jsonschema] [@@compact_variants]
 
 (** Why a job ended without outcomes, as a run's file and an answer say it. *)
 module Broken = struct
@@ -133,12 +133,12 @@ type counts = {
 type summary = { total : counts option [@option] } [@@deriving of_json]
 
 (** A test as discovery lists it. *)
-type found = { id : string; name : string; path : string option; [@option] [@drop_default] line : int option [@option] [@drop_default] } [@@deriving to_json]
+type found = { id : string; name : string; path : string option; [@option] [@drop_default] line : int option [@option] [@drop_default] } [@@deriving to_json, jsonschema]
 
 (** A suite as discovery lists it. *)
-type suite = { id : string; framework : string; path : string; tests : found list } [@@deriving to_json]
+type suite = { id : string; framework : string; path : string; tests : found list } [@@deriving to_json, jsonschema]
 
-type discovered = { suites : suite list } [@@deriving to_json]
+type discovered = { suites : suite list } [@@deriving to_json, jsonschema]
 
 (** What to run. *)
 type asked = {
@@ -167,9 +167,9 @@ type listed = {
   total : int option; [@option] [@drop_default]
   suites : int;
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type runs = { runs : listed list } [@@deriving to_json]
+type runs = { runs : listed list } [@@deriving to_json, jsonschema]
 
 (** One test's result in a run. *)
 type reported = {
@@ -522,7 +522,7 @@ let servers : (string * (unit -> Tool.t list)) list =
         let failed = function Tests_case.Failed _ -> true | Passed | Skipped -> false in
         let skipped = function Tests_case.Skipped -> true | Passed | Failed _ -> false in
         [
-          Tool.typed ~name:"tests_discover"
+          Tool.typed ~name:"tests_discover" ~answer:discovered_jsonschema
             ~about:
               "The project's tests, found without running them: dune test stanzas and inline tests (ppx_inline_test, ppx_expect), Vitest, Jest, \
                Playwright, pytest, and Gradle or Maven through their JUnit XML. Each suite lists its tests with file and line; tests only a run can \
@@ -654,7 +654,7 @@ let servers : (string * (unit -> Tool.t list)) list =
                              ({ run = id; state = (match watch with Once -> Running | Watching -> Watching); suites = List.map (fun (job : job) -> Tests_case.suite_id job.suite) jobs }
                                : started))
                            jobs)));
-          Tool.typed ~name:"tests_runs"
+          Tool.typed ~name:"tests_runs" ~answer:runs_jsonschema
             ~about:
               "Recent test runs, newest first (up to 50, kept across restarts): state (running, watching, passed, failed, errored, stopped), the \
                passed, failed and skipped counts, done of total, and duration. Trends over time come from here."

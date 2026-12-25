@@ -214,11 +214,11 @@ type held = { path : string } [@@deriving to_json]
 
 (** How long a method's answers took. *)
 type timing = { meth : string; [@key "method"] count : int; median : Duration.t; [@key "medianMs"] p95 : Duration.t; [@key "p95Ms"] last : Duration.t [@key "lastMs"] }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 (** Where a language's server is. *)
 type phase = Serving [@name "running"] | Halted [@name "stopped"] | Uninstalled [@name "missing"] | Waiting [@name "idle"]
-[@@deriving to_json] [@@compact_variants]
+[@@deriving to_json, jsonschema] [@@compact_variants]
 
 type server = {
   language : string;
@@ -232,16 +232,16 @@ type server = {
   install : string option; [@option] [@drop_default]
   latency : timing list option; [@option] [@drop_default]
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 type toolchain = {
   source : Toolchain.source option; [@option] [@drop_default]
   prefix : string option option; [@option] [@drop_default]
   problem : Derived.Foreign.t option; [@option] [@drop_default]
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type status = { servers : server list; toolchain : toolchain } [@@deriving to_json]
+type status = { servers : server list; toolchain : toolchain } [@@deriving to_json, jsonschema]
 
 (** A method a server cannot do. *)
 type unsupported = { server : string; meth : string [@key "method"] } [@@deriving to_json]
@@ -981,7 +981,7 @@ let lsp () =
                      (match !(List.assoc language states) with
                      | Running session -> Lsp_session.release session ~uri:(Lsp_uri.of_path file) ~stamp
                      | Idle | Broken _ -> Ok ())))));
-    Tool.typed ~name:"lsp_status" ~about:"Language servers: which run (with their version and round trips per method), which are not installed, and the project's toolchain."
+    Tool.typed ~name:"lsp_status" ~answer:status_jsonschema ~about:"Language servers: which run (with their version and round trips per method), which are not installed, and the project's toolchain."
       Reads Derived.nothing status_to_json (fun () ->
         Ok
           {

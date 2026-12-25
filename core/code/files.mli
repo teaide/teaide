@@ -5,6 +5,9 @@
 (** Paths relative to the root, sorted. *)
 val listed : string -> string list
 
+(** The first so many of them; no file after those is looked at. *)
+val first : int -> string -> string list
+
 (** The most bytes of a file that are read whole: 1 MB. *)
 val most_read : int
 

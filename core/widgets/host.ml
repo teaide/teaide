@@ -2296,7 +2296,13 @@ let run (t : t) =
     end;
     Integration.Hub.generation t.hub
   in
+  let attended () =
+    Integration.Hub.attend t.hub
+      (match (Display.presence t.display, Hashtbl.length t.watchers) with Unattended, 0 -> Unwatched | (Attended | Unattended), _ -> Watched)
+  in
+  attended ();
   let rec loop seen generation =
+    attended ();
     Lwt.bind
       (Lwt.pick
          [

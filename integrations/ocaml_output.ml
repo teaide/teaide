@@ -1,7 +1,7 @@
 open Jsonkit.Primitives
 
 (** How bad a compiler message is. *)
-type severity = Error [@name "error"] | Warning [@name "warning"] | Alert [@name "alert"] [@@deriving to_json] [@@compact_variants]
+type severity = Error [@name "error"] | Warning [@name "warning"] | Alert [@name "alert"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 (** One message the OCaml compiler or dune printed about a place in a file; lines from 1, columns from 1 (in bytes as printed, in characters after [in_characters]). *)
 type problem = {
@@ -14,10 +14,10 @@ type problem = {
   code : string option;  (** The warning number or the alert's name. *)
   message : string;
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 (** Whether an opam package is one the project names, only for its tests, or one those pull in. *)
-type scope = Direct [@name "direct"] | Test [@name "test"] | Transitive [@name "transitive"] [@@deriving to_json] [@@compact_variants]
+type scope = Direct [@name "direct"] | Test [@name "test"] | Transitive [@name "transitive"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 (** How freely a licence lets the code be linked into closed-source work, ordered from the freest to the most binding. *)
 type family =
@@ -26,20 +26,20 @@ type family =
   | Weak_copyleft [@name "weak copyleft"]  (** LGPL without the exception, MPL, EPL: changes to the library stay open. *)
   | Unknown [@name "unknown"]  (** No licence, or one this list does not know. *)
   | Strong_copyleft [@name "strong copyleft"]  (** GPL, AGPL: the whole work that links it is covered. *)
-[@@deriving to_json] [@@compact_variants]
+[@@deriving to_json, jsonschema] [@@compact_variants]
 
 (** Where a module of a dune unit is written: its implementation, its interface, or both. *)
-type source = { name : string; [@key "module"] impl : string option; intf : string option } [@@deriving to_json]
+type source = { name : string; [@key "module"] impl : string option; intf : string option } [@@deriving to_json, jsonschema]
 
 (** Whether a unit is a library or executables. *)
-type kind = Library [@name "library"] | Executable [@name "executable"] [@@deriving to_json] [@@compact_variants]
+type kind = Library [@name "library"] | Executable [@name "executable"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 (** Whether a unit is the project's own or an installed library. *)
-type origin = Project [@name "project"] | Installed [@name "installed"] [@@deriving to_json] [@@compact_variants]
+type origin = Project [@name "project"] | Installed [@name "installed"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 (** A library or executables of the project, as dune describes them. *)
 type described = { name : string; kind : kind; origin : origin; dir : string; requires : string list; modules : string list; sources : source list }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 let problems output =
   let header = Str.regexp {|^File "\([^"]+\)", lines? \([0-9]+\)\(-\([0-9]+\)\)?, characters \([0-9]+\)-\([0-9]+\):|} in

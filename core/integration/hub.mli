@@ -194,6 +194,12 @@ val restarted : t -> string list -> unit
 (** Sets what the core says on an integration's card, such as a language server it cannot find. *)
 val noted : t -> integration:string -> string list -> unit
 val changed : t -> unit Lwt.t
+
+(** Whether anyone is there to see what the sources say: nobody there, a source is read once and not again. *)
+type attention = Watched | Unwatched
+
+val attention : t -> attention
+val attend : t -> attention -> unit
 val connected : t -> unit Lwt.t
 val secrets : t -> string list Lwt.t
 val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t

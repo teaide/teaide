@@ -301,11 +301,12 @@ module Said = struct
   open Jsonkit.Primitives
 
   type kind = Configured [@name "configured"] | Prefixed [@name "prefixed"] | Local [@name "local"] | Inherited [@name "inherited"]
-  [@@deriving to_json] [@@compact_variants]
+  [@@deriving to_json, jsonschema] [@@compact_variants]
 
-  type t = { kind : kind; switch : string option; [@option] [@drop_default] command : string list option [@option] [@drop_default] } [@@deriving to_json]
+  type t = { kind : kind; switch : string option; [@option] [@drop_default] command : string list option [@option] [@drop_default] } [@@deriving to_json, jsonschema]
 end
 
+let source_jsonschema = Said.t_jsonschema
 let source_to_json source =
   Said.to_json
     (match source with

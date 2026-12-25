@@ -2080,7 +2080,11 @@ view widget =
                                 picked =
                                     Encode.bool (files.selected == Just branch.id)
                             in
-                            ( branch.id
+                            ( if List.isEmpty branch.children then
+                                branch.id
+
+                              else
+                                branch.id ++ "/"
                             , Html.Keyed.node "cds-tree-node"
                                 [ attribute "label" (Maybe.withDefault branch.label (Maybe.map (\_ -> "") (List.head naming)))
                                 , attribute "data-branch" branch.id

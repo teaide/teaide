@@ -34,6 +34,11 @@ val behind : t -> Protocol.widget_id -> unit
 val shown : t -> Protocol.widget_id -> Protocol.visibility
 val sighted : t -> unit Lwt.t
 
+(** Whether any compositor is attached. *)
+type presence = Attended | Unattended
+
+val presence : t -> presence
+
 (** [alias] names the surface a compositor's request stands for (another person's own desktop for the starter's
     workspace program); frames go back under the name the compositor asked for. [reaches] withholds a surface's frames
     from this compositor whatever it asks for (by default every surface is sent). *)

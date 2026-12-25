@@ -1,4 +1,4 @@
-let listed root =
+let first most root =
   let regular path = match (Unix.stat (Filename.concat root path)).st_kind with S_REG -> true | _ -> false | exception Unix.Unix_error _ -> false in
   let ours path = not (List.exists (fun prefix -> String.starts_with ~prefix path) [ ".git/"; ".teaide/" ]) in
   let walked () =
@@ -21,12 +21,14 @@ let listed root =
   in
   let found =
     Option.fold ~none:(walked ())
-      ~some:(fun out -> List.filter (fun path -> path <> "" && regular path) (String.split_on_char '\000' out))
+      ~some:(fun out -> List.filter (fun path -> path <> "") (String.split_on_char '\000' out))
       (match Git_program.read ~input:Inherit ~errors:Quiet [ "-C"; root; "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" ] In_channel.input_all with
       | Ok (Unix.WEXITED 0, out) -> Some out
       | Ok _ | Error (`Git_program Git_program.Not_installed) | exception Unix.Unix_error _ -> None)
   in
-  List.sort_uniq String.compare (List.filter ours found)
+  List.of_seq (Seq.take most (Seq.filter regular (List.to_seq (List.sort_uniq String.compare (List.filter ours found)))))
+
+let listed root = first max_int root
 
 let most_read = 1_048_576
 

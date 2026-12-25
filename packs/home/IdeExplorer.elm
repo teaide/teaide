@@ -114,13 +114,18 @@ main =
         , update = update
         , view = view
         , subscriptions =
-            \_ ->
+            \model ->
                 Sub.batch
-                    [ Workspace.directoryTreeFeed (Encode.object []) GotTree
+                    [ Workspace.directoryTreeFeed (openIn model) GotTree
                     , Git.gitStatusFeed (Encode.object []) GotStatus
                     , Teaide.activeFileFeed GotActive
                     ]
         }
+
+
+openIn : Model -> Encode.Value
+openIn model =
+    Encode.object [ ( "open", Encode.list Encode.string (List.sort model.expanded) ) ]
 
 
 parent : String -> String
@@ -241,7 +246,7 @@ update msg model =
                             )
                         )
             in
-            case Decode.decodeValue (Decode.oneOf [ Decode.null Waiting, listed ]) value of
+            case Decode.decodeValue (Decode.oneOf [ Decode.null model.tree, listed ]) value of
                 Ok tree ->
                     ( { model | tree = tree }, Cmd.none )
 
@@ -409,18 +414,23 @@ update msg model =
                 settled =
                     { model | outcome = Quiet }
 
-                refresh =
-                    Live.attempt Refreshed (Workspace.directoryTree (Encode.object []))
+                refreshed changed =
+                    ( changed, Live.attempt Refreshed (Workspace.directoryTree (openIn changed)) )
             in
             case change of
                 Create File path ->
-                    ( { settled | selected = Just path, expanded = opened path }, Cmd.batch [ refresh, open path ] )
+                    let
+                        ( changed, refresh ) =
+                            refreshed { settled | selected = Just path, expanded = opened path }
+                    in
+                    ( changed, Cmd.batch [ refresh, open path ] )
 
                 Create Directory path ->
-                    ( { settled | selected = Just path, expanded = opened path }, refresh )
+                    refreshed { settled | selected = Just path, expanded = opened path }
 
                 Rename from to ->
-                    ( { settled
+                    refreshed
+                      { settled
                         | selected = Just to
                         , expanded =
                             List.map
@@ -436,16 +446,13 @@ update msg model =
                                 )
                                 (opened to)
                       }
-                    , refresh
-                    )
 
                 Delete path ->
-                    ( { settled
+                    refreshed
+                      { settled
                         | selected = Nothing
                         , expanded = List.filter (\folder -> folder /= path && not (String.startsWith (path ++ "/") folder)) settled.expanded
                       }
-                    , refresh
-                    )
 
         Ran change (Err why) ->
             ( { model | outcome = Declined change (problem why) }, Cmd.none )

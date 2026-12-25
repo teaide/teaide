@@ -239,24 +239,48 @@ let located root path =
       | `Private -> Error (`Files (Outside path)))
   | Some _ | None -> Error (`Files (Outside path))
 
-let walk root =
-  let rec go relative depth acc =
-    let full = if relative = "" then root else Filename.concat root relative in
-    match Sys.readdir full with
-    | exception Sys_error _ -> acc
+(** Which folders a walk enters: every one, or the root and those the person has open, with one entry of each folder beside them. *)
+type entered = Every | Open of string list
+
+let walk ~most entered root =
+  let folders = Hashtbl.create 64 and waiting = Queue.create () in
+  let link path = match (Unix.lstat (Filename.concat root path)).st_kind with S_LNK -> true | _ -> false | exception Unix.Unix_error _ -> true in
+  let inside folder left =
+    match Sys.readdir (Option.fold ~none:root ~some:(Filename.concat root) folder) with
+    | exception Sys_error _ -> []
     | names ->
         Array.sort compare names;
-        Array.fold_left
-          (fun acc name ->
-            if List.mem name skipped || String.length name = 0 || (name.[0] = '.' && name <> ".gitignore") then acc
-            else
-              let path = if relative = "" then name else Filename.concat relative name in
-              match located root path with
-              | Error _ -> acc
-              | Ok path -> if Sys.is_directory (Filename.concat root path) then go path (depth + 1) ((path, Directory, depth) :: acc) else (path, File, depth) :: acc)
-          acc names
+        List.of_seq
+          (Seq.take left
+             (Seq.filter_map
+                (fun name ->
+                  match List.mem name skipped || String.length name = 0 || (name.[0] = '.' && name <> ".gitignore") with
+                  | true -> None
+                  | false ->
+                      Option.map
+                        (fun path -> (path, match Sys.is_directory (Filename.concat root path) with true -> Directory | false | (exception Sys_error _) -> File))
+                        (Result.to_option (located root (Option.fold ~none:name ~some:(fun folder -> Filename.concat folder name) folder))))
+                (Array.to_seq names)))
   in
-  List.rev (go "" 0 [])
+  let entry folder = match (entered, folder) with Every, _ | Open _, None -> `Entered | Open opened, Some folder -> ( match List.mem folder opened with true -> `Entered | false -> `Beside) in
+  let rec gathered left =
+    match (left > 0, Queue.take_opt waiting) with
+    | false, _ | _, None -> ()
+    | true, Some folder ->
+        let entries = inside folder (match entry folder with `Beside -> 1 | `Entered -> left) in
+        Hashtbl.replace folders folder entries;
+        (match (entry folder, entered) with
+        | `Beside, _ -> ()
+        | `Entered, Open _ -> List.iter (function path, Directory -> Queue.add (Some path) waiting | _, File -> ()) entries
+        | `Entered, Every -> List.iter (function path, Directory when not (link path) -> Queue.add (Some path) waiting | _, (Directory | File) -> ()) entries);
+        gathered (left - List.length entries)
+  in
+  Queue.add None waiting;
+  gathered most;
+  let rec told depth found folder =
+    List.fold_left (fun found (path, kind) -> told (depth + 1) ((path, kind, depth) :: found) (Some path)) found (Option.value ~default:[] (Hashtbl.find_opt folders folder))
+  in
+  List.rev (told 0 [] None)
 
 (** A page of a search: what it found by file, how far it looked, and where to go on. *)
 type 'matched page = { files : 'matched list; count : int; searched : int; total : int; next : int option } [@@deriving to_json, jsonschema]
@@ -268,6 +292,12 @@ type replacing = { index : int; line : int; column : int; before : string; text 
 
 type replaced = { path : string; count : int; matches : replacing list; version : string } [@@deriving to_json]
 type entry = { path : string; name : string; kind : kind; depth : int } [@@deriving to_json, jsonschema]
+type directory_tree = {
+  opened : Derived.Lines.t option;
+      [@key "open"] [@option] [@description "Only the project root and these folders, a JSON array of strings or one path per line; every folder by default"]
+}
+[@@deriving of_json, jsonschema]
+
 type directory_tree_answer = { root : string; entries : entry list } [@@deriving to_json, jsonschema]
 type read_file = { path : string [@description "Path from the project root"] } [@@deriving of_json, jsonschema]
 type read_file_answer = { path : string; language : string; text : string } [@@deriving to_json, jsonschema]
@@ -366,7 +396,7 @@ let tools root =
         List.fold_right (fun path rest -> Result.bind rest (fun rest -> Result.map (fun path -> path :: rest) (located root path))) given (Ok []))
   in
   let read path = In_channel.with_open_bin (Filename.concat root path) In_channel.input_all in
-  let files () = List.filter_map (fun (path, kind, _) -> if kind = File then Some path else None) (walk root) in
+  let files () = List.filter_map (fun (path, kind, _) -> if kind = File then Some path else None) (walk ~most:200_000 Every root) in
   let current path = match read path with exception Sys_error _ -> None | text -> Some text in
   let write path text =
     let full = Filename.concat root path in
@@ -425,9 +455,9 @@ let tools root =
   in
   let first shown hits = List.filteri (fun index _ -> index < 200) (List.mapi shown hits) in
   [
-    Tool.typed ~name:"directory_tree" ~answer:directory_tree_answer_jsonschema ~about:"Every file and folder of the project in order, with its depth." Reads
-      Derived.nothing directory_tree_answer_to_json (fun () ->
-        Ok { root; entries = List.map (fun (path, kind, depth) -> { path; name = Filename.basename path; kind; depth }) (walk root) });
+    Tool.typed ~name:"directory_tree" ~answer:directory_tree_answer_jsonschema ~about:"The files and folders of the project in order, with their depth, at most 20,000, the nearest to the root first." Reads
+      { schema = directory_tree_jsonschema; of_json = directory_tree_of_json } directory_tree_answer_to_json (fun { opened } ->
+        Ok { root; entries = List.map (fun (path, kind, depth) -> { path; name = Filename.basename path; kind; depth }) (walk ~most:20_000 (Option.fold ~none:Every ~some:(fun (Derived.Lines.Lines folders) -> Open folders) opened) root) });
     Tool.typed ~name:"read_file" ~answer:read_file_answer_jsonschema ~about:"The text of a project file." Reads
       { schema = read_file_jsonschema; of_json = read_file_of_json } read_file_answer_to_json (fun { path = given_path } ->
         Result.map_error failure

@@ -56,7 +56,7 @@ let refreshed t =
             ( match Hashtbl.find_opt known path with
             | Some kept when kept.size = size && kept.mtime = mtime && mtime < kept.read_at -. 1. -> None
             | Some _ | None -> Some path ))
-      (List.filteri (fun at _ -> at < 20_000) (Files.listed t.root))
+      (Files.first 20_000 t.root)
   in
   match (changed, Hashtbl.length gone) with
   | [], 0 -> Ok ()

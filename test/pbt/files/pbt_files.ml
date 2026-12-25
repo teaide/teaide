@@ -99,11 +99,11 @@ let run tools = function
   | Rename (source, target) -> call tools "rename_path" [ ("from", `String (joined source)); ("to", `String (joined target)) ]
   | Delete path -> call tools "delete_path" [ ("path", `String (joined path)) ]
 
-let listed tools =
+let listed ?(given = []) tools =
   match List.find_opt (fun (tool : Tool.t) -> tool.name = "directory_tree") tools with
   | None -> Test.fail_reportf "no directory_tree"
   | Some tool -> (
-      match tool.run (`Assoc []) with
+      match tool.run (`Assoc given) with
       | Error (failure : Tool.failure) -> Test.fail_reportf "directory_tree refused: %s" failure.text
       | Ok answer ->
           List.map
@@ -220,4 +220,44 @@ let () =
               let rec holds at = at + String.length mark <= String.length said && (String.sub said at (String.length mark) = mark || holds (at + 1)) in
               let rec names at = at + 14 <= String.length said && (String.sub said at 14 = "linked/config\"" || names (at + 1)) in
               (not (holds 0 || names 0)) || Test.fail_reportf "%s answered %s" name said));
+      Test.make ~name:"the tree of open folders holds the root, those folders, and at most one entry of any other, each as the whole tree has it"
+        ~count:(Pbt.count 40)
+        Gen.(pair (list_size (int_range 1 25) (list_size (int_range 1 4) (oneof_list [ "a"; "b"; "c"; "d" ]))) (list_size (int_range 0 5) (list_size (int_range 1 3) (oneof_list [ "a"; "b"; "c"; "d" ]))))
+        (fun (files, opened) ->
+          let root = Pbt.temp_dir "teaide-pbt-opened" in
+          let tools = Files.tools root in
+          Fun.protect
+            ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root)))
+            (fun () ->
+              List.iter (fun path -> ignore (call tools "create_file" [ ("path", `String (joined path)) ])) files;
+              let whole = listed tools in
+              let some = listed ~given:[ ("open", `List (List.map (fun path -> `String (joined path)) opened)) ] tools in
+              let inside folder tree = List.filter (fun (path, _, _) -> Project.parent path = folder) tree in
+              let rec reached folder = match folder with [] -> true | _ -> List.mem folder opened && reached (Project.parent folder) in
+              let folders = [] :: List.filter_map (function path, Directory, _ -> Some path | _, File, _ -> None) whole in
+              List.for_all (fun entry -> List.mem entry whole) some
+              && List.for_all
+                   (fun folder ->
+                     match (reached folder, folder = [] || reached (Project.parent folder)) with
+                     | true, _ -> inside folder some = inside folder whole
+                     | false, true -> List.length (inside folder some) = min 1 (List.length (inside folder whole))
+                     | false, false -> inside folder some = [])
+                   folders));
+      Test.make ~name:"a folder linked into itself is listed once, and a project of more than 20,000 entries ends at 20,000, the root's own among them" ~count:1 Gen.unit
+        (fun () ->
+          let root = Pbt.temp_dir "teaide-pbt-wide" in
+          Fun.protect
+            ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root)))
+            (fun () ->
+              List.iter (fun name -> Unix.mkdir (Filename.concat root name) 0o755) [ "a"; "b" ];
+              Unix.symlink root (Filename.concat (Filename.concat root "a") "round");
+              Unix.symlink (Filename.concat root "a") (Filename.concat (Filename.concat root "b") "again");
+              let small = listed (Files.tools root) in
+              let made name = close_out (open_out_bin (Filename.concat root name)) in
+              List.iter (fun at -> made (Printf.sprintf "a/%05d" at)) (List.init 21_000 Fun.id);
+              made "z";
+              let wide = listed (Files.tools root) in
+              List.map (fun (path, _, _) -> joined path) small = [ "a"; "a/round"; "b"; "b/again" ]
+              && List.length wide = 20_000
+              && List.mem ([ "z" ], File, 0) wide));
     ]

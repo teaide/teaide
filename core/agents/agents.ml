@@ -663,8 +663,13 @@ let host t =
            | Unnamed -> for_agent t (Servers.granted ~project:t.project ~apis:[] ~untrusted:[]))
            request));
   let rec indexing () =
-    let* () = Lwt.catch (fun () -> symbolized t) (fun problem -> Lwt.return (prerr_endline ("teaide: the code index pass failed: " ^ Printexc.to_string problem))) in
-    let* () = Lwt_unix.sleep 20. in
+    let started = Unix.gettimeofday () in
+    let* () =
+      match Integration.Hub.attention t.hub with
+      | Unwatched -> Lwt.return_unit
+      | Watched -> Lwt.catch (fun () -> symbolized t) (fun problem -> Lwt.return (prerr_endline ("teaide: the code index pass failed: " ^ Printexc.to_string problem)))
+    in
+    let* () = Lwt_unix.sleep (Float.max 20. (9. *. (Unix.gettimeofday () -. started))) in
     indexing ()
   in
   Lwt.async (fun () -> Lwt.bind (Integration.Hub.connected t.hub) indexing);

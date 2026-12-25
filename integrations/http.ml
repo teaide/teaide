@@ -20,13 +20,13 @@ let failure = function
   | `Http Curl_missing -> { Tool.code = "curl_missing"; id = Tool.Nothing; text = "curl is not on PATH" }
 
 (** A route as a client reads it. *)
-type described = { meth : string; [@key "method"] path : string; file : string; line : int; column : int; handler : string } [@@deriving to_json]
+type described = { meth : string; [@key "method"] path : string; file : string; line : int; column : int; handler : string } [@@deriving to_json, jsonschema]
 
 (** How a test reaches a route. *)
-type reach = Named [@name "named"] | Mentions [@name "mentions"] [@@deriving to_json] [@@compact_variants]
+type reach = Named [@name "named"] | Mentions [@name "mentions"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 (** A test that reaches a route, and how often it mentions its path. *)
-type test = { path : string; reach : reach; mentions : int } [@@deriving to_json]
+type test = { path : string; reach : reach; mentions : int } [@@deriving to_json, jsonschema]
 
 (** A route with the tests that reach it. *)
 type tested = {
@@ -39,7 +39,7 @@ type tested = {
   needle : string option;
   tests : test list;
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 (** A header of an answer. *)
 type header = { name : string; value : string } [@@deriving to_json]
@@ -74,14 +74,14 @@ type http_routes = { path : string option [@option] [@description "A folder or f
 [@@deriving of_json, jsonschema]
 
 (** The routes found. *)
-type http_routes_answer = { routes : described list } [@@deriving to_json]
+type http_routes_answer = { routes : described list } [@@deriving to_json, jsonschema]
 
 (** Whose routes to check. *)
 type http_route_tests = { path : string option [@option] [@description "A folder or file whose routes to check; the whole project by default"] }
 [@@deriving of_json, jsonschema]
 
 (** The routes with their tests. *)
-type http_route_tests_answer = { routes : tested list } [@@deriving to_json]
+type http_route_tests_answer = { routes : tested list } [@@deriving to_json, jsonschema]
 
 let http () =
   let root = Sys.getcwd () in
@@ -195,7 +195,7 @@ let http () =
                          | Get -> "GET" | Post -> "POST" | Put -> "PUT" | Patch -> "PATCH" | Delete -> "DELETE" | Head -> "HEAD" | Options -> "OPTIONS")
                        meth)
                     url sent body))));
-    Tool.typed ~name:"http_routes"
+    Tool.typed ~name:"http_routes" ~answer:http_routes_answer_jsonschema
       ~about:
         "The routes the project's Dream routers declare (Dream.get, post, … inside Dream.router and Dream.scope), each with its method, full path, file, line \
          and handler." Reads { schema = http_routes_jsonschema; of_json = http_routes_of_json } http_routes_answer_to_json (fun { path } ->
@@ -203,7 +203,7 @@ let http () =
           (Result.map
              (fun start -> ({ routes = List.map (fun (file, route) -> described file route) (routes start) } : http_routes_answer))
              (Option.fold ~none:(Ok "") ~some:Files.inside path)));
-    Tool.typed ~name:"http_route_tests"
+    Tool.typed ~name:"http_route_tests" ~answer:http_route_tests_answer_jsonschema
       ~about:
         "Which tests reach each Dream route: for every route, the test files (under a test or tests folder, cram .t files, *_test.ml and test_*.ml) that are \
          named after its file or folder (reach named) or mention its path up to the first parameter (needle; none for / and paths that start with a parameter) \

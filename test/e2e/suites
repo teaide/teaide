@@ -24,6 +24,7 @@ run daemon-upgrade
 run devices
 run dictation
 run drawing-json
+run explorer-folders
 run failed-output
 run find-project
 run fresh-install release

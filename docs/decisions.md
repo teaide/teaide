@@ -4968,3 +4968,21 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
 - **When the turn ends, nothing is left running.** A step the agent never finished goes back to not started.
 - **Charts, metrics and next steps are fences,** read whole or not at all: a malformed or growing one stays text. Next
   steps are a closed set (apply, run tests, open a place), and what they start asks for permission as usual.
+
+## 2026-12-25 · A core reads a project when somebody looks, never whole
+
+- **Why.** On a server with a monorepo three cores took 14 GB in two and a half minutes, with no window open. On a
+  made-up project of 600,000 files one core of 0.1.13 took 3.4 GB in 70 seconds. Three causes:
+  - **Every read tool was called at start** (`Hub.opened`), to show the model an example answer: the whole tree, git's
+    hotspots, which read every file in the history, a build. Now a tool that declares the shape of its answer is not
+    called, and all of TeaIDE's own servers' tools declare it. A test starts each server and finds no call.
+  - **The Explorer asked for the whole tree**, every three seconds, drawn or not. Now it asks for the root and the
+    folders that are open (`open`), and one entry of each folder beside them, which shows that it opens.
+    `directory_tree` with no `open` stops at 20,000 entries, nearest the root first, and enters no linked folder.
+  - **Nothing rested.** A source is now read once while no compositor is attached (`Display.presence`,
+    `Hub.attend`), again once one is, never twice at a time, and rests nine times as long as it took. The code index
+    follows the same rule.
+- **Measured** on the same project: 77 MB for the core and 9 MB for git's server with no window, at most 140 MB with one.
+- **A tree row that gains children is a new row** (`Widget.elm`): Carbon's `cds-tree-node` does not see children that
+  come after it was drawn as a leaf.
+- **Left:** the agent-facing `search_files` still walks up to 200,000 files a call.

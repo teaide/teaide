@@ -126,6 +126,11 @@ let shown t (Protocol.Widget_id key) =
 
 let sighted t = Lwt_condition.wait t.sighting
 
+(** Whether any compositor is attached. *)
+type presence = Attended | Unattended
+
+let presence t = match Hashtbl.length t.sessions with 0 -> Unattended | _ -> Attended
+
 let attach t ?(alias = Fun.id) ?(reaches = fun _ -> Sent) ~send () =
   incr t.counter;
   let session = { id = !(t.counter); display = t; send; alias; reaches; names = Hashtbl.create 4; lanes = Hashtbl.create 32; standing = Attached } in

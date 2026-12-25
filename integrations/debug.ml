@@ -127,9 +127,9 @@ type tailed = {
 
 (** Where a session is, as a client reads it. *)
 type phase = Idle [@name "idle"] | Launching [@name "starting"] | Executing [@name "running"] | Paused [@name "stopped"] | Finished [@name "ended"]
-[@@deriving to_json] [@@compact_variants]
+[@@deriving to_json, jsonschema] [@@compact_variants]
 
-type shown_frame = { id : int; name : string; path : string; line : int; column : int } [@@deriving to_json]
+type shown_frame = { id : int; name : string; path : string; line : int; column : int } [@@deriving to_json, jsonschema]
 
 (** A session's state; a stopped one says why, where and its frames. *)
 type reading = {
@@ -148,14 +148,14 @@ type reading = {
   code : string option; [@option] [@drop_default]
   frames : shown_frame list option; [@option] [@drop_default]
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type listed = { session : int; name : string; language : string; state : phase; adapter : string } [@@deriving to_json]
-type sessions = { sessions : listed list } [@@deriving to_json]
+type listed = { session : int; name : string; language : string; state : phase; adapter : string } [@@deriving to_json, jsonschema]
+type sessions = { sessions : listed list } [@@deriving to_json, jsonschema]
 
 (** Whether a language's adapter can start, or how it would come. *)
 type availability = Usable [@name "ready"] | Fetching [@name "installing"] | Broken [@name "failed"] | Lacking [@name "missing"] | Obtainable [@name "installable"]
-[@@deriving to_json] [@@compact_variants]
+[@@deriving to_json, jsonschema] [@@compact_variants]
 
 type adapter = {
   language : string;
@@ -166,12 +166,12 @@ type adapter = {
   install : string option; [@option] [@drop_default]
   source : string option; [@option] [@drop_default]
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type adapters = { adapters : adapter list } [@@deriving to_json]
+type adapters = { adapters : adapter list } [@@deriving to_json, jsonschema]
 
 (** Whether a breakpoint landed in a running session. *)
-type landing = Landed [@name "bound"] | Missed [@name "unbound"] | Waiting [@name "pending"] [@@deriving to_json] [@@compact_variants]
+type landing = Landed [@name "bound"] | Missed [@name "unbound"] | Waiting [@name "pending"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 type listed_breakpoint = {
   path : string;
@@ -182,9 +182,9 @@ type listed_breakpoint = {
   placed_line : int option; [@key "placedLine"] [@option] [@drop_default]
   reason : string option; [@option] [@drop_default]
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type breakpoints = { breakpoints : listed_breakpoint list } [@@deriving to_json]
+type breakpoints = { breakpoints : listed_breakpoint list } [@@deriving to_json, jsonschema]
 
 (** A scope as the adapter answers it, and as a client reads it. *)
 type scope_given = {
@@ -223,8 +223,8 @@ type outcome = { result : string; type_ : string; [@key "type"] reference : int 
 type in_frame = { frame_id : int [@key "frameId"] } [@@deriving to_json]
 type under = { variables_reference : int [@key "variablesReference"] } [@@deriving to_json]
 type asked = { expression : string; context : string; frame_id : int option [@key "frameId"] [@option] [@drop_default] } [@@deriving to_json]
-type printed = { category : string; text : string } [@@deriving to_json]
-type console = { lines : printed list } [@@deriving to_json]
+type printed = { category : string; text : string } [@@deriving to_json, jsonschema]
+type console = { lines : printed list } [@@deriving to_json, jsonschema]
 
 (** What a failed call names. *)
 type unsupported_command = { language : string; command : string } [@@deriving to_json]
@@ -547,7 +547,7 @@ let debug () =
              Option.value ~default:(match process with Port port -> Printf.sprintf "port %d" port | Pid pid -> Printf.sprintf "pid %d" pid) name
            in
            opened ~name language (Debug_adapter.Attach process)));
-    Tool.typed ~name:"debug_sessions" ~about:"Debug sessions, newest last, with their state." Reads Derived.nothing sessions_to_json (fun () ->
+    Tool.typed ~name:"debug_sessions" ~answer:sessions_jsonschema ~about:"Debug sessions, newest last, with their state." Reads Derived.nothing sessions_to_json (fun () ->
         Ok
           {
             sessions =
@@ -562,7 +562,7 @@ let debug () =
                   })
                 !sessions;
           });
-    Tool.typed ~name:"debug_adapters" ~about:"Debug adapters per language: ready, missing (with the install command), installable into TeaIDE's cache, or installing."
+    Tool.typed ~name:"debug_adapters" ~answer:adapters_jsonschema ~about:"Debug adapters per language: ready, missing (with the install command), installable into TeaIDE's cache, or installing."
       Reads Derived.nothing adapters_to_json (fun () ->
         Ok
           {
@@ -594,7 +594,7 @@ let debug () =
                    breakpoints := List.remove_assoc path !breakpoints @ (match parsed with [] -> [] | _ -> [ (path, parsed) ]);
                    List.iter (fun session -> Debug_session.replace session (absolute path) parsed) !sessions;
                    Ok (listing [ path ]))));
-    Tool.typed ~name:"debug_breakpoints"
+    Tool.typed ~name:"debug_breakpoints" ~answer:breakpoints_jsonschema
       ~about:"Every breakpoint with its state: bound (with the line it landed on), unbound (with the adapter's reason) or pending until a session runs."
       Reads Derived.nothing breakpoints_to_json (fun () -> Ok (listing []));
     Tool.typed ~name:"debug_continue" ~about:"Resume a stopped program; returns its state once it stops again or ends, or after a moment while it runs." Changes
@@ -627,7 +627,7 @@ let debug () =
                Debug_session.stop session;
                reading session)
              (chosen session)));
-    Tool.typed ~name:"debug_state"
+    Tool.typed ~name:"debug_state" ~answer:reading_jsonschema
       ~about:
         "Whether the program runs or is stopped; when stopped, why, the thread, the current file, line and code, and the call stack \
          (frames with ids for debug_scopes and debug_evaluate). {state: idle} before any session."
@@ -733,7 +733,7 @@ let debug () =
                     ~stopped:(Option.fold ~none:`Optional ~some:(fun _ -> `Needed) frame)
                     "evaluate"
                     (asked_to_json { expression; context = "repl"; frame_id = frame })))));
-    Tool.typed ~name:"debug_output" ~about:"The debug console: what the program printed (stdout, stderr) and the adapter's messages, newest last." Reads
+    Tool.typed ~name:"debug_output" ~answer:console_jsonschema ~about:"The debug console: what the program printed (stdout, stderr) and the adapter's messages, newest last." Reads
       { schema = tailed_jsonschema; of_json = tailed_of_json } console_to_json (fun { session; tail } ->
         Result.map_error failure
           (Result.map

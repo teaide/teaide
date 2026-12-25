@@ -161,7 +161,7 @@ type metrics_line = { resource_metrics : resource_metrics Derived.Sifted.t [@key
 [@@deriving of_json]
 
 (** Whether a trace or a span failed, as a client reads it. *)
-type state = Ok_state [@name "ok"] | Error_state [@name "error"] [@@deriving to_json] [@@compact_variants]
+type state = Ok_state [@name "ok"] | Error_state [@name "error"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 type trace_row = {
   trace_id : string; [@key "traceId"]
@@ -172,9 +172,9 @@ type trace_row = {
   spans : int;
   status : state;
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type traces = { traces : trace_row list } [@@deriving to_json]
+type traces = { traces : trace_row list } [@@deriving to_json, jsonschema]
 
 type span_row = {
   trace_id : string; [@key "traceId"]
@@ -185,9 +185,9 @@ type span_row = {
   duration_ms : float; [@key "durationMs"]
   status : state;
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type spans = { spans : span_row list } [@@deriving to_json]
+type spans = { spans : span_row list } [@@deriving to_json, jsonschema]
 
 type span_detail = {
   trace_id : string; [@key "traceId"]
@@ -216,17 +216,17 @@ type log_row = {
   trace_id : string option; [@key "traceId"]
   attributes : Derived.Foreign.t Derived.Keyed.t;
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type logs = { logs : log_row list } [@@deriving to_json]
+type logs = { logs : log_row list } [@@deriving to_json, jsonschema]
 
 (** Where an error was seen: a failed span or an error log line. *)
-type seen = Span_seen [@name "span"] | Log_seen [@name "log"] [@@deriving to_json] [@@compact_variants]
+type seen = Span_seen [@name "span"] | Log_seen [@name "log"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 type error_row = { time : string; source : seen; name : string; message : string; service : string; trace_id : string option [@key "traceId"] }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
-type errors = { errors : error_row list } [@@deriving to_json]
+type errors = { errors : error_row list } [@@deriving to_json, jsonschema]
 
 (** What a tool takes. *)
 type searched = {
@@ -466,7 +466,7 @@ let tools root =
   in
   let attributed attributes = Derived.Keyed.Keyed (List.map (fun (key, value) -> (key, Derived.Foreign.Foreign value)) attributes) in
   [
-    Tool.typed ~name:"traces_search" ~about:"Recent traces of this project's TeaIDE processes, newest first, each summarised by its root span." Reads
+    Tool.typed ~name:"traces_search" ~answer:traces_jsonschema ~about:"Recent traces of this project's TeaIDE processes, newest first, each summarised by its root span." Reads
       { schema = searched_jsonschema; of_json = searched_of_json } traces_to_json (fun { name; min_ms; status; limit = count } ->
         let grouped = Hashtbl.create 256 in
         List.iter
@@ -614,7 +614,7 @@ let tools root =
                         | Weighted _ -> points)
                       merged []));
           });
-    Tool.typed ~name:"logs_search" ~about:"Recent log lines of this project's TeaIDE processes, newest first." Reads
+    Tool.typed ~name:"logs_search" ~answer:logs_jsonschema ~about:"Recent log lines of this project's TeaIDE processes, newest first." Reads
       { schema = looked_jsonschema; of_json = looked_of_json } logs_to_json (fun { level; text; limit = count } ->
         let rank = function Debug -> 0 | Info -> 1 | Warning -> 2 | Severe -> 3 in
         let lowest = Option.fold ~none:Debug ~some:(function "info" -> Info | "warning" -> Warning | "error" -> Severe | _ -> Debug) level in
@@ -638,10 +638,10 @@ let tools root =
                          (fun (log : log) -> rank log.level >= rank lowest && Option.fold ~none:true ~some:(fun part -> contains ~part log.text) text)
                          (logs ()))));
           });
-    Tool.typed ~name:"slowest" ~about:"The longest spans on record, longest first." Reads { schema = slowest_jsonschema; of_json = slowest_of_json } spans_to_json
+    Tool.typed ~name:"slowest" ~answer:spans_jsonschema ~about:"The longest spans on record, longest first." Reads { schema = slowest_jsonschema; of_json = slowest_of_json } spans_to_json
       (fun ({ limit = count } : slowest) ->
         Ok { spans = List.map span_row (first (limit count 10) (List.sort (fun (a : span) (b : span) -> compare (b.stop -. b.start) (a.stop -. a.start)) (spans ()))) });
-    Tool.typed ~name:"errors" ~about:"Failed spans and error log lines, newest first." Reads { schema = latest_jsonschema; of_json = latest_of_json } errors_to_json
+    Tool.typed ~name:"errors" ~answer:errors_jsonschema ~about:"Failed spans and error log lines, newest first." Reads { schema = latest_jsonschema; of_json = latest_of_json } errors_to_json
       (fun ({ limit = count } : latest) ->
         let failed =
           List.filter_map

@@ -329,7 +329,7 @@ type summary = {
 [@@deriving to_json, jsonschema]
 
 (** A terminal session's state. *)
-type session_state = Live [@name "running"] | Ending [@name "ending"] | Ended [@name "exited"] [@@deriving to_json] [@@compact_variants]
+type session_state = Live [@name "running"] | Ending [@name "ending"] | Ended [@name "exited"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
 (** A terminal session as a client reads it. *)
 type described = {
@@ -345,7 +345,7 @@ type described = {
   exit_code : int option; [@key "exitCode"] [@option] [@drop_default]
   process : string option; [@option] [@drop_default]
 }
-[@@deriving to_json]
+[@@deriving to_json, jsonschema]
 
 (** A project task as list_tasks tells it. *)
 type listed_task = { name : string; command : string; source : string } [@@deriving to_json, jsonschema]
@@ -387,7 +387,7 @@ type opening = {
 [@@deriving of_json, jsonschema]
 
 (** The sessions open. *)
-type sessions = { sessions : described list } [@@deriving to_json]
+type sessions = { sessions : described list } [@@deriving to_json, jsonschema]
 
 (** Keys to type into a session. *)
 type typing = {
@@ -446,7 +446,7 @@ type transcript = {
 [@@deriving to_json]
 
 (** Where sessions stream. *)
-type streamed = { port : int; key : string } [@@deriving to_json]
+type streamed = { port : int; key : string } [@@deriving to_json, jsonschema]
 
 let terminal () =
   Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
@@ -615,7 +615,7 @@ let terminal () =
                         (Option.fold ~none:Session.Shell
                            ~some:(fun command -> if String.trim command = "" then Session.Shell else Session.Command command)
                            command))))));
-    Tool.typed ~name:"pty_list"
+    Tool.typed ~name:"pty_list" ~answer:sessions_jsonschema
       ~about:"Terminal sessions: id, title, command, folder (relative to the project), pid, size, state, exit code and the process each belongs to."
       Reads Derived.nothing sessions_to_json (fun () ->
         Ok { sessions = List.map (fun (_, session) -> described session) (Mutex.protect lock (fun () -> !sessions)) });
@@ -695,7 +695,7 @@ let terminal () =
                     }
                      : transcript))
                  (opened folder size (Session.Command command)))));
-    Tool.typed ~name:"pty_stream" ~about:"Where to stream sessions live: a local port and its key (see the IDE's /pty endpoint, which relays browsers to it)."
+    Tool.typed ~name:"pty_stream" ~answer:streamed_jsonschema ~about:"Where to stream sessions live: a local port and its key (see the IDE's /pty endpoint, which relays browsers to it)."
       Reads Derived.nothing streamed_to_json (fun () ->
         Result.map_error failure
           (Result.map

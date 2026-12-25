@@ -254,4 +254,54 @@ let brought_secret =
       && List.mem "brought-value-1234" secrets)
       || Test.fail_reportf "stored %b, env %b, keychain %b" (Result.is_ok stored) (List.mem (need ^ "=brought-value-1234") env) (keychain = Ok None))
 
-let () = Pbt.run [ isolation; secrets_stay_with_their_server; restarted; kept; slack_typed; vault; brought_secret ]
+let resting =
+  Test.make ~name:"a source is read once while nobody watches, again once somebody does, and never twice at a time" ~count:1 Gen.unit (fun () ->
+      let hub = Integration.Hub.start ~project:(project []) ~path:[] in
+      let reads = ref 0 and running = ref 0 and most = ref 0 in
+      let tool =
+        Integration.Hub.served
+          { Integration.Client.name = "slow"; about = "Slow."; access = Reads; schema = `Assoc [ ("type", `String "object") ]; answer = None }
+          ~touches:(Fun.const Integration.Touch.Nothing)
+          (fun _ ->
+            incr reads;
+            incr running;
+            most := max !most !running;
+            Lwt.map
+              (fun () ->
+                decr running;
+                Ok (`Int !reads))
+              (Lwt_unix.sleep 0.2))
+      in
+      let hosted = Integration.Hub.host hub ~name:"slow" ~title:"Slow" ~category:"Test" ~changed:(fun () -> fst (Lwt.wait ())) [ tool ] in
+      let source = "mcp:slow/slow?{}" in
+      let waited seconds = Lwt_main.run (Lwt_unix.sleep seconds) in
+      Integration.Hub.attend hub Unwatched;
+      ignore (Integration.Hub.read hub [ source ]);
+      waited 7.;
+      let alone = !reads in
+      Integration.Hub.attend hub Watched;
+      waited 0.1;
+      Integration.Hub.attend hub Unwatched;
+      Integration.Hub.attend hub Watched;
+      waited 7.;
+      (Result.is_ok hosted && alone = 1 && !reads >= 2 && !most = 1)
+      || Test.fail_reportf "alone %d, then %d, at most %d at a time" alone !reads !most)
+
+let unasked =
+  Test.make ~name:"no tool of TeaIDE's own servers is called when the server starts" ~count:1 Gen.unit (fun () ->
+      let own = [ "workspace"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry" ] in
+      let dir = project (List.map (fun name -> stdio name ~use:"demo" "/bin/sh" [ "-c"; Printf.sprintf "tee calls.%s | exec %s %s" name mcp name ]) own) in
+      let hub = Integration.Hub.start ~project:dir ~path:[] in
+      settled hub ~until:(fun links -> List.for_all (fun name -> Option.map tag (List.assoc_opt name links) = Some "ready") own);
+      let contains needle text =
+        let n = String.length needle in
+        let rec at i = i + n <= String.length text && (String.sub text i n = needle || at (i + 1)) in
+        at 0
+      in
+      List.for_all
+        (fun name ->
+          let sent = In_channel.with_open_bin (Filename.concat dir ("calls." ^ name)) In_channel.input_all in
+          (contains "tools/list" sent && not (contains "tools/call" sent)) || Test.fail_reportf "%s was sent %s" name sent)
+        own)
+
+let () = Pbt.run [ resting; unasked; isolation; secrets_stay_with_their_server; restarted; kept; slack_typed; vault; brought_secret ]
