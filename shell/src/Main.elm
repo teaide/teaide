@@ -1637,6 +1637,9 @@ update msg model =
                 Chats.Trusted runs ->
                     ( model, send (Chats.routed model.chats (TrustGrant { runs = runs })) )
 
+                Chats.SaidNow text ->
+                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send (Chats.routed model.chats command) )) (Chats.sayNow text model.chats))
+
                 Chats.DidIt text ->
                     Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send (Chats.routed model.chats command) )) (Chats.doIt text model.chats))
 

@@ -3,7 +3,10 @@ module Document exposing (Block(..), Box(..), Cell(..), Column, Item, Level(..),
 {-| An answer's Markdown (GitHub's flavour) read into blocks and spans. What the reader does not know stays the text it was, raw HTML included; a link is only an http(s) address or a place inside the checkout; and a text that stops half-way (an open fence, a table's first line) reads as the block it is becoming.
 -}
 
+import Chart exposing (Chart)
 import Language exposing (Language)
+import Metric exposing (Metric)
+import NextStep
 import Place exposing (Place)
 import Suggestion exposing (Closure(..), Elsewhere, Suggestion)
 import Web
@@ -17,6 +20,9 @@ type Block
     | Suggested Suggestion (List Elsewhere)
     | Also Elsewhere
     | Compared { before : List String, after : List String }
+    | Charted Chart
+    | Measured { metrics : List Metric, source : String }
+    | Next { steps : List NextStep.Choice, code : String }
     | Quote (List Block)
     | Callout Notice (List Block)
     | Bullets (List Item)
@@ -333,6 +339,20 @@ blocks root source =
                 second =
                     Maybe.withDefault "" (List.head (List.drop 1 (String.words opened.info)))
 
+                about =
+                    String.join " " (List.drop 1 (String.words opened.info))
+
+                unread =
+                    [ Program { language = Language.ofFence "", code = String.join "\n" (List.filter ((/=) "") [ about ] ++ shown) } ]
+
+                read found =
+                    case closure of
+                        Growing ->
+                            unread
+
+                        Whole ->
+                            Maybe.withDefault unread (Maybe.map List.singleton found)
+
                 drawn =
                     case List.head (String.words opened.info) of
                         Just "widget" ->
@@ -343,6 +363,33 @@ blocks root source =
 
                         Just "diff" ->
                             List.map (\change -> Suggested change []) (Suggestion.fromDiff root second shown closure)
+
+                        Just "chart" ->
+                            read (Maybe.map Charted (Chart.parse about shown))
+
+                        Just "metrics" ->
+                            let
+                                lines =
+                                    List.filter (String.trim >> (/=) "") shown
+
+                                metrics =
+                                    List.filterMap Metric.parse lines
+                            in
+                            read
+                                (if List.isEmpty metrics || List.length metrics < List.length lines then
+                                    Nothing
+
+                                 else
+                                    Just (Measured { metrics = metrics, source = about })
+                                )
+
+                        Just "actions" ->
+                            case NextStep.parse root shown of
+                                [] ->
+                                    unread
+
+                                steps ->
+                                    read (Just (Next { steps = steps, code = String.join "\n" (List.filter ((/=) "") [ about ] ++ shown) }))
 
                         Just "before" ->
                             [ Compared { before = shown, after = [] } ]

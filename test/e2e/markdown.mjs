@@ -36,7 +36,7 @@ await page.evaluate(() => {
     const code = all("x-code").map((each) => each.doc?.text ?? "");
     return {
       tags: [...new Set(all("*").map((each) => each.localName))],
-      handlers: all("*").flatMap((each) => each.getAttributeNames()).filter((name) => name.startsWith("on") || name === "srcdoc" || name === "style"),
+      handlers: all("*").flatMap((each) => each.getAttributeNames().filter((name) => name !== "style" || !each.matches(".ra-legend i") || !/^background: var\(--ra-shade-[1-5]\);?$/.test(each.getAttribute("style")))).filter((name) => name.startsWith("on") || name === "srcdoc" || name === "style"),
       links: all("a").map((each) => each.getAttribute("href")),
       files: all("[data-file]").map((each) => each.dataset.file),
       tables: all("table").map((table) => [...table.rows].map((row) => row.cells.length)),
@@ -47,8 +47,14 @@ await page.evaluate(() => {
       order: all(".ra-compare, .ra-change, .ra-place").map((each) => each.className.split(" ").at(-1) + (each.closest(".ra-change") && !each.matches(".ra-change") ? " inside" : "")),
       sides: all(".ra-side").map((each) => each.dataset.side),
       programs: all(".ra-code x-code").map((each) => each.doc.text),
+      charts: all("x-chart").map((each) => ({ ...each.plot, legend: [...each.closest("figure").querySelectorAll(".ra-legend > span")].map((name) => name.textContent) })),
+      metrics: all(".ra-metric").map((each) => ({ label: each.querySelector(".ra-metric-label").textContent, value: each.querySelector(".ra-metric-value").textContent, news: each.querySelector(".ra-delta")?.dataset.news, note: each.querySelector(".ra-metric-note").textContent.trim() })),
+      rows: all(".ra-metric-row").map((row) => row.children.length),
+      steps: all(".ra-next button").map((each) => ({ words: each.textContent, look: each.className, file: each.title })),
+      primaries: all(".hs-primary").length,
+      groups: all(".ra-next").length,
       asked: all("output").map((each) => each.textContent),
-      words: main.textContent + "\n" + code.join("\n"),
+      words: main.textContent + "\n" + code.join("\n") + "\n" + all("x-chart").map((each) => JSON.stringify(each.plot)).join("\n"),
     };
   };
 });
@@ -83,6 +89,8 @@ const block = fc.oneof(
   fc.array(fc.tuple(fc.constantFrom("-", "+", " "), word), { minLength: 1, maxLength: 4 }).map((lines) => "```suggestion src/a.ml\n" + lines.map((line) => line.join("")).join("\n") + "\n```"),
   fc.tuple(fc.constantFrom("before", "after", "also src/a.ml:3 w200x", "suggestion src/a.ml:7"), fc.array(fc.tuple(fc.constantFrom("$ ", "", "-", "+"), word), { maxLength: 3 })).map(([info, lines]) => "```" + info + "\n" + lines.map((line) => line.join("")).join("\n") + "\n```"),
   table,
+  fc.tuple(fc.constantFrom("chart w300x · w301x", "metrics w300x"), fc.array(fc.oneof(fc.array(fc.oneof(word, fc.constantFrom("1", "2.5", "")), { minLength: 1, maxLength: 3 }).chain((cells) => fc.constantFrom(", ", " | ").map((between) => cells.join(between))), fc.constantFrom("limit SLO 5", "apply", "run tests", "open src/a.ml:3")), { maxLength: 4 })).map(([info, lines]) => "```" + info + "\n" + lines.join("\n") + "\n```"),
+  fc.array(fc.constantFrom("apply", "run tests", "open src/a.ml:3", "delete everything", "<b>apply</b>"), { maxLength: 4 }).map((lines) => "```actions\n" + lines.join("\n") + "\n```"),
 );
 const answer = fc.array(block, { minLength: 1, maxLength: 6 }).map((blocks) => blocks.join("\n\n"));
 const cut = fc.tuple(answer, fc.double({ min: 0, max: 1, noNaN: true })).map(([text, share]) => text.slice(0, Math.ceil(text.length * share)));
@@ -95,13 +103,13 @@ const check = (name, ok, detail = "") => {
 };
 const holds = async (name, arbitrary, property) => {
   try {
-    await fc.assert(fc.asyncProperty(arbitrary, async (text) => property(text, await page.evaluate((text) => window.drawn(text), text))), { numRuns: runs, seed });
+    await fc.assert(fc.asyncProperty(arbitrary, async (text) => property(text, await page.evaluate((text) => window.drawn(text), text.text ?? text))), { numRuns: runs, seed });
     check(name, true);
   } catch (error) {
     check(name, false, String(error.message ?? error).split("\n").slice(0, 6).join(" "));
   }
 };
-const known = new Set("div p h3 h4 h5 ul ol li a button code pre strong em del br hr blockquote section header span table thead tbody tr th td x-code x-icon mark svg path output".split(" "));
+const known = new Set("div p h3 h4 h5 ul ol li a button code pre strong em del br hr blockquote section figure i small x-chart header span table thead tbody tr th td x-code x-icon mark svg path output".split(" "));
 
 await holds("no HTML of its own, only http(s) links, only files inside the checkout", fc.oneof(answer, cut, noise), (_, said) =>
   said.tags.every((tag) => known.has(tag)) &&
@@ -123,6 +131,34 @@ await holds("the parts marked as different are the whole difference, and both li
   [gone, came].every((row) => row.number === text.match(/:(\d+)\n/)[1] && row.marks.every(({ from, to }, index) => from < to && to <= row.text.length && (index === 0 || row.marks[index - 1].to < from))) &&
   (gone.left.replace(/ /g, "") === came.left.replace(/ /g, "") || (gone.marks.length === 0 && came.marks.length === 0)),
 );
+const names = (length) => fc.uniqueArray(word, { minLength: length, maxLength: length });
+const amount = fc.oneof(fc.integer({ min: -9999, max: 9999 }), fc.double({ min: -1000, max: 1000, noNaN: true }).map((value) => Number(value.toFixed(3)))).map((value) => value + 0);
+const plotted = fc.tuple(fc.integer({ min: 1, max: 7 }), fc.integer({ min: 2, max: 9 })).chain(([wide, high]) => fc.record({ series: names(wide), keys: names(high), values: fc.array(fc.array(amount, { minLength: wide, maxLength: wide }), { minLength: high, maxLength: high }), limit: fc.option(amount) }));
+const written = ({ series, keys, values, limit }) => ["```chart Latency · ms", ["at", ...series].join(", "), ...keys.map((key, index) => [key, ...values[index]].join(", ")), ...(limit === null ? [] : [`limit SLO ${limit}`]), "```"].join("\n");
+await holds("a chart fence draws every point it names, each line by its name", plotted.map((spec) => ({ spec, text: written(spec) })), ({ spec }, { charts: [chart, ...more], programs }) =>
+  more.length === 0 && programs.length === 0 && chart.chart === "LineChart" &&
+  JSON.stringify(chart.rows) === JSON.stringify(spec.series.flatMap((group, at) => spec.keys.map((key, row) => ({ group, key, value: spec.values[row][at] })))) &&
+  chart.legend.join() === [...spec.series, ...(spec.limit === null ? [] : [`SLO ${spec.limit}`])].join() &&
+  JSON.stringify(chart.marks) === JSON.stringify(spec.limit === null ? [] : [["AtValue", spec.limit, "SLO"]]),
+);
+const spoiled = plotted.chain((spec) => fc.tuple(fc.nat(spec.keys.length - 1), fc.constantFrom("w100x", "1, 2, 3, 4, 5, 6, 7, 8, 9", "at, NaN", "at, Infinity", "at, 1e999", spec.keys[0] + ", 1")).map(([row, bad]) => written(spec).split("\n").toSpliced(row + 3, 0, bad).join("\n")));
+await holds("rows that do not agree with their header stay the text they are", spoiled, (text, said) => said.charts.length === 0 && said.programs.length === 1 && said.programs[0] === ["Latency · ms", ...text.split("\n").slice(1, -1)].join("\n"));
+const reading = fc.record({ label: word, number: fc.constantFrom("760", "27.7", "1,204", "-3", "0"), unit: fc.constantFrom("", " ms", "/s", "%"), sign: fc.constantFrom("+", "-", ""), size: fc.constantFrom("18%", "4.1×"), news: fc.constantFrom("worse", "better", ""), rest: word });
+await holds("metrics stand three to a row, with their value, change and note", fc.array(reading, { minLength: 1, maxLength: 8 }).map((all) => ({ all, text: ["```metrics From Grafana", ...all.map(({ label, number, unit, sign, size, news, rest }) => `${label} | ${number}${unit} | ${sign ? [sign + size, news, rest].filter(Boolean).join(" ") : rest}`), "```"].join("\n") })), ({ all }, said) =>
+  said.rows.reduce((sum, row) => sum + row, 0) === all.length && said.rows.every((row, index) => row === 3 || index === said.rows.length - 1) &&
+  all.every(({ label, number, unit, sign, size, news, rest }, index) => {
+    const drawn = said.metrics[index];
+    return drawn.label === label && drawn.value === number + unit && drawn.news === (sign ? news || "untold" : undefined) && drawn.note.endsWith(rest) && (sign === "" || drawn.note.includes({ "+": "Up ", "-": "Down " }[sign] + size));
+  }),
+);
+const wish = fc.constantFrom("apply", "run tests", "open src/a.ml:3", "open src/a.ml", "open ../../etc/passwd:3", "open /etc/passwd", "run rm -rf /", "delete everything", "apply all", "tests", "");
+const wishes = fc.array(fc.array(wish, { maxLength: 6 }), { minLength: 1, maxLength: 3 }).map((fences) => fences.map((lines) => "```actions\n" + lines.join("\n") + "\n```"));
+await holds("next steps come from the fixed set, once each, at most three, with one primary button", fc.tuple(wishes, fc.boolean()).map(([fences, fix]) => ({ fences, fix, text: [...(fix ? ["```suggestion src/a.ml\n-w100x\n+w200x\n```"] : []), ...fences].join("\n\n") })), ({ fences, fix }, said) => {
+  const lines = (fences.map((fence) => fence.split("\n").slice(1, -1)).find((all) => all.some((line) => ["apply", "run tests"].includes(line) || line.startsWith("open src/"))) ?? []).map((line) => (line === "apply" ? "Apply fix" : line === "run tests" ? "Run tests" : line.startsWith("open src/") ? "Open in Editor" : ""));
+  const wanted = [...new Set(lines.filter(Boolean))];
+  return said.steps.map((step) => step.words).join() === wanted.join() && said.groups === (wanted.length > 0 ? 1 : 0) && said.steps.every((step) => step.file === "" || step.file === "src/a.ml") && said.primaries === (fix || wanted.includes("Apply fix") || wanted.includes("Run tests") ? 1 : 0);
+});
+await holds("a next step is offered only once its fence is whole", fc.tuple(wishes, fc.nat(200)).map(([[fence], at]) => fence.slice(0, Math.min(at, fence.length - 4))), (_, said) => said.steps.length === 0);
 check("no page errors", errors.length === 0, errors.slice(0, 3).join("\n"));
 await browser.close();
 const failed = results.filter((result) => !result.ok);

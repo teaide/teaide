@@ -64,14 +64,14 @@ let pull_fields json =
 
 let refresh (t : t) =
   let remembered fetch keep known =
-    Option.fold
-      ~none:
-        (Lwt_result.map
-           (fun found ->
-             keep found;
-             found)
-           (fetch ()))
-      ~some:Lwt.return_ok known
+    match known with
+    | Some known -> Lwt.return_ok known
+    | None ->
+        Lwt_result.map
+          (fun found ->
+            keep found;
+            found)
+          (fetch ())
   in
   Lwt_mutex.with_lock t.lock (fun () ->
       let** repository =

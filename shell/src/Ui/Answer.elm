@@ -1,4 +1,4 @@
-module Ui.Answer exposing (Done(..), Kind(..), Line(..), Output(..), Rank(..), Tone(..), bullets, callout, change, checked, code, compare, fileLink, heading, inlineCode, numbers, page, paragraph, picture, place, quote, rule, task, unlinked, webLink, widget)
+module Ui.Answer exposing (Done(..), Kind(..), Line(..), News(..), Output(..), Press(..), Rank(..), Tone(..), Way(..), bullets, callout, change, chart, checked, code, compare, fileLink, heading, inlineCode, metrics, next, numbers, page, paragraph, picture, place, quote, rule, task, unlinked, webLink, widget)
 
 {-| How an agent's answer reads in a chat (board G, rich answers): prose at the thread's size, and one family of blocks, a hairline frame with 8 px corners and a bar, for a table, code, a live widget and a suggested change.
 -}
@@ -50,11 +50,34 @@ type Output
     | Printed String (List Part)
 
 
-{-| Whether a change's Apply is the answer's one primary button.
+{-| Whether the answer's one primary button is here.
 -}
 type Rank
     = Leading
     | Following
+
+
+{-| Which way a number moved.
+-}
+type Way
+    = Up
+    | Down
+
+
+{-| Whether the move is good news.
+-}
+type News
+    = Better
+    | Worse
+    | Untold
+
+
+{-| What a next step's button does; opening names the file.
+-}
+type Press
+    = Applying
+    | Testing
+    | Opening String
 
 
 {-| A file as it is named, and the place in it that a press opens.
@@ -338,6 +361,176 @@ change suggested =
             [ Html.ol (List.filterMap identity [ unnumbered suggested.lines ]) (List.map line suggested.lines) ]
         , Html.div [ class "ra-elsewhere" ] (List.map place suggested.elsewhere)
         ]
+
+
+chart : { title : String, note : String, series : List { name : String, points : List { key : String, value : Float } }, limits : List { name : String, value : Float } } -> Html msg
+chart spec =
+    let
+        shade index =
+            "var(--ra-shade-" ++ String.fromInt (modBy 5 index + 1) ++ ")"
+
+        spoken each =
+            let
+                highest =
+                    List.foldl
+                        (\point found ->
+                            case found of
+                                Just best ->
+                                    if point.value > best.value then
+                                        Just point
+
+                                    else
+                                        found
+
+                                Nothing ->
+                                    Just point
+                        )
+                        Nothing
+                        each.points
+            in
+            each.name ++ Maybe.withDefault "" (Maybe.map (\point -> " highest " ++ String.fromFloat point.value ++ " at " ++ point.key) highest)
+
+        plot =
+            Encode.object
+                [ ( "chart", Encode.string "LineChart" )
+                , ( "title", Encode.string "" )
+                , ( "rows"
+                  , Encode.list identity
+                        (List.concatMap
+                            (\each -> List.map (\point -> Encode.object [ ( "group", Encode.string each.name ), ( "key", Encode.string point.key ), ( "value", Encode.float point.value ) ]) each.points)
+                            spec.series
+                        )
+                  )
+                , ( "marks", Encode.list (\limit -> Encode.list identity [ Encode.string "AtValue", Encode.float limit.value, Encode.string limit.name ]) spec.limits )
+                , ( "look"
+                  , Encode.object
+                        [ ( "height", Encode.string "220px" )
+                        , ( "toolbar", Encode.object [ ( "enabled", Encode.bool False ) ] )
+                        , ( "legend", Encode.object [ ( "enabled", Encode.bool False ) ] )
+                        , ( "points", Encode.object [ ( "enabled", Encode.bool False ) ] )
+                        , ( "grid", Encode.object [ ( "x", Encode.object [ ( "enabled", Encode.bool False ) ] ) ] )
+                        , ( "color", Encode.object [ ( "scale", Encode.object (List.indexedMap (\index each -> ( each.name, Encode.string (shade index) )) spec.series) ) ] )
+                        ]
+                  )
+                ]
+    in
+    Html.figure [ class "ra-block ra-chart", attribute "aria-label" ("Line chart: " ++ String.join ", " (List.filter ((/=) "") [ spec.title, spec.note ] ++ List.map spoken spec.series)) ]
+        [ Html.div [ class "ra-head" ]
+            [ Html.span [ class "ra-label" ]
+                (Html.strong [] [ Html.text spec.title ]
+                    :: (if spec.note == "" then
+                            []
+
+                        else
+                            [ Html.text (" · " ++ spec.note) ]
+                       )
+                )
+            , Html.span [ class "ra-legend" ]
+                (List.indexedMap (\index each -> Html.span [] [ Html.i [ Html.Attributes.style "background" (shade index) ] [], Html.text each.name ]) spec.series
+                    ++ List.map (\limit -> Html.span [] [ Html.i [ attribute "data-dash" "" ] [], Html.text (limit.name ++ " " ++ String.fromFloat limit.value) ]) spec.limits
+                )
+            ]
+        , Html.div [ class "ra-plot" ] [ Html.node "x-chart" [ property "plot" plot ] [] ]
+        ]
+
+
+metrics : { metrics : List { label : String, value : String, unit : String, note : String, change : Maybe { amount : String, way : Way, news : News } }, source : String } -> Html msg
+metrics strip =
+    let
+        moved change =
+            let
+                ( glyph, way ) =
+                    case change.way of
+                        Up ->
+                            ( "arrow--up", "Up " )
+
+                        Down ->
+                            ( "arrow--down", "Down " )
+
+                ( news, told ) =
+                    case change.news of
+                        Better ->
+                            ( "better", ", better" )
+
+                        Worse ->
+                            ( "worse", ", worse" )
+
+                        Untold ->
+                            ( "untold", "" )
+            in
+            Html.span [ class "ra-delta", attribute "data-news" news ]
+                [ Ui.Os.glyph glyph
+                , Html.span [ class "cds--visually-hidden" ] [ Html.text way ]
+                , Html.text change.amount
+                , Html.span [ class "cds--visually-hidden" ] [ Html.text told ]
+                ]
+
+        cell metric =
+            Html.div [ class "ra-metric" ]
+                [ Html.span [ class "ra-metric-label" ] [ Html.text metric.label ]
+                , Html.span [ class "ra-metric-value" ] [ Html.text metric.value, Html.small [] [ Html.text metric.unit ] ]
+                , Html.span [ class "ra-metric-note" ] (List.filterMap identity [ Maybe.map moved metric.change ] ++ [ Html.text (" " ++ metric.note) ])
+                ]
+
+        rows left =
+            case left of
+                [] ->
+                    []
+
+                _ ->
+                    Html.div [ class "ra-metric-row" ] (List.map cell (List.take 3 left)) :: rows (List.drop 3 left)
+    in
+    Html.div [ class "ra-measured" ]
+        (Html.div [ class "ra-block ra-metrics", attribute "role" "group", attribute "aria-label" "Metrics" ] (rows strip.metrics)
+            :: (if strip.source == "" then
+                    []
+
+                else
+                    [ Html.p [ class "ra-source" ] [ Html.text strip.source ] ]
+               )
+        )
+
+
+next : Rank -> List { kind : Press, press : msg } -> Html msg
+next rank steps =
+    let
+        first =
+            List.head
+                (List.filter
+                    (\kind ->
+                        case kind of
+                            Opening _ ->
+                                False
+
+                            _ ->
+                                True
+                    )
+                    (List.map .kind steps)
+                )
+
+        ranked kind =
+            if rank == Leading && Just kind == first then
+                "hs-primary"
+
+            else
+                "hs-secondary"
+
+        button step =
+            let
+                drawn look extra body =
+                    Html.button ([ class look, attribute "type" "button", Html.Events.onClick step.press ] ++ extra) body
+            in
+            case step.kind of
+                Applying ->
+                    drawn (ranked step.kind) [] [ Html.text "Apply fix" ]
+
+                Testing ->
+                    drawn (ranked step.kind) [] [ Ui.Os.glyph "chemistry", Html.text "Run tests" ]
+
+                Opening file ->
+                    drawn "hs-ghost" [ attribute "title" file ] [ Ui.Os.glyph "code", Html.text "Open in Editor" ]
+    in
+    Html.div [ class "ra-next", attribute "role" "group", attribute "aria-label" "Next steps" ] (List.map button steps)
 
 
 widget : { title : String, actions : List (Html msg), body : Html msg } -> Html msg

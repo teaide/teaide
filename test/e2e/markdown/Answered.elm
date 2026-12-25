@@ -32,12 +32,13 @@ main =
         , view =
             \text ->
                 Html.main_ []
-                    [ Html.section [] (List.map (\said -> Html.output [] [ Html.text said ]) (Markdown.applicable { root = Just "/work/alpha", widget = \_ -> Nothing, file = \_ -> Nothing, apply = Suggestion.asked } text))
+                    [ Html.section [] (List.map (\said -> Html.output [] [ Html.text said ]) (Markdown.applicable { root = Just "/work/alpha", widget = \_ -> Nothing, file = \_ -> Nothing, apply = Suggestion.asked, say = \_ -> Nothing } text))
                     , Markdown.view
                         { root = Just "/work/alpha"
                         , widget = \_ -> Nothing
                         , file = \_ -> Just Pressed
                         , apply = \_ -> Just Pressed
+                        , say = \_ -> Just Pressed
                         }
                         text
                     ]

@@ -2274,6 +2274,7 @@ view widget =
                 , widget = \name -> List.head (List.filterMap (\( embedded, body ) -> if embedded == name then Just (view (Embedded { name = name, body = body })) else Nothing) markdown.embeds)
                 , file = \_ -> Nothing
                 , apply = \_ -> Nothing
+                , say = \_ -> Nothing
                 }
                 markdown.source
 

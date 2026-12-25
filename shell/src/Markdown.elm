@@ -1,11 +1,13 @@
 module Markdown exposing (Reading, applicable, phrase, view, widgets)
 
-{-| GitHub-flavoured Markdown (`Document`) drawn as an answer reads (`Ui.Answer`): headings, paragraphs, lists with task boxes, callouts, quotes, tables, code with its language and Copy, a `suggestion` or `diff` fence as a suggested change, with the `also` places after it, `before` and `after` fences as what is printed then and now, a `widget Name` fence as that widget, live, when the caller can, inline code, places in the project and links.
+{-| GitHub-flavoured Markdown (`Document`) drawn as an answer reads (`Ui.Answer`): headings, paragraphs, lists with task boxes, callouts, quotes, tables, code with its language and Copy, a `suggestion` or `diff` fence as a suggested change, with the `also` places after it, `before` and `after` fences as what is printed then and now, a `widget Name` fence as that widget, live, when the caller can, a `chart` fence as a line chart, `metrics` as a strip of numbers, the answer's first `actions` fence as buttons for what to do next, inline code, places in the project and links.
 -}
 
 import Document exposing (Block(..), Box(..), Cell(..), Level(..), Notice(..), Side(..), Span(..))
 import Html exposing (Html)
 import Language
+import Metric
+import NextStep
 import Place exposing (Place)
 import Suggestion exposing (Closure(..))
 import Ui.Answer
@@ -13,13 +15,14 @@ import Ui.DataTable
 import Web
 
 
-{-| What the reader's host can do with an answer: the checkout's folder, the drawing of a widget by name, opening a file, and starting an agent on a suggested change.
+{-| What the reader's host can do with an answer: the checkout's folder, the drawing of a widget by name, opening a file, starting an agent on a suggested change, and saying something in the chat for the person.
 -}
 type alias Reading msg =
     { root : Maybe String
     , widget : String -> Maybe (Html msg)
     , file : Place -> Maybe msg
     , apply : String -> Maybe msg
+    , say : String -> Maybe msg
     }
 
 
@@ -74,9 +77,31 @@ requests blocks =
     List.concatMap within blocks
 
 
+offered : List Block -> List NextStep.Choice
+offered blocks =
+    Maybe.withDefault []
+        (List.head
+            (List.filterMap
+                (\block ->
+                    case block of
+                        Next next ->
+                            Just next.steps
+
+                        _ ->
+                            Nothing
+                )
+                blocks
+            )
+        )
+
+
 applicable : Reading msg -> String -> List msg
 applicable reading source =
-    List.filterMap reading.apply (requests (Document.parse reading.root source))
+    let
+        blocks =
+            Document.parse reading.root source
+    in
+    List.filterMap reading.apply (requests blocks ++ List.filterMap NextStep.request (List.filter ((==) NextStep.Apply) (offered blocks)))
 
 
 spoken : List Span -> String
@@ -177,6 +202,12 @@ phrase reading source =
 view : Reading msg -> String -> Html msg
 view reading source =
     let
+        document =
+            Document.parse reading.root source
+
+        steps =
+            offered document
+
         item each =
             let
                 words =
@@ -214,7 +245,95 @@ view reading source =
             Maybe.map (\open -> { path = at.path, line = at.line, open = open }) (reading.file place)
 
         leading =
-            List.head (requests (Document.parse reading.root source))
+            List.head (requests document)
+
+        pressed step =
+            let
+                button kind press =
+                    { kind = kind, press = press }
+
+                asked =
+                    case step of
+                        NextStep.Apply ->
+                            Maybe.withDefault (NextStep.request step) (Maybe.map Just leading)
+
+                        _ ->
+                            NextStep.request step
+            in
+            case step of
+                NextStep.Apply ->
+                    Maybe.map (button Ui.Answer.Applying) (Maybe.andThen reading.apply asked)
+
+                NextStep.RunTests ->
+                    Maybe.map (button Ui.Answer.Testing) (Maybe.andThen reading.say asked)
+
+                NextStep.Open place ->
+                    Maybe.map (button (Ui.Answer.Opening (Place.view place).path)) (reading.file place)
+
+        plotted chart =
+            Ui.Answer.chart
+                { title = chart.title
+                , note = chart.note
+                , series = chart.first :: chart.others
+                , limits = chart.limits
+                }
+
+        measured metric =
+            { label = metric.label
+            , value = metric.value
+            , unit = metric.unit
+            , note = metric.note
+            , change =
+                Maybe.map
+                    (\change ->
+                        { amount = change.amount
+                        , way =
+                            case change.direction of
+                                Metric.Up ->
+                                    Ui.Answer.Up
+
+                                Metric.Down ->
+                                    Ui.Answer.Down
+                        , news =
+                            case change.tone of
+                                Metric.Better ->
+                                    Ui.Answer.Better
+
+                                Metric.Worse ->
+                                    Ui.Answer.Worse
+
+                                Metric.Untold ->
+                                    Ui.Answer.Untold
+                        }
+                    )
+                    metric.change
+            }
+
+        standing blocks =
+            case blocks of
+                (Next _) :: rest ->
+                    (case List.filterMap pressed steps of
+                        [] ->
+                            []
+
+                        presses ->
+                            [ Ui.Answer.next
+                                (if leading == Nothing || List.member NextStep.Apply steps then
+                                    Ui.Answer.Leading
+
+                                 else
+                                    Ui.Answer.Following
+                                )
+                                presses
+                            ]
+                    )
+                        ++ List.concatMap block rest
+
+                each :: rest ->
+                    block each ++ standing rest
+
+                [] ->
+                    []
 
         elsewhere other =
             let
@@ -279,7 +398,12 @@ view reading source =
 
                     else
                         Ui.Answer.Following
-                , apply = Maybe.andThen reading.apply request
+                , apply =
+                    if request == leading && List.member NextStep.Apply steps then
+                        Nothing
+
+                    else
+                        Maybe.andThen reading.apply request
                 , elsewhere = List.map elsewhere others
                 }
 
@@ -379,6 +503,15 @@ view reading source =
                 Compared sides ->
                     [ compared sides ]
 
+                Charted chart ->
+                    [ plotted chart ]
+
+                Measured strip ->
+                    [ Ui.Answer.metrics { metrics = List.map measured strip.metrics, source = strip.source } ]
+
+                Next next ->
+                    [ Ui.Answer.code { label = "Text", grammar = "", text = next.code } ]
+
                 Quote inner ->
                     [ Ui.Answer.quote (List.concatMap block inner) ]
 
@@ -415,4 +548,4 @@ view reading source =
                 Rule ->
                     [ Ui.Answer.rule ]
     in
-    Ui.Answer.page (List.concatMap block (Document.parse reading.root source))
+    Ui.Answer.page (standing document)

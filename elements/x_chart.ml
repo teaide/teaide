@@ -11,13 +11,15 @@ type instance = {
 external define : string -> string array -> (host -> instance) -> unit = "define"
 [@@mel.module "@teaide/facades/define"]
 
-external create : host -> string -> string -> Js.Json.t array -> Js.Json.t array -> chart = "create"
+external create : host -> string -> string -> Js.Json.t array -> Js.Json.t array -> Js.Json.t -> chart = "create"
 [@@mel.module "@teaide/facades/chart"]
 
-external update : chart -> string -> Js.Json.t array -> Js.Json.t array -> unit = "update" [@@mel.module "@teaide/facades/chart"]
+external update : chart -> string -> Js.Json.t array -> Js.Json.t array -> Js.Json.t -> unit = "update"
+[@@mel.module "@teaide/facades/chart"]
+
 external destroy : chart -> unit = "destroy" [@@mel.module "@teaide/facades/chart"]
 
-(** A chart of @carbon/charts as the widget's wire record: its kind, title, rows and marks; a new record means new data. *)
+(** A chart of @carbon/charts as the widget's wire record: its kind, title, rows and marks, and how it looks beside what is Carbon's own; a new record means new data. *)
 module Plot : sig
   type t
 
@@ -26,6 +28,7 @@ module Plot : sig
   val title : t -> string
   val rows : t -> Js.Json.t array
   val marks : t -> Js.Json.t array
+  val look : t -> Js.Json.t
   val same_kind : t -> t -> t option
   val changed : t -> t -> t option
 end = struct
@@ -69,7 +72,7 @@ end = struct
     let to_string kind = fst (List.find (fun (_, known) -> known = kind) all)
   end
 
-  type t = { kind : Kind.t; title : string; rows : Js.Json.t array; marks : Js.Json.t array; json : Js.Json.t }
+  type t = { kind : Kind.t; title : string; rows : Js.Json.t array; marks : Js.Json.t array; look : Js.Json.t; json : Js.Json.t }
 
   let of_json json =
     Option.bind (Js.Json.decodeObject json) (fun fields ->
@@ -83,6 +86,7 @@ end = struct
                       title;
                       rows;
                       marks = Option.value ~default:[||] (field "marks" Js.Json.decodeArray);
+                      look = Option.value ~default:(Js.Json.object_ (Js.Dict.empty ())) (Js.Dict.get fields "look");
                       json;
                     })
                   (field "rows" Js.Json.decodeArray))))
@@ -91,6 +95,7 @@ end = struct
   let title t = t.title
   let rows t = t.rows
   let marks t = t.marks
+  let look t = t.look
   let same_kind before after = if before.kind = after.kind then Some after else None
   let changed before after = if before.json == after.json then None else Some after
 end
@@ -101,7 +106,7 @@ type state = Detached of Plot.t option | Attached of { chart : chart; shown : Pl
 let () =
   define "x-chart" [| "plot" |] (fun host ->
       let state = ref (Detached None) in
-      let made plot = create host (Plot.kind plot) (Plot.title plot) (Plot.rows plot) (Plot.marks plot) in
+      let made plot = create host (Plot.kind plot) (Plot.title plot) (Plot.rows plot) (Plot.marks plot) (Plot.look plot) in
       {
         connected =
           (fun [@u] () ->
@@ -124,14 +129,13 @@ let () =
                 | Attached { chart; shown } ->
                     Option.iter
                       (fun fresh ->
-                        Option.fold
-                          ~none:
-                            (destroy chart;
-                             state := Attached { chart = made fresh; shown = fresh })
-                          ~some:(fun fresh ->
-                            update chart (Plot.title fresh) (Plot.rows fresh) (Plot.marks fresh);
-                            state := Attached { chart; shown = fresh })
-                          (Plot.same_kind shown fresh))
+                        match Plot.same_kind shown fresh with
+                        | Some fresh ->
+                            update chart (Plot.title fresh) (Plot.rows fresh) (Plot.marks fresh) (Plot.look fresh);
+                            state := Attached { chart; shown = fresh }
+                        | None ->
+                            destroy chart;
+                            state := Attached { chart = made fresh; shown = fresh })
                       (Plot.changed shown plot))
               (Plot.of_json json));
       })

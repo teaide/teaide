@@ -1,9 +1,9 @@
-// Rich answers, the base (board G, docs/design/mockups/Chats.dc.html?answers=…): seven replayed answers in one project's
+// Rich answers (board G, docs/design/mockups/Chats.dc.html?answers=…): replayed answers in one project's
 // chats, at 1440 and at 390. A table scrolls sideways inside its own frame with its numbers at the right; code has its
 // language, Copy and the editor's colours; headings, lists and tasks; callouts and a quote; a `path:line` opens the
 // Editor at that line, a web link opens outside, and nothing else in an agent's words is a link or HTML; a `widget`
 // fence runs that widget, with Add to Home; a `suggestion` fence is a change whose Apply starts an agent in the chat's
-// checkout. Replay only, scratch home. Usage: node rich-answers.mjs [build dir] [screenshots dir].
+// checkout; `chart`, `metrics` and `actions` fences are a line chart, a strip of numbers and next steps. Replay only, scratch home. Usage: node rich-answers.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -162,6 +162,47 @@ cannot open file schema.sql: No such file or directory
 > [!CHECKED]
 > No test expects the old text. Not built yet.`,
 };
+states.chart = {
+  asked: "Show me checkout latency for the last hour",
+  answer: `p95 crossed the 500 ms SLO at 14:10 and has stayed above it; p50 rose with it, so every order got slower, not a few.
+
+\`\`\`chart Checkout latency · ms, last hour
+time, p95, p50
+13:25, 300, 120
+13:35, 295, 118
+13:45, 305, 122
+13:55, 315, 124
+14:05, 320, 125
+14:10, 760, 310
+14:15, 740, 290
+14:25, 690, 270
+limit SLO 500
+\`\`\`
+
+Before 14:10 both lines were flat, so this is a step, not traffic: requests per second did not change.`,
+};
+states.metrics = {
+  asked: "How is checkout doing right now?",
+  answer: `Slower than usual and failing more since 14:10. The database has room, so it is not load.
+
+\`\`\`metrics From Grafana · Prometheus, last 5 min
+p95 latency | 760 ms | +18% worse vs last hour
+Errors | 27.7/s | +4.1× worse vs last hour
+DB saturation | 61% | of capacity
+\`\`\``,
+};
+states.actions = {
+  asked: "Is the fix ready?",
+  answer: `Yes. The configured resolution is in \`src/telemetry.ml\`. Your call:
+
+\`\`\`actions
+apply
+run tests
+open src/telemetry.ml:2
+rm -rf /
+\`\`\``,
+};
+const tested = { asked: "Run the tests.", answer: "All 12 pass." };
 const request = "Apply this suggested change to src/telemetry.ml:\n\n```diff\n-  let resolution = Some (Time.minutes 1) in\n+  let resolution = Some resolution in\n```";
 const brief = "Use the configured resolution";
 const done = "The query uses the configured resolution now.";
@@ -170,7 +211,7 @@ const replay = join(scratch, "replay.json");
 writeFileSync(
   replay,
   JSON.stringify({
-    questions: Object.values(states).map(({ asked, answer }) => ({ question: asked, turns: [{ reply: answer }, { reply: answer }, { reply: answer }] })),
+    questions: [...Object.values(states), tested].map(({ asked, answer }) => ({ question: asked, turns: [{ reply: answer }, { reply: answer }, { reply: answer }] })),
     goals: [
       {
         goal: request,
@@ -262,7 +303,8 @@ try {
 
   await ask("code");
   const code = answered(page).locator(".ra-code");
-  check("code names its language", (await code.locator(".ra-label").allInnerTexts()).join() === "OCaml,Shell");
+  await code.nth(1).waitFor({ timeout: 20000 });
+  check("code names its language", (await code.locator(".ra-label").allInnerTexts()).join() === "OCaml,Shell", (await code.locator(".ra-label").allInnerTexts()).join());
   check("the code is whole", (await code.first().locator("pre").innerText()).trim() === retry);
   const colours = await code.first().locator("x-code span").evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size);
   check("and coloured by the editor's tokens", colours >= 4, String(colours));
@@ -347,12 +389,45 @@ try {
   check("an answer with an Apply has no Do it beside it", (await page.locator(".ch-main").getByRole("button", { name: "Do it", exact: true }).count()) === 0);
   await shoot(page, "suggestion-1440");
 
+  await ask("chart");
+  const chart = answered(page).locator(".ra-chart");
+  await chart.locator("svg path.line").nth(1).waitFor({ timeout: 20000 });
+  const drawn = await chart.evaluate((figure) => ({
+    legend: [...figure.querySelectorAll(".ra-legend > span")].map((each) => each.textContent).join(),
+    swatches: [...figure.querySelectorAll(".ra-legend i:not([data-dash])")].map((each) => getComputedStyle(each).backgroundColor),
+    tools: figure.querySelectorAll(".cds--cc--toolbar button, .cds--cc--toolbar .toolbar-control").length,
+    lines: [...figure.querySelectorAll("svg path.line")].map((each) => getComputedStyle(each).stroke),
+    limits: figure.querySelectorAll("svg line.threshold-line").length,
+    own: [...figure.querySelectorAll(".cds--cc--legend")].filter((each) => each.getBoundingClientRect().height > 0).length,
+  }));
+  check("a chart draws its lines in the legend's colours, with its limit", drawn.legend === "p95,p50,SLO 500" && drawn.swatches.length === 2 && new Set(drawn.swatches).size === 2 && drawn.swatches.join() === drawn.lines.join() && drawn.limits === 1 && drawn.own === 0 && drawn.tools === 0, JSON.stringify(drawn));
+  await shoot(page, "chart-1440");
+
+  await ask("metrics");
+  const metrics = answered(page).locator(".ra-metric");
+  check("metrics are a strip of three, the number at 28/36 light", (await metrics.count()) === 3 && (await styled(metrics.first().locator(".ra-metric-value"), "fontSize", "lineHeight", "fontWeight")).join() === "28px,36px,300" && new Set(await metrics.evaluateAll((all) => all.map((each) => each.getBoundingClientRect().top))).size === 1);
+  check("a change says its way and its news, and where the numbers are from", (await answered(page).locator('[data-news="worse"]').count()) === 2 && (await answered(page).locator(".ra-source").innerText()) === "From Grafana · Prometheus, last 5 min");
+  await shoot(page, "metrics-1440");
+
+  await ask("actions");
+  const steps = answered(page).getByRole("group", { name: "Next steps" });
+  check("next steps are three buttons from the fixed set, one primary", (await steps.locator("button").allInnerTexts()).map((words) => words.trim()).join() === "Apply fix,Run tests,Open in Editor" && (await steps.locator(".hs-primary").allInnerTexts()).join() === "Apply fix");
+  check("an answer with its own Apply has no Do it beside it", (await page.locator(".ch-main").getByRole("button", { name: "Do it", exact: true }).count()) === 0);
+  await shoot(page, "actions-1440");
+  await steps.getByRole("button", { name: "Open in Editor" }).click();
+  await page.locator(".cm-line", { hasText: "Time.minutes 1" }).waitFor({ timeout: 20000 });
+  check("Open in Editor opens the file", true);
+  await page.getByRole("button", { name: "Back to chat" }).click();
+  await steps.getByRole("button", { name: "Run tests" }).click();
+  await page.locator(".ch-thread").getByText(tested.answer).waitFor({ timeout: 60000 });
+  check("Run tests asks the chat's agent, in the person's name", (await page.locator(".ch-you").last().innerText()).includes(tested.asked));
+
   const phone = await context.newPage();
   phone.on("pageerror", (error) => errors.push(String(error)));
   await phone.setViewportSize({ width: 390, height: 844 });
   await phone.goto(address.href);
   await phone.locator('[data-dock="view:threads"]:visible').first().click();
-  for (const name of ["table", "code", "headings", "callout", "inline", "widget", "suggestion", "fix"]) {
+  for (const name of ["table", "code", "headings", "callout", "inline", "widget", "suggestion", "fix", "chart", "metrics", "actions"]) {
     const back = phone.locator(".ch-list-back:visible, .ch-back:visible").first();
     if (await back.count()) await back.click();
     await phone.locator(".ch-row[data-chat]").filter({ hasText: states[name].asked }).first().click();
@@ -367,10 +442,14 @@ try {
     check(`${name} fits a 390 px screen`, wide.page <= 390 && wide.column <= 390 && wide.frames === 0, JSON.stringify(wide));
     if (name === "table") check("the wide table scrolls inside its frame", await phone.locator(".ra-table").evaluate((element) => element.scrollWidth > element.clientWidth));
     if (name === "code") check("Copy is 44 px on a phone", (await phone.locator(".ra-copy").first().boundingBox()).height >= 44);
+    if (name === "metrics") check("metrics stand under each other on a phone", new Set(await phone.locator(".ra-metric").evaluateAll((all) => all.map((each) => each.getBoundingClientRect().left))).size === 1);
+    if (name === "actions") check("next steps are 44 px on a phone", (await phone.locator(".ra-next button").evaluateAll((all) => all.every((each) => each.getBoundingClientRect().height >= 44))));
+    if (name === "chart") await phone.locator(".ra-chart svg path.line").nth(1).waitFor({ timeout: 20000 });
     await shoot(phone, name + "-390");
   }
   await phone.close();
 
+  await page.locator(".ch-row[data-chat]").filter({ hasText: states.suggestion.asked }).first().click();
   await change.getByRole("button", { name: "Apply" }).click();
   await page.locator(".ch-thread").getByText(done).waitFor({ timeout: 60000 });
   check("Apply starts an agent that makes the change in the chat's checkout", readFileSync(join(project, "src/telemetry.ml"), "utf8") === after);

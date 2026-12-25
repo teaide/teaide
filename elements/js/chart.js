@@ -61,23 +61,22 @@ const marked = (options, wired) => {
   return { ...options, axes };
 };
 
-const optionsOf = (spec, title, rows, marks) => ({
+const optionsOf = (spec, { title, rows, marks, look }) => ({
   title,
   theme: "g100",
   height: "16rem",
   resizable: true,
   animations: false,
-  ...marked(spec.options(title, rows), marks),
+  ...marked(spec.options(title, rows), marks), ...look,
 });
 
-export const create = (host, kind, title, rows, marks) => {
+export const create = (host, kind, title, rows, marks, look) => {
   const holder = document.createElement("div");
   host.append(holder);
   const spec = kinds[kind];
-  const made = { chart: null, holder, spec, plot: { title, rows, marks }, sized: null };
+  const made = { chart: null, holder, spec, plot: { title, rows, marks, look }, sized: null };
   const draw = () => {
-    const { title, rows, marks } = made.plot;
-    made.chart = new spec.make(holder, { data: spec.data(rows), options: optionsOf(spec, title, rows, marks) });
+    made.chart = new spec.make(holder, { data: spec.data(made.plot.rows), options: optionsOf(spec, made.plot) });
   };
   if (host.clientWidth > 0) draw();
   else {
@@ -92,10 +91,10 @@ export const create = (host, kind, title, rows, marks) => {
   return made;
 };
 
-export const update = (made, title, rows, marks) => {
-  made.plot = { title, rows, marks };
+export const update = (made, title, rows, marks, look) => {
+  made.plot = { title, rows, marks, look };
   if (!made.chart) return;
-  made.chart.model.setOptions(optionsOf(made.spec, title, rows, marks));
+  made.chart.model.setOptions(optionsOf(made.spec, made.plot));
   made.chart.model.setData(made.spec.data(rows));
 };
 
