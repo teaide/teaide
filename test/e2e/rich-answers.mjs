@@ -3,7 +3,8 @@
 // language, Copy and the editor's colours; headings, lists and tasks; callouts and a quote; a `path:line` opens the
 // Editor at that line, a web link opens outside, and nothing else in an agent's words is a link or HTML; a `widget`
 // fence runs that widget, with Add to Home; a `suggestion` fence is a change whose Apply starts an agent in the chat's
-// checkout; `chart`, `metrics` and `actions` fences are a line chart, a strip of numbers and next steps. Replay only, scratch home. Usage: node rich-answers.mjs [build dir] [screenshots dir].
+// checkout; `chart`, `metrics` and `actions` fences are a line chart, a strip of numbers and next steps;
+// the plan an agent shows with Node.plan is one list that goes on as its steps do. Replay only, scratch home. Usage: node rich-answers.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -202,6 +203,12 @@ open src/telemetry.ml:2
 rm -rf /
 \`\`\``,
 };
+const planning = {
+  asked: "Fix the N+1 in OrderSummary",
+  steps: ["Read `src/telemetry.ml` and its tests", "Batch the price lookups", "Run the tests"],
+  answer: "Done. One query for a whole order now.",
+};
+const showing = (...states) => ["", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "import Node", "", "", "main : Task String String", "main =", `    Node.plan { steps = [ ${states.map((state, at) => `Node.${state} ${JSON.stringify(planning.steps[at])}`).join(", ")} ] }`, '        |> mapErr (\\_ -> "no plan")', '        |> map (\\_ -> "shown")', "```"].join("\n");
 const tested = { asked: "Run the tests.", answer: "All 12 pass." };
 const request = "Apply this suggested change to src/telemetry.ml:\n\n```diff\n-  let resolution = Some (Time.minutes 1) in\n+  let resolution = Some resolution in\n```";
 const brief = "Use the configured resolution";
@@ -211,7 +218,16 @@ const replay = join(scratch, "replay.json");
 writeFileSync(
   replay,
   JSON.stringify({
-    questions: [...Object.values(states), tested].map(({ asked, answer }) => ({ question: asked, turns: [{ reply: answer }, { reply: answer }, { reply: answer }] })),
+    questions: [...Object.values(states), tested].map(({ asked, answer }) => ({ question: asked, turns: [{ reply: answer }, { reply: answer }, { reply: answer }] })).concat({
+      question: planning.asked,
+      turns: [
+        { reply: showing("Doing", "Todo", "Todo") },
+        { reply: showing("Done", "Doing", "Todo") },
+        { reply: showing("Done", "Done", "Doing"), wait: 8 },
+        { reply: showing("Done", "Done", "Done") },
+        { reply: planning.answer },
+      ],
+    }),
     goals: [
       {
         goal: request,
@@ -422,6 +438,22 @@ try {
   await page.locator(".ch-thread").getByText(tested.answer).waitFor({ timeout: 60000 });
   check("Run tests asks the chat's agent, in the person's name", (await page.locator(".ch-you").last().innerText()).includes(tested.asked));
 
+  await page.getByRole("button", { name: "New chat in alpha", exact: true }).click();
+  await page.locator("#ch-say").fill(planning.asked);
+  await page.locator("#ch-say").press("Enter");
+  const plan = page.locator(".ch-thread").getByRole("list", { name: "Plan" });
+  const stages = () => plan.locator("li").evaluateAll((all) => all.map((each) => each.dataset.stage).join());
+  await plan.locator('li:nth-child(2)[data-stage="running"]').waitFor({ timeout: 60000 });
+  check("a plan shows what is done, what runs and what is left", (await stages()) === "finished,running,waiting" && (await plan.count()) === 1, await stages());
+  check("its steps start at the frame's own edge", await plan.evaluate((list) => list.querySelector("li").getBoundingClientRect().left - list.getBoundingClientRect().left <= 1 && list.querySelector(".hs-glyph").getBoundingClientRect().left - list.getBoundingClientRect().left <= 18));
+  const times = await plan.locator(".ra-step-time").allInnerTexts();
+  check("with the time each step took or takes", /^\d+:\d\d$/.test(times[0]) && /^\d+:\d\d$/.test(times[1]) && times[2] === "", times.join());
+  await page.waitForTimeout(1600);
+  check("and the running one counts on", (await plan.locator(".ra-step-time").nth(1).innerText()) !== times[1]);
+  await shoot(page, "steps-1440");
+  await page.locator(".ch-thread").getByText(planning.answer).waitFor({ timeout: 60000 });
+  check("at the end every step is done, in the same list", (await stages()) === "finished,finished,finished" && (await plan.count()) === 1, await stages());
+
   const phone = await context.newPage();
   phone.on("pageerror", (error) => errors.push(String(error)));
   await phone.setViewportSize({ width: 390, height: 844 });
@@ -447,6 +479,11 @@ try {
     if (name === "chart") await phone.locator(".ra-chart svg path.line").nth(1).waitFor({ timeout: 20000 });
     await shoot(phone, name + "-390");
   }
+  await phone.locator(".ch-list-back:visible, .ch-back:visible").first().click();
+  await phone.locator(".ch-row[data-chat]").filter({ hasText: planning.asked }).first().click();
+  await phone.locator(".ra-plan li").nth(2).waitFor({ timeout: 20000 });
+  check("a plan fits a 390 px screen", await phone.evaluate(() => document.documentElement.scrollWidth <= 390 && document.querySelector(".ra-plan").getBoundingClientRect().right <= 390));
+  await shoot(phone, "steps-390");
   await phone.close();
 
   await page.locator(".ch-row[data-chat]").filter({ hasText: states.suggestion.asked }).first().click();

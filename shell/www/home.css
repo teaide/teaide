@@ -416,7 +416,7 @@
 .w-markdown :is(strong, b) { font-weight: 600; }
 .w-markdown :is(em) { font-style: italic; }
 .w-markdown del { color: var(--cds-text-secondary); }
-.w-markdown :is(ul, ol):not(.ra-lines > ol, .gr-reads, .gr-talk > ol, .gr-body *) { display: flex; flex-direction: column; gap: 4px; padding-inline-start: 24px; font: inherit; }
+.w-markdown :is(ul, ol):not(.ra-plan, .ra-lines > ol, .gr-reads, .gr-talk > ol, .gr-body *) { display: flex; flex-direction: column; gap: 4px; padding-inline-start: 24px; font: inherit; }
 .w-markdown > ul, .w-markdown li > ul { list-style: disc; }
 .w-markdown > ol, .w-markdown li > ol { list-style: decimal; }
 .w-markdown li::marker { color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
@@ -511,6 +511,17 @@
 .ra-legend i { flex: none; inline-size: 10px; block-size: 10px; }
 .ra-legend i[data-dash] { inline-size: 12px; block-size: 0; border-block-start: 2px dashed var(--cds-support-error); }
 .ra-plot { padding: 12px 16px; background: var(--cds-layer-01); }
+.ra-plot .chart-grid-backdrop { fill: transparent; }
+.w-markdown > ol.ra-block.ra-plan { display: block; margin: 0; padding: 0; list-style: none; background: var(--cds-layer-01); }
+.w-markdown .ra-plan > li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 12px; align-items: start; padding: 10px 16px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.w-markdown .ra-plan > li + li { border-block-start: 1px solid var(--cds-border-subtle-00); }
+.ra-plan .hs-glyph { inline-size: 16px; block-size: 16px; margin-block-start: 2px; }
+.ra-plan > [data-stage="finished"] > .hs-glyph { color: var(--cds-support-success); }
+.ra-plan > [data-stage="running"] { font-weight: 600; }
+.ra-plan > [data-stage="waiting"] { color: var(--cds-text-secondary); }
+.ra-spin { box-sizing: border-box; inline-size: 12px; block-size: 12px; margin: 4px 2px 0; border: 2px solid #393939; border-block-start-color: #78a9ff; border-radius: 50%; animation: ap-spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ra-spin { animation-duration: 3s; } }
+.ra-step-time { font: 12px/20px "IBM Plex Mono", monospace; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
 .ra-measured { display: flex; flex-direction: column; gap: 8px; min-inline-size: 0; }
 .ra-metrics { display: flex; flex-direction: column; gap: 1px; background: var(--cds-border-subtle-00); }
 .ra-metric-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; }
@@ -540,6 +551,7 @@
 }
 @media (max-width: 719px) {
   .ra-chart > .ra-head { flex-wrap: wrap; padding-block: 8px; }
+  .ra-chart > .ra-head > .ra-label { flex: none; max-inline-size: 100%; white-space: normal; }
   .ra-metric-row { grid-auto-flow: row; }
   .ra-metric { flex-flow: row wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; }
   .ra-metric-label { flex-basis: 100%; }

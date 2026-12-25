@@ -266,6 +266,46 @@ let () =
               = [ `Activity [ "Preparing the preview" ]; `Words said ] @ List.map (fun call -> `Tool call) before
                 @ [ `Words question_for_person ] @ List.map (fun call -> `Tool call) after @ [ `Words "because" ])
             (Chats.shown (Chats.of_events events [ thread_of ~reply_to:(ulid 2) 0 [ Says; Answers ] ]) (Thread_session { conversation })));
+      Test.make ~name:"chats: a turn's plan keeps its steps in order and times each from when it began, and nothing runs once the turn is over" ~count
+        Gen.(pair (list_size (int_range 1 8) (list_size (return 3) (oneof_list Protocol.[ Step_todo; Step_doing; Step_done ]))) (oneof_list [ `Going; `Over ]))
+        (fun (calls, turn) ->
+          let open Protocol in
+          let question = Question_id "qplan" and conversation = thread 0 in
+          let titles = [ "Read"; "Test"; "Fix" ] in
+          let events =
+            List.mapi
+              (fun seq body -> { seq; ts = 1_000. +. float_of_int seq; session = Session_id "s"; body })
+              ((Question_asked { question; text = "why?"; items = []; conversation = Some conversation; turn = Some (Chat.Ulid.to_string (ulid 2)) }
+               :: List.map (fun stages -> Question_planned { question; steps = List.map2 (fun title stage -> { title; stage }) titles stages }) calls)
+              @ match turn with `Going -> [] | `Over -> [ Question_answered { question; answer = "because"; sources = []; tokens = 1; cost_usd = None } ])
+          in
+          let expected index title =
+            let seen = List.mapi (fun call stages -> (1_001. +. float_of_int call, List.nth stages index)) calls in
+            let began =
+              List.fold_left
+                (fun known (at, stage) ->
+                  match (stage, known) with
+                    | Step_todo, _ -> `Waiting
+                    | Step_doing, `Since from -> `Since from
+                    | Step_doing, (`Waiting | `Took _) -> `Since at
+                    | Step_done, `Since from -> `Took (Some (at -. from))
+                    | Step_done, `Waiting -> `Took None
+                    | Step_done, `Took took -> `Took took)
+                `Waiting seen
+            in
+            {
+              title;
+              progress =
+                (match (began, turn) with
+                | `Waiting, _ | `Since _, `Over -> Step_waiting
+                | `Since since, `Going -> Step_running { since }
+                | `Took seconds, _ -> Step_finished { seconds });
+            }
+          in
+          let states = match turn with `Going -> [ Says ] | `Over -> [ Says; Answers ] in
+          Option.fold ~none:false
+            ~some:(fun (view : chat_thread) -> List.filter_map (function Chat_plan { steps } -> Some steps | _ -> None) view.entries = [ List.mapi expected titles ])
+            (Chats.shown (Chats.of_events events [ thread_of ~reply_to:(ulid 2) 0 states ]) (Thread_session { conversation })));
       Test.make ~name:"chats: pending and dispatching messages stay in submission order until delivery settles" ~count
         Gen.(list_size (int_range 0 12) (oneof_list [ "One"; "Two"; "Three" ]))
         (fun texts ->

@@ -21,6 +21,9 @@ type call_for = Person | Agent
 (** A task for two models to think through, and the second one as the person named it. *)
 type groom = { called_for : call_for; partner : string option }
 
+(** A step of the plan an agent shows for its turn, by where it stands, and what it does. *)
+type step = Todo of Derived.Words.t | Doing of Derived.Words.t | Done of Derived.Words.t
+
 type t =
   | Find of { name : string; under : Scope.place option }
       (** Projects whose folder, or whose git remote, is called [name] (a glob, any case): under [under], or where the scope starts. *)
@@ -36,6 +39,7 @@ type t =
   | Worktree of worktree  (** The chat of the call moves into a new worktree of its project. *)
   | Unworktree of string  (** A worktree of the chat's project to remove, by its folder. *)
   | Groom of groom  (** The chat's task, for two models to think through before any work. *)
+  | Plan of step list  (** The plan of the turn that calls, for the person to see. *)
 
 (** What a call names that cannot be looked up. *)
 type unfit =
@@ -63,6 +67,9 @@ val offers : asked Integration.Offer.t list
 
 (** The one that has a second model think along; a chat's own turn answers it. *)
 val groom_tool : string
+
+(** The one that shows the plan of a chat's turn; the turn itself answers it. *)
+val plan_tool : string
 
 (** What [node.open] takes: a folder, and the machine it is on. *)
 type placing = { folder : Derived.Words.t; host : string option }

@@ -28,6 +28,7 @@ Board G's answer states (`docs/design/mockups/Chats.dc.html?answers=…`, all of
 
 - **Two fixes first** (built 2026-12-23). The kit lacked Carbon's data-table and link styles (`shell/kit/theme.scss`), so Markdown tables and links in answers were unstyled. The Home chat dropped `widget` fences. Both are part of the base below.
 - **Base (the first seven states), built 2026-12-23** (`Document.elm` reads, `Ui/Answer.elm` draws; `rich-answers.mjs`, `markdown.mjs`)**:** tables through `Ui.DataTable`, code with its language, Copy and `$syntax-*` colours, headings and lists, `[!NOTE]`/`[!WARNING]` callouts, inline code and `path:line` links, live `widget` fences, `suggestion`/`diff` fences with Apply: 10–14.
+- **chart, metrics, actions and steps, built 2026-12-25** (`Chart.elm`, `Metric.elm`, `NextStep.elm` read the fences; the plan is `node`'s `plan` tool, `question.planned` in the log, `core/chats/shown_plan.ml`). Their original estimates:
 - **chart** (a `chart` fence over `Widget.chartWith` and `x-chart`): 3–4.
 - **Grafana live panel** (a real panel in the Grafana app through mcp-grafana; the app is a placeholder today): 6–8.
 - **alerts** (a block fed by `core/waiting/readers.ml`; checks the agent ran as a notification): 4–5.

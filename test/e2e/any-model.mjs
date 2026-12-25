@@ -28,6 +28,7 @@ const words = {
   web: "How long should I boil eggs for a soft yolk?",
   hello: "Hello, how does this work?",
   why: "А почему ты отвечаешь мне на русском?",
+  plan: "Is the README any good?",
 };
 const said = {
   general: "Paris is the capital of France.",
@@ -36,12 +37,16 @@ const said = {
   opened: "sqlgg is open in this chat.",
   web: "For a soft yolk, cook the eggs 6 to 7 minutes in water that already boils.",
   hello: "Hello! I'm the agent inside TeaIDE: ask me anything, or tell me what to build, and I answer or do it here.",
+  plan: "It is one line, with a typo.",
   why: "Я отвечаю на языке вашего последнего сообщения.",
 };
 const noWork = (text) => ["```json", JSON.stringify({ target: "project", no_work: text }), "```"].join("\n");
 const soft = "how long to boil eggs soft yolk";
+const planning = (first, second) =>
+  call(`Node.plan { steps = [ Node.${first} "Read it", Node.${second} "Judge it" ] }`, ["Node"], "node__plan", { steps: [[first.toLowerCase(), "Read it"], [second.toLowerCase(), "Judge it"]] });
 const scenario = {
   asks: [
+    { words: words.plan, calls: [planning("Doing", "Todo"), planning("Done", "Doing"), planning("Done", "Done")], say: said.plan },
     { words: words.general, calls: [], say: said.general },
     { words: words.fix, calls: [call('Node.startWork { work = Just Node.New }', ["Node"], "node__start_work", { work: "new" })], say: said.started },
     { words: words.open, calls: [call('Node.moveChat { project = "sqlgg" }', ["Node"], "node__move_chat", { project: "sqlgg" })], say: said.opened },
@@ -200,6 +205,13 @@ const run = async (transport) => {
       /^Without a workspace/.test(await header.innerText()) && (await thread.locator(".ch-act-verb").count()) === 0 && !/Moved to/.test(await thread.innerText()), await thread.innerText());
     check(transport, "and no work started for it", !logged(general).some((event) => event.kind === "goal.created" && event.payload.text === words.general));
     await shot("general");
+
+    await ask(words.plan);
+    await thread.getByText(said.plan, { exact: true }).waitFor({ timeout: 60000 });
+    check(transport, "a plan is one list whose steps end as the model left them, each call in the log",
+      (await thread.getByRole("list", { name: "Plan" }).count()) === 1 && (await thread.locator('.ra-plan [data-stage="finished"]').count()) === 2 && logged(general).filter((event) => event.kind === "question.planned").length === 3,
+      await thread.innerText());
+    await shot("plan");
 
     await ask(words.fix);
     await header.filter({ hasText: /^sqlgg/ }).waitFor({ timeout: 60000 });

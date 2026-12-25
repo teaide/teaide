@@ -1,4 +1,4 @@
-module Ui.Answer exposing (Done(..), Kind(..), Line(..), News(..), Output(..), Press(..), Rank(..), Tone(..), Way(..), bullets, callout, change, chart, checked, code, compare, fileLink, heading, inlineCode, metrics, next, numbers, page, paragraph, picture, place, quote, rule, task, unlinked, webLink, widget)
+module Ui.Answer exposing (Done(..), Kind(..), Line(..), News(..), Output(..), Press(..), Rank(..), Stage(..), Tone(..), Way(..), bullets, callout, change, chart, checked, code, compare, fileLink, heading, inlineCode, metrics, next, numbers, page, paragraph, picture, place, plan, quote, rule, task, unlinked, webLink, widget)
 
 {-| How an agent's answer reads in a chat (board G, rich answers): prose at the thread's size, and one family of blocks, a hairline frame with 8 px corners and a bar, for a table, code, a live widget and a suggested change.
 -}
@@ -70,6 +70,14 @@ type News
     = Better
     | Worse
     | Untold
+
+
+{-| Where a step of a plan stands: not begun, running since a moment of the core's clock, or done after so many seconds, when they are known.
+-}
+type Stage
+    = Waiting
+    | Running Float
+    | Finished (Maybe Float)
 
 
 {-| What a next step's button does; opening names the file.
@@ -491,6 +499,37 @@ metrics strip =
         )
 
 
+plan : List { title : List (Html msg), stage : Stage } -> Html msg
+plan steps =
+    let
+        clock seconds =
+            String.fromInt (floor seconds // 60) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 (floor seconds)))
+
+        step each =
+            let
+                ( ( stage, spoken ), glyph, time ) =
+                    case each.stage of
+                        Waiting ->
+                            ( ( "waiting", "Not started: " ), Ui.Os.glyph "circle-dash", [] )
+
+                        Running since ->
+                            ( ( "running", "Running: " )
+                            , Html.span [ class "ra-spin", attribute "aria-hidden" "true" ] []
+                            , [ Html.node "x-since" [ attribute "start" (String.fromFloat since), attribute "kind" "clock" ] [] ]
+                            )
+
+                        Finished seconds ->
+                            ( ( "finished", "Done: " ), Ui.Os.glyph "checkmark--filled", List.filterMap (Maybe.map (clock >> Html.text)) [ seconds ] )
+            in
+            Html.li [ attribute "data-stage" stage ]
+                [ glyph
+                , Html.span [] (Html.span [ class "cds--visually-hidden" ] [ Html.text spoken ] :: each.title)
+                , Html.span [ class "ra-step-time" ] time
+                ]
+    in
+    page [ Html.ol [ class "ra-block ra-plan", attribute "aria-label" "Plan" ] (List.map step steps) ]
+
+
 next : Rank -> List { kind : Press, press : msg } -> Html msg
 next rank steps =
     let
@@ -528,7 +567,7 @@ next rank steps =
                     drawn (ranked step.kind) [] [ Ui.Os.glyph "chemistry", Html.text "Run tests" ]
 
                 Opening file ->
-                    drawn "hs-ghost" [ attribute "title" file ] [ Ui.Os.glyph "code", Html.text "Open in Editor" ]
+                    drawn "hs-ghost" [ attribute "aria-description" file ] [ Ui.Os.glyph "code", Html.text "Open in Editor" ]
     in
     Html.div [ class "ra-next", attribute "role" "group", attribute "aria-label" "Next steps" ] (List.map button steps)
 

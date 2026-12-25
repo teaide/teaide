@@ -72,6 +72,7 @@ type question = {
   edited : (float * Protocol.diff_id) list;  (** The diffs its own session wrote into the checkout, newest first. *)
   widgets : made_widget list;
   consents : Protocol.chat_consent list;
+  plan : Shown_plan.t option;  (** The plan its agent shows for it. *)
   preview : Protocol.chat_widget_preview option;
   wants : wanting option;  (** A capability it asked the person for, not answered yet. *)
   answering : answering;
@@ -388,7 +389,7 @@ let of_events events threads =
               t.goals;
         }
     | Question_asked { question = asked; conversation; turn; _ } ->
-        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; observations = []; read = []; edited = []; widgets = []; consents = []; preview = None; wants = None; answering = Pending } ] }
+        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; observations = []; read = []; edited = []; widgets = []; consents = []; plan = None; preview = None; wants = None; answering = Pending } ] }
     | Consent_asked { consent; asker; call; steered; reach; said; control; binds; question = Some id } ->
         question id (fun q ->
             { q with consents = q.consents @ [ { Protocol.consent; asker; call; steered; reach; said; control; binds; since = event.ts } ] })
@@ -425,6 +426,7 @@ let of_events events threads =
               | Some known -> List.map (fun ((at, _) as observed) -> if observed = known then (at, update) else observed) q.observations
             in
             { q with observations })
+    | Question_planned { question = id; steps } -> question id (fun q -> { q with plan = Some (Shown_plan.told ~at:event.ts steps q.plan) })
     | Question_acted { question = id; action } -> question id (fun q -> { q with observations = (event.ts, Called action) :: q.observations })
     | Question_widget { question = id; widget = (Widget_id name as widget); previous; source } ->
         let title = Widgets.Layer.title ~name source in
@@ -691,6 +693,12 @@ let shown t session =
                           | Public _ when final = Some record -> None
                           | Public { text; _ } -> Some (at, Protocol.Chat_answered { text }))
                         (List.rev q.observations)
+                      @ Option.fold ~none:[]
+                          ~some:(fun plan ->
+                            match Shown_plan.lines ~over:(match q.answering with Pending -> `Going | Answered | Failed -> `Over) plan with
+                            | [] -> []
+                            | steps -> [ (Float.max (Shown_plan.since plan) at, Protocol.Chat_plan { steps }) ])
+                          q.plan
                       @ List.rev_map (fun (at, diff) -> (Float.max at (seconds turn.stamp), Protocol.Chat_edited { diff })) q.edited
                       @ List.rev_map (fun (made : made_widget) ->
                           (Float.max made.at (seconds turn.stamp),

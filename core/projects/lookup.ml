@@ -8,6 +8,10 @@ type worktree = { base : base; name : branch_name }
 type call_for = Person [@name "person"] | Agent [@name "agent"] [@@deriving json, jsonschema] [@@compact_variants]
 type groom = { called_for : call_for; partner : string option }
 
+type step = Todo of Derived.Words.t [@name "todo"] | Doing of Derived.Words.t [@name "doing"] | Done of Derived.Words.t [@name "done"]
+[@@deriving json, jsonschema]
+
+
 type t =
   | Find of { name : string; under : Scope.place option }
   | Listing of Scope.place
@@ -22,6 +26,7 @@ type t =
   | Worktree of worktree
   | Unworktree of string
   | Groom of groom
+  | Plan of step list
 
 type unfit = Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_branch of string
 type error = Not_a_lookup of string | Malformed of string | Unfit of unfit
@@ -65,10 +70,18 @@ type removing = { path : Derived.Words.t [@description "The worktree's folder, a
 [@@deriving json, jsonschema]
 
 let groom_tool = "groom_task"
+let plan_tool = "plan"
 
 type grooming = {
   called_for : call_for; [@description "\"person\" when their message asks for it, \"agent\" when it is your own idea."]
   partner : string option; [@option] [@description "The model to think with, as the person named it; TeaIDE picks when left out."]
+}
+[@@deriving json, jsonschema]
+
+type planning = {
+  steps : step list;
+      [@description
+        "The whole plan, in order, as it stands now: each step is \"todo\", \"doing\" or \"done\" with what it does in a few words, in the person's language, such as [\"doing\", \"Read the parser\"]. Keep the same words on every call."]
 }
 [@@deriving json, jsonschema]
 
@@ -94,6 +107,7 @@ type asked =
   | Removing of removing
   | Cloning of cloning
   | Grooming of grooming
+  | Planning of planning
 
 type reach = Discovery | Scoped
 
@@ -107,7 +121,7 @@ let touches : asked -> Integration.Touch.t = function
   | Opening { path } -> Root [ Derived.Words.said path ]
   | Moving { project } -> Root [ Derived.Words.said project ]
   | Removing _ -> Project
-  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ -> Nothing
+  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ -> Nothing
 
 let offers : asked Integration.Offer.t list =
   [
@@ -233,6 +247,15 @@ let offers : asked Integration.Offer.t list =
         arguments = { schema = grooming_jsonschema; of_json = grooming_of_json };
         call = (fun asked -> Grooming asked);
       };
+    Offer
+      {
+        name = plan_tool;
+        about =
+          "Shows the person your plan for this message as a list of steps in the chat, and keeps it current. Call it when the message takes three or more steps, before the first one, and again each time a step begins or is done, with every step of the plan. TeaIDE times the steps. Mark the last one done before your final reply. A question, or one small step, needs no plan.";
+        access = Reads;
+        arguments = { schema = planning_jsonschema; of_json = planning_of_json };
+        call = (fun asked -> Planning asked);
+      };
   ]
 
 let placing = { Derived.schema = placing_jsonschema; of_json = placing_of_json }
@@ -285,6 +308,7 @@ let resolved scope ~projects asked =
            | true -> Option.value ~default:"/" (Sys.getenv_opt "HOME") ^ String.sub path 1 (String.length path - 1)
            | false -> path))
   | Grooming { called_for; partner } -> Ok (Groom { called_for; partner = Derived.Words.spoken partner })
+  | Planning { steps } -> Ok (Plan steps)
   | Opening { path } -> Result.map (fun place -> Open place) (folder (Derived.Words.said path))
   | Cloning { url } ->
       let url = Derived.Words.said url in

@@ -4958,3 +4958,13 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
   shows as large.
 - **Tests:** `test/pbt/code` and `test/pbt/core/pbt_checkout_shell.ml` hold the heap to a bound beside a 300 MB file and
   with 100 000 definitions, and make a damaged index anew.
+
+## 2026-12-25 · A plan is a tool call, not Markdown
+
+- **The plan comes from `node.plan`,** the same tool for every model: the whole list on each call, each step `todo`,
+  `doing` or `done` with its words. TeaIDE times the steps from the log, so no model says how long it took.
+- **A step is a variant with its words, not a record.** The bridge that gives tools to Elm programs hands a list of
+  records over as a string of JSON; a list of variants arrives typed (`Node.Doing "Read the parser"`).
+- **When the turn ends, nothing is left running.** A step the agent never finished goes back to not started.
+- **Charts, metrics and next steps are fences,** read whole or not at all: a malformed or growing one stays text. Next
+  steps are a closed set (apply, run tests, open a place), and what they start asks for permission as usual.

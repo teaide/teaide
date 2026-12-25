@@ -1,6 +1,6 @@
 // <x-since start="1795783043.5"> shows how long ago a moment of the core's clock was, in whole seconds, and keeps it
 // current once a second while it is on the page: "14 s", "2 min 5 s", "1 h 3 min". Only its text changes. With
-// kind="ago" it says it as a chat does, coarsely: "now", "5 min ago", "2 h ago", "yesterday", "3 d ago".
+// kind="ago" it says it as a chat does, coarsely: "now", "5 min ago", "2 h ago", "yesterday", "3 d ago". kind="clock" says "0:42".
 const said = (seconds) =>
   seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
 const ago = (seconds) =>
@@ -24,7 +24,7 @@ class Since extends HTMLElement {
     const start = Number(this.getAttribute("start"));
     if (!Number.isFinite(start) || start <= 0) return;
     const seconds = Math.max(0, Math.floor(Date.now() / 1000 - start));
-    const text = this.getAttribute("kind") === "ago" ? ago(seconds) : said(seconds);
+    const text = { ago, clock: (all) => `${Math.floor(all / 60)}:${String(all % 60).padStart(2, "0")}` }[this.getAttribute("kind")]?.(seconds) ?? said(seconds);
     if (this.textContent !== text) this.textContent = text;
   }
 }

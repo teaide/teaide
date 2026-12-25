@@ -7,7 +7,7 @@ core/design/probe.js 29
 core/design/styles.js 70
 elements/js/assist.js 21
 elements/js/canvas.js 242
-elements/js/chart.js 99
+elements/js/chart.js 98
 elements/js/collab-canvas.js 123
 elements/js/collab-editor.js 147
 elements/js/collab-people.js 67

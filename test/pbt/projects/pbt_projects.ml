@@ -660,7 +660,7 @@ let confined =
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
                   | Ok (Find { under = Some place; _ } | Listing place | Preview place | Changes place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _ | Groom _) | Error _ -> [])
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _ | Groom _ | Plan _) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached
@@ -740,6 +740,24 @@ let lookups =
               List.mem (Some words) [ present under; present name ] && Result.is_error (Projects.Ownership.Branch.of_string words)
           | _, (Ok _ | Error _) -> false))
 
+let planned =
+  Test.make ~name:"a plan is read as its steps in order, or refused for a step without a title or in an unknown state" ~count:(Pbt.count 300)
+    Gen.(list_size (int_range 0 6) (pair (oneof_list [ "Read the parser"; "Run the tests"; " "; "" ]) (oneof_list [ "todo"; "doing"; "done"; "finished" ])))
+    (fun steps ->
+      let arguments = `Assoc [ ("steps", `List (List.map (fun (title, state) -> `List [ `String state; `String title ]) steps)) ] in
+      match Projects.Lookup.read (Projects.Scope.read ~home:None ~roots:None) ~projects:"/" ~tool:"plan" arguments with
+      | Ok (Plan read) ->
+          List.map
+            (fun (step : Projects.Lookup.step) ->
+              match step with
+              | Todo title -> (Derived.Words.said title, "todo")
+              | Doing title -> (Derived.Words.said title, "doing")
+              | Done title -> (Derived.Words.said title, "done"))
+            read
+          = steps
+      | Error (Malformed _) -> List.exists (fun (title, state) -> String.trim title = "" || state = "finished") steps
+      | Ok _ | Error _ -> false)
+
 let scratch_clone =
   Test.make ~name:"a scratch run clones only a repository inside its roots, never one on the network" ~count:(Pbt.count 50)
     Gen.(oneof_list [ `Inside; `Inside_url; `Network; `Elsewhere ])
@@ -761,4 +779,4 @@ let scratch_clone =
           | _, (Ok _ | Error _) -> false))
 
 
-let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; scratch_clone ]
+let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; planned; scratch_clone ]

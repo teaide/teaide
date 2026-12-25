@@ -3073,6 +3073,29 @@ view event drawn =
                         _ ->
                             [ Ui.Chat.Activity activity.steps ]
 
+                ChatPlan shownPlan ->
+                    [ Ui.Chat.Answer
+                        (Ui.Answer.plan
+                            (List.map
+                                (\step ->
+                                    { title = Markdown.phrase (reading session) step.title
+                                    , stage =
+                                        case step.progress of
+                                            Protocol.StepWaiting ->
+                                                Ui.Answer.Waiting
+
+                                            Protocol.StepRunning running ->
+                                                Ui.Answer.Running running.since
+
+                                            Protocol.StepFinished finished ->
+                                                Ui.Answer.Finished finished.seconds
+                                    }
+                                )
+                                shownPlan.steps
+                            )
+                        )
+                    ]
+
                 ChatActed done ->
                     case done.action of
                         Protocol.ActionRead read ->

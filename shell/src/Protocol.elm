@@ -161,6 +161,26 @@ hunkDecoder =
         (Decode.field "before" Decode.string)
         (Decode.field "after" Decode.string)
 
+type alias PlanStep =
+    { title : String, stage : PlanStage }
+
+planStepDecoder : Decode.Decoder PlanStep
+planStepDecoder =
+    Decode.map2
+        (\title stage ->  { title = title, stage = stage })
+        (Decode.field "title" Decode.string)
+        (Decode.field "stage" planStageDecoder)
+
+type alias PlanLine =
+    { title : String, progress : PlanProgress }
+
+planLineDecoder : Decode.Decoder PlanLine
+planLineDecoder =
+    Decode.map2
+        (\title progress ->  { title = title, progress = progress })
+        (Decode.field "title" Decode.string)
+        (Decode.field "progress" planProgressDecoder)
+
 type alias GroomSide =
     { name : String, brand : String }
 
@@ -2230,6 +2250,62 @@ configuredModelDecoder =
 
                     _ ->
                         Decode.fail ("unknown configured_model " ++ constructor)
+            )
+
+type PlanStage
+    = StepTodo
+    | StepDoing
+    | StepDone
+
+planStageDecoder : Decode.Decoder PlanStage
+planStageDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "todo" ->
+                        Decode.succeed StepTodo
+
+                    "doing" ->
+                        Decode.succeed StepDoing
+
+                    "done" ->
+                        Decode.succeed StepDone
+
+                    _ ->
+                        Decode.fail ("unknown plan_stage " ++ constructor)
+            )
+
+type PlanProgress
+    = StepWaiting
+    | StepRunning { since : Float }
+    | StepFinished { seconds : Maybe Float }
+
+planProgressDecoder : Decode.Decoder PlanProgress
+planProgressDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "waiting" ->
+                        Decode.succeed StepWaiting
+
+                    "running" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\since -> StepRunning { since = since })
+                                (Decode.field "since" Decode.float)
+                            )
+
+                    "finished" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\seconds -> StepFinished { seconds = seconds })
+                                (Decode.oneOf [ Decode.field "seconds" (Decode.nullable Decode.float), Decode.succeed Nothing ])
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown plan_progress " ++ constructor)
             )
 
 type GroomSeat
@@ -4873,6 +4949,7 @@ type ChatEntry
     | ChatAsked { question : String, command : Maybe String }
     | ChatActed { action : ChatAction }
     | ChatActivity { steps : List String }
+    | ChatPlan { steps : List PlanLine }
     | ChatGroomed { groom : Groom }
     | ChatUnanswered { fault : QuestionFault }
     | ChatFailedReply { reason : String, report : Maybe String }
@@ -4933,6 +5010,13 @@ chatEntryDecoder =
                             (Decode.map
                                 (\steps -> ChatActivity { steps = steps })
                                 (Decode.field "steps" (Decode.list Decode.string))
+                            )
+
+                    "plan" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\steps -> ChatPlan { steps = steps })
+                                (Decode.field "steps" (Decode.list planLineDecoder))
                             )
 
                     "groomed" ->
@@ -10385,6 +10469,7 @@ type Body
     | QuestionTouched { question : QuestionId, read : List String }
     | QuestionMessage { question : QuestionId, text : String, item : Maybe String }
     | QuestionActed { question : QuestionId, action : ChatAction }
+    | QuestionPlanned { question : QuestionId, steps : List PlanStep }
     | QuestionWidget { question : QuestionId, widget : WidgetId, source : String, previous : Maybe String }
     | QuestionWidgetPreview { preview : ChatWidgetPreview }
     | QuestionWidgetUndone { question : QuestionId, widget : WidgetId }
@@ -11099,6 +11184,11 @@ bodyDecoder kind =
                 (\question action -> QuestionActed { question = question, action = action })
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "action" chatActionDecoder)
+        "question.planned" ->
+            Decode.map2
+                (\question steps -> QuestionPlanned { question = question, steps = steps })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "steps" (Decode.list planStepDecoder))
         "question.widget" ->
             Decode.map4
                 (\question widget source previous -> QuestionWidget { question = question, widget = widget, source = source, previous = previous })

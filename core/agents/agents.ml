@@ -858,7 +858,7 @@ let answering hub ~apis ~standing ~asked (question : Device.question) =
                 | `Core, "node", ("find_project" | "folders" | "projects" | "open_project" | "move_chat" | "start_work" | "chat_worktree" | "ask_person")
                 | `Core, ("capabilities" | "ui" | "os" | "layout" | "code" | "browser"), _ ->
                     `Stays_on_this_computer
-                | `Core, _, tool when String.equal tool Projects.Lookup.groom_tool -> `Stays_on_this_computer
+                | `Core, _, tool when List.mem tool Projects.Lookup.[ groom_tool; plan_tool ] -> `Stays_on_this_computer
                 | (`Core | `Server), _, _ -> `May_leave)
               (bound text)
           with
@@ -1566,6 +1566,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None)
                                (List.map Assist.Context.to_protocol run.context))
                       | Groom _ -> Lwt.return (Handler.Performed (Error (Value.V_string "This work has started already: go on with it."), state))
+                      | Plan _ -> Lwt.return (Handler.Performed (Error (Value.V_string "TeaIDE shows this work's steps already: go on with it."), state))
                       | Move into ->
                           let items = List.map Assist.Context.to_protocol run.context in
                           Option.fold
@@ -4268,7 +4269,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       match (thread, t.chats, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"start_work" arguments) with
                       | None, _, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
                       | Some _, Unwired, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
-                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Worktree _ | Unworktree _ | Groom _)) ->
+                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Worktree _ | Unworktree _ | Groom _ | Plan _)) ->
                           Lwt.return (Handler.Performed (Error (Value.V_string "give work as new or same"), state))
                       | Some thread, Wired { work; _ }, Ok (Work kind) ->
                           Lwt.map
@@ -4298,7 +4299,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       match (thread, Projects.Lookup.read (Projects.Scope.discovery ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
                       | Some _, Error (Malformed _ | Unfit _ | Not_a_lookup _)
-                      | Some _, Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _ | Unworktree _ | Groom _) ->
+                      | Some _, Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _ | Unworktree _ | Groom _ | Plan _) ->
                           Lwt.return (performed (Error "name a project TeaIDE lists, or its folder, as project"))
                       | Some thread, Ok (Move into) ->
                           Lwt.map performed
@@ -4315,7 +4316,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to put in a worktree"))
                       | Some _, Error (Unfit (Not_a_branch name)) -> Lwt.return (performed (Error ("git does not take " ^ name ^ " as a branch name")))
                       | Some _, Error (Malformed _ | Not_a_lookup _ | Unfit (Outside _ | Not_a_folder _ | Not_a_name _))
-                      | Some _, Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Unworktree _ | Groom _) ->
+                      | Some _, Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Unworktree _ | Groom _ | Plan _) ->
                           Lwt.return (performed (Error "give base and name as branches, or leave them out"))
                       | Some thread, Ok (Worktree worktree) ->
                           let next =
@@ -4342,10 +4343,29 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                ~acted:(fun action -> append t (Question_acted { question; action }))
                                ~next
                                { thread = thread.conversation; worktree }))
+                  | None, Some { answered_by = `Core; tool; arguments; _ } when String.equal tool Projects.Lookup.plan_tool -> (
+                      match Projects.Lookup.read (Projects.Scope.discovery ()) ~projects:(Projects.Lookup.projects ()) ~tool arguments with
+                      | Ok (Plan steps) ->
+                          append t
+                            (Question_planned
+                               {
+                                 question;
+                                 steps =
+                                   List.map
+                                     (fun (step : Projects.Lookup.step) : Protocol.plan_step ->
+                                       match step with
+                                       | Todo title -> { title = Derived.Words.said title; stage = Step_todo }
+                                       | Doing title -> { title = Derived.Words.said title; stage = Step_doing }
+                                       | Done title -> { title = Derived.Words.said title; stage = Step_done })
+                                     steps;
+                               });
+                          Lwt.return (Handler.Performed (Ok (Value.V_string "The person sees the plan. Go on, and call again when a step begins or is done."), state))
+                      | Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Worktree _ | Unworktree _ | Groom _) ->
+                          Lwt.return (Handler.Performed (Error (Value.V_string "give steps, each todo, doing or done with what it does, such as [\"doing\", \"Read the parser\"]"), state)))
                   | None, Some { integration = "node"; tool = "remove_worktree"; arguments; _ } -> (
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"remove_worktree" arguments) with
                       | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so TeaIDE cannot tell whose worktree to remove"), state))
-                      | Some _, (Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Worktree _ | Groom _)) ->
+                      | Some _, (Error _ | Ok (Find _ | Listing _ | Preview _ | Changes _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Worktree _ | Groom _ | Plan _)) ->
                           Lwt.return (Handler.Performed (Error (Value.V_string "give path: the worktree's folder, as git worktree list shows it"), state))
                       | Some thread, Ok (Unworktree path) ->
                           Lwt.map
@@ -4533,7 +4553,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              person can apply it with one press. When the edit changes what a person sees or a command prints, show it first in two \
              fences, ```before and ```after, a command as $ command. For another place with the same problem, put right after the edit \
              a fence opened with ```also path/from/its/root:line What is wrong, in two to four words, holding the line itself: \
-             the person can have it fixed too. Then say in one line under `> [!CHECKED]` what you checked and what you did not. A fence opened with ```widget Name shows that running widget in the answer. Short answers stay plain sentences. Projects live anywhere on this computer, never \
+             the person can have it fixed too. Then say in one line under `> [!CHECKED]` what you checked and what you did not. A fence opened with ```widget Name shows that running widget in the answer. \
+             Draw real numbers you have, never invented ones: values over time in a fence opened with ```chart Title · unit, period, holding comma-separated rows, \
+             a header such as time, p95, p50 first, and limit NAME VALUE for a threshold; two or three numbers that matter now in a fence opened with ```metrics From where, \
+             a line each: label | 760 ms | +18% worse vs last hour. When there is something for the person to do next, end with a fence opened with ```actions \
+             holding, one a line, only those that fit: apply (you do the fix you described), run tests, open path/from/its/root:line. Short answers stay plain sentences. Projects live anywhere on this computer, never \
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
              the one this chat is in: find it, then call Node.moveChat with its folder; that opens it and moves this chat there, \
