@@ -1379,6 +1379,9 @@ prompt where_ field =
             , class "hs-ask"
             , attribute "placeholder" "Tell an agent what to do…"
             , attribute "autocomplete" "off"
+            , attribute "autocorrect" "off"
+            , attribute "spellcheck" "false"
+            , attribute "writingsuggestions" "false"
             , property "value" (Json.Encode.string field.draft)
             , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
             , Html.Events.on "keydown"

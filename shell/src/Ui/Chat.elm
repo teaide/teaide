@@ -2304,14 +2304,17 @@ composer field =
                     (Json.Decode.field "data" Json.Decode.string)
                 )
 
-        typed ( ( key, form ), words, writing ) =
+        typed ( ( key, form ), words ) =
             [ Html.label [ class ("hs-sr ch-" ++ form), attribute "for" key ] [ Html.text "Message" ]
             , Html.textarea
-                ([ id key
+                [ id key
                  , class ("ch-say ch-" ++ form)
                  , attribute "placeholder" words
                  , attribute "rows" "1"
                  , attribute "autocomplete" "off"
+                 , attribute "autocorrect" "off"
+                 , attribute "spellcheck" "false"
+                 , attribute "writingsuggestions" "false"
                  , property "value" (Json.Encode.string field.draft)
                  , attribute "aria-activedescendant" (Maybe.withDefault "" (Maybe.map (\( calling, listed ) -> "ch-mention-" ++ String.fromInt (modBy (List.length listed) calling.pointed)) callees))
                  , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
@@ -2364,8 +2367,6 @@ composer field =
                             )
                     )
                  ]
-                    ++ List.map (\( name, setting ) -> attribute name setting) writing
-                )
                 []
             ]
 
@@ -2541,7 +2542,7 @@ composer field =
                                 _ ->
                                     []
                            )
-                        ++ List.indexedMap (\at typing -> ( "say" ++ String.fromInt at, typing )) (List.concatMap typed [ ( ( "ch-say", "wide" ), placeholder, [ ( "autocorrect", "off" ), ( "spellcheck", "false" ), ( "writingsuggestions", "false" ) ] ), ( ( "ch-say-phone", "narrow" ), placeholder, [] ) ])
+                        ++ List.indexedMap (\at typing -> ( "say" ++ String.fromInt at, typing )) (List.concatMap typed [ ( ( "ch-say", "wide" ), placeholder ), ( ( "ch-say-phone", "narrow" ), placeholder ) ])
                         ++ [ ( "tools"
                              , Html.div [ class "ch-tools" ]
                                 ((case field.writer of

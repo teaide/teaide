@@ -182,7 +182,9 @@ draw config =
                                  , attribute "placeholder" config.placeholder
                                  , attribute "aria-autocomplete" "list"
                                  , attribute "autocomplete" "off"
+                                 , attribute "autocorrect" "off"
                                  , attribute "spellcheck" "false"
+                                 , attribute "writingsuggestions" "false"
                                  ]
                                     ++ controls
                                     ++ described
