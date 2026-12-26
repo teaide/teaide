@@ -35,6 +35,7 @@ type use =
   | Demo of (transport, [ `Config of error ]) result
   | Live of (transport, [ `Config of error ]) result
   | Off
+  | Held  (** On in the file, and not started until the person trusts the folder. *)
 
 (** What turning an integration on takes: secrets, where it lives, and its docs. *)
 type live = { needs : string list; reach : string; docs : string }

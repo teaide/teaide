@@ -20,7 +20,14 @@ external create : host -> (string -> unit) -> (int -> unit) -> view = "create" [
 external pane : view -> (Js.Json.t -> unit) -> pane = "pane" [@@mel.module "@teaide/facades/terminal"]
 external fresh : pane -> unit = "fresh" [@@mel.module "@teaide/facades/terminal"]
 external join : pane -> string -> unit = "join" [@@mel.module "@teaide/facades/terminal"]
-external rejoin : pane -> string -> unit = "rejoin" [@@mel.module "@teaide/facades/terminal"]
+external again : pane -> string option -> unit = "again" [@@mel.module "@teaide/facades/terminal"]
+external waits : pane -> string -> unit = "waits" [@@mel.module "@teaide/facades/terminal"]
+
+(** What of an element's looks counts when the browser is asked whether it shows. *)
+type looks = { visibilityProperty : bool }
+
+external shows : host -> looks -> bool = "checkVisibility" [@@mel.send]
+external emit : host -> string -> unit = "emit" [@@mel.module "@teaide/facades/define"]
 external ended : pane -> Js.Json.t -> unit = "ended" [@@mel.module "@teaide/facades/terminal"]
 external broken : pane -> string -> unit = "broken" [@@mel.module "@teaide/facades/terminal"]
 external finish : pane -> unit = "finish" [@@mel.module "@teaide/facades/terminal"]
@@ -37,14 +44,16 @@ module Event : sig
     | Attached of { id : string; title : string }
     | Exited of Js.Json.t  (** The exit code, or null when the core did not say. *)
     | Gone  (** The session no longer exists. *)
-    | Refused of string  (** Any other code the core or the terminal integration refused with. *)
+    | Untrusted  (** The person has not let TeaIDE run code from this project. *)
+    | Unreachable of string  (** The terminal server does not answer yet, and what the core said of it. *)
+    | Refused of string  (** Any other refusal, in the core's words. *)
     | Lost  (** The socket closed with no exit or refusal: the core went away. *)
     | Typed  (** A key pressed in a pane whose session ended. *)
     | Focused
 
   val of_json : Js.Json.t -> t option
 end = struct
-  type t = Attached of { id : string; title : string } | Exited of Js.Json.t | Gone | Refused of string | Lost | Typed | Focused
+  type t = Attached of { id : string; title : string } | Exited of Js.Json.t | Gone | Untrusted | Unreachable of string | Refused of string | Lost | Typed | Focused
 
   let of_json json =
     Option.bind (Js.Json.decodeObject json) (fun fields ->
@@ -52,7 +61,13 @@ end = struct
         match text "kind" with
         | Some "attached" -> Option.bind (text "id") (fun id -> Option.map (fun title -> Attached { id; title }) (text "title"))
         | Some "exited" -> Some (Exited (Option.value ~default:Js.Json.null (Js.Dict.get fields "code")))
-        | Some "refused" -> Option.map (function "unknown_session" -> Gone | code -> Refused code) (text "code")
+        | Some "refused" ->
+            Option.map
+              (fun code ->
+                let said = Option.value ~default:code (text "said") in
+                Option.value ~default:(Refused said)
+                  (List.assoc_opt code [ ("unknown_session", Gone); ("untrusted", Untrusted); ("unreachable", Unreachable said) ]))
+              (text "code")
         | Some "lost" -> Some Lost
         | Some "typed" -> Some Typed
         | Some "focused" -> Some Focused
@@ -100,13 +115,22 @@ end = struct
             ]))
 end
 
+(** Whether the person was asked since the terminal came on screen: the shell draws it before it is opened. *)
+type asking = Offscreen | Asked
+
+(** Why a pane tries its socket again each second. *)
+type wait =
+  | Unallowed of asking  (** Until the person lets TeaIDE run code from this project. *)
+  | Starting of int  (** The terminal server starts; how many times it was tried. *)
+
 (** Where a pane's session stands. *)
 type link =
   | Opening  (** A fresh session is being opened. *)
   | Joining of string  (** Attaching, or reattaching, to a session by id. *)
+  | Waiting of { session : string option; wait : wait }  (** For a fresh session, or to join one by id. *)
   | Live of { id : string; title : string }
   | Ended of { title : string }
-  | Broken of string  (** The core refused the socket with this code. *)
+  | Broken  (** The core refused the socket. *)
 
 (** Which side of a split has the keyboard. *)
 type side = Left | Right
@@ -127,7 +151,7 @@ let () =
   define "x-terminal" [| "place"; "session" |] (fun host ->
       let state = ref (Detached { place = "terminal"; session = None }) in
       let storage place = "teaide-terminal:" ^ place in
-      let id_of link = match link with Joining id | Live { id; _ } -> Some id | Opening | Ended _ | Broken _ -> None in
+      let id_of link = match link with Joining id | Live { id; _ } -> Some id | Waiting { session; _ } -> session | Opening | Ended _ | Broken -> None in
       let keys tab = match tab with Single key -> [ key ] | Split { left; right; _ } -> [ left; right ] in
       let focused tab = match tab with Single key | Split { left = key; focus = Left; _ } | Split { right = key; focus = Right; _ } -> key in
       let rec shown model =
@@ -138,7 +162,7 @@ let () =
             let label key =
               Option.fold ~none:"Terminal"
                 ~some:(fun (_, link) ->
-                  match link with Live { title; _ } -> title | Ended { title } -> title ^ " (ended)" | Opening | Joining _ | Broken _ -> "Terminal")
+                  match link with Live { title; _ } -> title | Ended { title } -> title ^ " (ended)" | Opening | Joining _ | Waiting _ | Broken -> "Terminal")
                 (List.assoc_opt key model.panes)
             in
             let views tab = Array.of_list (List.filter_map (fun key -> Option.map fst (List.assoc_opt key model.panes)) (keys tab)) in
@@ -162,7 +186,7 @@ let () =
       and added model link =
         let key = model.next in
         let view = pane model.view (fun json -> Option.iter (heard key) (Event.of_json json)) in
-        (match link with Joining id -> join view id | Opening -> fresh view | Live _ | Ended _ | Broken _ -> ());
+        (match link with Joining id -> join view id | Opening -> fresh view | Waiting _ | Live _ | Ended _ | Broken -> ());
         ({ model with panes = model.panes @ [ (key, (view, link)) ]; next = key + 1 }, key)
       and opened model link =
         let model, key = added model link in
@@ -192,23 +216,42 @@ let () =
                 | Event.Exited code, (Live { title; _ }) ->
                     ended view code;
                     ignore (relinked model key (Ended { title }))
-                | Event.Exited code, (Opening | Joining _ | Ended _ | Broken _) ->
+                | Event.Exited code, (Opening | Joining _ | Waiting _ | Ended _ | Broken) ->
                     ended view code;
                     ignore (relinked model key (Ended { title = "Terminal" }))
                 | Event.Gone, _ ->
                     dispose view;
                     ignore (removed model key)
-                | Event.Refused code, _ ->
-                    broken view code;
-                    ignore (relinked model key (Broken code))
+                | Event.Untrusted, Waiting { session; wait = Unallowed asked } ->
+                    let asking = if shows host { visibilityProperty = true } then Asked else Offscreen in
+                    (match (asked, asking) with Offscreen, Asked -> emit host "teaide-trust" | Offscreen, Offscreen | Asked, (Asked | Offscreen) -> ());
+                    again view session;
+                    ignore (relinked model key (Waiting { session; wait = Unallowed asking }))
+                | Event.Untrusted, _ ->
+                    let session = id_of link in
+                    waits view "TeaIDE has not run anything from this project before. The terminal opens once you allow it; press any key to be asked again.";
+                    ignore (relinked model key (Waiting { session; wait = Unallowed Offscreen }));
+                    heard key Event.Untrusted
+                | Event.Unreachable _, Waiting { session; wait = Starting tries } when tries < 20 ->
+                    again view session;
+                    ignore (relinked model key (Waiting { session; wait = Starting (tries + 1) }))
+                | Event.Unreachable _, (Opening | Joining _ | Live _ | Waiting { wait = Unallowed _; _ }) ->
+                    let session = id_of link in
+                    waits view "The terminal server is starting…";
+                    again view session;
+                    ignore (relinked model key (Waiting { session; wait = Starting 1 }))
+                | (Event.Refused said | Event.Unreachable said), _ ->
+                    broken view said;
+                    ignore (relinked model key Broken)
+                | Event.Lost, Waiting { session; _ } -> again view session
                 | Event.Lost, (Live { id; _ } | Joining id) ->
-                    rejoin view id;
+                    again view (Some id);
                     ignore (relinked model key (Joining id))
                 | Event.Lost, Opening ->
-                    broken view "lost";
-                    ignore (relinked model key (Broken "lost"))
-                | Event.Lost, (Ended _ | Broken _) -> ()
-                | Event.Typed, (Ended _ | Broken _) ->
+                    broken view "The core went away.";
+                    ignore (relinked model key Broken)
+                | Event.Lost, (Ended _ | Broken) -> ()
+                | Event.Typed, (Ended _ | Broken | Waiting _) ->
                     dispose view;
                     ignore (removed model key)
                 | Event.Typed, (Opening | Joining _ | Live _) -> ()
@@ -241,7 +284,7 @@ let () =
         | Shown model, Some Close ->
             Option.iter
               (fun (key, view, link) ->
-                (match link with Live _ | Joining _ -> finish view | Opening | Ended _ | Broken _ -> dispose view);
+                (match link with Live _ | Joining _ -> finish view | Opening | Waiting _ | Ended _ | Broken -> dispose view);
                 ignore (removed model key))
               (current model)
         | Shown model, Some Divide ->

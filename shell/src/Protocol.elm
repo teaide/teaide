@@ -2070,6 +2070,7 @@ type WidgetFailure
     | RightMissing { moduleName : String, right : String }
     | IntegrationOff { moduleName : String, integration : String }
     | IntegrationFailed { moduleName : String, integration : String, report : String }
+    | IntegrationHeld { moduleName : String, integration : String }
 
 widgetFailureDecoder : Decode.Decoder WidgetFailure
 widgetFailureDecoder =
@@ -2174,6 +2175,14 @@ widgetFailureDecoder =
                                 (Decode.field "module_name" Decode.string)
                                 (Decode.field "integration" Decode.string)
                                 (Decode.field "report" Decode.string)
+                            )
+
+                    "integration_held" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\moduleName integration -> IntegrationHeld { moduleName = moduleName, integration = integration })
+                                (Decode.field "module_name" Decode.string)
+                                (Decode.field "integration" Decode.string)
                             )
 
                     _ ->
@@ -6099,6 +6108,7 @@ type Problem
     | WidgetNotRunning { widget : WidgetId }
     | IntegrationUnknown { integration : String }
     | IntegrationUnavailable { integration : String }
+    | FolderUntrusted { integration : String }
     | IntegrationNeedsLogin { integration : String, url : String }
     | IntegrationNeedsSecrets { integration : String, variables : List String }
     | SecretRefused { integration : String, variable : String, report : String }
@@ -6496,6 +6506,13 @@ problemDecoder =
                         Decode.index 1
                             (Decode.map
                                 (\integration -> IntegrationUnavailable { integration = integration })
+                                (Decode.field "integration" Decode.string)
+                            )
+
+                    "folder_untrusted" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\integration -> FolderUntrusted { integration = integration })
                                 (Decode.field "integration" Decode.string)
                             )
 

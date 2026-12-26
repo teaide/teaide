@@ -61,6 +61,7 @@ run store-connect
 run store-mcp
 run system
 run toolchain
+run trust
 run typing
 run visits
 run waiting

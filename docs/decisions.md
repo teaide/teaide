@@ -4994,3 +4994,11 @@ preview's host went to him, he allowed it, and nothing played for anyone. Three 
 - **A tree row that gains children is a new row** (`Widget.elm`): Carbon's `cds-tree-node` does not see children that
   come after it was drawn as a leaf.
 - **Left:** the agent-facing `search_files` still walks up to 200,000 files a call.
+
+## 2026-12-26 · What needs a project's code asks for it, wherever it is
+
+Before a person lets TeaIDE run code from a folder, the core holds its servers back. Only a chat asked for that; the
+terminal said "unreachable" for 20 seconds and a widget said its integration was off. The hub now tells a held server
+(`Held`, `Untrusted`) from one that is off or not connected, and the shell answers it in one place (`Trust.elm`): the
+system sheet, once something the person opened needs it. The home screen and the Editor ask nothing, and what is drawn
+ahead behind another screen waits until it is on screen. Allow starts what waited, with no reload.

@@ -3,6 +3,7 @@ open Jsonkit.Primitives
 type problem =
   | Unknown_integration of string [@name "unknown_integration"]
   | Unavailable of string [@name "unavailable"]
+  | Untrusted of string [@name "untrusted"]
   | Needs_login of { integration : string; url : string } [@name "needs_login"]
   | Needs_secrets of { integration : string; variables : string list } [@name "needs_secrets"]
   | Not_waiting of string [@name "not_waiting"]
@@ -145,7 +146,7 @@ type brought = { name : string; title : string; transport : Config.transport; ne
 
 let vault entry = match entry.origin with Configured -> Vault.Keychain | Brought { keeps; _ } -> Vault.Folder keeps
 
-type absent = Connecting of string | Switched_off of string | Unlinked of { title : string; report : string }
+type absent = Connecting of string | Switched_off of string | Held of string | Unlinked of { title : string; report : string }
 
 (** A call of a program bound to the integration that answers it: what the consent card shows, and the call itself. *)
 type bound = {
@@ -290,6 +291,7 @@ let said (error : error) =
   | `Yaml (Yaml.Unexpected line) -> Printf.sprintf "the YAML on line %d does not fit where it stands." line
   | `Yaml (Yaml.Unknown_alias alias) -> Printf.sprintf "the YAML alias %s names no anchor before it." alias
   | `Hub (Unavailable integration) -> Printf.sprintf "%s is not connected." integration
+  | `Hub (Untrusted integration) -> Printf.sprintf "%s waits until its owner lets TeaIDE run code from this folder." integration
   | `Hub (Needs_login { integration; _ }) -> Printf.sprintf "%s needs you to sign in: open Integrations and press Connect." integration
   | `Hub (Needs_secrets { integration; variables }) -> Printf.sprintf "%s needs %s: set them in Integrations." integration (String.concat ", " variables)
   | `Hub (Not_waiting integration) -> Printf.sprintf "%s is not waiting for a sign-in." integration
@@ -307,6 +309,7 @@ let problem ~integration ~tool (error : error) : Protocol.problem =
   match error with
   | `Hub (Unknown_integration integration) -> Integration_unknown { integration }
   | `Hub (Unavailable integration) -> Integration_unavailable { integration }
+  | `Hub (Untrusted integration) -> Folder_untrusted { integration }
   | `Hub (Needs_login { integration; url }) -> Integration_needs_login { integration; url }
   | `Hub (Needs_secrets { integration; variables }) -> Integration_needs_secrets { integration; variables }
   | `Client (Client.Tool_failed { error = `Null; text }) -> Tool_failed { integration; tool; report = told text }
@@ -438,9 +441,9 @@ let admitted ~project (configs : Config.t list) =
   let built (config : Config.t) =
     match (Build.current, config.use) with
     | Release, Demo _ when not (List.mem config.name own) -> { config with use = Off }
-    | Release, (Demo _ | Live _ | Off) | Development _, _ -> config
+    | Release, (Demo _ | Live _ | Off | Held) | Development _, _ -> config
   in
-  List.map built
+  let configs = List.map built configs in
     (match Trust.standing ~project with
     | Trusted -> configs
     | Untrusted _ ->
@@ -450,7 +453,8 @@ let admitted ~project (configs : Config.t list) =
             | (Demo (Ok (Stdio { command = "teaide-mcp"; args = [ name ]; _ })) | Live (Ok (Stdio { command = "teaide-mcp"; args = [ name ]; _ })))
               when name = config.name && List.mem name Trust.inert ->
                 config
-            | Demo _ | Live _ | Off -> { config with use = Off })
+            | Demo _ | Live _ -> { config with use = Held }
+            | Off | Held -> config)
           configs)
 
 let environment ~project name =
@@ -472,7 +476,7 @@ let configured t =
                | Demo (Ok (Http { credential = Unset name; _ } | Sse { credential = Unset name; _ }))
                | Live (Ok (Http { credential = Unset name; _ } | Sse { credential = Unset name; _ })) ->
                    [ name ]
-               | Demo _ | Live _ | Off -> [])
+               | Demo _ | Live _ | Off | Held -> [])
              (Result.value ~default:[] (Config.parse ~lookup:(environment ~project:t.project) json)))
       in
       Lwt.map
@@ -739,7 +743,7 @@ let rec connect t entry =
       Lwt.map
         (fun result -> settle (Result.fold ~ok:Fun.id ~error:(fun error -> Failed error) result))
         (match config.use with
-        | Off -> Lwt.return_ok Off
+        | Off | Held -> Lwt.return_ok Off
         | Demo (Error (`Config (Unset_variables names))) | Live (Error (`Config (Unset_variables names))) ->
             Lwt.return_ok (Needs_secrets names)
         | Demo (Error error) | Live (Error error) -> Lwt.return_error (error :> error)
@@ -798,6 +802,7 @@ let stirred t integration =
 let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
   match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
   | None -> Lwt.return_error (`Hub (Unknown_integration integration))
+  | Some { config = { use = Held; _ }; _ } -> Lwt.return_error (`Hub (Untrusted integration))
   | Some ({ link = Ready { service = Mcp { client; tools }; _ }; _ } as entry) ->
       Lwt.map
         (fun result ->
@@ -841,7 +846,7 @@ let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.S
                  (resolved t (vault entry) (List.remove_assoc variable env)))
         | Demo (Ok (Http { url; _ })) | Live (Ok (Http { url; _ })) -> Some (Lwt.return_ok (Client.Streamable { url; bearer = Some value }))
         | Demo (Ok (Sse { url; _ })) | Live (Ok (Sse { url; _ })) -> Some (Lwt.return_ok (Client.Events { url; bearer = Some value }))
-        | Demo (Ok (Openapi _) | Error _) | Live (Ok (Openapi _) | Error _) | Off -> None
+        | Demo (Ok (Openapi _) | Error _) | Live (Ok (Openapi _) | Error _) | Off | Held -> None
       in
       match endpoint with
       | None -> Lwt.return_error (`Hub (Unavailable integration))
@@ -895,7 +900,7 @@ let start ~project ~path =
       file;
       entries =
         List.map
-          (fun (config : Config.t) -> { config; origin = Configured; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0; notes = [] })
+          (fun (config : Config.t) -> { config; origin = Configured; link = (match config.use with Off | Held -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0; notes = [] })
           configs;
       control =
         Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
@@ -1019,7 +1024,7 @@ let absent t ~module_name:imported =
       match entry.link with
       | Ready _ -> None
       | Starting | Restarting _ | Needs_secrets _ | Needs_auth _ | Authorizing _ -> Some (Connecting title)
-      | Off -> Some (Switched_off title)
+      | Off -> Some (match entry.config.use with Held -> Held title | Demo _ | Live _ | Off -> Switched_off title)
       | Failed error -> Some (Unlinked { title; report = said error }))
 
 let generation t = !(t.generation)
@@ -1031,7 +1036,7 @@ let summaries t =
         name = entry.config.name;
         title = entry.config.title;
         category = entry.config.category;
-        mode = (match (entry.link, entry.config.use) with Ready { service = Core _; _ }, _ | _, Live _ -> "live" | _, Demo _ -> "demo" | _, Off -> "off");
+        mode = (match (entry.link, entry.config.use) with Ready { service = Core _; _ }, _ | _, Live _ -> "live" | _, Demo _ -> "demo" | _, (Off | Held) -> "off");
         modes =
           List.map (fun side -> match side with `Demo -> "demo" | `Live -> "live") entry.config.sides
           @ (match entry.link with Ready { service = Core _; _ } -> [] | _ -> [ "off" ]);
@@ -1174,7 +1179,7 @@ let keep_secret t ~integration ~variable value =
               | Live _ ->
                   restart t entry;
                   Lwt.return_ok ()
-              | Demo _ | Off -> choose t ~integration `Live))
+              | Demo _ | Off | Held -> choose t ~integration `Live))
         (List.find_opt (String.equal variable) entry.config.live.needs)
 
 let answer t ~name argument =
@@ -1248,7 +1253,7 @@ let unconnected t =
       match (List.mem entry.config.name own, entry.origin, entry.config.use, entry.link) with
       | true, _, _, _ | false, Brought _, _, _ | false, Configured, _, Ready { service = Core _; _ } -> None
       | false, Configured, Demo _, Ready { service = Mcp _ | Rest _; _ } -> named Demo_double
-      | false, Configured, (Live _ | Off), Ready { service = Mcp _ | Rest _; _ } -> None
+      | false, Configured, (Live _ | Off | Held), Ready { service = Mcp _ | Rest _; _ } -> None
       | false, Configured, _, (Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _) -> named No_calls)
     t.entries
 
@@ -1261,7 +1266,7 @@ let untrusted t =
     t.entries
 
 let bound t ~name argument =
-  let side entry = match entry.config.use with Demo _ -> `Demo | Live _ | Off -> `Live in
+  let side entry = match entry.config.use with Demo _ -> `Demo | Live _ | Off | Held -> `Live in
   let refused (error : error) = Value.V_string (Yojson.Basic.to_string (error_to_json error)) in
   match String.split_on_char '.' name with
   | [ "api"; module_called; key ] ->
@@ -1426,10 +1431,10 @@ let withdraw t name =
             (fun configs ->
               Option.iter
                 (fun (config : Config.t) ->
-                  let entry = { config; origin = Configured; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0; notes = [] } in
+                  let entry = { config; origin = Configured; link = (match config.use with Off | Held -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0; notes = [] } in
                   t.entries <- t.entries @ [ entry ];
                   relinked t entry entry.link;
-                  match config.use with Off -> () | Demo _ | Live _ -> Lwt.async (fun () -> connect t entry))
+                  match config.use with Off | Held -> () | Demo _ | Live _ -> Lwt.async (fun () -> connect t entry))
                 (List.find_opt (fun (config : Config.t) -> config.name = name && not (List.exists (fun entry -> entry.config.name = name) t.entries)) configs))
             (configured t))
   | Some { origin = Configured; _ } | None -> ()
@@ -1472,7 +1477,7 @@ let secrets t =
         | Http { credential = Anonymous | Unset _; _ } | Sse { credential = Anonymous | Unset _; _ } -> []
         | Openapi { token = Some { value; _ }; _ } -> [ `Value value ]
         | Openapi { token = None; _ } -> [])
-    | Demo (Error _) | Live (Error _) | Off -> []
+    | Demo (Error _) | Live (Error _) | Off | Held -> []
   in
   Lwt.bind (configured t) (fun configs ->
       Lwt_list.fold_left_s

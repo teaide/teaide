@@ -42,7 +42,7 @@ elements/js/split.js 145
 elements/js/sticky.js 138
 elements/js/syntax.js 61
 elements/js/telemetry.js 107
-elements/js/terminal.js 310
+elements/js/terminal.js 306
 elements/js/tools.js 40
 shell/kit/icons.mjs 32
 shell/kit/kit.js 270

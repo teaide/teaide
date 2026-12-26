@@ -304,4 +304,26 @@ let unasked =
           (contains "tools/list" sent && not (contains "tools/call" sent)) || Test.fail_reportf "%s was sent %s" name sent)
         own)
 
-let () = Pbt.run [ resting; unasked; isolation; secrets_stay_with_their_server; restarted; kept; slack_typed; vault; brought_secret ]
+let held =
+  Test.make ~name:"before the folder is trusted a server switched on says it is held, one switched off that it is not connected" ~count:20
+    Gen.(list_size (int_range 1 5) (oneof_list [ "off"; "demo" ]))
+    (fun uses ->
+      let dir = Pbt.temp_dir "teaide-pbt-held-" in
+      Sys.mkdir (Filename.concat dir ".teaide") 0o755;
+      let servers = List.mapi (fun at use -> (Printf.sprintf "server%d" at, use)) uses in
+      Yojson.Safe.to_file
+        (List.fold_left Filename.concat dir [ ".teaide"; "integrations.json" ])
+        (`Assoc [ ("integrations", `List (List.map (fun (name, use) -> stdio name ~use "/usr/bin/false" []) servers)) ]);
+      let hub = Integration.Hub.start ~project:dir ~path:[] in
+      List.for_all
+        (fun (name, use) ->
+          match
+            ( use,
+              Lwt_main.run (Integration.Hub.call hub ~integration:name ~tool:"any" (`Assoc [])),
+              Integration.Hub.absent hub ~module_name:(Integration.Hub.module_name name) )
+          with
+          | "off", Error (`Hub (Integration.Hub.Unavailable _)), Some (Switched_off _) | "demo", Error (`Hub (Integration.Hub.Untrusted _)), Some (Held _) -> true
+          | _, _, _ -> false)
+        servers)
+
+let () = Pbt.run [ held; resting; unasked; isolation; secrets_stay_with_their_server; restarted; kept; slack_typed; vault; brought_secret ]

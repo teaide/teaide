@@ -1,7 +1,7 @@
 open Jsonkit.Primitives
 
 module Wire = struct
-  type problem = { code : string; detail : Derived.Foreign.t option; [@option] [@drop_default] } [@@deriving to_json]
+  type problem = { code : string; said : string; detail : Derived.Foreign.t option; [@option] [@drop_default] } [@@deriving to_json]
   type refused = { refused : problem } [@@deriving to_json]
   type attach = { id : string; title : string } [@@deriving to_json]
   type attached = { attached : attach } [@@deriving to_json]
@@ -24,13 +24,18 @@ end
 (** What a socket asks for: a fresh session of a size, or one that already runs. *)
 type target = Fresh of { cols : int; rows : int; cwd : string option } | Existing of string
 
-(** Why there is no session to relay: the terminal integration's error code, or why it could not be reached. *)
-type refusal = Refused of string | Unreachable of Yojson.Safe.t
+(** Why there is no session to relay. *)
+type refusal =
+  | Refused of string  (** The terminal integration's error code. *)
+  | Untrusted  (** The person has not let TeaIDE run code from this folder. *)
+  | Failed of string  (** Its server did not start, and why. *)
+  | Unreachable of { said : string; detail : Yojson.Safe.t }
 
 (** What the browser sends as text. *)
 type request = Resize of { cols : int; rows : int } | Close | Unknown
 
 let route hub ~path ~query =
+  let unreachable error = Unreachable { said = Integration.Hub.said error; detail = (Integration.Hub.error_to_json error :> Yojson.Safe.t) } in
   let call tool arguments =
     Lwt.map
       (function
@@ -38,8 +43,12 @@ let route hub ~path ~query =
         | Error (`Client (Integration.Client.Tool_failed { error; _ }) as refusal) -> (
             match Derived.read Wire.Read.problem_of_json error with
             | Ok { code } -> Error (Refused (Option.value ~default:"tool_failed" code))
-            | Error _ -> Error (Unreachable (Integration.Hub.error_to_json refusal :> Yojson.Safe.t)))
-        | Error other -> Error (Unreachable (Integration.Hub.error_to_json other :> Yojson.Safe.t)))
+            | Error _ -> Error (unreachable refusal))
+        | Error (`Hub (Integration.Hub.Untrusted _)) -> Error Untrusted
+        | Error other -> (
+            match Integration.Hub.absent hub ~module_name:(Integration.Hub.module_name "terminal") with
+            | Some (Unlinked { report; _ }) -> Error (Failed report)
+            | Some (Connecting _ | Switched_off _ | Held _) | None -> Error (unreachable other)))
       (Integration.Hub.call hub ~integration:"terminal" ~tool arguments)
   in
   let serve target socket =
@@ -48,8 +57,10 @@ let route hub ~path ~query =
     let refused refusal =
       let refused : Wire.problem =
         match refusal with
-        | Refused code -> { code; detail = None }
-        | Unreachable detail -> { code = "unreachable"; detail = Some (Derived.Foreign.taken detail) }
+        | Refused code -> { code; said = code; detail = None }
+        | Untrusted -> { code = "untrusted"; said = "TeaIDE has not run anything from this project before."; detail = None }
+        | Failed said -> { code = "failed"; said; detail = None }
+        | Unreachable { said; detail } -> { code = "unreachable"; said; detail = Some (Derived.Foreign.taken detail) }
       in
       Lwt.map (fun () -> `Ours) (say (Wire.refused_to_json { refused }))
     in
@@ -106,7 +117,7 @@ let route hub ~path ~query =
               let* () = Lwt_io.flush output in
               Lwt.pick [ downstream (); upstream () ])
             (function
-              | Unix.Unix_error (error, _, _) -> refused (Unreachable (Wire.stream_failure_to_json { stream = Unix.error_message error } :> Yojson.Safe.t))
+              | Unix.Unix_error (error, _, _) -> refused (Unreachable { said = Unix.error_message error; detail = (Wire.stream_failure_to_json { stream = Unix.error_message error } :> Yojson.Safe.t) })
               | End_of_file -> Lwt.return `Ours
               | other -> Lwt.reraise other))
         (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
@@ -118,7 +129,7 @@ let route hub ~path ~query =
           Lwt.map
             (fun answered ->
               Result.bind answered (fun answer ->
-                  Result.fold ~ok:(fun ({ id } : Wire.identified) -> Ok id) ~error:(fun _ -> Error (Unreachable answer)) (Derived.read Wire.identified_of_json answer)))
+                  Result.fold ~ok:(fun ({ id } : Wire.identified) -> Ok id) ~error:(fun _ -> Error (Unreachable { said = "The terminal answered in another shape."; detail = answer })) (Derived.read Wire.identified_of_json answer)))
             (call "pty_open" (Wire.opening_to_json { cols; rows; cwd } :> Yojson.Safe.t))
     in
     let* ending =
@@ -132,7 +143,7 @@ let route hub ~path ~query =
           | Ok answer -> (
               match Derived.read Wire.stream_of_json answer with
               | Ok { port; key } -> relay id port key
-              | Error _ -> refused (Unreachable answer)))
+              | Error _ -> refused (Unreachable { said = "The terminal answered in another shape."; detail = answer })))
     in
     match ending with `Ours -> Collab.Socket.close socket Collab.Socket.Done | `Theirs -> Lwt.return_unit
   in

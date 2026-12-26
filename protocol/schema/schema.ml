@@ -591,6 +591,7 @@ let protocol =
               case "right_missing" [ field "module_name" String; field "right" String ];
               case "integration_off" [ field "module_name" String; field "integration" String ];
               case "integration_failed" [ field "module_name" String; field "integration" String; field "report" String ];
+              case "integration_held" [ field "module_name" String; field "integration" String ];
             ];
         };
         {
@@ -1323,6 +1324,7 @@ let protocol =
               case "widget_not_running" [ field "widget" (Id "widget") ];
               case "integration_unknown" [ field "integration" String ];
               case "integration_unavailable" [ field "integration" String ];
+              case "folder_untrusted" [ field "integration" String ];
               case "integration_needs_login" [ field "integration" String; field "url" String ];
               case "integration_needs_secrets" [ field "integration" String; field "variables" (List String) ];
               case "secret_refused" [ field "integration" String; field "variable" String; field "report" String ];

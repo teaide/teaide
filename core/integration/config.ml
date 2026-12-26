@@ -20,7 +20,7 @@ type error =
   | Unknown_use of string [@name "unknown_use"]
 [@@deriving to_json] [@@compact_variants]
 
-type use = Demo of (transport, [ `Config of error ]) result | Live of (transport, [ `Config of error ]) result | Off
+type use = Demo of (transport, [ `Config of error ]) result | Live of (transport, [ `Config of error ]) result | Off | Held
 type live = { needs : string list; reach : string; docs : string }
 
 type t = {

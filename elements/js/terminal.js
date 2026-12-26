@@ -80,7 +80,7 @@ const connect = (pane, path) => {
     }
     const frame = JSON.parse(message.data);
     if (frame.attached) {
-      pane.waited = 0;
+      pane.over = false;
       pane.session = frame.attached.id;
       pane.title = frame.attached.title;
       pane.heard({ kind: "attached", id: frame.attached.id, title: frame.attached.title });
@@ -90,15 +90,7 @@ const connect = (pane, path) => {
       pane.heard({ kind: "exited", code: frame.exited.code });
     } else if (frame.refused) {
       settled = true;
-      const waited = pane.waited;
-      if (frame.refused.code === "unreachable" && waited < 20) {
-        if (waited === 0) pane.term.write("\x1b[2m[The terminal server is starting…]\x1b[0m\r\n");
-        pane.waited = waited + 1;
-        pane.socket = null;
-        setTimeout(() => {
-          if (pane.view.panes.has(pane)) connect(pane, path);
-        }, 1000);
-      } else pane.heard({ kind: "refused", code: frame.refused.code });
+      pane.heard({ kind: "refused", code: frame.refused.code, said: frame.refused.said });
     }
   };
   socket.onclose = () => {
@@ -199,7 +191,7 @@ export const pane = (view, heard) => {
   term.loadAddon(search);
   term.loadAddon(new WebLinksAddon((event, uri) => window.open(uri, "_blank", "noopener,noreferrer")));
   term.registerLinkProvider(files(term, view.host));
-  const self = { view, node, term, fit, search, heard, socket: null, over: false, waited: 0 };
+  const self = { view, node, term, fit, search, heard, socket: null, over: false };
   node.lastLines = (count) => {
     const buffer = term.buffer.active;
     const lines = [];
@@ -239,11 +231,16 @@ export const fresh = (pane) => {
 
 export const join = (pane, id) => connect(pane, encodeURIComponent(id));
 
-export const rejoin = (pane, id) => {
+export const again = (pane, id) => {
   pane.socket = null;
   setTimeout(() => {
-    if (pane.view.panes.has(pane)) connect(pane, encodeURIComponent(id));
+    if (pane.view.panes.has(pane)) id === undefined ? fresh(pane) : join(pane, id);
   }, 1000);
+};
+
+export const waits = (pane, text) => {
+  pane.over = true;
+  pane.term.write(`\x1b[2m[${text}]\x1b[0m\r\n`);
 };
 
 export const ended = (pane, code) => {
@@ -251,9 +248,9 @@ export const ended = (pane, code) => {
   pane.term.write(`\r\n\x1b[2m[The session ended${typeof code === "number" ? ` with code ${code}` : ""}. Press any key to close it.]\x1b[0m\r\n`);
 };
 
-export const broken = (pane, code) => {
+export const broken = (pane, said) => {
   pane.over = true;
-  pane.term.write(`\r\n\x1b[31m[The terminal is not available: ${code}. Press any key to close it.]\x1b[0m\r\n`);
+  pane.term.write(`\r\n\x1b[31m[The terminal is not available: ${said} Press any key to close it.]\x1b[0m\r\n`);
 };
 
 export const dispose = (pane) => {

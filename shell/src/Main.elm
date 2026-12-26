@@ -59,6 +59,7 @@ import Start
 import Surface
 import Task
 import Time
+import Trust
 import Typing
 import Threads
 import Ui
@@ -428,6 +429,7 @@ type alias Model =
     , note : String
     , queueFilter : External.Filter
     , microphone : Microphone.Microphone
+    , trust : Trust.Trust
     , me : Maybe { person : String, name : String, role : Protocol.TeamRole, github : Maybe String }
     , githubToken : String
     , ruledPull : Maybe PullId
@@ -518,6 +520,7 @@ type HomeWait
 type Msg
     = FromSocket Socket
     | FromMicrophone Microphone.Msg
+    | FromTrust Trust.Msg
     | GuestJoined
     | GuestLeft
     | Drafted String
@@ -1026,6 +1029,7 @@ main =
                   , note = ""
                   , queueFilter = External.Everything
                   , microphone = Microphone.empty
+                  , trust = Trust.empty
                   , me = Nothing
                   , githubToken = ""
                   , ruledPull = Nothing
@@ -1898,6 +1902,9 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        FromTrust heard ->
+            Tuple.mapBoth (\trust -> { model | trust = trust }) (Maybe.withDefault (focus "hs-sheet") << Maybe.map send) (Trust.update heard model.trust)
+
         FromMicrophone heard ->
             Tuple.mapBoth (\microphone -> { model | microphone = microphone }) (\commands -> Cmd.batch (List.map send commands)) (Microphone.update heard model.microphone)
 
@@ -2166,6 +2173,9 @@ update msg model =
                 Protocol.ChatPlaceRefused placeRefused ->
                     ( { model | chats = Chats.placeRefused placeRefused.report model.chats }, Cmd.none )
 
+                Protocol.FolderUntrusted _ ->
+                    update (FromTrust Trust.Wanted) model
+
                 Protocol.DictationUnavailable _ ->
                     ( { model | chats = Chats.unheard (problemText (ownerName model) reply.problem) model.chats }, Cmd.none )
 
@@ -2272,12 +2282,25 @@ update msg model =
             case reply.info of
                 Protocol.FolderTrusted ->
                     let
+                        ( trust, answered ) =
+                            Trust.settled model.trust
+
                         ( ( chats, continuing ), told ) =
-                            Maybe.withDefault ( ( model.chats, Cmd.none ), notice News (infoText reply.info) ) (Maybe.map (\resumed -> ( Tuple.mapSecond (send << Chats.routed model.chats) resumed, identity )) (Chats.trusted model.chats))
+                            Maybe.withDefault
+                                ( ( model.chats, Cmd.none )
+                                , case answered of
+                                    Trust.OnTheSheet ->
+                                        identity
+
+                                    Trust.Elsewhere ->
+                                        notice News (infoText reply.info)
+                                )
+                                (Maybe.map (\resumed -> ( Tuple.mapSecond (send << Chats.routed model.chats) resumed, identity )) (Chats.trusted model.chats))
                     in
                     ( told
                         { model
                             | chats = chats
+                            , trust = trust
                         }
                     , Cmd.batch [ continuing, send (Chats.routedModel chats (Protocol.ModelSettings { session = Maybe.map .session (Chats.selectedChat chats) })) ]
                     )
@@ -2633,8 +2656,12 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (TrustAsked asked))) ->
-            Maybe.withDefault ( model, Cmd.none )
-                (Maybe.map (\chats -> ( { model | chats = chats }, Cmd.none )) (Chats.trustAsked { runs = asked.runs, folder = Maybe.withDefault "" asked.folder } model.chats))
+            let
+                held =
+                    { runs = asked.runs, folder = Maybe.withDefault "" asked.folder }
+            in
+            Maybe.withDefault ( { model | trust = Trust.asked held model.trust }, Cmd.none )
+                (Maybe.map (\chats -> ( { model | chats = chats }, Cmd.none )) (Chats.trustAsked held model.chats))
 
         FromSocket (Received (Replied (Protocol.DictationOffered dictation))) ->
             ( { model | chats = Chats.offered dictation.offer model.chats }, Cmd.none )
@@ -7963,6 +7990,9 @@ problemText owner problem =
         Protocol.IntegrationUnavailable p ->
             p.integration ++ " is not connected."
 
+        Protocol.FolderUntrusted _ ->
+            "TeaIDE may not run code from this project yet."
+
         Protocol.IntegrationNeedsLogin p ->
             p.integration ++ " needs you to sign in: open Integrations and press Connect."
 
@@ -8532,6 +8562,9 @@ failureText failure =
 
         Protocol.IntegrationFailed p ->
             "It needs " ++ p.integration ++ ", which did not connect: " ++ p.report
+
+        Protocol.IntegrationHeld p ->
+            "It needs " ++ p.integration ++ ", which waits until TeaIDE may run code from this project."
 
 
 deviceOf : Model -> Surface.Device
@@ -9972,6 +10005,7 @@ workbench model =
                                         Decode.fail other
                             )
                     )
+                , Html.Events.on "teaide-trust" (Decode.succeed (FromTrust Trust.Wanted))
                 , Html.Events.on "teaide-open-file"
                     (Decode.map3 OpenFile
                         (Decode.at [ "detail", "path" ] Decode.string)
@@ -9995,6 +10029,7 @@ workbench model =
                                )
                     ++ overlays
                     ++ Microphone.view FromMicrophone (Microphone.asked model.board) model.microphone
+                    ++ Trust.view FromTrust model.trust
                     ++ [ Ui.ModelSettings.form FromModels
                                 (List.map
                                     (\app ->
@@ -10521,6 +10556,25 @@ drawn drawing scope hosted =
 
                 ( Board.Here, Broken (Protocol.IntegrationOff off), _ ) ->
                     waited off.integration Nothing
+
+                ( Board.Here, Broken (Protocol.IntegrationHeld _), _ ) ->
+                    Stack Column
+                        [ Native
+                            (Html.node "x-lazy"
+                                [ property "key" (Encode.string ("held:" ++ Protocol.widgetIdToString hosted.id))
+                                , property "sight" (Encode.string "unseen")
+                                , Html.Events.on "lazy-visible" (Decode.succeed (FromTrust Trust.Wanted))
+                                ]
+                                []
+                            )
+                        , EmptyState
+                            { kind = Widget.NoNotifications
+                            , title = "Waiting for your OK"
+                            , text = "It needs to run code from this project, and TeaIDE has not run anything from it before."
+                            , actions = [ Button { label = "Review", tone = Accent, onPress = FromTrust Trust.Wanted }, drop "Hide" ]
+                            , density = Widget.Dense
+                            }
+                        ]
 
                 ( Board.Here, Broken (Protocol.IntegrationFailed unlinked), _ ) ->
                     waited unlinked.integration (Just unlinked.report)

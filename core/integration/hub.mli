@@ -10,6 +10,7 @@ type t
 type problem =
   | Unknown_integration of string
   | Unavailable of string  (** Not connected now. *)
+  | Untrusted of string  (** Held until the person trusts the folder. *)
   | Needs_login of { integration : string; url : string }
   | Needs_secrets of { integration : string; variables : string list }
   | Not_waiting of string  (** Asked to log in to an integration that waits for no login. *)
@@ -44,6 +45,7 @@ type reach = { title : string; module_name : string; call : string; tool : Clien
 type absent =
   | Connecting of string  (** Starting, restarting, or waiting for a login or secrets; its title. *)
   | Switched_off of string  (** Off; its title. *)
+  | Held of string  (** Not started until the person trusts the folder; its title. *)
   | Unlinked of { title : string; report : string }  (** It failed to connect. *)
 
 (** A call of a program bound to the integration that answers it: what the consent card shows, and the call itself. *)

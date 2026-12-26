@@ -325,6 +325,7 @@ let explained : Protocol.widget_failure -> string = function
   | App_unreadable { report } -> report
   | Right_missing { module_name; right } -> "It imports " ^ module_name ^ ", which app.json does not grant: add " ^ right ^ "."
   | Integration_off { module_name; integration } -> "It imports " ^ module_name ^ ", and the " ^ integration ^ " integration is off: turn it on in Integrations."
+  | Integration_held { module_name; integration } -> "It imports " ^ module_name ^ ", and " ^ integration ^ " waits until the person lets TeaIDE run code from this folder."
   | Integration_failed { module_name; integration; report } -> "It imports " ^ module_name ^ ", and the " ^ integration ^ " integration did not connect: " ^ report
 
 let broken failure =

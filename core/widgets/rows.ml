@@ -352,7 +352,7 @@ let fold events =
                       path;
                 });
         }
-    | Widget_failed { widget = Widget_id name; failure = Integration_off { integration; _ } | Integration_failed { integration; _ } } ->
+    | Widget_failed { widget = Widget_id name; failure = Integration_off { integration; _ } | Integration_held { integration; _ } | Integration_failed { integration; _ } } ->
         { folded with hosted = hosting name (fun h -> { h with built = Waiting integration }) }
     | Widget_failed { widget = Widget_id name; _ } -> { folded with hosted = hosting name (fun h -> { h with built = Failed }) }
     | Widget_waiting { widget = Widget_id name; integration } -> { folded with hosted = hosting name (fun h -> { h with built = Waiting integration }) }

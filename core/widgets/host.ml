@@ -1428,6 +1428,7 @@ let failure_code : Protocol.widget_failure -> string = function
   | Right_missing { module_name; _ } -> "right_missing " ^ module_name
   | Integration_off { module_name; _ } -> "integration_off " ^ module_name
   | Integration_failed { module_name; _ } -> "integration_failed " ^ module_name
+  | Integration_held { module_name; _ } -> "integration_held " ^ module_name
 
 let displayed value =
   let all carried items = List.fold_right (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (carried item))) items (Ok []) in
@@ -2091,11 +2092,14 @@ let run (t : t) =
                 append t (Widget_waiting { widget = Widget_id name; integration = title });
                 Hashtbl.replace t.entries name { stamp; generation; key; source; built = Waiting title; doc; accepts };
                 Lwt.return_unit
-            | Some ({ built = Broken _; _ } as entry), Some (_, (Switched_off _ | Unlinked _)) when Digest.equal entry.key key ->
+            | Some ({ built = Broken _; _ } as entry), Some (_, (Switched_off _ | Held _ | Unlinked _)) when Digest.equal entry.key key ->
                 Hashtbl.replace t.entries name { entry with stamp; generation };
                 Lwt.return_unit
             | _, Some (module_name, Switched_off integration) ->
                 Hashtbl.replace t.entries name { stamp; generation; key; source; built = broken t name (Integration_off { module_name; integration }); doc; accepts };
+                Lwt.return_unit
+            | _, Some (module_name, Held integration) ->
+                Hashtbl.replace t.entries name { stamp; generation; key; source; built = broken t name (Integration_held { module_name; integration }); doc; accepts };
                 Lwt.return_unit
             | _, Some (module_name, Unlinked { title; report }) ->
                 Hashtbl.replace t.entries name { stamp; generation; key; source; built = broken t name (Integration_failed { module_name; integration = title; report }); doc; accepts };

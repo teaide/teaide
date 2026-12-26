@@ -34,7 +34,7 @@
 .hs-done { color: #42be65; }
 .hs-failed { color: #ff8389; }
 .hs-quiet { color: #8d8d8d; }
-.hs-mono { font-family: "IBM Plex Mono", monospace; }
+.hs-mono { font-family: "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
 .hs-blue-dot { flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: #78a9ff; }
 
 /* The top line: the project and its branch at the left, Edit home at the right */
