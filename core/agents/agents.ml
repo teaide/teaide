@@ -4656,7 +4656,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   question: do not ask for a yes in words, and never tell the person to write a word so that you \
                                   run something. Say in one sentence what the command or change does and what it cannot undo, then \
                                   call the tool that does it: TeaIDE holds the call and shows the person what will run, with buttons \
-                                  to allow it or not. Sharing this chat is the person's \
+                                  to allow it or not. The person's own MCP servers, set up in their Claude Code or Codex, work here too: \
+                                  use them when the request calls for them, and TeaIDE asks the person itself before a call that \
+                                  changes something. Sharing this chat is the person's \
                                   Share button: point them to it"
                                ~changing:
                                  (match Build.code_edits with

@@ -258,7 +258,8 @@ type t = {
   entries : (string, entry) Hashtbl.t;
   titles : (string, string) Hashtbl.t;  (** The title of each app's entry widget, as its app.json gives it. *)
   reach : (string, Display.reach) Hashtbl.t;  (** Whether each widget's frames and log may reach others than the owner, from its last manifest. *)
-  lock : Lwt_mutex.t;
+  lock : Lwt_mutex.t;  (** Held while widgets are built and drawn, never while one waits for a person or a slow answer. *)
+  late : (string, (Interp.t * unit Lwt.t) list) Hashtbl.t;  (** The calls each widget still waits for, outside [lock], with the program that made them. *)
   mutable refresh_rights : unit -> unit Lwt.t;  (** Apply newly granted app rights before delivering input. *)
   watchers : (int, string list) Hashtbl.t;  (** The sources each open [source.watch] follows, by a number of its own. *)
   watcher : int ref;
@@ -578,6 +579,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     titles = Hashtbl.create 8;
     reach = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
+    late = Hashtbl.create 4;
     refresh_rights = (fun () -> Lwt.return_unit);
     watchers = Hashtbl.create 4;
     watcher = ref 0;
@@ -1418,19 +1420,6 @@ let ran bus program task =
       | Reached _ -> Error Protocol.Hole_reached)
     (Handler.interpret (Kernel.Process.of_table Kernel.Table.empty) handler program () task)
 
-let settled bus program live tasks =
-  let open Lwt_result.Syntax in
-  let rec go fuel live tasks =
-    match tasks with
-    | [] -> Lwt.return_ok live
-    | _ when fuel = 0 -> Lwt.return_error Protocol.Endless_commands
-    | task :: rest ->
-        let* message = ran bus program task in
-        let* live, more = Lwt.return (Result.map_error failure (Live.updated live message)) in
-        go (fuel - 1) live (rest @ more)
-  in
-  go 64 live tasks
-
 let failure_code : Protocol.widget_failure -> string = function
   | Compile_failed _ -> "compile_failed"
   | Name_taken -> "name_taken"
@@ -1543,7 +1532,43 @@ let broken t name failure =
   append t (Widget_failed { widget = Widget_id name; failure });
   Broken failure
 
-let listened t name manifest program live fed =
+(** Whether a widget is drawn only while someone sees it. *)
+type drawing = Visible | Always
+
+let superseded t name program =
+  let mine, others = List.partition (fun (made_by, _) -> made_by == program) (Option.value ~default:[] (Hashtbl.find_opt t.late name)) in
+  Hashtbl.replace t.late name mine;
+  List.iter (fun (_, waiting) -> Lwt.cancel waiting) others
+
+let rec settled bus program live tasks =
+  let open Lwt_result.Syntax in
+  let patience = Duration.of_seconds 1. in
+  let rec go fuel live tasks =
+    match tasks with
+    | [] -> Lwt.return_ok live
+    | _ when fuel = 0 -> Lwt.return_error Protocol.Endless_commands
+    | task :: rest -> (
+        let answer = ran bus program task in
+        let* came = Lwt_result.ok (Duration.timeout patience ~late:None (Lwt.map Option.some (Lwt.protected answer))) in
+        match came with
+        | Some message ->
+            let* message = Lwt.return message in
+            let* live, more = Lwt.return (Result.map_error failure (Live.updated live message)) in
+            go (fuel - 1) live (rest @ more)
+        | None ->
+            let (Protocol.Widget_id name) = bus.widget in
+            let waiting = Lwt.bind answer (arrived ~drawing:Visible bus program (fuel - 1) rest) in
+            Hashtbl.replace bus.host.late name ((program, waiting) :: Option.value ~default:[] (Hashtbl.find_opt bus.host.late name));
+            Lwt.async (fun () ->
+                Lwt.catch (fun () -> waiting) (fun _ -> Lwt.return_unit)
+                |> Lwt.map (fun () ->
+                       Hashtbl.replace bus.host.late name
+                         (List.filter (fun (_, known) -> known != waiting) (Option.value ~default:[] (Hashtbl.find_opt bus.host.late name)))));
+            Lwt.return_ok live)
+  in
+  go 64 live tasks
+
+and listened t name manifest program live fed =
   let open Lwt_result.Syntax in
   let bus = bus t name manifest in
   let digest source json =
@@ -1576,17 +1601,13 @@ let listened t name manifest program live fed =
             [ ("teaide.widget", `String name); ("teaide.source", `String listening.source) ]
             (fun span ->
               Lwt.map (Telemetry.Span.outcome span failure_code)
-                (let* message = ran bus program listening.task in
-                 let* live, tasks = Lwt.return (Result.map_error failure (Live.updated live message)) in
-                 settled bus program live tasks))
+                (settled bus program live [ listening.task ]))
         in
         go (fuel - 1) Moved live ((listening.source, digest) :: List.remove_assoc listening.source fed)
   in
   go 32 Still live fed
 
-type drawing = Visible | Always
-
-let moved ?(drawing = Visible) t name (running : running) =
+and moved ~drawing t name (running : running) =
   let refreshed (running : running) =
     let shown = match drawing with Always -> Protocol.Shown | Visible -> Display.shown t.display (Widget_id name) in
     match (running.view, shown, Manifest.chat running.manifest) with
@@ -1607,6 +1628,45 @@ let moved ?(drawing = Visible) t name (running : running) =
              view = (match (course, running.view) with Moved, Current drawn -> Behind drawn | Still, view | Moved, (Behind _ as view) -> view);
            }))
     (listened t name running.manifest running.program running.live running.fed)
+
+and still t name program =
+  match Hashtbl.find_opt t.entries name with
+  | Some ({ built = Running running; _ } as entry) when running.program == program -> Some (entry, running)
+  | Some _ | None -> None
+
+and advanced ~drawing t name (entry, running) updated =
+  let (Current drawn | Behind drawn) = running.view in
+  match updated with
+  | Error failure ->
+      Hashtbl.replace t.entries name { entry with built = broken t name failure };
+      Lwt.return []
+  | Ok (live, tasks) ->
+      Lwt.map
+        (fun built ->
+          Hashtbl.replace t.entries name { entry with built };
+          tasks)
+        (moved ~drawing t name { running with live; view = Behind drawn })
+
+and performed ~drawing bus program fuel tasks =
+  let (Protocol.Widget_id name) = bus.widget in
+  match tasks with
+  | [] -> Lwt.return_unit
+  | _ :: _ when fuel <= 0 ->
+      Lwt_mutex.with_lock bus.host.lock (fun () ->
+          Option.fold ~none:Lwt.return_unit
+            ~some:(fun found -> Lwt.map ignore (advanced ~drawing bus.host name found (Error Protocol.Endless_commands)))
+            (still bus.host name program))
+  | task :: rest -> Lwt.bind (ran bus program task) (arrived ~drawing bus program (fuel - 1) rest)
+
+and arrived ~drawing bus program fuel rest message =
+  let (Protocol.Widget_id name) = bus.widget in
+  Lwt.bind
+    (Lwt_mutex.with_lock bus.host.lock (fun () ->
+         Option.fold ~none:(Lwt.return [])
+           ~some:(fun ((_, running) as found) ->
+             advanced ~drawing bus.host name found (Result.bind message (fun message -> Result.map_error failure (Live.updated running.live message))))
+           (still bus.host name program)))
+    (fun more -> performed ~drawing bus program fuel (rest @ more))
 
 let libraries sources =
   let imports text =
@@ -1812,6 +1872,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
               (Result.iter (fun (live, fed, _) ->
                    Result.iter
                      (fun drawn ->
+                       superseded t name chosen.compiled;
                        Hashtbl.replace t.entries name
                          { stamp = ""; generation; key = Layers.Stack.digest stack; source = None; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value Renders.empty }; doc = None; accepts = [] })
                      (drew t name chosen.manifest live previous)))
@@ -2237,6 +2298,7 @@ let run (t : t) =
                               Running running
                           | Error failure, _, _ -> broken t name failure
                         in
+                        (match built with Running { program; _ } -> superseded t name program | Waiting _ | Broken _ -> ());
                         Hashtbl.replace t.entries name { stamp; generation; key; source; built; doc; accepts })
                       (build t name modules ceiling
                          ~path:(match making with Alone path -> Some path | Entry { folder; _ } -> Some (Filename.concat folder (name ^ ".elm")) | Unreadable { folder; _ } -> Some folder)
@@ -2270,7 +2332,7 @@ let run (t : t) =
     |> Lwt_list.iter_s (fun (name, entry) ->
            match entry.built with
            | Waiting _ | Broken _ -> Lwt.return_unit
-           | Running running -> Lwt.map (fun built -> Hashtbl.replace t.entries name { entry with built }) (moved t name running))
+           | Running running -> Lwt.map (fun built -> Hashtbl.replace t.entries name { entry with built }) (moved ~drawing:Visible t name running))
   in
   let briefed generation =
     if generation <> Integration.Hub.generation t.hub then begin
@@ -2420,39 +2482,6 @@ let delivered ?(drawing = Visible) t ~audience ~widget ~version ~path ~arguments
   let (Protocol.Widget_id name) = widget in
   let problem problem = reply (Protocol.Problem { problem }) in
   let steps = steps_of path in
-  let still program =
-    match Hashtbl.find_opt t.entries name with
-    | Some ({ built = Running running; _ } as entry) when running.program == program -> Some (entry, running)
-    | Some _ | None -> None
-  in
-  let advanced (entry, running) updated =
-    let (Current drawn | Behind drawn) = running.view in
-    match updated with
-    | Error failure ->
-        Hashtbl.replace t.entries name { entry with built = broken t name failure };
-        Lwt.return []
-    | Ok (live, tasks) ->
-        Lwt.map
-          (fun built ->
-            Hashtbl.replace t.entries name { entry with built };
-            tasks)
-          (moved ~drawing t name { running with live; view = Behind drawn })
-  in
-  let rec performed program manifest fuel tasks =
-    match tasks with
-    | [] -> Lwt.return_unit
-    | _ :: _ when fuel = 0 ->
-        Lwt_mutex.with_lock t.lock (fun () -> Lwt.map ignore (Option.fold ~none:(Lwt.return []) ~some:(fun found -> advanced found (Error Protocol.Endless_commands)) (still program)))
-    | task :: rest ->
-        Lwt.bind (ran { (bus t name manifest) with audience } program task) (fun message ->
-            Lwt.bind
-              (Lwt_mutex.with_lock t.lock (fun () ->
-                   Option.fold ~none:(Lwt.return [])
-                     ~some:(fun ((_, running) as found) ->
-                       advanced found (Result.bind message (fun message -> Result.map_error failure (Live.updated running.live message))))
-                     (still program)))
-              (fun more -> performed program manifest (fuel - 1) (rest @ more)))
-  in
   Telemetry.Span.lwt
     ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ] }
     Entry "widget.update"
@@ -2471,11 +2500,11 @@ let delivered ?(drawing = Visible) t ~audience ~widget ~version ~path ~arguments
              | Refused error -> rejected error
              | Message message ->
                  Result.fold ~error:rejected
-                   ~ok:(fun updated -> Lwt.map (fun tasks -> Some (running.program, running.manifest, tasks)) (advanced (entry, running) (Ok updated)))
+                   ~ok:(fun updated -> Lwt.map (fun tasks -> Some (running.program, running.manifest, tasks)) (advanced ~drawing t name (entry, running) (Ok updated)))
                    (Live.updated running.live message))
          | _, None -> Lwt.map (fun () -> None) (problem (Widget_path_unreadable { widget }))
          | _ -> Lwt.map (fun () -> None) (problem (Widget_not_running { widget }))))
-    (Option.fold ~none:Lwt.return_unit ~some:(fun (program, manifest, tasks) -> performed program manifest 64 tasks))
+    (Option.fold ~none:Lwt.return_unit ~some:(fun (program, manifest, tasks) -> performed ~drawing { (bus t name manifest) with audience } program 64 tasks))
 
 let event t ~by ~runs ~widget ~version ~path ~text ~reply =
   let deliver audience = delivered t ~audience ~widget ~version ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply in
@@ -2544,9 +2573,7 @@ let view t ~call ~value ~reply =
        Lwt_list.fold_left_s
          (fun live (listening : Live.listening) ->
            Lwt_result.bind (Lwt.return live) (fun live ->
-               let* message = ran bus program listening.task in
-               let* live, tasks = Lwt.return (Result.map_error failure (Live.updated live message)) in
-               settled bus program live tasks))
+               settled bus program live [ listening.task ]))
          (Ok live) listens
      in
      Lwt.return (Result.bind (Result.map_error failure (Live.drawn live)) displayed))

@@ -42,6 +42,7 @@ let written blocks ~secrets =
               included )
         | Match { hostname } -> (main @ [ "Match host " ^ hostname; "  HostName " ^ secretly index; "  User " ^ secretly (index + 1) ], included)
         | Included { file; aliases } ->
+            let file = file ^ string_of_int index in
             ( main @ [ "Include conf.d/" ^ file ],
               included @ [ ("conf.d/" ^ file, String.concat "\n" (List.concat_map (fun alias -> [ "Host " ^ alias; "  IdentityFile /root/.ssh/" ^ secretly index ]) aliases)) ] ))
       ([ "IdentityFile ~/.ssh/" ^ List.hd secrets ], [])
