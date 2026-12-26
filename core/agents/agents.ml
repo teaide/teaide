@@ -4643,7 +4643,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   browsertools__screenshot, read and console tell you what it shows. Something to make for the \
                                   person: use the tools for whichever kind of work this is. Ask a focused question when \
                                   a choice would change the result or a missing detail blocks the next step. Ask in the chat \
-                                  and pause for the reply when that choice must be made first. Sharing this chat is the person's \
+                                  and pause for the reply when that choice must be made first. A go-ahead is never such a \
+                                  question: do not ask for a yes in words, and never tell the person to write a word so that you \
+                                  run something. Say in one sentence what the command or change does and what it cannot undo, then \
+                                  call the tool that does it: TeaIDE holds the call and shows the person what will run, with buttons \
+                                  to allow it or not. Sharing this chat is the person's \
                                   Share button: point them to it"
                                ~changing:
                                  (match Build.code_edits with
@@ -4661,8 +4665,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                       command that needs more, such as installing what the project lacks, a commit, or a \
                                       build that keeps its cache elsewhere, goes through terminal__run_command, which asks \
                                       the person first: use it for such a command only. When \
-                                      a build or a check fails, find the cause and fix it, or propose the fix and run it \
-                                      once the person agrees; never stop at reporting the failure. Your edits land in the \
+                                      a build or a check fails, find the cause and fix it, or call the tool that \
+                                      fixes it, which asks the person when it must; never stop at reporting the failure. Your edits land in the \
                                       project before a command runs and when this turn ends, and the person can review or \
                                       discard each file: end with a short \
                                       plain summary of what you changed. When the person asks to see the diff or the changes, call node__show_diff: \
