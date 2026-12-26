@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.15 · 2026-12-26
+
+- **TeaIDE asks before it runs a project's code, right where you are.** Opening the terminal, or a widget that needs to run something, in a new project now shows the question at once. Allow it and the terminal opens by itself. Before, the terminal said "unreachable" and a widget said its integration was off.
+- **A terminal that can't start says why,** in plain words.
+
 ## 0.1.14 · 2026-12-25
 
 - **A server no longer runs out of memory on a big repository.** TeaIDE read the whole project when it started and went on reading after you closed the window. With three test projects open, the largest of 600,000 files, it took 4.8 GB on Linux and kept growing; now it levels off at 1.3 GB, reads a folder when you open it, and rests while no window is open.
