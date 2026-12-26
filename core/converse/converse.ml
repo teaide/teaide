@@ -1545,14 +1545,14 @@ let reach t key =
   | true -> Lwt.return_ok Projects.Core.Here
   | false ->
       let resolve opening =
-        Lwt.map (Result.map_error (fun { named; cause; report } -> Protocol.Project_unopened { project = named; cause; report })) (Lwt.protected opening)
+        Lwt.map (Result.map_error (fun { named; cause; report } -> Protocol.Project_unopened { key; project = named; cause; report })) (Lwt.protected opening)
       in
       match Hashtbl.find_opt t.opening key with
       | Some pending -> resolve pending
       | None ->
           let* known = known t in
           match List.find_opt (fun (project : Protocol.chat_project) -> project.key = key) known with
-          | None -> Lwt.return_error (Protocol.Project_unopened { project = key; cause = Project_unknown; report = "TeaIDE knows no project " ^ key ^ " on this machine." })
+          | None -> Lwt.return_error (Protocol.Project_unopened { key; project = key; cause = Project_unknown; report = "TeaIDE knows no project " ^ key ^ " on this machine." })
           | Some project -> resolve (started_core t ~name:project.name project.folder)
 
 let projects t =

@@ -1442,7 +1442,7 @@ let protocol =
               case "dictation_failed" [ field "report" String ];
               case "clip_refused" [ field "clip" (Id "clip"); field "report" String ];
               case "relay_refused" [ field "project" String; field "report" String ];
-              case "project_unopened" [ field "project" String; field "cause" (Variant "unopened_cause"); field "report" String ];
+              case "project_unopened" [ field "key" String; field "project" String; field "cause" (Variant "unopened_cause"); field "report" String ];
               case "turn_too_long" [ field "length" Int ];
               case "attachment_refused" [ field "name" String; field "report" String ];
               case "correction_refused" [ field "report" String ];

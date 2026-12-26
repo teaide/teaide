@@ -192,6 +192,22 @@ try {
     await failure.innerText(),
   );
   if (screenshots) await page.screenshot({ path: join(screenshots, "window-unopened-1440.png") });
+  const unfiled = folder("Without a workspace").locator(".ch-row[data-chat]");
+  const asking = async (rows) => {
+    await page.locator("[data-chat-new]").click();
+    await say.fill(general);
+    await say.press("Enter");
+    await page.locator(".ch-thread").getByText(generalAnswer).waitFor({ timeout: 60000 });
+    await unfiled.nth(rows - 1).waitFor({ timeout: 20000 });
+  };
+  await asking(1);
+  const held = await unfiled.first().elementHandle();
+  const holds = await held.getAttribute("data-chat");
+  await asking(2);
+  check(
+    "a row under the finger stays its own chat when a newer one comes in above it",
+    (await held.getAttribute("data-chat")) === holds && (await unfiled.first().getAttribute("data-chat")) !== holds,
+  );
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {
   failed += 1;

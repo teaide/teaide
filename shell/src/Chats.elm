@@ -46,7 +46,7 @@ type Saying
 type Refusal
     = Unconfigured ModelSetup
     | Untrusted { runs : List String, folder : String }
-    | Unopened { project : String, cause : Protocol.UnopenedCause, report : String }
+    | Unopened { key : String, project : String, cause : Protocol.UnopenedCause, report : String }
     | Said String
 
 
@@ -1841,11 +1841,24 @@ heardIn model =
 
 refused : Refusal -> Model -> Maybe Model
 refused refusal model =
+    let
+        ofChat key refusing =
+            case refusal of
+                Unopened unopened ->
+                    if Maybe.withDefault unopened.key key == unopened.key then
+                        refusing
+
+                    else
+                        model
+
+                _ ->
+                    refusing
+    in
     case model.pane of
         Fresh pending ->
             case pending.saying of
                 Sending message ->
-                    Just { model | pane = Fresh { pending | saying = Refused message refusal } }
+                    Just (ofChat (targetKey pending.target model) { model | pane = Fresh { pending | saying = Refused message refusal } })
 
                 _ ->
                     Nothing
@@ -1853,10 +1866,10 @@ refused refusal model =
         Showing shown ->
             case shown.saying of
                 Sending message ->
-                    Just { model | pane = Showing { shown | saying = Refused message refusal } }
+                    Just (ofChat (Just shown.project) { model | pane = Showing { shown | saying = Refused message refusal } })
 
                 Starting message ->
-                    Just { model | pane = Showing { shown | saying = Refused message refusal } }
+                    Just (ofChat (Just shown.project) { model | pane = Showing { shown | saying = Refused message refusal } })
 
                 _ ->
                     Nothing

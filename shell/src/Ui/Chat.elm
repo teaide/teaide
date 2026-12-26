@@ -718,12 +718,12 @@ list shown =
                                 []
 
                             _ ->
-                                [ Html.ul [] (List.map (chat found) found.rows) ]
+                                [ Html.Keyed.node "ul" [] (List.map (\row -> ( row.key, chat found row )) found.rows) ]
                        )
                 )
     in
-    Html.nav [ class "ch-list", attribute "aria-label" "All chats" ]
-        (Html.header [ class "ch-list-head" ]
+    Html.Keyed.node "nav" [ class "ch-list", attribute "aria-label" "All chats" ]
+        (( "", Html.header [ class "ch-list-head" ]
             ((case shown.listing of
                 Directory ->
                     Html.h1 [ class "ch-large" ] [ Html.text "All chats" ]
@@ -741,8 +741,8 @@ list shown =
                         )
                         shown.onNew
                     )
-            )
-            :: List.map group (laid shown.folders)
+            ) )
+            :: List.map (\found -> ( "in " ++ found.workspace.project, group found )) (laid shown.folders)
         )
 
 

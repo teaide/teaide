@@ -6345,7 +6345,7 @@ type Problem
     | DictationFailed { report : String }
     | ClipRefused { clip : ClipId, report : String }
     | RelayRefused { project : String, report : String }
-    | ProjectUnopened { project : String, cause : UnopenedCause, report : String }
+    | ProjectUnopened { key : String, project : String, cause : UnopenedCause, report : String }
     | TurnTooLong { length : Int }
     | AttachmentRefused { name : String, report : String }
     | CorrectionRefused { report : String }
@@ -7244,8 +7244,9 @@ problemDecoder =
 
                     "project_unopened" ->
                         Decode.index 1
-                            (Decode.map3
-                                (\project cause report -> ProjectUnopened { project = project, cause = cause, report = report })
+                            (Decode.map4
+                                (\key project cause report -> ProjectUnopened { key = key, project = project, cause = cause, report = report })
+                                (Decode.field "key" Decode.string)
                                 (Decode.field "project" Decode.string)
                                 (Decode.field "cause" unopenedCauseDecoder)
                                 (Decode.field "report" Decode.string)
