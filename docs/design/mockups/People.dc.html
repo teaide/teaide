@@ -791,6 +791,13 @@ const STEPS = {
   'link-lan': () => ({ sheet: 'share', tab: 'people', reach: 'lan', invite: 'link', links: ['anna'] }),
   'people-none': () => ({ sheet: 'share', tab: 'people', reach: 'none', invite: 'form' }),
   'link-relay': () => ({ sheet: 'share', tab: 'people', reach: 'relay', invite: 'link', links: ['anna'] }),
+  'company-new': () => ({ screen: 'home', sheet: 'company', company: 'new', reach: 'relay' }),
+  'company-domain': () => ({ screen: 'home', sheet: 'company', company: 'domain', reach: 'relay' }),
+  company: () => ({ screen: 'home', sheet: 'company', company: 'ready', reach: 'relay' }),
+  'share-company': () => ({ sheet: 'share', tab: 'people', reach: 'relay', invite: 'form', company: 'ready', opens: 'company' }),
+  'share-anyone': () => ({ sheet: 'share', tab: 'people', reach: 'relay', invite: 'form', company: 'ready', opens: 'anyone' }),
+  'share-only': () => ({ sheet: 'share', tab: 'people', reach: 'relay', invite: 'form', company: 'locked', opens: 'company' }),
+  'link-company': () => ({ sheet: 'share', tab: 'people', reach: 'relay', invite: 'link', links: ['anna'], company: 'ready', opens: 'company' }),
   'guest-name': () => ({ screen: 'guest-name', as: 'anna' }),
   'guest-in': () => ({ screen: 'chat', phase: 'viewing', as: 'anna', guest: true }),
   'guest-ended': () => ({ screen: 'guest-ended', as: 'anna' }),
@@ -863,7 +870,7 @@ const W_STEPS = {
   'w-connecting': { inApp: true }, 'w-home': { inApp: true }, 'w-push-os': { inApp: true }, 'w-push-off': { inApp: true }, 'w-home-quiet': { inApp: true },
   'w-offline': { inApp: true }, 'w-back': { inApp: true }, 'w-old': { inApp: true }, 'w-new': { inApp: true },
   'w-this': { inApp: true }, 'w-forget': { inApp: true }, 'w-signout': { inApp: true }, 'w-revoked': { inApp: true },
-  'w-guest': {}, 'w-guest-away': {},
+  'w-guest': {}, 'w-guest-away': {}, 'w-company': {}, 'w-outside': {},
 };
 Object.entries(W_STEPS).forEach(([k, v]) => { STEPS[k] = () => Object.assign({ screen: 'p', p: k }, v); });
 const AGENT_STEPS = ['agent-roles', 'reviewer', 'reviewed', 'codex-commits', 'ask-agent', 'ask-done', 'fork-send', 'fork-in', 'fork-open', 'fork-return'];
@@ -946,7 +953,7 @@ const TRY = [
   ['w-macs', 'Choose your Mac'], ['w-none', 'No Mac yet'], ['w-ask', 'Pair: the Mac shows a code'], ['w-code', 'Code typed'], ['w-wrong', 'Wrong code'], ['w-expired', 'Expired'], ['w-locked', 'Locked'], ['w-declined', 'The Mac says Not mine'],
   ['w-connecting', 'Connecting'], ['w-home', 'Connected: notifications?'], ['w-push-os', 'iOS asks'], ['w-push-off', 'Notifications off'], ['w-offline', 'Your Mac went offline'], ['w-back', 'Back'], ['w-old', 'The Mac is older'], ['w-new', 'The app is older'],
   ['w-this', 'This phone'], ['w-forget', 'Forget this Mac'], ['w-signout', 'Sign out'], ['w-revoked', 'The Mac revokes it'],
-  ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['people-lan', 'Invite on this Wi-Fi'], ['link-lan', 'A Wi-Fi link'], ['people-none', 'No address: sign in'], ['link-relay', 'Signed in: a link for anywhere', 'await'], ['w-guest', 'Asya opens it anywhere', 'await'], ['w-guest-away', 'The Mac is away', 'await'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
+  ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['people-lan', 'Invite on this Wi-Fi'], ['link-lan', 'A Wi-Fi link'], ['people-none', 'No address: sign in'], ['link-relay', 'Signed in: a link for anywhere', 'await'], ['w-guest', 'Asya opens it anywhere', 'await'], ['w-guest-away', 'The Mac is away', 'await'], ['company-new', 'Set up a company', 'await'], ['company-domain', 'Prove the domain', 'await'], ['company', 'The company', 'await'], ['share-company', 'Share: only the company', 'await'], ['share-anyone', 'Share: anyone', 'await'], ['share-only', 'Share: the company allows no one else', 'await'], ['link-company', 'A company link', 'await'], ['w-company', 'Asya opens it', 'await'], ['w-outside', 'Someone outside', 'await'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Greg'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Greg\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
   ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s key'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Greg confirms'], ['credit-on', 'Claude · Asya’s key'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-own', 'The room’s agent: your own Claude Code', 'await'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['to', 'To: her Codex'], ['to-pick', 'Pick who answers'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
   ['Rooms in rooms'], ['rooms', 'The room map'], ['breakout', 'Start a breakout'], ['breakout-back', 'A breakout comes back'], ['widen', 'Widen'], ['subset', 'A message to a subset'],
@@ -1476,12 +1483,15 @@ const peopleTab = (st) => {
   const links = st.links.length ? `<div class="sec-block"><h3>Links that still let people in</h3><div class="list"><div class="row">${av('anna')}<span class="rt"><span>Asya · Drive the agents</span><small>${st.scope === 'c' ? 'This chat' : st.scope === 'b' ? 'sqlgg' : 'Everything'} · until Sun 13 Dec, 18:40</small></span><span class="acts">${btnAct('dgg sm', 'Revoke', 'step', 'guest-ended')}</span></div></div></div>` : '';
   const gate = reachable ? `<p class="helper">${opens('Asya')}</p>`
     : `<div class="notice info">${G.info}<div><p><b>People can’t open a link yet.</b> Sign in and the link opens anywhere. Or use Tailscale, or this Wi-Fi once you allow it in Your devices.</p></div></div>`;
+  const audience = !st.company ? '' : st.company === 'locked'
+    ? `<div class="field"><span class="lbl">Who can open it</span><span class="input">Only Acme</span><span class="helper">They sign in with their acme.example account. Acme allows no links for people outside.</span></div>`
+    : `<div class="field"><span class="lbl">Who can open it</span><div class="radios inrow" role="radiogroup">${[['company', 'Only Acme', 'share-company'], ['anyone', 'Anyone with the link', 'share-anyone']].map(([id, l, step]) => `<button class="radio" role="radio" aria-checked="${st.opens === id}" data-act="step" data-arg="${step}"><span class="dot"></span><span class="rt"><span>${l}</span></span></button>`).join('')}</div><span class="helper">${st.opens === 'company' ? 'They sign in with their acme.example account. Forwarded outside Acme, the link opens for no one.' : 'No sign-in: whoever has the link gets in, outside Acme too.'}</span></div>`;
   const secret = `<p class="secret">${G.warn('')}<span>1 secret in this chat: a GitHub token in “Ran gh auth status”. Asya sees [redacted]. <button class="link-b" data-act="noop">Show</button></span></p>`;
   if (st.invite === 'link') {
     return `${here}<div class="sec-block"><h3>Link for Asya</h3><div class="linkrow"><span class="input mono">${shared}</span>${btnAct('pri', `${G.copy}${st.copied ? 'Copied' : 'Copy'}`, 'copy')}</div>
-      <p class="helper">Whoever opens it joins as Asya and can drive the agents ${st.scope === 'c' ? 'in this chat' : st.scope === 'b' ? 'in sqlgg' : 'everywhere'} until Sun 13 Dec, 18:40. Send it only to her.</p>
-      <p class="helper">${opens('Asya')}</p>
-      ${secret}${anywhere}<div>${btnAct('gho sm hang', 'Invite someone else', 'step', 'people')}</div></div>${links}`;
+      <p class="helper">${st.company ? 'Only Acme: she signs in with her acme.example account. She' : 'Whoever opens it joins as Asya and'} can drive the agents ${st.scope === 'c' ? 'in this chat' : st.scope === 'b' ? 'in sqlgg' : 'everywhere'} until Sun 13 Dec, 18:40.${st.company ? '' : ' Send it only to her.'}</p>
+      ${st.company ? '' : `<p class="helper">${opens('Asya')}</p>`}
+      ${secret}${anywhere}<div>${btnAct('gho sm hang', 'Invite someone else', 'step', st.company ? 'share-company' : 'people')}</div></div>${links}`;
   }
   const where = st.scope === 'c'
     ? `<div class="radios inrow">${[['This chat', true], ['All of sqlgg', false]].map(([l, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span></span></button>`).join('')}</div>`
@@ -1491,8 +1501,8 @@ const peopleTab = (st) => {
     <div class="pair2"><div class="field"><label>Name</label><span class="input">Asya</span></div><div class="field"><label>The link works for</label><span class="input select">${st.lasts}${G.down}</span></div></div>
     <div class="field"><span class="lbl">What they can do</span><div class="cs" role="radiogroup">${ROLES.map(([id, l]) => `<button role="radio" aria-checked="${st.role === id}" data-act="role" data-arg="${id}">${l}</button>`).join('')}</div><span class="helper">${R[2]}</span></div>
     <div class="field"><span class="lbl">Where</span>${where}<span class="helper">${W[2]}</span></div>
-    ${gate}${reachable ? secret : ''}${anywhere}
-    ${reachable ? `<div>${btnAct('pri', 'Create link', 'step', st.reach === 'lan' ? 'link-lan' : 'link')}</div>` : ''}</div>${links}`;
+    ${audience}${st.company ? '' : gate}${reachable ? secret : ''}${anywhere}
+    ${reachable ? `<div>${btnAct('pri', 'Create link', 'step', st.company ? 'link-company' : st.reach === 'lan' ? 'link-lan' : 'link')}</div>` : ''}</div>${links}`;
 };
 const sheets = (st) => {
   if (st.sheet === 'lan') return `<div class="scrim"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Allow phones on this Wi-Fi"><span class="handle"></span>
@@ -1617,6 +1627,22 @@ const sheets = (st) => {
     return frame(`<div><h2>Your devices</h2></div>
       <div class="sec-block"><div class="list"><div class="row">${av(st.me || 'greg')}<span class="rt"><span>${P[st.me || 'greg'].name}</span><small>Signed in with GitHub · this Mac</small></span><span class="acts">${btnAct('gho sm', 'Sign out', 'step', 'account-out')}</span></div></div></div>
       ${phoneTab(st)}`);
+  }
+  if (st.sheet === 'company') {
+    const frame = (body) => `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Company"><span class="handle"></span><button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>${body}</section>`;
+    if (st.company === 'new') return frame(`<div><h2>Set up your company</h2></div><p class="lede">Everyone with a work account at your company’s domain can then open what colleagues share, and no one else unless you allow it.</p>
+      <div class="field"><label>Company name</label><span class="input">Acme</span></div>
+      <div class="field"><label>Your work email</label><span class="input">greg@acme.example</span><span class="helper">Its domain becomes the company’s. Personal addresses such as gmail.com don’t work here.</span></div>
+      <div class="actions">${btnAct('sec', 'Cancel', 'step', 'account')}${btnAct('pri', 'Continue', 'step', 'company-domain')}</div>`);
+    if (st.company === 'domain') return frame(`<div><h2>Show that acme.example is yours</h2></div><p class="lede">Add this TXT record where the domain is managed. TeaIDE checks by itself; you can close this sheet.</p>
+      <div class="sec-block"><h3>TXT record for acme.example</h3><div class="linkrow"><span class="input mono">teaide-domain=4k7q-m2xv-9tnb</span>${btnAct('pri', `${G.copy}Copy`, 'noop')}</div>
+      <p class="helper">Not found yet. A new record can take up to an hour to appear.</p></div>
+      <div class="actions">${btnAct('sec', 'Back', 'step', 'company-new')}${btnAct('ter', 'Check now', 'step', 'company')}</div>`);
+    return frame(`<div><h2>Acme</h2></div>
+      <div class="sec-block"><div class="list"><div class="row">${G.locked}<span class="rt"><span>acme.example</span><small>Yours since 26 Dec</small></span></div>
+        <div class="row">${av('greg')}<span class="rt"><span>Greg (you)</span><small>Admin</small></span><span class="acts">${btnAct('gho sm', 'Add an admin', 'noop')}</span></div></div></div>
+      <div class="field"><span class="lbl">Who may colleagues share with</span><div class="radios" role="radiogroup">${[['Only Acme, unless they choose otherwise', 'A new link is for Acme. A colleague can pick Anyone with the link.', true], ['Only Acme', 'No link opens outside Acme. Links already open to anyone stop working.', false]].map(([l, d, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span><small>${d}</small></span></button>`).join('')}</div></div>
+      <div class="actions">${btnAct('sec', 'Close', 'close-sheet')}${btnAct('pri', 'Save', 'close-sheet')}</div>`);
   }
   if (st.sheet !== 'share') return '';
   const guest = st.as === 'anna';
@@ -1853,6 +1879,8 @@ const renderWeb = (st) => {
   if (p === 'w-declined') return wPage(st, `<h2>Your Mac said no</h2><p>Someone at ${MAC} pressed Not mine. Nothing on this phone reaches it.</p><p>If that was a mistake, ask again.</p>${go1('ter', 'Ask again', 'w-ask')}${go1('gho', 'Choose another Mac', 'w-macs')}`);
   if (p === 'w-connecting') return wPage(st, `${wLive(`Connecting to ${MAC}…`)}<p>Through TeaIDE’s cloud, sealed end to end: the cloud passes it on and can’t read it.</p><p class="helper">If your Mac doesn’t answer in 4 seconds, this page says so.</p>`, 'mid');
   if (p === 'w-guest') return wPage(st, `${wLive('Opening Greg’s invite…')}<p>Through TeaIDE’s cloud, sealed end to end: the cloud passes it on and can’t read it.</p><p class="helper">If ${MAC} doesn’t answer in 4 seconds, this page says so.</p>`, 'mid');
+  if (p === 'w-company') return wPage(st, `<h2>Greg shared a chat with Acme.</h2><p>Sign in with your work account to open it.</p><div class="field"><label>Work email</label><span class="input">asya@acme.example</span></div>${go1('pri', 'Continue', 'w-guest')}<p class="helper">TeaIDE gets your name, email and picture only.</p>`, 'mid');
+  if (p === 'w-outside') return wPage(st, `<h2>This link is only for Acme.</h2><p>You signed in as asya@example.com, which isn’t an acme.example account.</p><p class="helper">If you should have access, ask Greg for a link for people outside Acme.</p>${go1('ter', 'Use another account', 'w-company')}`, 'mid');
   if (p === 'w-guest-away') return wPage(st, `<h2>Can’t open this invite right now.</h2><p>${MAC} may be asleep, closed or offline, or Greg ended the invite.</p><p class="helper">If it stays this way, ask Greg for a new link.</p>${go1('ter', 'Try now', 'w-guest')}`, 'mid');
   if (p === 'w-offline') return wPage(st, `<h2>Can’t reach your Mac.</h2><p>TeaIDE comes back when it can.</p><p class="helper">${MAC} was last seen 2 minutes ago. It may be asleep, closed or offline.</p>${go1('ter', 'Try now', 'w-back')}${go1('gho', 'Choose another Mac', 'w-macs')}`, 'mid');
   if (p === 'w-old') return wPage(st, `<h2>Your Mac’s TeaIDE is older than this app</h2><p>${MAC} has TeaIDE 0.1.2. This app is 0.1.4 and needs 0.1.4 or later on the Mac.</p><p>On your Mac, press Update and restart under Waiting for you. Open chats and agents carry on after the restart.</p>${go1('ter', 'Try again', 'w-connecting')}`);
@@ -1916,6 +1944,7 @@ Object.assign(COUNTER, {
   'w-locked': { screen: 'home', me: 'max', wcard: 'locked' }, 'w-old': { screen: 'home', me: 'max', wcard: 'update' },
   'w-connecting': W_MAC_PHONE, 'w-home': W_MAC_PHONE, 'w-push-os': W_MAC_PHONE, 'w-push-off': W_MAC_PHONE, 'w-home-quiet': W_MAC_PHONE, 'w-this': W_MAC_PHONE, 'w-forget': W_MAC_PHONE, 'w-signout': W_MAC_PHONE,
   'w-offline': { lid: true, me: 'max' }, 'w-back': W_MAC_HOME,
+  'w-company': { screen: 'home', sheet: 'share', tab: 'people', reach: 'relay', invite: 'link', links: ['anna'], copied: true, company: 'ready', opens: 'company' }, 'w-outside': { screen: 'home', sheet: 'share', tab: 'people', reach: 'relay', invite: 'link', links: ['anna'], company: 'ready', opens: 'company' },
   'w-guest': { screen: 'home', sheet: 'share', tab: 'people', reach: 'relay', invite: 'link', links: ['anna'], copied: true }, 'w-guest-away': { lid: true },
   'w-revoked': Object.assign({}, W_MAC_PHONE, { revoking: 'iPhone', devices: [IPHONE('TeaIDE’s cloud', 'Paired 19 Dec, 21:04 · notifications on')] }),
 });
