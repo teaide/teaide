@@ -344,6 +344,7 @@ type described = {
   started_at : string; [@key "startedAt"]
   exit_code : int option; [@key "exitCode"] [@option] [@drop_default]
   process : string option; [@option] [@drop_default]
+  programs : int; [@description "How many programs run in it beside its shell or its command"]
 }
 [@@deriving to_json, jsonschema]
 
@@ -537,6 +538,7 @@ let terminal () =
       started_at = stamp view.started;
       exit_code = (match view.state with Session.Ended { code; _ } -> Some code | Session.Running | Session.Ending -> None);
       process = owner session;
+      programs = view.programs;
     }
   in
   let opened cwd size program =

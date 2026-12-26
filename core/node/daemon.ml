@@ -84,14 +84,18 @@ type failed = { error : Derived.Foreign.t } [@@deriving to_json]
 (** How a running core was started: by this daemon, or by an earlier one that left it running. *)
 type parent = Spawned of Lwt_process.process_in | Adopted of int
 
+(** What holds a resting core's address: a socket that wakes it, or nothing, when the address could not be held. *)
+type door = Door of Lwt_unix.file_descr | No_door
+
 (** Where a project's core stands. *)
 type core =
   | Starting of unit Lwt.t  (** Resolves once it runs or has failed. *)
   | Running of { parent : parent; port : int; token : string }
+  | Resting of { seat : Resting.Seat.t; door : door Lwt.t }  (** Nobody needed it: its process ends, and its address is held until someone comes. *)
   | Failed of string
   | Ended
 
-type project = { id : string; mutable core : core; mutable wire : Wire.t option; mutable restarts : float list }
+type project = { id : string; mutable core : core; mutable wire : Wire.t option; wiring : Lwt_mutex.t;  (** Held while [wire] is opened, so two calls never open two. *) mutable restarts : float list }
 
 (** A loopback proxy for one remote project, and where that project's core listens now. *)
 type proxied = { proxy : Proxy.t; mutable port : int }
@@ -125,6 +129,7 @@ type t = {
   order : string Queue.t;
   stopped : unit Lwt.u;
   ended : unit Lwt.t;
+  looking : Duration.t;  (** How often a core is asked whether anybody needs it. *)
 }
 
 let quietly f = Lwt.catch f (fun _ -> Lwt.return_unit)
@@ -145,7 +150,7 @@ let save t =
              (fun id project known ->
                match project.core with
                | Running { parent; port; token } -> (id, { pid = (match parent with Spawned process -> process#pid | Adopted pid -> pid); port; token }) :: known
-               | Starting _ | Failed _ | Ended -> known)
+               | Starting _ | Resting _ | Failed _ | Ended -> known)
              t.projects []))
       :> Yojson.Safe.t);
   write (Home.hosts t.home)
@@ -154,7 +159,7 @@ let save t =
 let living pid = match Unix.kill pid 0 with () -> `Alive | exception Unix.Unix_error _ -> `Gone
 let core_patience = Duration.of_seconds 120.
 
-let rec launch t (project : project) =
+let rec launch ?seat t (project : project) =
   let tail path = match In_channel.with_open_bin path In_channel.input_all with text -> String.sub text (max 0 (String.length text - 600)) (min 600 (String.length text)) | exception Sys_error _ -> "" in
   Option.iter
     (fun (entry : Registry.entry) ->
@@ -164,12 +169,13 @@ let rec launch t (project : project) =
       Lwt.async (fun () ->
           let logged = Filename.concat (Home.logs t.home) (project.id ^ ".log") in
           let log = Unix.openfile logged [ Unix.O_WRONLY; O_CREAT; O_APPEND ] 0o600 in
-          let ours variable = List.exists (fun prefix -> String.starts_with ~prefix variable) [ "TEAIDE_DAEMON_SOCKET="; "TEAIDE_PROJECT_ID=" ] in
+          let ours variable = List.exists (fun prefix -> String.starts_with ~prefix variable) [ "TEAIDE_DAEMON_SOCKET="; "TEAIDE_PROJECT_ID="; Resting.Seat.variable ^ "=" ] in
           let env =
             Array.of_list
               (("TEAIDE_DAEMON_SOCKET=" ^ Home.socket t.home)
               :: ("TEAIDE_PROJECT_ID=" ^ project.id)
-              :: List.filter (fun variable -> not (ours variable)) (Array.to_list (Unix.environment ())))
+              :: Option.fold ~none:[] ~some:(fun seat -> [ Resting.Seat.variable ^ "=" ^ Resting.Seat.hand ~folder:t.home.run ~name:project.id seat ]) seat
+              @ List.filter (fun variable -> not (ours variable)) (Array.to_list (Unix.environment ())))
           in
           let process =
             Lwt_process.open_process_in ~env ~stderr:(`FD_move log) (t.executable, [| t.executable; "core"; "--shell"; t.www; entry.folder.real |])
@@ -223,23 +229,33 @@ and exited t project parent =
         let* () = Duration.sleep (Duration.of_seconds 1.) in
         (match (project.core, Registry.find t.registry project.id) with Ended, Some _ -> launch t project | _ -> ());
         Lwt.return_unit)
-  | Running _ | Starting _ | Failed _ | Ended -> Lwt.return_unit
+  | Running _ | Starting _ | Resting _ | Failed _ | Ended -> Lwt.return_unit
 
-let halt project =
-  let previous = project.core in
-  project.core <- Ended;
+let shut = function Door door -> quietly (fun () -> Lwt_unix.close door) | No_door -> Lwt.return_unit
+
+let stopped project ~parent ~next =
+  project.core <- next;
   let* () = Option.fold ~none:Lwt.return_unit ~some:Wire.close project.wire in
   project.wire <- None;
-  match previous with
-  | Running { parent = Spawned process; _ } ->
+  match parent with
+  | Spawned process ->
       process#kill Sys.sigterm;
       let* ended = Duration.timeout (Duration.of_seconds 5.) ~late:`Lingering (Lwt.map (fun _ -> `Ended) process#status) in
       (match ended with `Lingering -> process#kill Sys.sigkill | `Ended -> ());
       Lwt.return_unit
-  | Running { parent = Adopted pid; _ } ->
+  | Adopted pid ->
       (try Unix.kill pid Sys.sigterm with Unix.Unix_error _ -> ());
       Lwt.return_unit
-  | Starting _ | Failed _ | Ended -> Lwt.return_unit
+
+let halt project =
+  match project.core with
+  | Running { parent; _ } -> stopped project ~parent ~next:Ended
+  | Resting { door; _ } ->
+      project.core <- Ended;
+      Lwt.bind door shut
+  | Starting _ | Failed _ | Ended ->
+      project.core <- Ended;
+      Lwt.return_unit
 
 let rec running t project =
   match project.core with
@@ -249,11 +265,73 @@ let rec running t project =
       match project.core with
       | Running { port; token; _ } -> Lwt.return_ok (port, token)
       | Failed problem -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some problem })
-      | Starting _ | Ended -> Lwt.return_error (Fault.json { (Fault.coded Core_late) with project = Some project.id; report = Some "it did not start" }))
+      | Starting _ | Resting _ | Ended -> Lwt.return_error (Fault.json { (Fault.coded Core_late) with project = Some project.id; report = Some "it did not start" }))
+  | Resting { seat; door } as resting ->
+      let* door = door in
+      (match project.core == resting with
+      | true ->
+          launch ~seat t project;
+          Lwt.async (fun () -> shut door)
+      | false -> ());
+      running t project
   | Ended ->
       launch t project;
       running t project
   | Failed problem -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some problem })
+
+let rest t project ~parent ~(seat : Resting.Seat.t) =
+  let gone = function
+    | Spawned process -> Lwt.map ignore process#status
+    | Adopted pid ->
+        let rec wait () = match living pid with `Gone -> Lwt.return_unit | `Alive -> Lwt.bind (Duration.sleep (Duration.of_ms 100)) wait in
+        wait ()
+  in
+  let held, hold = Lwt.wait () in
+  let* () = stopped project ~parent ~next:(Resting { seat; door = held }) in
+  save t;
+  let* () = gone parent in
+  let wake socket =
+    let* visitor, _ = Lwt_unix.accept socket in
+    Lwt_unix.set_close_on_exec visitor;
+    Lwt.finalize
+      (fun () ->
+        let* ready = running t project in
+        Result.fold ready
+          ~error:(fun _ -> Lwt.return_unit)
+          ~ok:(fun (port, _) ->
+            let core = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+            Lwt.finalize
+              (fun () ->
+                let* () = Lwt_unix.connect core (Unix.ADDR_INET (Unix.inet_addr_loopback, port)) in
+                Proxy.joined visitor core)
+              (fun () -> quietly (fun () -> Lwt_unix.close core))))
+      (fun () -> quietly (fun () -> Lwt_unix.close visitor))
+  in
+  Lwt.catch
+    (fun () ->
+      let* socket = Proxy.held ~seat () in
+      Lwt.wakeup_later hold (Door socket);
+      Lwt.async (fun () -> quietly (fun () -> wake socket));
+      Lwt.return_unit)
+    (fun _ ->
+      Lwt.wakeup_later hold No_door;
+      Lwt.return_unit)
+
+let rec attended t ~every (project : project) quiet =
+  let* () = Duration.sleep every in
+  let known = match Hashtbl.find_opt t.projects project.id with Some current when current == project -> `Kept | Some _ | None -> `Closed in
+  match (known, project.core) with
+  | `Closed, _ -> Lwt.return_unit
+  | `Kept, (Starting _ | Resting _ | Failed _ | Ended) -> attended t ~every project Resting.Quiet.fresh
+  | `Kept, (Running { parent; port; token } as seen) ->
+      Result.fold (Resting.Seat.make ~port ~token)
+        ~error:(fun _ -> Lwt.return_unit)
+        ~ok:(fun seat ->
+          let own = Option.fold ~none:0 ~some:(fun wire -> match Lwt.is_sleeping (Wire.closed wire) with true -> 1 | false -> 0) project.wire in
+          let* standing = Resting.Standing.asked ~own seat in
+          let quiet, verdict = Resting.Quiet.step quiet standing in
+          let* () = match verdict with Rest when project.core == seen -> rest t project ~parent ~seat | Rest | Keep -> Lwt.return_unit in
+          attended t ~every project quiet)
 
 let describe t project =
   let told state : told =
@@ -268,6 +346,8 @@ let describe t project =
         url = Some (Printf.sprintf "http://127.0.0.1:%d/?token=%s" port token);
         pid = Some (match parent with Spawned process -> process#pid | Adopted pid -> pid);
       }
+  | Resting { seat = { port; token }; _ } ->
+      { (told Stopped) with port = Some port; token = Some token; url = Some (Printf.sprintf "http://127.0.0.1:%d/?token=%s" port token) }
   | Starting _ -> told Starting
   | Failed problem -> { (told Failed) with error = Some problem }
   | Ended -> told Stopped
@@ -276,8 +356,9 @@ let project_of t id =
   match Hashtbl.find_opt t.projects id with
   | Some project -> project
   | None ->
-      let project = { id; core = Ended; wire = None; restarts = [] } in
+      let project = { id; core = Ended; wire = None; wiring = Lwt_mutex.create (); restarts = [] } in
       Hashtbl.replace t.projects id project;
+      Lwt.async (fun () -> quietly (fun () -> attended t ~every:t.looking project Resting.Quiet.fresh));
       project
 
 let locate t text =
@@ -297,6 +378,7 @@ let on_core t project act =
   | Error error -> Lwt.return_error error
   | Ok (port, token) ->
       let connected () =
+        Lwt_mutex.with_lock project.wiring @@ fun () ->
         match project.wire with
         | Some wire when Lwt.is_sleeping (Wire.closed wire) -> Lwt.return_ok wire
         | Some _ | None -> (
@@ -864,7 +946,7 @@ let rec handle t (request : Control.request) =
           | Failed _ ->
               project.restarts <- [];
               project.core <- Ended
-          | Starting _ | Running _ | Ended -> ());
+          | Starting _ | Running _ | Resting _ | Ended -> ());
           save t;
           let* ready = running t project in
           match ready with
@@ -966,11 +1048,22 @@ let kept_cores home =
 let run home ~executable =
   let socket = Home.socket home in
   let lock = Unix.openfile (Filename.concat home.run "daemon.lock") [ Unix.O_RDWR; O_CREAT ] 0o600 in
-  match Unix.lockf lock Unix.F_TLOCK 0 with
-  | exception Unix.Unix_error ((EAGAIN | EACCES), _, _) ->
+  let patience = Duration.of_seconds 10. and pause = Duration.of_ms 100 in
+  let rec taken waited =
+    match Unix.lockf lock Unix.F_TLOCK 0 with
+    | () -> Lwt.return `Ours
+    | exception Unix.Unix_error ((EAGAIN | EACCES), _, _) -> (
+        let* answered = Client.request ~socket Status in
+        match answered with
+        | Error _ when Duration.compare waited patience < 0 -> Lwt.bind (Duration.sleep pause) (fun () -> taken (Duration.add waited pause))
+        | Ok _ | Error _ -> Lwt.return `Another)
+  in
+  let* lock = taken Duration.zero in
+  match lock with
+  | `Another ->
       prerr_endline ("teaide: a daemon already runs on " ^ socket);
       Lwt.return_unit
-  | () ->
+  | `Ours ->
       (try Sys.remove socket with Sys_error _ -> ());
       let read path = match Yojson.Safe.from_file path with json -> Some json | exception (Sys_error _ | Yojson.Json_error _) -> None in
       let registry = Registry.saved (Home.registry home) in
@@ -988,6 +1081,7 @@ let run home ~executable =
           order = Queue.create ();
           stopped;
           ended;
+          looking = Option.value ~default:(Duration.of_seconds 30.) (Option.map Duration.of_ms (Option.bind (Sys.getenv_opt "TEAIDE_REST_LOOK_MS") int_of_string_opt));
         }
       in
       let adopt project ~pid ~port ~token =

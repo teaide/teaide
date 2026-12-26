@@ -128,6 +128,7 @@ module Token : sig
   type t
 
   val fresh : unit -> t
+  val seated : Resting.Seat.t -> t
   val to_string : t -> string
   val matches : t -> string -> t option
 end = struct
@@ -140,6 +141,7 @@ end = struct
     |> Seq.map (fun c -> Printf.sprintf "%02x" (Char.code c))
     |> List.of_seq |> String.concat ""
 
+  let seated (seat : Resting.Seat.t) = seat.token
   let to_string t = t
   let matches t candidate = if Eqaf.equal t candidate then Some t else None
 end
@@ -355,11 +357,13 @@ type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
 (** This core's Wi-Fi door: shut, held at an origin with the promise that cuts its connections, or wanted at an origin another process holds. *)
 type door = Shut | Held of { origin : string; socket : Lwt_unix.file_descr; cut : unit Lwt.t * unit Lwt.u } | Waiting of string
 
-let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?clips ?models commands =
-  let token = Token.fresh () in
+let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?clips ?models ?seat ?needed commands =
+  let token = Option.fold seat ~none:(Token.fresh ()) ~some:Token.seated in
+  let connected = ref 0 in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
     let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    Lwt_unix.set_close_on_exec socket;
     Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
     Lwt.catch
       (fun () ->
@@ -373,7 +377,11 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
           (Lwt_unix.bind socket (Unix.ADDR_INET (address, port))))
       (fun failure -> Lwt.bind (Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit)) (fun () -> Lwt.reraise failure))
   in
-  Lwt.bind (listen Unix.inet_addr_loopback 0) (fun (socket, port) ->
+  let anywhere () = listen Unix.inet_addr_loopback 0 in
+  Lwt.bind
+    (Option.fold seat ~none:(anywhere ())
+       ~some:(fun (seat : Resting.Seat.t) -> Lwt.catch (fun () -> listen Unix.inet_addr_loopback seat.port) (fun _ -> anywhere ())))
+    (fun (socket, port) ->
       let origin = Printf.sprintf "http://127.0.0.1:%d" port in
       let assets = Assets.create ~root ~kept in
       let respond output status headers body =
@@ -1354,6 +1362,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
       let connection side fd =
         let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
         let local = match side with Loopback | Relayed _ | Invited _ -> origin | Network -> Option.value (lan_origin ()) ~default:origin in
+        incr connected;
         Lwt.finalize
           (fun () ->
             Lwt.catch
@@ -1377,6 +1386,15 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                             | Error (`Browser (Telemetry.Browser.Not_json | Not_traces)) -> Status.Bad_request)
                       in
                       Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
+                  | Some ({ verb = Get; path; _ } as request) when side = Loopback && path = Resting.Standing.path ->
+                      let asker = 1 + Option.value ~default:0 (Option.bind (Request.parameter "own" request) int_of_string_opt) in
+                      Lwt.bind
+                        (match (principal side request, needed) with
+                        | Some Launch, Some _ when !connected > asker -> answer output Status.Success (Resting.Standing.to_json Watched :> Yojson.Safe.t)
+                        | Some Launch, Some needed -> Lwt.bind (needed ()) (fun now -> answer output Status.Success (Resting.Standing.to_json now :> Yojson.Safe.t))
+                        | Some Launch, None -> respond output Status.Not_found [] ""
+                        | (Some (Phone _ | Member _) | None), _ -> respond output Status.Forbidden [] "")
+                        (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/shots/" path && String.ends_with ~suffix:".png" path ->
                       let name = String.sub path 7 (String.length path - 11) in
                       Lwt.bind
@@ -1489,10 +1507,13 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                       | None, _, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token | Upgrade.Lapsed _)) ->
                           Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output))))
               (fun _ -> Lwt.return_unit))
-          (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
+          (fun () ->
+            decr connected;
+            Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
       in
       let rec accept side socket ended =
         Lwt.bind (Lwt_unix.accept socket) (fun (fd, _) ->
+            Lwt_unix.set_close_on_exec fd;
             (try Lwt_unix.setsockopt fd Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
             Lwt.async (fun () -> Lwt.pick [ connection side fd; Lwt.protected ended ]);
             accept side socket ended)

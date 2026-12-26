@@ -46,6 +46,11 @@ let standing events (s : schedule) =
       Option.fold ~none:(Due due) ~some:(fun (Protocol.Goal_id key) -> Held { goal = key; due }) (running goal)
   | _, (Some (_, Refused _) | None) -> Due due
 
+let recurring events =
+  List.filter_map
+    (fun (s : schedule) -> match (s.phase, standing events s) with Active, (Due _ | Held _) -> Some s.id | Active, Spent | Paused, _ -> None)
+    (schedules events)
+
 let time seconds =
   let t = Unix.gmtime seconds in
   Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec

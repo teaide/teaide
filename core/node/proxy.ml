@@ -15,15 +15,17 @@ let rewrite ~local ~remote head =
       Ok (String.concat "\n" (List.map (fun line -> Option.fold ~none:line ~some:(fun _ -> "Origin: " ^ remote ^ "\r") (origin line)) lines))
   | Some sent -> Error (`Proxy (Foreign_origin sent))
 
-let start ~upstream ~remote =
-  let listener = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
-  Lwt_unix.setsockopt listener Unix.SO_REUSEADDR true;
-  let open Lwt.Syntax in
-  let* () = Lwt_unix.bind listener (Unix.ADDR_INET (Unix.inet_addr_loopback, 0)) in
-  Lwt_unix.listen listener 64;
-  let port = match Lwt_unix.getsockname listener with Unix.ADDR_INET (_, port) -> port | Unix.ADDR_UNIX _ -> 0 in
-  let local = Printf.sprintf "http://127.0.0.1:%d" port in
-  let quietly f = Lwt.catch f (fun _ -> Lwt.return_unit) in
+let quietly f = Lwt.catch f (fun _ -> Lwt.return_unit)
+
+let held ?seat () =
+  let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Lwt_unix.set_close_on_exec socket;
+  Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
+  Lwt.catch
+    (fun () -> Lwt.map (fun () -> Lwt_unix.listen socket 64; socket) (Lwt_unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, Option.fold ~none:0 ~some:(fun (seat : Resting.Seat.t) -> seat.port) seat))))
+    (fun failure -> Lwt.bind (Lwt_unix.close socket) (fun () -> Lwt.reraise failure))
+
+let joined client server =
   let rec pump from into buffer =
     Lwt.bind (Lwt_unix.read from buffer 0 (Bytes.length buffer)) (function
       | 0 -> quietly (fun () -> Lwt.return (Lwt_unix.shutdown into Unix.SHUTDOWN_SEND))
@@ -31,6 +33,13 @@ let start ~upstream ~remote =
           let rec all offset = if offset = count then Lwt.return_unit else Lwt.bind (Lwt_unix.write into buffer offset (count - offset)) (fun sent -> all (offset + sent)) in
           Lwt.bind (all 0) (fun () -> pump from into buffer))
   in
+  Lwt.join [ quietly (fun () -> pump client server (Bytes.create 65536)); quietly (fun () -> pump server client (Bytes.create 65536)) ]
+
+let start ~upstream ~remote =
+  let open Lwt.Syntax in
+  let* listener = held () in
+  let port = match Lwt_unix.getsockname listener with Unix.ADDR_INET (_, port) -> port | Unix.ADDR_UNIX _ -> 0 in
+  let local = Printf.sprintf "http://127.0.0.1:%d" port in
   let head client =
     let buffer = Bytes.create 65536 in
     let rec more filled =
@@ -62,7 +71,7 @@ let start ~upstream ~remote =
                           (fun () ->
                             let first = rewritten ^ String.sub text stop (String.length text - stop) in
                             let* _ = Lwt_unix.write_string server first 0 (String.length first) in
-                            Lwt.join [ quietly (fun () -> pump client server (Bytes.create 65536)); quietly (fun () -> pump server client (Bytes.create 65536)) ])
+                            joined client server)
                           (fun () -> quietly (fun () -> Lwt_unix.close server))))))
       (fun () -> quietly (fun () -> Lwt_unix.close client))
   in

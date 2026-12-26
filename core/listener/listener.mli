@@ -163,5 +163,7 @@ val start :
   ?attachments:(string -> (string * string) option) ->
   ?clips:clips ->
   ?models:models ->
+  ?seat:Resting.Seat.t ->
+  ?needed:(unit -> Resting.Standing.t Lwt.t) ->
   commands ->
   started Lwt.t

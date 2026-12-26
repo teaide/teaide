@@ -1,11 +1,12 @@
 // A project on a host over SSH is the host's: its chat is answered by the Claude Code on the host, in the host's
 // folder, and kept in the host's journal; this machine's Claude Code is never started. The host is a second home
 // folder behind a stand-in for ssh (fixtures/fake-ssh.mjs), with its own claude on its login shell's PATH.
+// Once nobody looks at it the host's project rests; a page left open here while the connection was lost finds it again.
 // Usage: node ssh-window.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +46,7 @@ written(
   `#!/bin/sh\nfor given in "$@"; do [ "$given" = "-G" ] && exec /usr/bin/ssh "$@"; done\nunset TEAIDE_HOME TEAIDE_PROJECTS\nexport HOME='${host.home}' SHELL=/bin/sh TEAIDE_CONFIG='${host.home}/.config/teaide' XDG_CONFIG_HOME='${host.home}/.config' TEAIDE_PROJECT_SEARCH_ROOTS='${host.home}' PATH='${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin'\nexec '${process.execPath}' '${join(here, "fixtures/fake-ssh.mjs")}' "$@"\n`,
   0o755,
 );
+const lost = join(scratch, "connection-lost");
 const env = {
   ...process.env,
   HOME: mac.home,
@@ -54,6 +56,8 @@ const env = {
   XDG_CONFIG_HOME: join(scratch, "xdg"),
   TEAIDE_PROJECT_SEARCH_ROOTS: mac.home,
   TEAIDE_SSH: ssh,
+  TEAIDE_FAKE_SSH_DOWN: lost,
+  TEAIDE_REST_LOOK_MS: "100",
   TEAIDE_TRUST: "yes",
   TEAIDE_KEYCHAIN: "memory",
 };
@@ -115,6 +119,23 @@ try {
   await page.locator(".ch-thread").getByText("Claude of host.", { exact: true }).waitFor({ timeout: 40000 });
   assert.equal(askedHere(), before, "Nor for a chat without a workspace.");
   console.log("ok    a chat in the host's project is answered by the host's Claude Code and kept on the host");
+
+  const cores = () => { try { return execFileSync("pgrep", ["-f", `core --shell .* ${host.project}$`], { encoding: "utf8" }).trim().split("\n").map(Number); } catch { return []; } };
+  const until = async (holds, ms) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((next) => setTimeout(next, 100))) if (holds()) return true; return false; };
+  assert.equal(cores().length, 1, "The host runs the project while its window is open.");
+  writeFileSync(lost, "");
+  execFileSync("pkill", ["-P", String(JSON.parse(teaide("daemon", "status")).pid), "-f", "fake-ssh.mjs -M"]);
+  assert.ok(await until(() => cores().length === 0, 20000), "With the connection lost and nothing running, the host's project rests.");
+  rmSync(lost);
+  assert.ok(await until(() => cores().length === 1, 60000), "The page left open brings it back when the connection returns.");
+  await page.locator(".ch-thread").getByText("Claude of host.", { exact: true }).waitFor({ timeout: 20000 });
+  await say.fill("who answers here");
+  for (let sent = 0; sent < 40 && (await say.inputValue()) !== ""; sent += 1) {
+    await say.press("Enter");
+    await page.waitForTimeout(500);
+  }
+  await page.locator(".ch-thread").getByText("Claude of host.", { exact: true }).nth(1).waitFor({ timeout: 40000 });
+  console.log("ok    the host's project rests when the connection is lost, and the page left open goes on when it returns");
 } catch (error) {
   if (browser) console.log(await browser.contexts()[0]?.pages().at(-1)?.locator(".ch-thread details").allTextContents().catch(() => []));
   if (browser) await browser.contexts()[0]?.pages().at(-1)?.screenshot({ path: join(scratch, "failed.png") }).catch(() => {});

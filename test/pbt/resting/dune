@@ -1,0 +1,3 @@
+(test
+ (name pbt_resting)
+ (libraries pbt resting unix qcheck-core))

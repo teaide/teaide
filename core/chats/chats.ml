@@ -484,6 +484,10 @@ let working t (session : Protocol.session_ref) =
           (fun (q : question) -> match q.answering with Pending when q.conversation = Some conversation -> Some (Question q.asked) | Pending | Answered | Failed -> None)
           t.questions
 
+let going t =
+  List.filter_map (fun (g : goal) -> match g.course with Going -> Some (Goal g.id) | Ended _ -> None) t.goals
+  @ List.filter_map (fun (q : question) -> match q.answering with Pending -> Some (Question q.asked) | Answered | Failed -> None) t.questions
+
 let goal_part t (g : goal) =
   let mine = List.filter (fun (a : agent) -> a.goal = g.id) t.agents in
   Option.fold

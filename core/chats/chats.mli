@@ -18,6 +18,9 @@ val destination : t -> Protocol.conversation_id -> destination
 type working = Goal of Protocol.goal_id | Question of Protocol.question_id
 
 val working : t -> Protocol.session_ref -> working list
+
+(** Everything that still runs, in chats that are listed and in those that are not. *)
+val going : t -> working list
 val continued : t -> Protocol.conversation_id -> Protocol.goal_id option
 
 val shown : t -> Protocol.session_ref -> Protocol.chat_thread option

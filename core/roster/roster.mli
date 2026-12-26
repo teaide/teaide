@@ -32,6 +32,9 @@ type setting = {
 val setting_of_json : Yojson.Basic.t -> setting
 val setting_to_json : setting -> Yojson.Basic.t
 
+(** The schedules that will start a goal again, by id. *)
+val recurring : Protocol.event list -> string list
+
 val host :
   Log.t ->
   session:Protocol.session_id ->

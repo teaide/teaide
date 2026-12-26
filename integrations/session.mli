@@ -18,7 +18,17 @@ type cause = Asked | By_itself
 type state = Running | Ending | Ended of { code : int; cause : cause }
 
 (** One consistent reading of a session. *)
-type view = { id : string; title : string; program : program; cwd : string; pid : int; started : float; size : Size.t; state : state }
+type view = {
+  id : string;
+  title : string;
+  program : program;
+  cwd : string;
+  pid : int;
+  started : float;
+  size : Size.t;
+  state : state;
+  programs : int;  (** How many programs run in it beside its first. *)
+}
 
 (** What a watcher hears: output bytes, and the exit code once the program ended. *)
 type event = Output of string | Exit of int

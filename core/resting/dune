@@ -1,0 +1,6 @@
+(library
+ (name resting)
+ (public_name teaide.resting)
+ (preprocess
+  (pps jsonkit.ppx ppx_deriving.eq))
+ (libraries digestif.c re derived duration jsonkit yojson lwt lwt.unix unix))

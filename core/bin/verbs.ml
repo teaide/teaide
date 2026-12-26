@@ -303,7 +303,10 @@ let run (command : Node.Cli.t) =
   | Daemon Start -> started Text (fun () -> Lwt.map (fun status -> print status; Done) (Lwt.map (Result.value ~default:`Null) (ask Status)))
   | Daemon (Stop cores) -> (
       let* answered = ask (Stop cores) in
-      match answered with Ok json -> shown Text json (fun _ -> [ "the daemon stops" ]) | Error failure -> fail Text failure)
+      let pause = Duration.of_ms 50 in
+      let rec gone () = Lwt.bind (ask Status) (function Error _ -> Lwt.return_unit | Ok _ -> Lwt.bind (Duration.sleep pause) gone) in
+      let* () = Duration.timeout (Duration.of_seconds 15.) ~late:() (gone ()) in
+      match answered with Ok json -> shown Text json (fun _ -> [ "the daemon stopped" ]) | Error failure -> fail Text failure)
   | Daemon Status -> (
       let* answered = ask Status in
       match answered with Ok json -> shown Json json (fun _ -> []) | Error failure -> fail Json failure)

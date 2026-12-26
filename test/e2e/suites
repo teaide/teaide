@@ -79,6 +79,7 @@ run widgets-fast
 run workspace-home
 run workspace-navigation
 run widget-waits
+run rest
 mac app TeaIDE.app from make app, opened by LaunchServices in a WKWebView window (make app-smoke before a release)
 mac linux the Linux release in OrbStack machines that a Mac starts (make linux-smoke before a release)
 mac remote-linux teaide remote from this Mac to a Linux container of another platform, with the tarball make linux leaves

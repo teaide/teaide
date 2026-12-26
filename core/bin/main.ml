@@ -1207,6 +1207,7 @@ let () =
                           (Converse.stalled converse conversation)
                     | Some _ | None -> ());
                     changed) }
+                  ?seat:(Resting.Seat.taken ()) ~needed:(Needed.standing ~log ~hub ~account ~wifi)
                   {
                     handle = Commands.handle kernel elsewhere;
                     owned =
