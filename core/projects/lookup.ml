@@ -301,9 +301,9 @@ let resolved scope ~projects asked =
   | Asking { question } -> Ok (Ask (Derived.Words.said question))
   | Moving { project } -> (
       let project = Derived.Words.said project in
-      match String.contains project '/' || String.starts_with ~prefix:"~" project with
-      | true -> Result.map (fun place -> Move (Folder place)) (folder project)
-      | false -> Ok (Move (Named project)))
+      match Filename.is_relative project && not (String.starts_with ~prefix:"~" project) with
+      | false -> Result.map (fun place -> Move (Folder place)) (folder project)
+      | true -> Ok (Move (Named project)))
   | Starting { work } -> Ok (Work (Option.value ~default:New_work work))
   | Branching { base; name } ->
       let parsed words ~none ~some =

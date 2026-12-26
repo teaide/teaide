@@ -4581,7 +4581,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
              the one this chat is in: when they give its folder, call Node.moveChat with that folder at once, with no search first; \
-             when they give only a name, find it, then call Node.moveChat with its folder. That opens it and moves this chat there, \
+             when they name a branch or a worktree, call Node.moveChat with that name as they wrote it, slashes too; when they give only a \
+             project's name, find it, then call Node.moveChat with its folder. That opens it and moves this chat there, \
              and the request goes on there. When the person asks for a fresh worktree or branch to work in, call \
              Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it, and its answer says how the rest of the request goes on. "
           ^ changing

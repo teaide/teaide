@@ -59,6 +59,7 @@ run shell-reads
 run sign-in
 run ssh-sheet
 run ssh-window
+run ssh-worktree-diff
 run store-connect
 run store-mcp
 run system

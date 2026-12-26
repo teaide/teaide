@@ -673,7 +673,7 @@ let lookups =
   let given =
     oneof
       [
-        map Option.some (oneof_list [ "sqlgg"; "sql*"; "Work/sqlgg"; "~"; "~/Work"; "~/missing"; "https://example.com/ygrek/sqlgg.git"; "gh repo list"; "new"; "same"; "origin/master"; "fix..cte" ]);
+        map Option.some (oneof_list [ "sqlgg"; "sql*"; "Work/sqlgg"; "~"; "~/Work"; "~/missing"; "https://example.com/ygrek/sqlgg.git"; "gh repo list"; "new"; "same"; "origin/master"; "aa/billing"; ".worktrees/billing"; "/"; "fix..cte" ]);
         blank;
       ]
   in
@@ -689,7 +689,7 @@ let lookups =
           let projects = Filename.concat home "Work" in
           let field key = Option.fold ~none:[] ~some:(fun value -> [ (key, `String value) ]) in
           let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under @ field "project" path @ field "folder" path @ field "work" url @ field "base" under) in
-          let foldered words = String.contains words '/' || String.starts_with ~prefix:"~" words in
+          let foldered words = String.starts_with ~prefix:"/" words || String.starts_with ~prefix:"~" words in
           let present = function Some value when String.trim value <> "" -> Some (String.trim value) | Some _ | None -> None in
           let folder words =
             Option.bind (Projects.Scope.place scope words) (fun place ->
@@ -815,10 +815,10 @@ let covered =
           answer = expected && held = expected_checkout))
 
 let called =
-  let word = Gen.oneof_list [ "no-ai"; "billing"; "main"; "shop" ] in
+  let word = Gen.oneof_list [ "no-ai"; "billing"; "main"; "shop"; "aa/billing"; ".worktrees/no-ai" ] in
   let head =
     Gen.oneof
-      [ Gen.map (fun name -> Protocol.Head_branch { name }) (Gen.oneof [ word; Gen.map (fun name -> "aa/" ^ name) word ]); Gen.pure (Protocol.Head_detached { commit = "main" }); Gen.pure Protocol.Head_unversioned ]
+      [ Gen.map (fun name -> Protocol.Head_branch { name }) (Gen.oneof [ word; Gen.map (fun name -> "bb/" ^ name) word ]); Gen.pure (Protocol.Head_detached { commit = "main" }); Gen.pure Protocol.Head_unversioned ]
   in
   Test.make ~name:"a checkout is called by its folder's name or its branch, and by its branch's last part only when nothing else is" ~count:(Pbt.count 200)
     Gen.(pair word (list_size (int_range 0 5) (pair word head)))
@@ -828,8 +828,8 @@ let called =
           (fun at (folder, head) : Protocol.checkout -> { path = Printf.sprintf "/work/%d/%s" at folder; head; kind = Linked_worktree; owner = Persons_checkout })
           places
       in
-      let whole (checkout : Protocol.checkout) = Filename.basename checkout.path = said || checkout.head = Head_branch { name = said } in
-      let last (checkout : Protocol.checkout) = checkout.head = Head_branch { name = "aa/" ^ said } in
+      let whole (checkout : Protocol.checkout) = String.ends_with ~suffix:("/" ^ said) checkout.path || checkout.head = Head_branch { name = said } in
+      let last (checkout : Protocol.checkout) = match checkout.head with Head_branch { name } -> Filename.basename name = said | Head_detached _ | Head_unversioned -> false in
       Projects.Checkout.called (String.uppercase_ascii said ^ " ") checkouts
       = match List.filter whole checkouts with [] -> List.filter last checkouts | found -> found)
 
