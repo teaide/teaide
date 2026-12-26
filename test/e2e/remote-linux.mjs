@@ -3,7 +3,8 @@
 // ($TEAIDE_DOWNLOAD_BASE), never from the internet. With no release for the version, the connect fails with exit 12 and
 // names the bundle route. With no curl or wget on the host, this machine downloads the tarball and copies it over ssh;
 // once the host has curl, it downloads the tarball itself; each time the build lands in <remote home>/versions/<build>,
-// the remote daemon starts and a project opens, and its page answers through the loopback port. A second connect finds
+// the remote daemon starts and a project opens, and its page answers through the loopback port; its terminal asks before
+// anything runs from the project and opens once allowed. A second connect finds
 // the version there and installs nothing; another version there with no release to replace it is refused by name; a tarball that does not match SHA256SUMS is refused.
 // Every ssh file is a scratch one (--ssh-config, its own key and known_hosts); the container is removed at the end.
 // Usage: node remote-linux.mjs [build dir] [tarball]   (dist/teaide-<VERSION>-linux-arm64.tar.gz by default: `make linux`)
@@ -14,6 +15,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpat
 import { networkInterfaces, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -155,6 +157,17 @@ try {
   );
   check("the remote daemon runs from it as the person", /person .*\.teaide-copied\/current\/bin\/teaide daemon/.test(inside("ps -eo user,args").stdout));
   check("the project's page answers through the loopback port", opened(copied) && answers(opened(copied)), opened(copied));
+
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(opened(copied));
+  await page.locator('[data-dock="view:terminal"]:visible').first().click();
+  const asks = page.getByRole("dialog", { name: "Let TeaIDE run code from project?" });
+  check("the terminal of a project nothing has run from asks first", await asks.waitFor({ timeout: 20000 }).then(() => true, () => false));
+  await asks.getByRole("button", { name: /^Allow running code in / }).click({ timeout: 5000 });
+  const prompt = page.locator(".xterm-rows", { hasText: /person@.*project/ }).first();
+  check("once allowed, the same terminal opens on the host", await prompt.waitFor({ timeout: 30000 }).then(() => true, () => false), await page.locator(".xterm-rows").first().innerText());
+  await browser.close();
 
   run(core, ["disconnect", "linux-e2e"], { env: copied.env });
   const again = connect("copied", `http://127.0.0.1:${port}/good`, ".teaide-copied");
