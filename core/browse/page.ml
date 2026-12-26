@@ -380,7 +380,10 @@ let takes t ~(by : Protocol.steerer) said = function
       match t.driver with Person_drives { by = held } when held.person = by.person -> () | Nobody_drives | Agent_drives _ | Person_drives _ -> drive t (Person_drives { by }) said)
 
 let filmed t run =
-  Lwt.map (Result.map ignore)
+  Lwt.map
+    (Result.iter_error (fun report ->
+         t.cast <- Still;
+         prerr_endline ("teaide: the shared browser gives no picture yet: " ^ report)))
     (send run "Page.startScreencast"
        (Devtools.screencast_to_json { format = "jpeg"; quality = 70; max_width = t.viewport.width; max_height = t.viewport.height; every_nth_frame = 1 } :> Yojson.Safe.t))
 
@@ -401,7 +404,7 @@ let fit t ~width ~height =
         | Still -> Lwt.return_ok ()
         | Casting ->
             let*! _ = send run "Page.stopScreencast" Derived.no_fields in
-            filmed t run))
+            Lwt.map Result.ok (filmed t run)))
 
 let look t ~(by : Protocol.steerer) ~after =
   let marked run =
@@ -429,7 +432,7 @@ let look t ~(by : Protocol.steerer) ~after =
   let casting t run =
     t.looked <- Unix.gettimeofday ();
     match t.cast with
-    | Casting -> Lwt.return_ok ()
+    | Casting -> Lwt.return_unit
     | Still ->
         t.cast <- Casting;
         let rec watched () =
@@ -440,11 +443,11 @@ let look t ~(by : Protocol.steerer) ~after =
               t.cast <- Still;
               Lwt.map ignore (send run "Page.stopScreencast" Derived.no_fields)
         in
-        Lwt.async watched;
-        filmed t run in
+        let+ () = filmed t run in
+        (match t.cast with Casting -> Lwt.async watched | Still -> ()) in
   problem "look"
     (let*! run = match t.started with None -> Lwt.return_ok None | Some _ -> Lwt.map (Result.map Option.some) (running t) in
-     let*! () = Option.fold ~none:(Lwt.return_ok ()) ~some:(casting t) run in
+     let* () = Option.fold ~none:Lwt.return_unit ~some:(casting t) run in
      let* () = match t.seq > after with true -> Lwt.return_unit | false -> Duration.timeout (Duration.of_seconds 2.) ~late:() (Lwt_condition.wait t.changed) in
      let* marks = Option.fold ~none:(Lwt.return []) ~some:(fun run -> Duration.timeout (Duration.of_ms 300) ~late:t.marks (settled run)) run in
      t.marks <- marks;

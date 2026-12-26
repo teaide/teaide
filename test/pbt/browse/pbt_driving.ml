@@ -160,6 +160,15 @@ let () =
           match Browse.Page.resolve page ~by:(Resolved_by_person { by = people.(1) }) 1 with
           | Error report -> String.starts_with ~prefix:"only Ada, who pinned it," report
           | Ok () -> false);
+      unit_test "looking: a picture Chrome refuses while the page changes comes with the next look" (fun () ->
+          let page, _ = opened [] in
+          let looked after = Lwt_main.run (Browse.Page.look page ~by:people.(0) ~after) in
+          match Lwt_main.run (Browse.Page.agent_open page ~agent:agents.(0) "http://127.0.0.1:3000/") with
+          | Error _ -> false
+          | Ok _ -> (
+              match (looked 0, looked 0) with
+              | Ok (Browser_frame { image = None; _ }), Ok (Browser_frame { image = Some _; _ }) -> true
+              | _ -> false));
       unit_test "driving: handing back while nobody drives leaves nobody driving" (fun () ->
           let page, journal = opened [] in
           Browse.Page.hand_back page ~by:people.(0);

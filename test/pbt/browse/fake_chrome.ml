@@ -2,13 +2,17 @@ open Jsonkit.Primitives
 
 (** The commands this Chrome answers with more than an empty result. *)
 module Asked = struct
-  type t = Create_target [@name "Target.createTarget"] | Attach_to_target [@name "Target.attachToTarget"] | Navigate [@name "Page.navigate"]
+  type t = Create_target [@name "Target.createTarget"] | Attach_to_target [@name "Target.attachToTarget"] | Navigate [@name "Page.navigate"] | Start_screencast [@name "Page.startScreencast"]
   [@@deriving of_json] [@@compact_variants]
 end
 
 type created = { target_id : string [@key "targetId"] } [@@deriving to_json]
 type attached = { session_id : string [@key "sessionId"] } [@@deriving to_json]
 type answer = { id : int; result : Derived.Foreign.t } [@@deriving to_json]
+type refusal = { code : int; message : string } [@@deriving to_json]
+type refused = { id : int; error : refusal } [@@deriving to_json]
+type screen = { width : float; [@key "deviceWidth"] height : float [@key "deviceHeight"] } [@@deriving to_json]
+type picture = { metadata : screen;  data : string; frame : int [@key "sessionId"] } [@@deriving to_json]
 type told = { method_ : string; [@key "method"] session_id : string; [@key "sessionId"] params : Derived.Foreign.t } [@@deriving to_json]
 type going = { url : string [@default "about:blank"] } [@@deriving of_json]
 type frame = { url : string } [@@deriving to_json]
@@ -22,6 +26,7 @@ let () =
   in
   let empty = Derived.Foreign.taken Derived.no_fields in
   let answered id result = send (answer_to_json { id; result }) in
+  let casts = ref 0 in
   let rec read buffer =
     match In_channel.input_char input with
     | None -> ()
@@ -36,6 +41,13 @@ let () =
                 answered id empty;
                 send (told_to_json { method_ = "Page.frameNavigated"; session_id = "tab"; params = Derived.Foreign.of_json (navigated_to_json { frame = { url } }) });
                 send (told_to_json { method_ = "Page.loadEventFired"; session_id = "tab"; params = empty })
+            | Some Start_screencast -> (
+                incr casts;
+                match !casts with
+                | 1 -> send (refused_to_json { id; error = { code = -32000; message = "Not attached to an active page" } })
+                | _ ->
+                    answered id empty;
+                    send (told_to_json { method_ = "Page.screencastFrame"; session_id = "tab"; params = Derived.Foreign.of_json (picture_to_json { metadata = { width = 960.; height = 600. }; data = "cGljdHVyZQ=="; frame = 1 }) }))
             | None -> answered id empty)
         | Ok _ | Error _ -> ());
         Buffer.clear buffer;
