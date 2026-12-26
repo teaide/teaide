@@ -41,6 +41,10 @@ final class App: NSObject, NSApplicationDelegate {
     private var status: Int32 = 0
     private let recorder = Smoke.Recorder()
     private lazy var configuration: WKWebViewConfiguration = {
+        UserDefaults.standard.register(defaults: [
+            "WebAutomaticSpellingCorrectionEnabled": false, "WebAutomaticTextReplacementEnabled": false,
+            "WebAutomaticQuoteSubstitutionEnabled": false, "WebAutomaticDashSubstitutionEnabled": false,
+        ])
         let configuration = WKWebViewConfiguration()
         configuration.applicationNameForUserAgent = "TeaIDE/\(version)"
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true

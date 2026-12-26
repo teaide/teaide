@@ -144,6 +144,7 @@ try {
   await page.locator('.hs-dock [data-dock="view:threads"]').click();
   await page.getByRole("button", { name: "New chat in sqlgg", exact: true }).click();
   const message = page.locator("#ch-say");
+  assert.deepEqual(await message.evaluate((field) => ["autocorrect", "spellcheck", "writingsuggestions"].map((name) => field.getAttribute(name))), ["off", "false", "false"], "On a computer the system never rewrites a message as it is typed.");
   await message.fill(request);
   await message.press("Enter");
   const thread = page.locator(".ch-thread");

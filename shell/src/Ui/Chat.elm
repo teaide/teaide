@@ -2274,18 +2274,18 @@ composer field =
                     (Json.Decode.field "data" Json.Decode.string)
                 )
 
-        typed ( key, words, form ) =
+        typed ( ( key, form ), words, writing ) =
             [ Html.label [ class ("hs-sr ch-" ++ form), attribute "for" key ] [ Html.text "Message" ]
             , Html.textarea
-                [ id key
-                , class ("ch-say ch-" ++ form)
-                , attribute "placeholder" words
-                , attribute "rows" "1"
-                , attribute "autocomplete" "off"
-                , property "value" (Json.Encode.string field.draft)
-                , attribute "aria-activedescendant" (Maybe.withDefault "" (Maybe.map (\( calling, listed ) -> "ch-mention-" ++ String.fromInt (modBy (List.length listed) calling.pointed)) callees))
-                , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
-                , Html.Events.preventDefaultOn "keydown"
+                ([ id key
+                 , class ("ch-say ch-" ++ form)
+                 , attribute "placeholder" words
+                 , attribute "rows" "1"
+                 , attribute "autocomplete" "off"
+                 , property "value" (Json.Encode.string field.draft)
+                 , attribute "aria-activedescendant" (Maybe.withDefault "" (Maybe.map (\( calling, listed ) -> "ch-mention-" ++ String.fromInt (modBy (List.length listed) calling.pointed)) callees))
+                 , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
+                 , Html.Events.preventDefaultOn "keydown"
                     (Json.Decode.map4
                         (\pressed shifted composing repeating ->
                             if shifted || composing || repeating then
@@ -2333,7 +2333,9 @@ composer field =
                                         Json.Decode.fail "Not a send key"
                             )
                     )
-                ]
+                 ]
+                    ++ List.map (\( name, setting ) -> attribute name setting) writing
+                )
                 []
             ]
 
@@ -2509,7 +2511,7 @@ composer field =
                                 _ ->
                                     []
                            )
-                        ++ List.indexedMap (\at typing -> ( "say" ++ String.fromInt at, typing )) (List.concatMap typed [ ( "ch-say", placeholder, "wide" ), ( "ch-say-phone", placeholder, "narrow" ) ])
+                        ++ List.indexedMap (\at typing -> ( "say" ++ String.fromInt at, typing )) (List.concatMap typed [ ( ( "ch-say", "wide" ), placeholder, [ ( "autocorrect", "off" ), ( "spellcheck", "false" ), ( "writingsuggestions", "false" ) ] ), ( ( "ch-say-phone", "narrow" ), placeholder, [] ) ])
                         ++ [ ( "tools"
                              , Html.div [ class "ch-tools" ]
                                 ((case field.writer of
