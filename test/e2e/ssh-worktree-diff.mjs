@@ -53,7 +53,7 @@ const asks = {
 repository(mono)("worktree", "add", "-q", "-b", branch, worktree);
 writeFileSync(join(mono, "main.ml"), 'let () = print_endline "main folder only"\n');
 writeFileSync(join(worktree, "README.md"), "sqlgg: a SQL code generator\nIt reads queries.\n");
-writeFileSync(join(worktree, "permit.ml"), "type permit = Permit of string\n");
+writeFileSync(join(worktree, "permit.ml"), "type permit = Permit of string\nlet short = 1\n" + `let long = { ${"country = None; ".repeat(30)}language }\n`);
 rmSync(join(worktree, "old.txt"));
 const script = join(host, "answers.json");
 written(script, JSON.stringify({
@@ -147,6 +147,31 @@ try {
   const three = { "README.md": "sqlgg: a SQL code generator", "old.txt": "gone soon", "permit.ml": "type permit = Permit of string" };
   await asked(asks.diff, "Three files are not committed.");
   await opened(three, "diff");
+  await page.locator(".ch-changed").last().click();
+  await row("permit.ml").locator(".ed-cf").click();
+  for (const [width, layout] of [[1440, "Unified"], [1440, "Split"], [390, "Unified"]]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    if (await page.getByRole("button", { name: layout, exact: true }).isVisible()) await page.getByRole("button", { name: layout, exact: true }).click();
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(500);
+    if (width === 390 && !(await page.locator(".ed-body").isVisible())) await page.locator(".ed-hide").click();
+    const lines = page.locator(".ed-body .ed-dl");
+    await lines.filter({ hasText: "let long" }).waitFor();
+    await page.locator(".ed-body").evaluate((body) => (body.scrollLeft = body.scrollWidth));
+    const bare = await lines.evaluateAll((all) => {
+      const body = all[0].closest(".ed-body").getBoundingClientRect();
+      const right = (line) => { const range = document.createRange(); range.selectNodeContents(line.querySelector("code")); return range.getBoundingClientRect().right; };
+      const split = all[0].parentElement.className === "ed-split";
+      return all.filter((line) => right(line) > line.getBoundingClientRect().right + 1 || (!split && line.getBoundingClientRect().right < body.right - 20)).map((line) => line.textContent.slice(0, 40));
+    });
+    if (shots) await page.screenshot({ path: join(shots, `ssh-worktree-long-${layout}-${width}.png`) });
+    assert.deepEqual(bare, [], `${layout} at ${width}: a line's colour runs to the end of its text, scrolled all the way too.`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press("Escape");
+  if (!(await say.isVisible())) await page.keyboard.press("Escape");
+  await say.waitFor();
+  said("a line longer than the window keeps its colour to the end: unified, split and on a phone");
   said("asked for the diff, the chat gives one button, and every uncommitted file of the branch opens");
 
   writeFileSync(join(worktree, "late.ml"), "let late = 1\n");
