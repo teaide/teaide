@@ -134,7 +134,7 @@ core/node/proxy.ml 0 0 0 2 0
 core/node/recent.ml 1 2 0 0 0
 core/node/remote_home.ml 0 8 0 0 0
 core/node/remote_variable.ml 0 18 0 0 0
-core/node/served.ml 4 1 2 0 0
+core/node/served.ml 3 1 2 0 0
 core/node/suggestion.ml 1 4 0 0 0
 core/node/target.ml 1 21 0 0 0
 core/node/wire.ml 0 0 0 1 0

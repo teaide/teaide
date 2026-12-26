@@ -51,12 +51,10 @@ let holding path listed =
   List.fold_left
     (fun nearest checkout ->
       let folder = real checkout.path in
-      match sought = folder || String.starts_with ~prefix:(folder ^ "/") sought with
-      | false -> nearest
-      | true -> (
-          match nearest with
-          | Some closer when String.length (real closer.path) >= String.length folder -> nearest
-          | Some _ | None -> Some checkout))
+      match (Scope.inside ~parent:folder sought, nearest) with
+      | None, _ -> nearest
+      | Some _, Some closer when String.length (real closer.path) >= String.length folder -> nearest
+      | Some _, (Some _ | None) -> Some checkout)
     None listed
 
 let to_protocol t owner : Protocol.checkout =

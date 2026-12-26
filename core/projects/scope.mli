@@ -28,5 +28,8 @@ val discovery : unit -> t
 val approve : place -> unit
 val grants : unit -> place list
 
+(** The path, when it is the parent folder or lies in it. *)
+val inside : parent:string -> string -> string option
+
 (** A folder inside one TeaIDE knows, or covered by an approval in this core session. *)
 val permitted : known:string list -> place -> place option
