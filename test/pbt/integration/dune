@@ -24,3 +24,9 @@
  (name pbt_words)
  (modules pbt_words)
  (libraries pbt derived integration toolchain protocol yojson qcheck-core))
+
+(test
+ (name test_sited)
+ (modules test_sited)
+ (deps ../../../integrations/teaide_mcp.exe)
+ (libraries pbt integration trust git_program re lwt lwt.unix unix yojson))

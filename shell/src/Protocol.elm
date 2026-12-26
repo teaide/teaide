@@ -984,13 +984,35 @@ callableAgentDecoder =
         (Decode.field "label" Decode.string)
         (Decode.field "runs" agentRunsDecoder)
 
+type alias OfferedModel =
+    { model : String, name : String, age : ModelAge }
+
+offeredModelDecoder : Decode.Decoder OfferedModel
+offeredModelDecoder =
+    Decode.map3
+        (\model name age ->  { model = model, name = name, age = age })
+        (Decode.field "model" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "age" modelAgeDecoder)
+
+type alias OfferedModels =
+    { claude : List OfferedModel, codex : List OfferedModel, anthropic : List OfferedModel }
+
+offeredModelsDecoder : Decode.Decoder OfferedModels
+offeredModelsDecoder =
+    Decode.map3
+        (\claude codex anthropic ->  { claude = claude, codex = codex, anthropic = anthropic })
+        (Decode.field "claude" (Decode.list offeredModelDecoder))
+        (Decode.field "codex" (Decode.list offeredModelDecoder))
+        (Decode.field "anthropic" (Decode.list offeredModelDecoder))
+
 type alias ProjectModels =
-    { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey, keyed : List ModelBrand, build : BuildKind, dictation : DictationSetting }
+    { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey, keyed : List ModelBrand, build : BuildKind, dictation : DictationSetting, offered : Maybe OfferedModels }
 
 projectModelsDecoder : Decode.Decoder ProjectModels
 projectModelsDecoder =
-    Decode.map7
-        (\defaultLabel defaultChoice profiles anthropicKey keyed build dictation ->  { defaultLabel = defaultLabel, defaultChoice = defaultChoice, profiles = profiles, anthropicKey = anthropicKey, keyed = keyed, build = build, dictation = dictation })
+    Decode.map8
+        (\defaultLabel defaultChoice profiles anthropicKey keyed build dictation offered ->  { defaultLabel = defaultLabel, defaultChoice = defaultChoice, profiles = profiles, anthropicKey = anthropicKey, keyed = keyed, build = build, dictation = dictation, offered = offered })
         (Decode.oneOf [ Decode.field "default_label" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "default_choice" (Decode.nullable configuredModelDecoder), Decode.succeed Nothing ])
         (Decode.field "profiles" (Decode.list configuredModelDecoder))
@@ -998,6 +1020,7 @@ projectModelsDecoder =
         (Decode.field "keyed" (Decode.list modelBrandDecoder))
         (Decode.field "build" buildKindDecoder)
         (Decode.field "dictation" dictationSettingDecoder)
+        (Decode.oneOf [ Decode.field "offered" (Decode.nullable offeredModelsDecoder), Decode.succeed Nothing ])
 
 type alias LayoutSheet =
     { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling, start : Maybe StartScreen, home : Maybe HomeEdits }
@@ -2524,6 +2547,26 @@ modelBrandDecoder =
 
                     _ ->
                         Decode.fail ("unknown model_brand " ++ constructor)
+            )
+
+type ModelAge
+    = CurrentModel
+    | OlderModel
+
+modelAgeDecoder : Decode.Decoder ModelAge
+modelAgeDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "current" ->
+                        Decode.succeed CurrentModel
+
+                    "older" ->
+                        Decode.succeed OlderModel
+
+                    _ ->
+                        Decode.fail ("unknown model_age " ++ constructor)
             )
 
 type BuildKind
@@ -5644,6 +5687,7 @@ type ChatAction
     | ActionWebRead { url : String, words : Int, output : String }
     | ActionBrowsed { step : String, url : String, output : String }
     | ActionServed { name : String, command : String, url : Maybe String }
+    | ActionChangesShown
 
 chatActionDecoder : Decode.Decoder ChatAction
 chatActionDecoder =
@@ -5786,6 +5830,9 @@ chatActionDecoder =
                                 (Decode.field "command" Decode.string)
                                 (Decode.oneOf [ Decode.field "url" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                             )
+
+                    "changes_shown" ->
+                        Decode.succeed ActionChangesShown
 
                     _ ->
                         Decode.fail ("unknown chat_action " ++ constructor)
@@ -8364,6 +8411,7 @@ type ChangeStanding
     = ChangeUndecided
     | ChangeAccepted
     | ChangeDiscarded
+    | ChangeUncommitted
 
 changeStandingDecoder : Decode.Decoder ChangeStanding
 changeStandingDecoder =
@@ -8379,6 +8427,9 @@ changeStandingDecoder =
 
                     "discarded" ->
                         Decode.succeed ChangeDiscarded
+
+                    "uncommitted" ->
+                        Decode.succeed ChangeUncommitted
 
                     _ ->
                         Decode.fail ("unknown change_standing " ++ constructor)
@@ -10159,6 +10210,9 @@ encodeChangeStanding value =
 
         ChangeDiscarded ->
             Encode.string "discarded"
+
+        ChangeUncommitted ->
+            Encode.string "uncommitted"
 
 
 encodeViewedMark : ViewedMark -> Encode.Value

@@ -2595,6 +2595,38 @@ view event drawn =
         shownChanges =
             Maybe.map .files (Maybe.andThen .changes showing)
 
+        changedFiles counted =
+            let
+                sum =
+                    List.foldl
+                        (\change total ->
+                            let
+                                one =
+                                    Unified.counts change.before change.after
+                            in
+                            { added = total.added + one.added, removed = total.removed + one.removed }
+                        )
+                        { added = 0, removed = 0 }
+                        counted
+
+                files =
+                    List.foldl
+                        (\change found ->
+                            if List.member change.file found then
+                                found
+
+                            else
+                                change.file :: found
+                        )
+                        []
+                        counted
+            in
+            if List.isEmpty files then
+                []
+
+            else
+                [ Ui.Chat.Changed { files = List.length files, added = sum.added, removed = sum.removed, open = event (Surfaced Surface.ToChanges) } ]
+
         projects =
             Maybe.withDefault { listed = [], this = "", home = "" } model.projects
 
@@ -2893,6 +2925,9 @@ view event drawn =
                     , output = ""
                     }
 
+                Protocol.ActionChangesShown ->
+                    { kind = Steps.Used, target = "the diff", result = "shown", output = "" }
+
                 Protocol.ActionServed served ->
                     { kind = Steps.Ran
                     , target = served.command
@@ -2944,6 +2979,14 @@ view event drawn =
 
                 Protocol.ActionKept kept ->
                     [ Ui.Chat.Filed { text = kept.command ++ " already fails on this machine without this edit: " ++ kept.first ++ " The edit is kept.", keep = Nothing } ]
+
+                Protocol.ActionChangesShown ->
+                    case changedFiles (List.filter (\change -> change.standing /= Protocol.ChangeDiscarded) (Maybe.withDefault [] shownChanges)) of
+                        [] ->
+                            [ Ui.Chat.Filed { text = "Nothing is changed here.", keep = Nothing } ]
+
+                        button ->
+                            button
 
                 other ->
                     [ Ui.Chat.Acted (acted other) ]
@@ -3612,39 +3655,7 @@ view event drawn =
                                             []
 
                                         else
-                                            let
-                                                counted =
-                                                    List.filter (\change -> List.member change.diff seen && change.standing /= Protocol.ChangeDiscarded) (Maybe.withDefault [] shownChanges)
-
-                                                sum =
-                                                    List.foldl
-                                                        (\change total ->
-                                                            let
-                                                                one =
-                                                                    Unified.counts change.before change.after
-                                                            in
-                                                            { added = total.added + one.added, removed = total.removed + one.removed }
-                                                        )
-                                                        { added = 0, removed = 0 }
-                                                        counted
-
-                                                files =
-                                                    List.foldl
-                                                        (\change found ->
-                                                            if List.member change.file found then
-                                                                found
-
-                                                            else
-                                                                change.file :: found
-                                                        )
-                                                        []
-                                                        counted
-                                            in
-                                            if List.isEmpty files then
-                                                []
-
-                                            else
-                                                [ Ui.Chat.Changed { files = List.length files, added = sum.added, removed = sum.removed, open = event (Surfaced Surface.ToChanges) } ]
+                                            changedFiles (List.filter (\change -> List.member change.diff seen && change.standing /= Protocol.ChangeDiscarded) (Maybe.withDefault [] shownChanges))
 
                                     suggestedLast =
                                         List.foldl

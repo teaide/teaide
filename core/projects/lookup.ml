@@ -27,6 +27,7 @@ type t =
   | Unworktree of string
   | Groom of groom
   | Plan of step list
+  | Show
 
 type unfit = Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_branch of string
 type error = Not_a_lookup of string | Malformed of string | Unfit of unfit
@@ -47,7 +48,7 @@ type opening = { path : Derived.Words.t [@description "The folder; ~ is the home
 
 type moving = {
   project : Derived.Words.t;
-      [@description "A project TeaIDE lists, by its name, or its folder; ~ is the home folder. A folder, a worktree's too, goes as it is, with no search first; find the project first only when you know neither."]
+      [@description "A project TeaIDE lists, by its name; a worktree of one, by its folder's or branch's name; or a folder, ~ being the home folder. A folder, a worktree's too, goes as it is, with no search first; find the project first only when you know neither."]
 }
 [@@deriving json, jsonschema]
 
@@ -71,6 +72,7 @@ type removing = { path : Derived.Words.t [@description "The worktree's folder, a
 
 let groom_tool = "groom_task"
 let plan_tool = "plan"
+let diff_tool = "show_diff"
 
 type grooming = {
   called_for : call_for; [@description "\"person\" when their message asks for it, \"agent\" when it is your own idea."]
@@ -108,6 +110,7 @@ type asked =
   | Cloning of cloning
   | Grooming of grooming
   | Planning of planning
+  | Showing
 
 type reach = Discovery | Scoped
 
@@ -121,7 +124,7 @@ let touches : asked -> Integration.Touch.t = function
   | Opening { path } -> Root [ Derived.Words.said path ]
   | Moving { project } -> Root [ Derived.Words.said project ]
   | Removing _ -> Project
-  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ -> Nothing
+  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ | Showing -> Nothing
 
 let offers : asked Integration.Offer.t list =
   [
@@ -256,6 +259,17 @@ let offers : asked Integration.Offer.t list =
         arguments = { schema = planning_jsonschema; of_json = planning_of_json };
         call = (fun asked -> Planning asked);
       };
+    Offer
+      {
+        name = diff_tool;
+        about =
+          "Shows the person the chat's changes as a diff they can open beside the chat: what its agents changed, and what else is not \
+           committed in the folder the chat works in. Call it when the person asks to see the diff or the changes, or asks where the \
+           work stands. Then say in a sentence or two what the changes are, without repeating the diff in words.";
+        access = Reads;
+        arguments = Derived.nothing;
+        call = (fun () -> Showing);
+      };
   ]
 
 let placing = { Derived.schema = placing_jsonschema; of_json = placing_of_json }
@@ -309,6 +323,7 @@ let resolved scope ~projects asked =
            | false -> path))
   | Grooming { called_for; partner } -> Ok (Groom { called_for; partner = Derived.Words.spoken partner })
   | Planning { steps } -> Ok (Plan steps)
+  | Showing -> Ok Show
   | Opening { path } -> Result.map (fun place -> Open place) (folder (Derived.Words.said path))
   | Cloning { url } ->
       let url = Derived.Words.said url in

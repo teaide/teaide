@@ -54,7 +54,7 @@ let read ~project =
             | Missing _, Protocol.Key_available -> Kept
             | key, _ -> key
           in
-          Set { provider = Anthropic { model = Option.value ~default:"claude-opus-5-5" (text said.model) }; key }
+          Set { provider = Anthropic { model = Option.value ~default:Model_file.anthropic_model (text said.model) }; key }
       | Some (Known Openai) -> (
           match said.brand with
           | Some brand ->

@@ -311,6 +311,16 @@ let protocol =
             ];
         };
         { name = "callable_agent"; fields = [ field "name" String; field "brand" String; field "label" String; field "runs" (Variant "agent_runs") ] };
+        { name = "offered_model"; fields = [ field "model" String; field "name" String; field "age" (Variant "model_age") ] };
+        {
+          name = "offered_models";
+          fields =
+            [
+              field "claude" (List (Record "offered_model"));
+              field "codex" (List (Record "offered_model"));
+              field "anthropic" (List (Record "offered_model"));
+            ];
+        };
         {
           name = "project_models";
           fields =
@@ -322,6 +332,7 @@ let protocol =
               field "keyed" (List (Variant "model_brand"));
               field "build" (Variant "build_kind");
               field "dictation" (Variant "dictation_setting");
+              field "offered" (Option (Record "offered_models"));
             ];
         };
         {
@@ -654,6 +665,7 @@ let protocol =
               named "gemini" "brand_gemini" [];
             ];
         };
+        { name = "model_age"; cases = [ named "current" "current_model" []; named "older" "older_model" [] ] };
         { name = "build_kind"; cases = [ named "development" "development_build" []; named "release" "release_build" [] ] };
         { name = "agent_runs"; cases = [ named "with_key" "runs_with_key" []; named "as_you" "runs_as_you" [ field "program" String ] ] };
         { name = "model_key"; cases = [ case "key_available" []; case "key_required" [] ] };
@@ -1238,6 +1250,7 @@ let protocol =
               named "web_read" "action_web_read" [ field "url" String; field "words" Int; field "output" String ];
               named "browsed" "action_browsed" [ field "step" String; field "url" String; field "output" String ];
               named "served" "action_served" [ field "name" String; field "command" String; field "url" (Option String) ];
+              named "changes_shown" "action_changes_shown" [];
             ];
         };
         {
@@ -1605,7 +1618,7 @@ let protocol =
         { name = "change_status"; cases = [ named "added" "change_added" []; named "modified" "change_modified" []; named "deleted" "change_deleted" [] ] };
         {
           name = "change_standing";
-          cases = [ named "undecided" "change_undecided" []; named "accepted" "change_accepted" []; named "discarded" "change_discarded" [] ];
+          cases = [ named "undecided" "change_undecided" []; named "accepted" "change_accepted" []; named "discarded" "change_discarded" []; named "uncommitted" "change_uncommitted" [] ];
         };
         { name = "viewed_mark"; cases = [ named "viewed" "file_viewed" []; named "unviewed" "file_unviewed" [] ] };
         {

@@ -1,4 +1,4 @@
 (library
  (name chat_files)
  (public_name teaide.chat_files)
- (libraries protocol workspace code unix))
+ (libraries protocol workspace code git_program lwt unix))

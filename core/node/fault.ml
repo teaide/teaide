@@ -28,6 +28,7 @@ module Code = struct
     | Only_agents_ask [@name "only_agents_ask"]
     | Only_agents_branch [@name "only_agents_branch"]
     | Only_agents_move [@name "only_agents_move"]
+    | Only_agents_diff [@name "only_agents_diff"]
     | Only_agents_plan [@name "only_agents_plan"]
     | Only_agents_unbranch [@name "only_agents_unbranch"]
     | Only_agents_groom [@name "only_agents_groom"]

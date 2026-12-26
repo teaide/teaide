@@ -27,6 +27,7 @@ module Code : sig
     | Only_agents_ask
     | Only_agents_branch
     | Only_agents_move
+    | Only_agents_diff
     | Only_agents_plan
     | Only_agents_unbranch
     | Only_agents_groom

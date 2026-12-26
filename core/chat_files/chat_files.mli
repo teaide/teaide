@@ -17,4 +17,8 @@ val tree : t -> Protocol.chat_tree
 (** A file's text, its path parsed inside the checkout: never absolute, through [..], or out by a link. *)
 val read : t -> string -> (Protocol.chat_file, Protocol.problem) result
 
+(** What the checkout holds that no commit does, beside the chat's own changes: each file as in the last commit and as it is
+    now. A file the chat's changes tell whole is left out; one too large or not text has neither text. *)
+val uncommitted : t -> Protocol.chat_change list Lwt.t
+
 val staged : t -> Code.Search.staged list

@@ -519,7 +519,7 @@ explanation wrap from facts =
                 , Html.text " in the project; TeaIDE reads it within seconds."
                 ]
              , Html.dl [ class "fr-explain-list" ]
-                (option "Claude, through the Anthropic API" "{\"provider\": \"anthropic\", \"model\": \"claude-opus-5-5\"}"
+                (option "Claude, through the Anthropic API" "{\"provider\": \"anthropic\", \"model\": \"claude-opus-5-6\"}"
                     ++ option "A program on this machine, such as Claude Code" "{\"provider\": \"command\", \"command\": \"claude\", \"args\": [\"-p\"]}"
                 )
              ]

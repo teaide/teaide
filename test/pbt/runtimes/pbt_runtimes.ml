@@ -4,7 +4,7 @@ let tape name = Runtimes.Wire.taped (Runtimes.Wire.tape_of_file (Filename.concat
 let thread = "01a27065-b3f8-72e1-9f57-3e36f15650e8"
 let first_turn = "01a27065-b45d-7b31-b3f0-4f20f64cdb01"
 let fork_thread = "01a27065-bd0d-7e62-af2a-b16537dbb627"
-let settings = { Runtimes.Codex_server.cwd = "/work"; model = "gpt-fake"; effort = "low"; tools = Some ("teaide-mcp", [ "chat"; "/tmp/teaide.sock" ]) }
+let settings = { Runtimes.Codex_server.cwd = "/work"; model = Some "gpt-fake"; effort = "low"; tools = Some ("teaide-mcp", [ "chat"; "/tmp/teaide.sock" ]) }
 let once name check = Test.make ~name ~count:1 Gen.unit (fun () -> check ())
 let said text = [ { Llm.role = User; parts = [ Text text ] } ]
 let field key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null
@@ -384,9 +384,81 @@ let bookkeeping =
              | None -> Test.fail_report "a fork is gone after the restart")
            forks)
 
+let foreign text = Derived.Foreign.of_json (Yojson.Basic.from_string text)
+
+let claude_offers () =
+  let wire =
+    Runtimes.Wire.taped
+      [
+        To (foreign {|{"type":"control_request","request":{"subtype":"initialize"}}|});
+        From (foreign {|{"type":"system","subtype":"hook_started"}|});
+        From
+          (foreign
+             {|{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"commands":[],"models":[
+                {"value":"default","resolvedModel":"claude-opus-9-1","displayName":"Default (recommended)","description":"d","supportsEffort":true},
+                {"value":"sonnet","resolvedModel":"claude-sonnet-9","displayName":"Sonnet 9"},
+                {"value":"opus","resolvedModel":"claude-opus-9-1","displayName":"Opus 9.1"},
+                {"value":"haiku","displayName":"Haiku"},
+                {"value":"claude-opus-8","resolvedModel":"claude-opus-8","displayName":"Opus 8","overflow":true}]}}}|});
+      ]
+  in
+  Lwt_main.run (Runtimes.Offered.claude wire)
+  = Ok
+      Runtimes.Offered.
+        [
+          { model = "claude-opus-9-1"; name = "Opus 9.1"; age = Current };
+          { model = "claude-sonnet-9"; name = "Sonnet 9"; age = Current };
+          { model = "haiku"; name = "Haiku"; age = Current };
+          { model = "claude-opus-8"; name = "Opus 8"; age = Older };
+        ]
+
+let codex_offers () =
+  let wire =
+    Runtimes.Wire.taped
+      [
+        To (foreign {|{"method":"initialize","id":1}|});
+        From (foreign {|{"id":1,"result":{}}|});
+        To (foreign {|{"method":"initialized"}|});
+        To (foreign {|{"method":"model/list","id":2}|});
+        From
+          (foreign
+             {|{"id":2,"result":{"data":[{"id":"a","model":"gpt-9-sol","displayName":"GPT-9 Sol","hidden":false,"isDefault":false},
+                {"id":"h","model":"gpt-secret","displayName":"Secret","hidden":true}],"nextCursor":"more"}}|});
+        To (foreign {|{"method":"model/list","id":3,"params":{"cursor":"more"}}|});
+        From (foreign {|{"id":3,"result":{"data":[{"id":"b","model":"gpt-9-astra","isDefault":true}],"nextCursor":null}}|});
+      ]
+  in
+  Lwt_main.run
+    (Lwt.bind (Runtimes.Codex_server.opened wire) (function
+      | Error problem -> Lwt.return_error problem
+      | Ok server -> Runtimes.Codex_server.models server))
+  = Ok Runtimes.Offered.[ { model = "gpt-9-astra"; name = "gpt-9-astra"; age = Current }; { model = "gpt-9-sol"; name = "GPT-9 Sol"; age = Current } ]
+
+let each_model_once =
+  let offer =
+    Gen.map3
+      (fun model name age -> { Runtimes.Offered.model; name; age })
+      (Gen.oneof_list [ "a"; "b"; "c"; "d" ])
+      (Gen.string_size ~gen:Gen.printable (Gen.int_range 1 4))
+      (Gen.oneof_list Runtimes.Offered.[ Current; Older ])
+  in
+  Test.make ~name:"a program's models: each once, in the order they first came, none lost, by the last name given" ~count:(Pbt.count 300) (Gen.list offer)
+    (fun listed ->
+      let models = List.map (fun (offer : Runtimes.Offered.t) -> offer.model) in
+      let kept = Runtimes.Offered.distinct listed in
+      models kept = List.rev (List.fold_left (fun seen model -> if List.mem model seen then seen else model :: seen) [] (models listed))
+      && List.for_all
+           (fun (offer : Runtimes.Offered.t) ->
+             Some offer.name
+             = List.find_map (fun (one : Runtimes.Offered.t) -> if one.model = offer.model then Some one.name else None) (List.rev listed))
+           kept)
+
 let () =
   Pbt.run
     [
+      once "Claude Code is asked for its models without a message to any: its default first, each by its name" claude_offers;
+      once "Codex is asked for its models page by page: its default first, hidden ones left out" codex_offers;
+      each_model_once;
       once "Codex tape: start a kept thread with the person's MCP servers off, a second turn on it without resuming, each turn's own usage" codex_start;
       once "Codex tape: resume on a new server, steer the running turn, fork through the first turn" codex_resume;
       once "Codex tape: its own shell, images, apps and plugins off, TeaIDE's MCP tool runs under approval policy never" codex_tools;

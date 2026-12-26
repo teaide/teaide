@@ -131,6 +131,11 @@ type settings = {
 }
 [@@deriving to_json]
 
+let telling ~environment =
+  ( [ "-p"; "--input-format"; "stream-json"; "--output-format"; "stream-json"; "--verbose"; "--setting-sources"; ""; "--strict-mcp-config"; "--tools"; "" ]
+    @ [ "--no-session-persistence"; "--settings"; Yojson.Basic.to_string (settings_to_json { hooks_off = true; skill_shells_off = true; skills = None }) ],
+    filtered ~switched:[ "CLAUDE_CODE_DISABLE_CLAUDE_MDS"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY" ] environment )
+
 type stdio = Stdio [@name "stdio"] [@@deriving to_json] [@@compact_variants]
 type server = { type_ : stdio; [@key "type"] command : string; args : string list } [@@deriving to_json]
 type servers = { teaide : server } [@@deriving to_json]

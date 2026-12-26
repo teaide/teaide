@@ -114,7 +114,15 @@ let narrowed held call json =
       Result.fold ~error:(fun _ -> Derived.no_fields)
         ~ok:(fun (thread : Protocol.chat_thread) -> (Protocol.chat_thread_to_json { thread with consent = None; preview = None } :> Yojson.Safe.t))
         (Protocol.chat_thread_parsed json)
-  | Chat_changes | Chat_file _ | Room_act -> json
+  | Chat_changes ->
+      Result.fold ~error:(fun _ -> Derived.no_fields)
+        ~ok:(fun (changes : Protocol.chat_changes) ->
+          let agents (change : Protocol.chat_change) =
+            match change.standing with Change_undecided | Change_accepted | Change_discarded -> true | Change_uncommitted -> false
+          in
+          (Protocol.chat_changes_to_json { changes with files = List.filter agents changes.files } :> Yojson.Safe.t))
+        (Protocol.chat_changes_parsed json)
+  | Chat_file _ | Room_act -> json
 
 let command held (command : Protocol.command) =
   let kind () = beyond (Beyond_kind { kind = Protocol.command_kind command }) in

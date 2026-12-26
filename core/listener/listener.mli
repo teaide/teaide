@@ -99,6 +99,12 @@ type clips = {
   remote : path:string -> (Clips.Remote.t, [ `Forbidden ]) result;
 }
 
+(** The project's model settings: a command on them answered, and the models on offer asked for afresh. *)
+type models = {
+  handle : Protocol.command -> Protocol.reply option;
+  offered : unit -> [ `Changed | `Same ] Lwt.t;
+}
+
 (** What the core does for a paired device's push notifications. *)
 type notifier = {
   key : unit -> (push_key, string) result Lwt.t;  (** Read or made on the first ask, never at startup; or why push is off. *)
@@ -154,6 +160,6 @@ val start :
   ?shots:(string -> string option) ->
   ?attachments:(string -> (string * string) option) ->
   ?clips:clips ->
-  ?models:(Protocol.command -> Protocol.reply option) ->
+  ?models:models ->
   commands ->
   started Lwt.t

@@ -40,6 +40,7 @@ type t =
   | Unworktree of string  (** A worktree of the chat's project to remove, by its folder. *)
   | Groom of groom  (** The chat's task, for two models to think through before any work. *)
   | Plan of step list  (** The plan of the turn that calls, for the person to see. *)
+  | Show  (** The diff of the chat that calls, for the person to open. *)
 
 (** What a call names that cannot be looked up. *)
 type unfit =
@@ -70,6 +71,7 @@ val groom_tool : string
 
 (** The one that shows the plan of a chat's turn; the turn itself answers it. *)
 val plan_tool : string
+val diff_tool : string
 
 (** What [node.open] takes: a folder, and the machine it is on. *)
 type placing = { folder : Derived.Words.t; host : string option }

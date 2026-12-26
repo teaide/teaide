@@ -15,6 +15,7 @@ type t = {
 }
 [@@deriving json]
 
+let anthropic_model = "claude-opus-5-6"
 let empty = { profiles = None; provider = None; brand = None; base_url = None; model = None; effort = None; script = None; command = None; args = None; output = None }
 let own = [ "profiles"; "provider"; "brand"; "base_url"; "model"; "effort"; "script"; "command"; "args"; "output" ]
 let read json = Result.to_option (Derived.read of_json (Older.value Older.model_settings json))

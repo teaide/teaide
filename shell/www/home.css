@@ -1233,7 +1233,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ed-panel-head h2 { flex: 1; font-size: 14px; line-height: 18px; font-weight: 600; }
 .ed-hide { display: none; }
 .ed-panel-body { flex: 1; min-block-size: 0; overflow: auto; padding-block-end: 16px; }
-.ed-sub { padding: 6px 16px; color: var(--ed-sec); font-size: 12px; line-height: 16px; }
+.ed-sub { padding: 6px 16px; color: var(--ed-sec); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .ed-sub > span { color: var(--ed-text); }
 .ed-note { padding: 16px; color: var(--ed-sec); }
 .ed-group { padding: 12px 16px 4px; color: var(--ed-help); font-size: 12px; line-height: 16px; }

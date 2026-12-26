@@ -6,7 +6,7 @@ type steer = string -> (unit, string) result Lwt.t
 type operation = Prompt of { text : string; images : string list } | Review_working_tree
 type kept = Kept | Ephemeral of Build.development
 type thread = Fresh of kept | Resumed of string | Forked of { parent : string; through : string }
-type settings = { cwd : string; model : string; effort : string; tools : (string * string list) option }
+type settings = { cwd : string; model : string option; effort : string; tools : (string * string list) option }
 type turned = { reply : Streaming.Reply.t; thread : string; turn : string }
 
 (** What TeaIDE asks, as the app server's protocol names it. *)
@@ -36,7 +36,7 @@ type on_thread = {
   parent : string option; [@key "threadId"] [@option] [@drop_default]
   through : string option; [@key "lastTurnId"] [@option] [@drop_default]
   cwd : string;
-  model : string;
+  model : string option; [@option] [@drop_default]
   approval : approval; [@key "approvalPolicy"]
   sandbox : sandbox;
   config : config;
@@ -221,6 +221,34 @@ let opened wire =
       Lwt.catch
         (fun () -> Lwt.map (fun () -> Ok t) (Wire.send wire (Json_rpc.to_json Bare (Json_rpc.notification "initialized"))))
         (fun problem -> Lwt.return_error (Problem.Told (Printexc.to_string problem)))
+
+type offers = { cursor : string option [@option] [@drop_default] } [@@deriving to_json]
+
+type offer = {
+  model : string;
+  display : string option; [@key "displayName"] [@option]
+  hidden : bool option; [@option]
+  default : bool option; [@key "isDefault"] [@option]
+}
+[@@deriving of_json]
+
+type page = { data : offer list; next : string option [@key "nextCursor"] [@option] } [@@deriving of_json]
+
+let models t =
+  let rec from read cursor =
+    let* answer = request t "model/list" (offers_to_json { cursor }) in
+    match Result.map (told page_of_json) answer with
+    | Error _ as error -> Lwt.return error
+    | Ok None -> Lwt.return_ok read
+    | Ok (Some { data; next = Some _ as next }) when data <> [] -> from (read @ data) next
+    | Ok (Some { data; _ }) -> Lwt.return_ok (read @ data)
+  in
+  Lwt.map
+    (Result.map (fun offers ->
+         let first, others = List.partition (fun offer -> offer.default = Some true) (List.filter (fun offer -> offer.hidden <> Some true) offers) in
+         Offered.distinct
+           (List.map (fun ({ model; display; _ } : offer) -> { Offered.model; name = Option.value ~default:model display; age = Current }) (first @ others))))
+    (from [] None)
 
 let turn t (settings : settings) ~thread ~operation ~heard ~control =
   let ( let*? ) promise run = Lwt.bind promise (function Ok value -> run value | Error _ as error -> Lwt.return error) in

@@ -5,7 +5,7 @@
 import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -49,13 +49,26 @@ const mono = repository(join(work, "mono"));
 const inside = join(mono, ".worktrees", "no-ai");
 const beside = join(work, "mono-beside");
 for (const [path, branch] of [[inside, "no-ai"], [beside, "beside"]]) execFileSync("git", ["-C", mono, "worktree", "add", "-q", "-b", branch, path], { stdio: "ignore" });
+// Work left in the worktree before the chat came: a changed file, a new one and a deleted one; the main folder stays clean.
+const inThere = (...args) => execFileSync("git", ["-C", inside, ...args], { stdio: "ignore" });
+writeFileSync(join(inside, "old.txt"), "gone soon\n");
+inThere("add", "old.txt");
+inThere("commit", "-m", "Old");
+rmSync(join(inside, "old.txt"));
+writeFileSync(join(inside, "README.md"), "sqlgg: a SQL code generator\nIt reads queries.\n");
+writeFileSync(join(inside, "permit.ml"), "type permit = Permit of string\n");
+const diffed = "Show me the diff";
 const first = `Open the worktree ${inside}`;
-const second = `Now go on in ${beside}`;
+const second = "Now go on in the beside branch";
 const script = join(scratch, "window.json");
 writeFileSync(script, JSON.stringify({
   questions: [
     { question: first, turns: [{ reply: moves(inside) }, { reply: "This is the no-ai worktree." }, { reply: "This is the no-ai worktree." }] },
-    { question: second, turns: [{ reply: moves(beside) }, { reply: "The chat is in mono-beside." }] },
+    { question: diffed, turns: [
+      { reply: program(["    Node.showDiff", '        |> mapErr (\\_ -> "no diff")', '        |> map (\\_ -> "shown")']) },
+      { reply: "Three files are not committed." }, { reply: "Three files are not committed." },
+    ] },
+    { question: second, turns: [{ reply: moves("beside") }, { reply: "The chat is in mono-beside." }] },
   ],
 }));
 
@@ -85,9 +98,30 @@ try {
   check("with no question about access", (await page.getByText(/Allow TeaIDE to find/).count()) === 0);
   await page.waitForTimeout(1500);
   if (screenshots) await page.screenshot({ path: join(screenshots, "move-worktree-1440.png") });
+  await say.fill(diffed);
+  await say.press("Enter");
+  const button = page.locator(".ch-changed").last();
+  check("asked for the diff, the chat shows what the branch holds uncommitted", await reads(button, /Changed 3 files/), await page.locator(".ch-main").innerText());
+  if (screenshots) await page.screenshot({ path: join(screenshots, "worktree-diff-button-1440.png") });
+  await button.click();
+  const rows = page.locator(".ed-cf-row");
+  await rows.first().waitFor();
+  assert.deepEqual((await rows.evaluateAll((all) => all.map((row) => row.dataset.file))).sort(), ["README.md", "old.txt", "permit.ml"]);
+  check("they stand apart from the chat's own edits", await reads(page.getByText("Not committed · 3"), /./));
+  await page.locator('.ed-cf-row[data-file="README.md"] .ed-cf').click();
+  check("a file opens as a diff", await reads(page.getByText("sqlgg: a SQL code generator"), /./));
+  if (screenshots) {
+    await page.screenshot({ path: join(screenshots, "worktree-diff-1440.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(screenshots, "worktree-diff-390.png") });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await page.keyboard.press("Escape");
+  if ((await say.count()) === 0 || !(await say.isVisible())) await page.keyboard.press("Escape");
   await say.fill(second);
   await say.press("Enter");
-  check("a chat of the project goes on in another of its worktrees", await reads(header, /^mono · beside$/), await page.locator(".ch-main").innerText());
+  check("a chat of the project goes on in another of its worktrees, named by its branch alone", await reads(header, /^mono · beside$/), await page.locator(".ch-main").innerText());
 } catch (error) {
   failed += 1;
   console.log("FAIL  " + (error?.stack ?? error));

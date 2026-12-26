@@ -1179,7 +1179,7 @@ let () =
                             | exception Sys_error _ -> None))
                       (Converse.folders converse))
                   ~clips:{ capture = Widgets.Host.captured host; play = Clips.Shelf.served ~config:(Layers.Stack.config ()); remote = Clips.Remote.opened }
-                  ~models:(fun command ->
+                  ~models:{ offered = (fun () -> Model.offered ~project:root_dir); handle = (fun command ->
                     let changed = Model.settings_command ~project:root_dir command in
                     (match changed with
                     | Some (Protocol.Chat_model_changed { session = Thread_session { conversation } as session; _ }) when Rooms.found rooms conversation = None ->
@@ -1190,7 +1190,7 @@ let () =
                                 released ~by:{ Protocol.person = Team.Handle.to_string person.handle; name = person.name } ~reply:(fun _ -> Lwt.return_unit) session held))
                           (Converse.stalled converse conversation)
                     | Some _ | None -> ());
-                    changed)
+                    changed) }
                   {
                     handle = Commands.handle kernel elsewhere;
                     owned =

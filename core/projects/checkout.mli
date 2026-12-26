@@ -18,6 +18,9 @@ val unversioned : string -> t
 val listed : string -> (t list, [> `Checkout of error | `Git of string ]) result Lwt.t
 
 (** The checkout a path is in: the innermost one, as a worktree may lie inside the main folder. *)
+(** The checkouts a person means by this word: their folder's name, their branch, or the branch's last part. *)
+val called : string -> Protocol.checkout list -> Protocol.checkout list
+
 val holding : string -> t list -> t option
 
 val to_protocol : t -> Protocol.checkout_owner -> Protocol.checkout

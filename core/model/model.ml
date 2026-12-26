@@ -35,7 +35,7 @@ type critiqued = { subject : string; answers : turn list }
 type plan =
   | Command of { command : string; args : string list; speaks : speech }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Claude of Claude.t  (** [claude -p]: a chat's live process keeps the person's CLAUDE.md and skills, not their hooks or MCP. *)
-  | Codex of { model : string; effort : string; off : string list }
+  | Codex of { model : string option; effort : string; off : string list }
       (** Codex's app server, on the person's own Codex login; [off] names the skills it starts with disabled. *)
 
 (** A provider that never uses a plan login: an API key, an endpoint, recorded replies, or none. *)
@@ -115,12 +115,10 @@ let chosen_model ~project chosen =
           match (Model_file.said said, said.brand, standing) with
           | Some (Known (Command | Codex | Claude)), _, Untrusted _ | Some (Known Openai), None, Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
           | Some (Known Codex), _, Trusted ->
-              let model = Option.value ~default:"gpt-6.2-astra" said.model in
               let effort = Option.value ~default:"xhigh" said.effort in
-              Ok (Plan (Codex { model; effort; off = [] }))
+              Ok (Plan (Codex { model = said.model; effort; off = [] }))
           | Some (Known Claude), _, Trusted ->
-              let model = Option.value ~default:"claude-opus-5-5" said.model in
-              Ok (Plan (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ])))
+              Ok (Plan (Claude (Claude.of_args ~program:"claude" ("-p" :: Option.fold ~none:[] ~some:(fun model -> [ "--model"; model ]) said.model))))
           | Some (Known Command), _, Trusted ->
               Option.to_result ~none:(`Model Protocol.Command_missing)
                 (Option.map
@@ -147,7 +145,7 @@ let chosen_model ~project chosen =
           | Some (Known Anthropic), _, (Trusted | Untrusted _) ->
               Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
                 (Option.map
-                   (fun key -> Key (Anthropic { model = Option.value ~default:"claude-opus-5-5" said.model; key; project }))
+                   (fun key -> Key (Anthropic { model = Option.value ~default:Model_file.anthropic_model said.model; key; project }))
                    (Model_profile.anthropic_key ~project))
           | Some (Known Replay), _, (Trusted | Untrusted _) -> (
               let script =
@@ -254,6 +252,8 @@ let carry ~from ~into session =
 let key_state ~project =
   match Model_profile.anthropic_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
 
+let offered ~project = Offers.refreshed ~anthropic_key:(Model_profile.anthropic_key ~project)
+
 let brand_key_state ~project brand =
   match Model_profile.brand_key ~project brand with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
 
@@ -322,7 +322,9 @@ let name ?cue t =
   | Plan (Command { command; args; _ }) -> Trust.shown (command :: args)
   | Plan (Claude claude) -> Trust.shown (Claude.shown claude)
   | Plan (Codex { model; effort; off = _ }) ->
-      Trust.shown [ "codex"; "app-server"; "--model"; model; "--effort"; Option.fold ~none:effort ~some:(fun cue -> stepped cue effort) cue ]
+      Trust.shown
+        (("codex" :: "app-server" :: Option.fold ~none:[] ~some:(fun model -> [ "--model"; model ]) model)
+        @ [ "--effort"; Option.fold ~none:effort ~some:(fun cue -> stepped cue effort) cue ])
   | Key (Anthropic { model; _ }) -> model
   | Key (Openai { base_url; model; _ }) -> model ^ " at " ^ base_url
   | Key (Replay { script; _ }) -> "replay " ^ Filename.basename script
@@ -330,7 +332,7 @@ let name ?cue t =
 
 let chosen t =
   match t.provider with
-  | Plan (Codex { model; _ }) -> model
+  | Plan (Codex { model; _ }) -> Option.value ~default:"codex" model
   | Plan (Command { command; _ }) -> Filename.basename command
   | Plan (Claude claude) -> Option.value ~default:(Filename.basename (Claude.program claude)) (Claude.model claude)
   | Key (Anthropic { model; _ } | Openai { model; _ }) -> model
@@ -368,7 +370,7 @@ let named t chosen =
   | Key (Openai _) when String.starts_with ~prefix:"claude-" chosen -> t
   | Key (Openai openai) -> { t with provider = Key (Openai { openai with model = chosen }) }
   | Plan (Codex _) when String.starts_with ~prefix:"claude-" chosen -> t
-  | Plan (Codex codex) -> { t with provider = Plan (Codex { codex with model = chosen }) }
+  | Plan (Codex codex) -> { t with provider = Plan (Codex { codex with model = Some chosen }) }
   | Plan (Command { command; args; speaks }) ->
       let rec swapped = function "--model" :: _ :: rest -> Some ("--model" :: chosen :: rest) | arg :: rest -> Option.map (List.cons arg) (swapped rest) | [] -> None in
       { t with provider = Plan (Command { command; args = Option.value ~default:args (swapped args); speaks }) }
@@ -794,7 +796,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                 Runtimes.Live.using chat.live ~chat:chat.conversation
                   {
                     runtime = Codex;
-                    started_with = String.concat " " ([ "codex"; model; effort; cwd ] @ off);
+                    started_with = String.concat " " ([ "codex"; Option.value ~default:"" model; effort; cwd ] @ off);
                     session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
                   }
                   ~start:(fun () ->

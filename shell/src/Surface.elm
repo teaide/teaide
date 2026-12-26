@@ -143,6 +143,11 @@ undecided changes =
     List.filter (\change -> change.standing == Protocol.ChangeUndecided) changes
 
 
+uncommitted : List Protocol.ChatChange -> List Protocol.ChatChange
+uncommitted changes =
+    List.filter (\change -> change.standing == Protocol.ChangeUncommitted) changes
+
+
 listed : Protocol.EditsReview -> List Protocol.ChatChange -> List Protocol.ChatChange
 listed review changes =
     case review of
@@ -153,7 +158,7 @@ listed review changes =
             List.filter (\change -> change.standing /= Protocol.ChangeDiscarded) changes
 
         _ ->
-            undecided changes ++ List.filter (\change -> change.standing == Protocol.ChangeAccepted) changes
+            undecided changes ++ List.filter (\change -> change.standing == Protocol.ChangeAccepted) changes ++ uncommitted changes
 
 
 changeOf : List Protocol.ChatChange -> Shown -> Maybe Protocol.ChatChange
@@ -584,7 +589,13 @@ view context model =
                     trustedBar "in all chats"
 
                 _ ->
-                    bar open_
+                    bar
+                        (if List.isEmpty (open_ ++ accepted) then
+                            uncommitted context.changes
+
+                         else
+                            open_
+                        )
                         (String.join " · "
                             (List.filterMap identity
                                 [ if List.isEmpty accepted then
@@ -653,6 +664,9 @@ view context model =
                 , acts =
                     case ( context.device, change.standing ) of
                         ( Phone, Protocol.ChangeUndecided ) ->
+                            Ui.Editor.Elsewhere
+
+                        ( _, Protocol.ChangeUncommitted ) ->
                             Ui.Editor.Elsewhere
 
                         _ ->
@@ -781,7 +795,10 @@ view context model =
                 ChangesPanel ->
                     let
                         reviewed =
-                            (if List.isEmpty open_ then
+                            (if List.isEmpty open_ && not (List.isEmpty (uncommitted context.changes)) then
+                                []
+
+                             else if List.isEmpty open_ then
                                 [ Ui.Editor.note
                                     (if List.isEmpty context.changes then
                                         "No changes against " ++ context.base ++ " yet."
@@ -799,6 +816,13 @@ view context model =
 
                                     else
                                         Ui.Editor.group ("Accepted · " ++ String.fromInt (List.length accepted)) :: List.map changeRow accepted
+                                   )
+                                ++ (case uncommitted context.changes of
+                                        [] ->
+                                            []
+
+                                        rest ->
+                                            Ui.Editor.group ("Not committed · " ++ String.fromInt (List.length rest)) :: List.map changeRow rest
                                    )
 
                         trusted =
@@ -829,7 +853,7 @@ view context model =
                                                     ""
                                            )
                                 }
-                                :: (case ( context.review, context.changes ) of
+                                :: (case ( context.review, List.filter (\change -> change.standing /= Protocol.ChangeUncommitted) context.changes ) of
                                         ( Protocol.EditsAsked, _ :: _ ) ->
                                             [ Ui.Editor.trust { review = Chose Protocol.EditsReviewEach, trustChat = Chose Protocol.EditsTrustChat, trustAll = Chose Protocol.EditsTrustAll } ]
 

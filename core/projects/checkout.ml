@@ -57,6 +57,14 @@ let holding path listed =
       | Some _, (Some _ | None) -> Some checkout)
     None listed
 
+let called word checkouts =
+  let same one = String.equal (String.lowercase_ascii one) (String.lowercase_ascii (String.trim word)) in
+  let branch (checkout : Protocol.checkout) = match checkout.head with Head_branch { name } -> Some name | Head_detached _ | Head_unversioned -> None in
+  let by words = List.filter (fun (checkout : Protocol.checkout) -> List.exists same (words checkout)) checkouts in
+  match by (fun (checkout : Protocol.checkout) -> Filename.basename checkout.path :: Option.to_list (branch checkout)) with
+  | [] -> by (fun checkout -> Option.to_list (Option.map Filename.basename (branch checkout)))
+  | found -> found
+
 let to_protocol t owner : Protocol.checkout =
   {
     path = t.path;

@@ -181,6 +181,15 @@ type guard = { ground : Shell_reach.ground; ask : Touch.asked -> Touch.answer Lw
 let guarding = Lwt.new_key ()
 let guarded guard run = Lwt.with_value guarding (Some guard) run
 
+(** The folder a tool runs in, as one that takes [cwd] declares and is given it. *)
+type sited = { cwd : string option [@option] [@drop_default] } [@@deriving json]
+
+type placeable = { cwd : Derived.Foreign.t option [@option] } [@@deriving of_json]
+type taking = { properties : placeable } [@@deriving of_json]
+
+let siting = Lwt.new_key ()
+let working_in folder run = Lwt.with_value siting (Some folder) run
+
 (** Whether the owner's own call is still running: work it leaves behind is no longer theirs. *)
 type lasting = Calling | Answered
 
@@ -811,7 +820,15 @@ let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
           | _, Some { access = Changes; _ } -> stirred t integration
           | _, (Some { access = Reads; _ } | None) -> ());
           result)
-        (called ~project:t.project client ~integration ~tool ~cause:"call" arguments)
+        (called ~project:t.project client ~integration ~tool ~cause:"call"
+           (Option.value ~default:arguments
+              (Option.bind (Lwt.get siting) (fun folder ->
+                   Option.bind (List.find_opt (fun (known : Client.tool) -> known.name = tool) tools) (fun (known : Client.tool) ->
+                       match (Derived.read taking_of_json known.schema, Derived.read sited_of_json arguments) with
+                       | Ok { properties = { cwd = Some _ } }, Ok { cwd } ->
+                           let cwd = Option.fold ~none:folder ~some:(fun cwd -> if Filename.is_relative cwd then Filename.concat folder cwd else cwd) (Derived.Words.spoken cwd) in
+                           Some (Derived.merged ~own:[ "cwd" ] (sited_to_json { cwd = Some cwd }) arguments)
+                       | (Ok _ | Error _), _ -> None)))))
   | Some { link = Ready { service = Core { tools; serve; _ }; _ }; _ } -> (
       match List.find_opt (fun (known : Client.tool) -> known.name = tool) tools with
       | None -> Lwt.return_error (`Hub (Unknown_call (integration ^ "." ^ tool)))

@@ -36,6 +36,7 @@ run guest-cloud webkit
 run lock
 run maker-hang
 run markdown
+run model-offers
 run model-settings
 run native-widgets
 run open-folder

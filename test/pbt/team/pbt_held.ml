@@ -106,7 +106,7 @@ let refused =
            never)
 
 let narrowed =
-  Test.make ~name:"her chat list, file tree and search hold her chat and its touched files alone; widget frames and other chats' answers never reach her"
+  Test.make ~name:"her chat list, file tree and search hold her chat and its touched files alone; widget frames, other chats' answers and the owner's uncommitted files never reach her"
     ~count:(Pbt.count 200) acts (fun acts ->
       let key = "goal:g1" in
       let model, _ = held key acts in
@@ -146,7 +146,14 @@ let narrowed =
           let pins = List.mapi (fun at goal -> pinned (at + 1) (Goal_session { goal = Goal_id goal })) goals in
           Team.Asks.reply held ~called:(fun _ -> None) (Browser_pinned_all { project = None; pins })
           = Some (Browser_pinned_all { project = None; pins = List.filter (fun (known : Protocol.page_pinned) -> known.pin.session = Goal_session { goal = Goal_id "g1" }) pins }))
-      && kept_paths (Team.Asks.narrowed held Chat_tree (Protocol.chat_tree_to_json tree :> Yojson.Safe.t)) = List.filter (fun path -> List.mem path model.touched) files)
+      && kept_paths (Team.Asks.narrowed held Chat_tree (Protocol.chat_tree_to_json tree :> Yojson.Safe.t)) = List.filter (fun path -> List.mem path model.touched) files
+      &&
+      let change standing : Protocol.chat_change = { diff = Diff_id "d"; file = "f"; status = Change_added; before = ""; after = "mine"; standing } in
+      let changes files : Protocol.chat_changes = { session = Goal_session { goal = Goal_id "g1" }; files; review = Edits_asked } in
+      let agents = List.map change [ Protocol.Change_undecided; Change_accepted; Change_discarded ] in
+      Protocol.chat_changes_parsed
+        (Team.Asks.narrowed held Chat_changes (Protocol.chat_changes_to_json (changes (agents @ [ change Change_uncommitted ])) :> Yojson.Safe.t))
+      = Ok (changes agents))
 
 let crew_hers =
   Test.make ~name:"the agents in Here now are the chat's model, then models its own agents ran on, once each; a guest held to it sees the same and no other chat's"

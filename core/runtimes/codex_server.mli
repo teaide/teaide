@@ -20,13 +20,16 @@ type kept = Kept | Ephemeral of Build.development
     forked from [parent] through its turn [through]. *)
 type thread = Fresh of kept | Resumed of string | Forked of { parent : string; through : string }
 
-type settings = { cwd : string; model : string; effort : string; tools : (string * string list) option }
+type settings = { cwd : string; model : string option; effort : string; tools : (string * string list) option }
 
 (** A finished turn: the reply, the thread it ran on and Codex's id of the turn. *)
 type turned = { reply : Streaming.Reply.t; thread : string; turn : string }
 
 (** The server on this wire, once it answered [initialize]. *)
 val opened : Wire.t -> (t, Problem.t) result Lwt.t
+
+(** The models this Codex offers the person, its default first. *)
+val models : t -> (Offered.t list, Problem.t) result Lwt.t
 
 (** One turn, one at a time per server. Cancelling it interrupts the turn and keeps the server. *)
 val turn :

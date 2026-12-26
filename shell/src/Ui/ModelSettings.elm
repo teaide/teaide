@@ -4,7 +4,7 @@ import Html exposing (Html)
 import Html.Attributes exposing (attribute, checked, class, disabled, id, name, selected, type_, value)
 import Html.Events exposing (on, onClick, onInput, onSubmit)
 import Json.Decode as Decode
-import Protocol exposing (BuildKind(..), ConfiguredModel(..), ModelBrand(..), ModelKey(..), ProjectModels, SessionRef)
+import Protocol exposing (BuildKind(..), ConfiguredModel(..), ModelAge(..), ModelBrand(..), ModelKey(..), ProjectModels, SessionRef)
 import Ui.Os
 
 
@@ -168,12 +168,16 @@ changed next model =
                         Reading ->
                             let
                                 choice =
-                                    Maybe.withDefault (baseline Anthropic) next.settings.defaultChoice
+                                    Maybe.withDefault (baseline { model | current = Just next.settings } Anthropic) next.settings.defaultChoice
                             in
                             Settings { edit | choice = choice, panel = panelFor choice, phase = Drafting Nothing }
 
                         _ ->
-                            model.screen
+                            if List.member edit.choice (List.map (\kind -> baseline empty kind) [ Codex, Claude, Anthropic ]) then
+                                Settings { edit | choice = baseline { model | current = Just next.settings } (provider edit.choice) }
+
+                            else
+                                model.screen
 
                 ( Quick quick_, _ ) ->
                     case quick_.phase of
@@ -417,20 +421,24 @@ panelFor choice =
             ModelPanel
 
 
-baseline : Provider -> ConfiguredModel
-baseline kind =
+baseline : Model -> Provider -> ConfiguredModel
+baseline model kind =
+    let
+        first =
+            Maybe.withDefault "" (List.head (List.map .model (offers model kind)))
+    in
     case kind of
         Codex ->
-            CodexModel { model = "gpt-6-luna", effort = "xhigh" }
+            CodexModel { model = first, effort = "xhigh" }
 
         Claude ->
-            ClaudeModel { model = "claude-opus-5-5" }
+            ClaudeModel { model = first }
 
         Anthropic ->
-            AnthropicModel { model = "claude-opus-5-5" }
+            AnthropicModel { model = first }
 
         Brand brand ->
-            BrandModel { brand = brand, model = Maybe.withDefault "" (List.head (List.map Tuple.first (models kind))) }
+            BrandModel { brand = brand, model = first }
 
         Compatible ->
             OpenaiModel { baseUrl = "http://localhost:11434/v1", model = "qwen3-coder:30b" }
@@ -442,32 +450,49 @@ baseline kind =
             ReplayModel { script = "" }
 
 
-models : Provider -> List ( String, String )
-models kind =
+offers : Model -> Provider -> List Protocol.OfferedModel
+offers model kind =
+    let
+        told source =
+            Maybe.withDefault [] (Maybe.map source (Maybe.andThen .offered model.current))
+
+        known =
+            List.map (\code -> { model = code, name = code, age = CurrentModel })
+    in
     case kind of
         Codex ->
-            [ ( "gpt-6-luna", "GPT-6 Luna" ), ( "gpt-6.2-astra", "GPT-6.2 Astra" ), ( "gpt-6.2-sol", "GPT-6.2 Sol" ) ]
+            told .codex
 
         Claude ->
-            [ ( "claude-opus-5-5", "Claude Opus 5.5" ), ( "claude-sonnet-5-5", "Claude Sonnet 5.5" ) ]
+            told .claude
 
         Anthropic ->
-            [ ( "claude-opus-5-5", "Claude Opus 5.5" ), ( "claude-sonnet-5-5", "Claude Sonnet 5.5" ) ]
+            case told .anthropic of
+                [] ->
+                    told .claude
+
+                listed ->
+                    listed
 
         Brand BrandOpenai ->
-            [ ( "gpt-6.2-astra", "GPT-6.2 Astra" ), ( "gpt-6.2-sol", "GPT-6.2 Sol" ), ( "gpt-6-luna", "GPT-6 Luna" ) ]
+            case told .codex of
+                [] ->
+                    known [ "gpt-6.3-astra" ]
+
+                listed ->
+                    listed
 
         Brand BrandOpenrouter ->
-            List.map (\code -> ( code, code )) [ "anthropic/claude-sonnet-5.5", "openai/gpt-6.2-astra", "qwen/qwen3-coder", "deepseek/deepseek-chat" ]
+            known [ "anthropic/claude-sonnet-5.6", "openai/gpt-6.3-astra", "qwen/qwen3-coder", "deepseek/deepseek-chat" ]
 
         Brand BrandQwen ->
-            List.map (\code -> ( code, code )) [ "qwen3-coder-plus", "qwen3-max" ]
+            known [ "qwen3-coder-plus", "qwen3-max" ]
 
         Brand BrandDeepseek ->
-            List.map (\code -> ( code, code )) [ "deepseek-chat", "deepseek-reasoner" ]
+            known [ "deepseek-chat", "deepseek-reasoner" ]
 
         Brand BrandGemini ->
-            [ ( "gemini-3-pro", "Gemini 3 Pro" ), ( "gemini-3-flash", "Gemini 3 Flash" ) ]
+            known [ "gemini-3-pro", "gemini-3-flash" ]
 
         Compatible ->
             []
@@ -479,25 +504,72 @@ models kind =
             []
 
 
+{-| Every model a source offers, for a list to choose from: its code and its words.
+-}
+listed : Model -> ConfiguredModel -> List ( String, String )
+listed model choice =
+    List.map
+        (\offer ->
+            ( offer.model
+            , case label (named offer.model choice) of
+                words ->
+                    if words == offer.model then
+                        offer.name
+
+                    else
+                        words
+            )
+        )
+        (offers model (provider choice))
+
+
+{-| What a menu puts forward: each source's current models, and those already chosen.
+-}
+menu : Maybe SessionRef -> Model -> List ConfiguredModel
+menu session model =
+    let
+        held =
+            List.filterMap identity [ choiceFor session model, Maybe.andThen .defaultChoice model.current ]
+
+        distinct =
+            List.foldl
+                (\one kept ->
+                    if List.member one kept then
+                        kept
+
+                    else
+                        kept ++ [ one ]
+                )
+                []
+    in
+    Maybe.withDefault [] (Maybe.map .profiles model.current)
+        |> List.concatMap
+            (\profile ->
+                List.map (\offer -> named offer.model profile) (List.filter (\offer -> offer.age == CurrentModel) (offers model (provider profile)))
+                    ++ (profile :: List.filter (\choice -> provider choice == provider profile) held)
+            )
+        |> distinct
+
+
 label : ConfiguredModel -> String
 label choice =
     let
         name_ =
             case choice of
-                CodexModel named ->
-                    named.model
+                CodexModel codex ->
+                    codex.model
 
-                ClaudeModel named ->
-                    named.model
+                ClaudeModel claude ->
+                    claude.model
 
-                AnthropicModel named ->
-                    named.model
+                AnthropicModel anthropic ->
+                    anthropic.model
 
-                BrandModel named ->
-                    named.model
+                BrandModel branded ->
+                    branded.model
 
-                OpenaiModel named ->
-                    named.model
+                OpenaiModel endpoint ->
+                    endpoint.model
 
                 CommandModel command ->
                     Maybe.withDefault command.command (List.head (List.reverse (String.split "/" command.command)))
@@ -510,31 +582,31 @@ label choice =
 
         number part =
             not (String.isEmpty part) && String.all Char.isDigit part
-
-        spoken =
-            case String.split "-" (Maybe.withDefault name_ (List.head (String.split "[" name_))) of
-                [ word ] ->
-                    if String.all Char.isAlpha word && List.member (provider choice) [ Claude, Anthropic ] then
-                        Maybe.withDefault ("Claude " ++ capital word) (List.head (List.filter (String.contains (" " ++ capital word ++ " ")) (List.map Tuple.second (models Claude))))
-
-                    else
-                        name_
-
-                "claude" :: kind :: major :: rest ->
-                    if String.all Char.isAlpha kind && number major then
-                        "Claude "
-                            ++ capital kind
-                            ++ " "
-                            ++ major
-                            ++ Maybe.withDefault "" (Maybe.andThen (\minor -> if number minor && String.length minor <= 2 then Just ("." ++ minor) else Nothing) (List.head rest))
-
-                    else
-                        name_
-
-                _ ->
-                    name_
     in
-    Maybe.withDefault spoken (List.head (List.filterMap (\( key, words ) -> if key == name_ then Just words else Nothing) (models (provider choice))))
+    case String.split "-" (Maybe.withDefault name_ (List.head (String.split "[" name_))) of
+        [ word ] ->
+            if not (String.isEmpty word) && String.all Char.isAlpha word && List.member (provider choice) [ Claude, Anthropic ] then
+                "Claude " ++ capital word
+
+            else
+                name_
+
+        "claude" :: kind :: major :: rest ->
+            if String.all Char.isAlpha kind && number major then
+                "Claude "
+                    ++ capital kind
+                    ++ " "
+                    ++ major
+                    ++ Maybe.withDefault "" (Maybe.andThen (\minor -> if number minor && String.length minor <= 2 then Just ("." ++ minor) else Nothing) (List.head rest))
+
+            else
+                name_
+
+        "gpt" :: version :: rest ->
+            String.join " " (("GPT-" ++ version) :: List.map capital rest)
+
+        _ ->
+            name_
 
 
 named : String -> ConfiguredModel -> ConfiguredModel
@@ -570,7 +642,7 @@ update event model =
                 | screen =
                     let
                         choice =
-                            Maybe.withDefault (baseline Anthropic) (Maybe.andThen .defaultChoice model.current)
+                            Maybe.withDefault (baseline model Anthropic) (Maybe.andThen .defaultChoice model.current)
                     in
                     Settings
                         { origin = origin
@@ -642,7 +714,7 @@ update event model =
         ( ProviderPicked kind, Settings edit ) ->
             let
                 choice =
-                    Maybe.withDefault (baseline kind)
+                    Maybe.withDefault (baseline model kind)
                         (Maybe.andThen (\current -> List.head (List.filter (\profile -> provider profile == kind) current.profiles)) model.current)
             in
             ( { model | screen = Settings { edit | choice = choice, key = "", phase = Drafting Nothing, panel = panelFor choice } }
@@ -1147,27 +1219,27 @@ form event apps model =
 
                         ( ModelPanel, CodexModel codex ) ->
                             [ runs "codex"
-                            , select "ms-model" "Model" codex.model (models Codex) ModelPicked
+                            , select "ms-model" "Model" codex.model (listed model edit.choice) ModelPicked
                             , select "ms-effort" "Reasoning effort" codex.effort [ ( "medium", "Medium" ), ( "high", "High" ), ( "xhigh", "Extra high" ) ] EffortPicked
                             ]
 
                         ( ModelPanel, ClaudeModel claude ) ->
                             [ runs "claude"
-                            , select "ms-model" "Model" claude.model (models Claude) ModelPicked
+                            , select "ms-model" "Model" claude.model (listed model edit.choice) ModelPicked
                             ]
 
                         ( ModelPanel, AnthropicModel anthropic ) ->
                             [ keyed "Anthropic API key"
                                 (if Maybe.map .anthropicKey model.current == Just KeyAvailable then "Key already set" else "Paste an API key")
                                 "From console.anthropic.com. It stays on this computer."
-                            , select "ms-model" "Model" anthropic.model (models Anthropic) ModelPicked
+                            , select "ms-model" "Model" anthropic.model (listed model edit.choice) ModelPicked
                             ]
 
                         ( ModelPanel, BrandModel branded ) ->
                             [ keyed (sourceName (Brand branded.brand) ++ " API key")
                                 (if List.member branded.brand (Maybe.withDefault [] (Maybe.map .keyed model.current)) then "Key already set" else "Paste an API key")
                                 ("From " ++ keysAt branded.brand ++ ". It stays on this computer.")
-                            , select "ms-model" "Model" branded.model (models (Brand branded.brand)) ModelPicked
+                            , select "ms-model" "Model" branded.model (listed model edit.choice) ModelPicked
                             ]
 
                         ( ModelPanel, OpenaiModel endpoint ) ->
@@ -1261,16 +1333,7 @@ picker event thinking model =
         Picking session issue ->
             let
                 options =
-                    Maybe.withDefault [] (Maybe.map .profiles model.current)
-                        |> List.concatMap
-                            (\profile ->
-                                case models (provider profile) of
-                                    [] ->
-                                        [ profile ]
-
-                                    known ->
-                                        List.map (\( code, _ ) -> named code profile) known
-                            )
+                    menu session model
 
                 row lead words sub state action =
                     Html.button
@@ -1407,16 +1470,15 @@ quick event model =
                         ]
 
                 options =
-                    Maybe.withDefault [] (Maybe.map .profiles model.current)
-                        |> List.concatMap
-                            (\profile ->
-                                case models (provider profile) of
-                                    [] ->
-                                        [ profile ]
+                    menu
+                        (case shown.page of
+                            Models (ChatFor linked) ->
+                                Just linked.session
 
-                                    known ->
-                                        List.map (\( code, _ ) -> named code profile) known
-                            )
+                            _ ->
+                                Nothing
+                        )
+                        model
 
                 ( title, note, rows ) =
                     case shown.page of

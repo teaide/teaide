@@ -736,9 +736,10 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
       | [] -> Lwt.return (refused { (refusal "no_sample") with subject = Some subject })
       | session :: rest -> (
           let* thread = Converse.chat converse session in
+          let* changes = Converse.changes converse session in
           let changes =
             Result.fold ~error:(fun _ -> []) ~ok:(fun (changes : Protocol.chat_changes) -> changes.files)
-              (Result.bind (Result.map_error (fun _ -> ()) (Converse.changes converse session)) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_changes_parsed json)))
+              (Result.bind (Result.map_error (fun _ -> ()) changes) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_changes_parsed json)))
           in
           match Result.bind (Result.map_error (fun _ -> ()) thread) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_thread_parsed json)) with
           | Error () -> sampled rest
@@ -1019,7 +1020,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"changes"
         ~about:
           "What one chat's agents changed, file by file: each file's diff, whether it was added, modified or deleted, its text before and after, and whether the person accepted it, discarded it or has not decided yet; and whether the chat's edits on disk are reviewed file by file or trusted (asked, file_by_file, trusted_chat, trusted_all)."
-        Reads of_chat (fun chat ~given:_ -> chatted chat (fun session -> Lwt.return (Result.map_error problem (Converse.changes converse session))));
+        Reads of_chat (fun chat ~given:_ -> chatted chat (fun session -> Lwt.map (Result.map_error problem) (Converse.changes converse session)));
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chat_tree"
         ~about:
           "Every file of the checkout one chat works in, as git sees it, with the files its agents added, and their folders: each with its path, name, depth and kind, a folder right before what it holds."

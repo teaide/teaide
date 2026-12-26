@@ -88,6 +88,8 @@ type cloud = {
 let clips_route = "/clips/"
 let media_route = "/media/"
 
+type models = { handle : Protocol.command -> Protocol.reply option; offered : unit -> [ `Changed | `Same ] Lwt.t }
+
 type clips = {
   capture : take:string -> Protocol.dictation_step -> (unit, Protocol.problem) result option;
   play : path:string -> key:string -> (string, [ `Forbidden | `Missing ]) result;
@@ -920,8 +922,17 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
               Some
                 (match principal with
                 | Launch | Phone _ ->
-                    (match Option.bind models (fun handle -> handle command) with
-                    | Some reply -> say reply
+                    let answer () = Option.bind models (fun (models : models) -> models.handle command) in
+                    (match answer () with
+                    | Some reply ->
+                        (match (command, models) with
+                        | Model_settings _, Some models ->
+                            Lwt.async (fun () ->
+                                Lwt.bind (models.offered ()) (function
+                                  | `Changed -> Option.fold ~none:Lwt.return_unit ~some:say (answer ())
+                                  | `Same -> Lwt.return_unit))
+                        | _ -> ());
+                        say reply
                     | None -> say (Protocol.Model_settings_refused { reason = "Model settings are unavailable." }))
                 | Member _ ->
                     (match command with

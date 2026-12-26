@@ -111,9 +111,9 @@ val mark : t -> Protocol.session_ref -> string option
 val destination : t -> Protocol.conversation_id -> Chats.destination
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t
 
-(** What a chat's agents changed, file by file, each with how the person ruled it, and whether its edits on disk are
+(** What a chat's agents changed, file by file, each with how the person ruled it, what else its checkout holds uncommitted, and whether its edits on disk are
     looked at file by file or trusted ([Protocol.chat_changes], [Sessions.Oversight]). *)
-val changes : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
+val changes : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t
 
 val edits_chosen : t -> Protocol.session_ref -> Protocol.edits_choice -> (unit, Protocol.problem) result
 

@@ -97,6 +97,9 @@ type guard = { ground : Shell_reach.ground; ask : Touch.asked -> Touch.answer Lw
 (** Runs calls under this guard: the agent's turn, a question or a widget sets the card it asks through. *)
 val guarded : guard -> (unit -> 'a Lwt.t) -> 'a Lwt.t
 
+(** Runs calls for a chat working in this folder: a server's tool that takes [cwd] runs there when none is given. *)
+val working_in : string -> (unit -> 'a Lwt.t) -> 'a Lwt.t
+
 (** Runs a call the owner's own shell made over its socket: while it runs, where the owner's ssh hosts lead
     ({!Touch.Ssh_hosts}) is read without a card; everything else is guarded as before. *)
 val owners_own : (unit -> 'a Lwt.t) -> 'a Lwt.t

@@ -18,6 +18,9 @@ val of_json : Yojson.Basic.t -> t
 val to_json : t -> Yojson.Basic.t
 val empty : t
 
+(** The model of an Anthropic key whose file names none. *)
+val anthropic_model : string
+
 (** The same of a file's JSON, one of before converted; none when it is no object. *)
 val read : Yojson.Safe.t -> t option
 

@@ -447,7 +447,7 @@ type show = { hash : string [@description "A commit hash or reference"] } [@@der
 type show_answer = { hash : string; author : string; date : string; subject : string; body : string; parents : string list; files : entry list }
 [@@deriving to_json]
 
-let tools root =
+let tools_at root =
   let failure = function
     | (`Tool _ | `Files _) as wrong -> Files.failure wrong
     | `Git error ->
@@ -1460,3 +1460,37 @@ let tools root =
                          (run root against)
                    | _ -> Error (`Git (Unparsed_commit hash))))));
   ]
+
+type sited = { cwd : string option [@option] [@description "The worktree of this repository it works in, as an absolute path; the project root by default"] }
+[@@deriving of_json, jsonschema]
+
+type taking = { properties : Derived.Foreign.t } [@@deriving json]
+
+let tools root =
+  let common folder =
+    Option.map String.trim (Result.to_option (run folder [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ]))
+  in
+  let properties (schema : Yojson.Basic.t) = Derived.read taking_of_json (schema :> Yojson.Safe.t) in
+  List.map
+    (fun (tool : Tool.t) ->
+      {
+        tool with
+        schema =
+          (match (properties tool.schema, properties sited_jsonschema) with
+          | Ok own, Ok sited ->
+              let properties = Derived.Foreign.of_json (Derived.Object.join (Derived.Foreign.to_json own.properties) (Derived.Foreign.to_json sited.properties)) in
+              Yojson.Safe.to_basic (Derived.merged ~own:[ "properties" ] (taking_to_json { properties }) (tool.schema :> Yojson.Safe.t))
+          | (Ok _ | Error _), _ -> tool.schema);
+        run =
+          (fun given ->
+            match Derived.read sited_of_json given with
+            | Error _ | Ok { cwd = None } -> tool.run given
+            | Ok { cwd = Some folder } -> (
+                match (common root, common folder) with
+                | Some ours, Some theirs when String.equal ours theirs ->
+                    Option.fold ~none:(tool.run given) ~some:(fun (there : Tool.t) -> there.run given)
+                      (List.find_opt (fun (there : Tool.t) -> String.equal there.name tool.name) (tools_at folder))
+                | None, _ -> tool.run given
+                | Some _, (Some _ | None) -> Error { Tool.code = "not_a_worktree"; id = Named folder; text = folder ^ " is not a worktree of this repository" }));
+      })
+    (tools_at root)

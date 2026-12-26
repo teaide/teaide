@@ -660,7 +660,7 @@ let confined =
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
                   | Ok (Find { under = Some place; _ } | Listing place | Preview place | Changes place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _ | Groom _ | Plan _) | Error _ -> [])
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _ | Groom _ | Plan _ | Show) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached
@@ -814,4 +814,23 @@ let covered =
           in
           answer = expected && held = expected_checkout))
 
-let () = Pbt.run [ covered; porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; planned; scratch_clone ]
+let called =
+  let word = Gen.oneof_list [ "no-ai"; "billing"; "main"; "shop" ] in
+  let head =
+    Gen.oneof
+      [ Gen.map (fun name -> Protocol.Head_branch { name }) (Gen.oneof [ word; Gen.map (fun name -> "aa/" ^ name) word ]); Gen.pure (Protocol.Head_detached { commit = "main" }); Gen.pure Protocol.Head_unversioned ]
+  in
+  Test.make ~name:"a checkout is called by its folder's name or its branch, and by its branch's last part only when nothing else is" ~count:(Pbt.count 200)
+    Gen.(pair word (list_size (int_range 0 5) (pair word head)))
+    (fun (said, places) ->
+      let checkouts =
+        List.mapi
+          (fun at (folder, head) : Protocol.checkout -> { path = Printf.sprintf "/work/%d/%s" at folder; head; kind = Linked_worktree; owner = Persons_checkout })
+          places
+      in
+      let whole (checkout : Protocol.checkout) = Filename.basename checkout.path = said || checkout.head = Head_branch { name = said } in
+      let last (checkout : Protocol.checkout) = checkout.head = Head_branch { name = "aa/" ^ said } in
+      Projects.Checkout.called (String.uppercase_ascii said ^ " ") checkouts
+      = match List.filter whole checkouts with [] -> List.filter last checkouts | found -> found)
+
+let () = Pbt.run [ called; covered; porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; planned; scratch_clone ]

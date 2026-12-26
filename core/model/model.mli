@@ -42,6 +42,9 @@ val brand_key_state : project:string -> Protocol.model_brand -> Protocol.model_k
 (** Whether an OpenAI-compatible endpoint has a key, kept or in the environment; a local one needs none. *)
 val endpoint_key_state : project:string -> Protocol.model_key
 val turn_selection : project:string -> Protocol.session_ref -> [ `Chat of t | `Project of t ] option
+(** Asks the programs and the key for the models they offer, unless that was done lately; [settings_command] then tells them. *)
+val offered : project:string -> [ `Changed | `Same ] Lwt.t
+
 val settings_command : project:string -> Protocol.command -> Protocol.reply option
 (** The model's name; with [cue], a Codex plan shows the effort a turn of that cue runs at. *)
 val name : ?cue:cue -> t -> string

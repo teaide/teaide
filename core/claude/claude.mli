@@ -33,6 +33,9 @@ type run = { argv : string list; environment : string array; prefix : prefix; in
 (** A bare run of TeaIDE's own helper on the person's Claude Code, which only a development build may make. *)
 val run : t -> development:Build.development -> folder:string -> environment:string array -> ?stable:string -> system:string -> Llm.message list -> run
 
+(** The command line and environment of a process that only tells what it offers: no hooks, servers or tools, no session kept. *)
+val telling : environment:string array -> string list * string array
+
 val transcript : Llm.message list -> string
 
 (** How a live process meets its session: a new one under an id TeaIDE chose, a session to resume, or a new session

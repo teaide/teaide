@@ -1,0 +1,3 @@
+(test
+ (name pbt_chat_files)
+ (libraries pbt chat_files protocol git_program lwt lwt.unix unix qcheck-core))

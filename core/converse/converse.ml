@@ -822,6 +822,14 @@ let chat t (session : Protocol.session_ref) =
     (thread_of t session)
 
 let changes t (session : Protocol.session_ref) =
+  let* _, place = placing t in
+  let+ uncommitted =
+    let _, _, (checkout : Projects.Checkout.t) = place session in
+    Result.fold ~error:(fun _ -> Lwt.return [])
+      ~ok:(fun thread ->
+        Result.fold ~error:(fun (`Chat_files (Chat_files.Gone _)) -> Lwt.return []) ~ok:Chat_files.uncommitted (Chat_files.opened checkout.path (changed t thread)))
+      (thread_of t session)
+  in
   Result.map
     (fun thread ->
       let review =
@@ -830,7 +838,7 @@ let changes t (session : Protocol.session_ref) =
           (Sessions.Oversight.of_events session (Log.since t.log 0))
           (Sessions.Oversight.person ~config:t.machine.config)
       in
-      (Protocol.chat_changes_to_json { session; files = changed t thread; review } :> Yojson.Safe.t))
+      (Protocol.chat_changes_to_json { session; files = changed t thread @ uncommitted; review } :> Yojson.Safe.t))
     (thread_of t session)
 
 let edits_chosen t (session : Protocol.session_ref) (choice : Protocol.edits_choice) =
@@ -1450,40 +1458,51 @@ let handed t (moving : Agents.moving) =
   let folder =
     match moving.into with
     | Named name ->
-        Option.to_result ~none:("TeaIDE lists no project called " ^ name ^ ". Find it with findProject and open it with openProject first, or name its folder.")
-          (Option.map
-             (fun (project : Protocol.chat_project) -> project.folder)
-             (List.find_opt (fun (project : Protocol.chat_project) -> String.lowercase_ascii project.name = String.lowercase_ascii name) known))
+        let named (project : Protocol.chat_project) = String.lowercase_ascii project.name = String.lowercase_ascii name in
+        let here, others = List.partition (fun (project : Protocol.chat_project) -> project.key = Projects.Project.key t.this) known in
+        let checkouts projects = List.concat_map (fun (project : Protocol.chat_project) -> Projects.Checkout.called name project.checkouts) projects in
+        (match (List.find_opt named known, checkouts here, checkouts others) with
+        | Some project, _, _ -> Ok (`Project project.folder)
+        | None, [ found ], _ | None, [], [ found ] -> Ok (`Checkout found.path)
+        | None, [], [] ->
+            Error
+              ("TeaIDE lists no project, worktree or branch called " ^ name
+             ^ ". Look for it with git worktree list in this project, or with findProject, then call moveChat with its whole folder.")
+        | None, (_ :: _ as found), _ | None, [], found ->
+            Error
+              ("Several checkouts are called " ^ name ^ ": "
+              ^ String.concat ", " (List.map (fun (checkout : Protocol.checkout) -> checkout.path) found)
+              ^ ". Ask the person which one, then call moveChat with its folder."))
     | Folder place -> (
         let path = Projects.Scope.path place in
         match Projects.Scope.of_environment () with
-        | Scratch _ -> Ok path
+        | Scratch _ -> Ok (`Checkout path)
         | Person _ ->
             Option.to_result ~none:"Use find_project under that folder to request access before moving the chat."
-              (Option.map Projects.Scope.path (Projects.Project.permitted ~general:t.machine.general ~known:(List.map real (t.project :: t.machine.registered ())) place)))
+              (Option.map (fun place -> `Checkout (Projects.Scope.path place)) (Projects.Project.permitted ~general:t.machine.general ~known:(List.map real (t.project :: t.machine.registered ())) place)))
   in
   let session = Protocol.Thread_session { conversation = moving.thread } in
   match
-    Result.bind folder (fun folder ->
+    Result.bind folder (fun ((`Project folder | `Checkout folder) as found) ->
         Result.map
-          (fun destination -> (folder, destination))
+          (fun destination -> (found, destination))
           (Result.map_error (fun (`Project path) -> "There is no project at " ^ path ^ ".") (Projects.Project.of_folder ~general:t.machine.general folder)))
   with
   | Error why -> Lwt.return_error why
-  | Ok (folder, destination) when Projects.Project.key destination = Projects.Project.key t.this -> (
+  | Ok (((`Project folder | `Checkout folder) as found), destination) when Projects.Project.key destination = Projects.Project.key t.this -> (
       let project = Projects.Project.name destination in
       let* listed = Projects.Project.checkouts destination in
       let* _, place = placing t in
       let _, _, current = place session in
-      match (moving.into, Projects.Checkout.holding folder (Result.value ~default:[] listed)) with
-      | Folder _, Some checkout when real checkout.path <> real current.path ->
+      match (found, Projects.Checkout.holding folder (Result.value ~default:[] listed)) with
+      | `Checkout _, Some checkout when real checkout.path <> real current.path ->
           Lwt.map
             (Result.fold
                ~ok:(fun () -> Ok (Agents.Checked_out_in { project; path = checkout.path }))
                ~error:(fun problem -> Error (plainly problem)))
             (placed t session (Change_checkout { path = checkout.path }))
-      | (Named _ | Folder _), (Some _ | None) -> Lwt.return_ok (Agents.Already_in project))
-  | Ok (folder, destination) ->
+      | (`Project _ | `Checkout _), (Some _ | None) -> Lwt.return_ok (Agents.Already_in project))
+  | Ok ((`Project folder | `Checkout folder), destination) ->
       Lwt.map
         (Result.fold
            ~ok:(fun () -> Ok (Agents.Moved_into (Projects.Project.name destination)))

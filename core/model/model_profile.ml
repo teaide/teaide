@@ -61,7 +61,7 @@ let settings ~project =
     Option.bind (Option.bind (Model_file.in_build Build.current file) Model_file.said) (function
       | Known Codex -> Option.map (fun model -> Codex_model { model; effort = Option.value ~default:"xhigh" (said file.effort) }) model
       | Known Claude -> Option.map (fun model -> Claude_model { model }) model
-      | Known Anthropic -> Some (Anthropic_model { model = Option.value ~default:"claude-opus-5-5" model })
+      | Known Anthropic -> Some (Anthropic_model { model = Option.value ~default:Model_file.anthropic_model model })
       | Known Openai ->
           Option.bind model (fun model ->
               Option.fold
@@ -80,6 +80,7 @@ let settings ~project =
     keyed = List.filter_map (fun brand -> Option.map (fun _ -> brand) (brand_key ~project brand)) all_of_model_brand;
     build = (match Build.current with Release -> Release_build | Development _ -> Development_build);
     dictation = Dictation.settings ();
+    offered = Offers.known ~anthropic_key:(anthropic_key ~project);
   }
 
 let managed ~project = Option.bind (Option.bind (read (project_file project)) Model_file.read) (fun file -> file.profiles)
