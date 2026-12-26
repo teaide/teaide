@@ -87,7 +87,11 @@ type where = Core_folder | Checkout of Projects.Checkout.t
 
 type moving = { thread : Protocol.conversation_id; into : Projects.Lookup.destination; handed : Projects.Places.message; taken : string option }
 
-type moved_chat = Moved_into of string | Already_in of string
+type moved_chat =
+  | Moved_into of string
+  | Already_in of string
+  | Checked_out_in of { project : string; path : string }  (** In its project already, now in another of its checkouts. *)
+
 type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }
 type branching = { thread : Protocol.conversation_id; worktree : Projects.Lookup.worktree }
 type unbranching = { thread : Protocol.conversation_id; path : string }
@@ -410,7 +414,10 @@ let moved t moving =
         (Result.map (function
           | Moved_into name ->
               "This chat is now in " ^ name ^ ", and the same request goes on there in a turn of its own, with that project's files. Stop here: do nothing more in this turn, and end it with one short sentence saying the chat moved to " ^ name ^ "."
-          | Already_in name -> "This chat is in " ^ name ^ " already; go on with the request here."))
+          | Already_in name -> "This chat is in " ^ name ^ " already; go on with the request here."
+          | Checked_out_in { project; path } ->
+              "This chat is in " ^ project ^ " already, and from its next turn it runs in " ^ path
+              ^ ". If the person asked for more than that, call start_work now to go on there; otherwise end this turn with one short sentence saying where the chat is now."))
         (mover moving)
 
 let root t = function Core_folder -> t.project | Checkout (checkout : Projects.Checkout.t) -> checkout.path
@@ -4567,7 +4574,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              holding, one a line, only those that fit: apply (you do the fix you described), run tests, open path/from/its/root:line. Short answers stay plain sentences. Projects live anywhere on this computer, never \
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
-             the one this chat is in: find it, then call Node.moveChat with its folder; that opens it and moves this chat there, \
+             the one this chat is in: when they give its folder, call Node.moveChat with that folder at once, with no search first; \
+             when they give only a name, find it, then call Node.moveChat with its folder. That opens it and moves this chat there, \
              and the request goes on there. When the person asks for a fresh worktree or branch to work in, call \
              Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it, and its answer says how the rest of the request goes on. "
           ^ changing

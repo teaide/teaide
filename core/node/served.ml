@@ -464,13 +464,8 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     let current = match room with Project -> [ root ] | Launcher _ -> [] in
     let known = lazy (current @ List.map (fun (entry : Registry.entry) -> entry.folder.real) (registry ())) in
     let access folder =
-      let path = Projects.Scope.path folder in
       match (scope, Lwt.get project_permission) with
-      | Projects.Scope.Person _, Some _ ->
-          let covers parent =
-            if path = parent || parent = "/" || String.starts_with ~prefix:(parent ^ "/") path then Some `Granted else None
-          in
-          Option.value ~default:`Ask (List.find_map covers (Lazy.force known @ List.map Projects.Scope.path (Projects.Scope.grants ())))
+      | Projects.Scope.Person _, Some _ -> Option.fold ~none:`Ask ~some:(fun _ -> `Granted) (Projects.Project.permitted ~general:(Home.launcher (Home.resolve ())) ~known:(Lazy.force known) folder)
       | _ -> `Granted
     in
     let offered paths =

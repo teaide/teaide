@@ -43,11 +43,11 @@ let approved = ref []
 
 let grants () = !approved
 
-let permitted folder =
+let permitted ~known folder =
   let within parent =
     if folder = parent || parent = "/" || String.starts_with ~prefix:(parent ^ "/") folder then Some folder else None
   in
-  List.find_map within !approved
+  List.find_map within (known @ !approved)
 
 let approvable () =
   match of_environment () with

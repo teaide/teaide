@@ -12,3 +12,6 @@ val name : t -> string
 val folder : t -> string
 val checkouts : t -> (Checkout.t list, [> `Checkout of Checkout.error | `Git of string ]) result Lwt.t
 val kind : t -> Protocol.project_kind
+
+(** A folder the person gave TeaIDE: inside a known one, approved in this core session, or a checkout of a known project. *)
+val permitted : general:string -> known:string list -> Scope.place -> Scope.place option

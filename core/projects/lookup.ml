@@ -47,7 +47,7 @@ type opening = { path : Derived.Words.t [@description "The folder; ~ is the home
 
 type moving = {
   project : Derived.Words.t;
-      [@description "A project TeaIDE lists, by its name, or its folder; ~ is the home folder. Find or open it first when TeaIDE does not list it."]
+      [@description "A project TeaIDE lists, by its name, or its folder; ~ is the home folder. A folder, a worktree's too, goes as it is, with no search first; find the project first only when you know neither."]
 }
 [@@deriving json, jsonschema]
 

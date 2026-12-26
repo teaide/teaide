@@ -34,3 +34,9 @@ let kind : t -> Protocol.project_kind = function
   | Repository { common; _ } -> Repository_project { common }
   | Folder _ -> Folder_project
   | General _ -> General_project
+
+let permitted ~general ~known place =
+  let key folder = Option.map key (Result.to_option (of_folder ~general folder)) in
+  match Scope.permitted ~known place with
+  | Some covered -> Some covered
+  | None -> Option.bind (key (Scope.path place)) (fun sought -> List.find_map (fun folder -> match key folder = Some sought with true -> Some place | false -> None) known)

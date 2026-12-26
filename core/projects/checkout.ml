@@ -45,6 +45,20 @@ let unversioned path = { path; head = Unversioned; kind = Main_folder }
 
 let listed folder = Lwt.map (fun listed -> Result.bind listed of_porcelain) (Git.run folder [ "worktree"; "list"; "--porcelain" ])
 
+let holding path listed =
+  let real path = match Unix.realpath path with real -> real | exception Unix.Unix_error _ -> path in
+  let sought = real path in
+  List.fold_left
+    (fun nearest checkout ->
+      let folder = real checkout.path in
+      match sought = folder || String.starts_with ~prefix:(folder ^ "/") sought with
+      | false -> nearest
+      | true -> (
+          match nearest with
+          | Some closer when String.length (real closer.path) >= String.length folder -> nearest
+          | Some _ | None -> Some checkout))
+    None listed
+
 let to_protocol t owner : Protocol.checkout =
   {
     path = t.path;

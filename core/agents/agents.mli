@@ -76,7 +76,10 @@ type moving = {
 }
 
 (** Where a move left the chat: in the project named, or already there. *)
-type moved_chat = Moved_into of string | Already_in of string
+type moved_chat =
+  | Moved_into of string
+  | Already_in of string
+  | Checked_out_in of { project : string; path : string }  (** In its project already, now in another of its checkouts. *)
 
 (** A chat's turn that starts work on the person's words. *)
 type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }

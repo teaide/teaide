@@ -28,5 +28,5 @@ val discovery : unit -> t
 val approve : place -> unit
 val grants : unit -> place list
 
-(** A folder covered by an approval in this core session. *)
-val permitted : place -> place option
+(** A folder inside one TeaIDE knows, or covered by an approval in this core session. *)
+val permitted : known:string list -> place -> place option

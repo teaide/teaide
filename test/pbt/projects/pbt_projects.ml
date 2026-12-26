@@ -778,5 +778,40 @@ let scratch_clone =
           | (`Network | `Elsewhere), Error (Unfit (Outside _)) -> true
           | _, (Ok _ | Error _) -> false))
 
+let covered =
+  Test.make ~name:"a known project covers what is inside it and its worktrees anywhere, and no other folder" ~count:(Pbt.count 6)
+    Gen.(oneof_list [ `Inside; `Worktree_inside; `Worktree_beside; `Within_worktree; `Beside; `Other_repository; `Above ])
+    (fun where ->
+      scratch "teaide-covered-" (fun dir ->
+          let dir = real dir in
+          let repo = repository dir in
+          let general = Filename.concat dir "general" and beside = Filename.concat dir "beside" and inner = Filename.concat repo ".worktrees/inner" in
+          run (Printf.sprintf "cd %s && %s worktree add -q -b beside %s && %s worktree add -q -b inner %s" (q repo) tool (q beside) tool (q inner));
+          run (Printf.sprintf "mkdir -p %s/sub %s/sub %s/repo-other %s/other && %s init -q %s/other" (q repo) (q beside) (q dir) (q dir) tool (q dir));
+          let path, expected =
+            match where with
+            | `Inside -> (Filename.concat repo "sub", `Covered)
+            | `Worktree_inside -> (inner, `Covered)
+            | `Worktree_beside -> (beside, `Covered)
+            | `Within_worktree -> (Filename.concat beside "sub", `Covered)
+            | `Beside -> (Filename.concat dir "repo-other", `Asked_first)
+            | `Other_repository -> (Filename.concat dir "other", `Asked_first)
+            | `Above -> (dir, `Asked_first)
+          in
+          let place = Option.get (Projects.Scope.place (Projects.Scope.read ~home:(Some dir) ~roots:None) path) in
+          let answer = Option.fold ~none:`Asked_first ~some:(fun _ -> `Covered) (Projects.Project.permitted ~general ~known:[ repo ] place) in
+          let held =
+            match Lwt_main.run (Projects.Project.checkouts (project ~general repo)) with
+            | Ok listed -> Option.map (fun (c : Projects.Checkout.t) -> real c.path) (Projects.Checkout.holding path listed)
+            | Error (`Checkout _ | `Git _) -> Test.fail_report "not listed"
+          in
+          let expected_checkout =
+            match where with
+            | `Inside -> Some repo
+            | `Worktree_inside -> Some inner
+            | `Worktree_beside | `Within_worktree -> Some beside
+            | `Beside | `Other_repository | `Above -> None
+          in
+          answer = expected && held = expected_checkout))
 
-let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; planned; scratch_clone ]
+let () = Pbt.run [ covered; porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; planned; scratch_clone ]

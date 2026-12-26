@@ -1083,6 +1083,7 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
       | Ok _, Error (`Project path) -> Lwt.return_error (refused (Unknown_folder { path }))
       | Ok _, Ok destination when Projects.Project.key destination = Projects.Project.key t.this -> Lwt.return_ok ()
       | Ok c, Ok destination -> (
+          let* listed = Projects.Project.checkouts destination in
           let here = chat_of t session in
           let there : Projects.Places.chat = { project = Projects.Project.key destination; session } in
           let places = Projects.Places.read ~home:t.machine.data in
@@ -1246,7 +1247,13 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
                             ignore (Log.append t.log ~session:t.session (Chat_queue_finished { number = item.number; failure = None; withdrawn = None })))
                           behind)
                       (noted t
-                         (Projects.Places.moved places here ~into:(Projects.Project.key destination) arrived held
+                         (List.filter_map
+                            (fun (checkout : Projects.Checkout.t) ->
+                              match checkout.kind with
+                              | Worktree -> Some (Projects.Places.Checked_out { chat = there; path = real checkout.path })
+                              | Main_folder -> None)
+                            (Option.to_list (Projects.Checkout.holding into (Result.value ~default:[] listed)))
+                         @ Projects.Places.moved places here ~into:(Projects.Project.key destination) arrived held
                             (List.map
                                (fun (item : Chats.Delivery.message) : Projects.Places.queued -> { by = item.by; message = { text = item.text; attachments = item.attachments } })
                                behind))))))))
@@ -1451,20 +1458,37 @@ let handed t (moving : Agents.moving) =
         let path = Projects.Scope.path place in
         match Projects.Scope.of_environment () with
         | Scratch _ -> Ok path
-        | Person _ when List.exists (fun (project : Protocol.chat_project) -> project.folder = path) known -> Ok path
         | Person _ ->
             Option.to_result ~none:"Use find_project under that folder to request access before moving the chat."
-              (Option.map Projects.Scope.path (Projects.Scope.permitted place)))
+              (Option.map Projects.Scope.path (Projects.Project.permitted ~general:t.machine.general ~known:(List.map real (t.project :: t.machine.registered ())) place)))
   in
-  match Result.bind folder (fun folder -> Result.map_error (fun (`Project path) -> "There is no project at " ^ path ^ ".") (Projects.Project.of_folder ~general:t.machine.general folder)) with
+  let session = Protocol.Thread_session { conversation = moving.thread } in
+  match
+    Result.bind folder (fun folder ->
+        Result.map
+          (fun destination -> (folder, destination))
+          (Result.map_error (fun (`Project path) -> "There is no project at " ^ path ^ ".") (Projects.Project.of_folder ~general:t.machine.general folder)))
+  with
   | Error why -> Lwt.return_error why
-  | Ok destination when Projects.Project.key destination = Projects.Project.key t.this -> Lwt.return_ok (Agents.Already_in (Projects.Project.name destination))
-  | Ok destination ->
+  | Ok (folder, destination) when Projects.Project.key destination = Projects.Project.key t.this -> (
+      let project = Projects.Project.name destination in
+      let* listed = Projects.Project.checkouts destination in
+      let* _, place = placing t in
+      let _, _, current = place session in
+      match (moving.into, Projects.Checkout.holding folder (Result.value ~default:[] listed)) with
+      | Folder _, Some checkout when real checkout.path <> real current.path ->
+          Lwt.map
+            (Result.fold
+               ~ok:(fun () -> Ok (Agents.Checked_out_in { project; path = checkout.path }))
+               ~error:(fun problem -> Error (plainly problem)))
+            (placed t session (Change_checkout { path = checkout.path }))
+      | (Named _ | Folder _), (Some _ | None) -> Lwt.return_ok (Agents.Already_in project))
+  | Ok (folder, destination) ->
       Lwt.map
         (Result.fold
            ~ok:(fun () -> Ok (Agents.Moved_into (Projects.Project.name destination)))
            ~error:(fun problem -> Error (plainly problem)))
-        (moved t (Thread_session { conversation = moving.thread }) ~into:(Projects.Project.folder destination)
+        (moved t session ~into:folder
            ~arrival:
              (Brought
                 {
