@@ -22,7 +22,7 @@ small{color:#a8a8a8;font-size:12px;line-height:16px}
 
 let waiting ~code ~way ~continue =
   let label =
-    match way with Cloud_wire.Pending.With provider -> "Continue with " ^ Cloud_wire.Provider.label provider | At_work email -> "Continue to " ^ Cloud_wire.Email.domain email ^ "’s sign-in"
+    match way with Cloud_wire.Pending.With provider -> "Continue with " ^ Cloud_wire.Provider.label provider | At_work email -> "Continue to " ^ Cloud_wire.Domain.to_string (Cloud_wire.Email.domain email) ^ "’s sign-in"
   in
   page ~title:"Sign in"
     (Printf.sprintf

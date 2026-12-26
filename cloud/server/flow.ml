@@ -2,6 +2,7 @@ open Jsonkit.Primitives
 open Derived.Lenient
 
 type target = Provider of Config.provider | Company of Config.company
+type identified = { identity : Cloud_wire.Identity.t; name : Cloud_wire.Name.t; mail : Mail.t option }
 
 type token_answer = {
   access_token : string option; [@option]
@@ -22,7 +23,7 @@ let target (config : Config.t) way =
   | Cloud_wire.Pending.With provider ->
       Option.fold ~none:(Error (`Problem (Cloud_wire.Problem.Provider_off provider))) ~some:(fun found -> Ok (Provider found)) (Config.provider config provider)
   | At_work email ->
-      Option.fold ~none:(Error (`Problem (Cloud_wire.Problem.No_sso (Cloud_wire.Email.domain email)))) ~some:(fun found -> Ok (Company found)) (Config.company config email)
+      Option.fold ~none:(Error (`Problem (Cloud_wire.Problem.No_sso (Cloud_wire.Domain.to_string (Cloud_wire.Email.domain email))))) ~some:(fun found -> Ok (Company found)) (Config.company config email)
 
 let discovered issuer =
   Lwt.map
@@ -33,7 +34,7 @@ let discovered issuer =
       | Error (`Fetch report) -> Error (issuer ^ ": " ^ report))
     (Openid.Fetch.fetch (Get { url = Openid.Discovery.url ~issuer; headers = [ "Accept: application/json" ] }))
 
-let authorize config way target (sent : Sign_ins.sent) =
+let authorize config ~hint way target (sent : Sign_ins.sent) =
   let with_query url pairs = url ^ (match String.contains url '?' with true -> "&" | false -> "?") ^ Openid.Fetch.form pairs in
   let redirect = Config.callback config way in
   let pkce = [ ("code_challenge", Openid.Pkce.challenge sent.pkce); ("code_challenge_method", "S256") ] in
@@ -42,13 +43,17 @@ let authorize config way target (sent : Sign_ins.sent) =
       ([ ("response_type", "code"); ("client_id", client.id); ("redirect_uri", redirect); ("scope", "openid email profile"); ("state", sent.state); ("nonce", sent.nonce) ]
       @ pkce @ extra)
   in
+  let hinted = Option.fold hint ~none:[] ~some:(fun email -> [ ("login_hint", Cloud_wire.Email.to_string email) ]) in
   match target with
   | Provider (Github { client; endpoints; _ }) ->
       Lwt.return_ok
         (with_query endpoints.authorize
            ([ ("client_id", client.id); ("redirect_uri", redirect); ("scope", "read:user user:email"); ("state", sent.state); ("allow_signup", "true") ] @ pkce))
-  | Provider (Google { client; endpoints; _ }) -> Lwt.return_ok (oidc endpoints.authorize client [ ("prompt", "select_account") ])
-  | Provider (Microsoft { client; endpoints; _ }) -> Lwt.return_ok (oidc endpoints.authorize client [ ("prompt", "select_account") ])
+  | Provider (Google { client; endpoints; _ }) ->
+      Lwt.return_ok
+        (oidc endpoints.authorize client
+           ((("prompt", "select_account") :: hinted) @ Option.fold hint ~none:[] ~some:(fun email -> [ ("hd", Cloud_wire.Domain.to_string (Cloud_wire.Email.domain email)) ])))
+  | Provider (Microsoft { client; endpoints; _ }) -> Lwt.return_ok (oidc endpoints.authorize client (("prompt", "select_account") :: hinted))
   | Provider (Apple apple) ->
       Lwt.return_ok
         (with_query apple.endpoints.authorize
@@ -100,6 +105,7 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
   in
   let subject text = Option.to_result ~none:"the provider's subject is not one TeaIDE keeps" (Cloud_wire.Identity.Subject.of_string text) in
   let fallback = Option.get (Cloud_wire.Name.of_string "TeaIDE user") in
+  let mailed voucher given = Option.map (fun email -> { Mail.email; voucher }) (Option.bind given Cloud_wire.Email.of_string) in
   let name_of candidates = Option.value ~default:fallback (List.find_map (fun candidate -> Option.bind candidate named) candidates) in
   match target with
   | Provider (Github { client; endpoints; api }) ->
@@ -109,7 +115,7 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
         (function
           | Ok ({ status = Named Success; body; _ } : Openid.Fetch.response) -> (
               match Derived.parsed github_user_of_json body with
-              | Ok { id = Some user; login; name } when user > 0 -> Ok (Cloud_wire.Identity.Github { user }, name_of [ name; login ])
+              | Ok { id = Some user; login; name } when user > 0 -> Ok { identity = Cloud_wire.Identity.Github { user }; name = name_of [ name; login ]; mail = None }
               | Ok _ | Error _ -> Error "GitHub's user does not read")
           | Ok { status; _ } -> Error (Printf.sprintf "GitHub answered /user with status %d" (Status.code status))
           | Error (`Fetch report) -> Error report)
@@ -123,14 +129,23 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
       let* answer = traded endpoints.token (form (client.id, client.secret)) in
       let* claims = Lwt.return (verified ~issuer ~audience:client.id ~secret:(Some client.secret) answer) in
       let* user = Lwt.return (subject claims.subject) in
-      Lwt.return_ok (Cloud_wire.Identity.Google user, name_of [ claims.name; claims.email ])
+      Lwt.return_ok
+        {
+          identity = Cloud_wire.Identity.Google user;
+          name = name_of [ claims.name; claims.email ];
+          mail = mailed (match (claims.email_verified, claims.hosted) with Verified, Some _ -> Mail.Workspace | (Verified | Unverified | Unsaid), _ -> Nobody) claims.email;
+        }
   | Provider (Microsoft { client; endpoints; issuer }) ->
       let* answer = traded endpoints.token (form (client.id, client.secret)) in
       let* claims = Lwt.return (verified ~issuer ~audience:client.id ~secret:(Some client.secret) answer) in
       let* tenant = Lwt.return (subject (Option.value ~default:"" claims.tenant)) in
       let* user = Lwt.return (subject (Option.value ~default:"" claims.object_id)) in
       Lwt.return_ok
-        (Cloud_wire.Identity.Microsoft { tenant; user }, name_of [ claims.name; claims.email; claims.username ])
+        {
+          identity = Cloud_wire.Identity.Microsoft { tenant; user };
+          name = name_of [ claims.name; claims.email; claims.username ];
+          mail = List.find_map (mailed (Mail.Tenant (Cloud_wire.Identity.Subject.to_string tenant))) [ claims.email; claims.username ];
+        }
   | Provider (Apple apple) ->
       let secret =
         Openid.Jwt.es256 apple.key ~kid:apple.key_id
@@ -146,11 +161,11 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
                 match String.trim (String.concat " " (List.filter_map Fun.id [ firstName; lastName ])) with "" -> None | whole -> Some whole)
             | Ok _ | Error _ -> None)
       in
-      Lwt.return_ok (Cloud_wire.Identity.Apple user, name_of [ given; claims.email ])
+      Lwt.return_ok { identity = Cloud_wire.Identity.Apple user; name = name_of [ given; claims.email ]; mail = mailed Nobody claims.email }
   | Company company ->
       let* found = discovered company.issuer in
       let* answer = traded found.token (form (company.client.id, company.client.secret)) in
       let* claims = Lwt.return (verified ~issuer:(Exactly [ company.issuer; company.issuer ^ "/" ]) ~audience:company.client.id ~secret:(Some company.client.secret) answer) in
       let* issuer = Lwt.return (subject company.issuer) in
       let* user = Lwt.return (subject claims.subject) in
-      Lwt.return_ok (Cloud_wire.Identity.Work { issuer; user }, name_of [ claims.name; claims.email ])
+      Lwt.return_ok { identity = Cloud_wire.Identity.Work { issuer; user }; name = name_of [ claims.name; claims.email ]; mail = mailed Own_sign_in claims.email }

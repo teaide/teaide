@@ -27,6 +27,7 @@ type claims = {
   tenant : string option;
   object_id : string option;
   username : string option;  (** [preferred_username], as Microsoft names a person without a name. *)
+  hosted : string option;  (** [hd], the Google Workspace that owns the account. *)
   others : (string * Yojson.Safe.t) list;
 }
 

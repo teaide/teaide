@@ -33,3 +33,5 @@ core/elm_source chars Elm's own syntax: the characters a name, a string literal 
 core/streaming/failure.ml strings Claude Code's words as it prints a failed result
 core/baseline/baseline.ml chars a reader of build tools' plain output, which leaves out line numbers, times and process ids
 core/machines/resolved.ml strings ssh -G's output keywords, looked up by name
+cloud/wire/domain.ml chars DNS's own rule for a label: letters, digits and hyphens
+cloud/server/directory.ml strings DNS's presentation of a TXT record, its texts in quotes

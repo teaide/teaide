@@ -14,6 +14,7 @@ type claims = {
   tenant : string option;
   object_id : string option;
   username : string option;
+  hosted : string option;
   others : (string * Yojson.Safe.t) list;
 }
 
@@ -42,6 +43,7 @@ type wire = {
   tid : string option; [@option]
   oid : string option; [@option]
   preferred_username : string option; [@option]
+  hd : string option; [@option]
 }
 [@@deriving of_json]
 
@@ -91,5 +93,6 @@ let verify expected token =
       tenant = wire.tid;
       object_id = wire.oid;
       username = wire.preferred_username;
-      others = List.filter (fun (key, _) -> not (List.mem key [ "iss"; "aud"; "azp"; "exp"; "nonce"; "sub"; "email"; "email_verified"; "name"; "tid"; "oid"; "preferred_username" ])) (Option.value ~default:[] (Derived.Object.fields (Jwt.claims jwt)));
+      hosted = wire.hd;
+      others = List.filter (fun (key, _) -> not (List.mem key [ "iss"; "aud"; "azp"; "exp"; "nonce"; "sub"; "email"; "email_verified"; "name"; "tid"; "oid"; "preferred_username"; "hd" ])) (Option.value ~default:[] (Derived.Object.fields (Jwt.claims jwt)));
     }

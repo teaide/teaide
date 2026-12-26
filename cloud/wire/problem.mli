@@ -20,6 +20,12 @@ type t =
   | Stream_taken of Stream.Id.t
   | Malformed of Decode.error
   | Door_closed  (** The door a guest came through closed: its invite was revoked or ran out, so the guest's link ends. *)
+  | Domain_taken of Domain.t  (** Another account proved this domain first. *)
+  | No_company  (** The account is in no company, and sets none up. *)
+  | Not_admin
+  | Outside_company of { domain : Domain.t; signed : Email.t option }  (** Not signed in with a work account at the domain, but as [signed]. *)
+  | Sign_in_stale  (** Signed in at work too long ago to be let in without signing in again. *)
+  | Pass_unknown  (** Never given, or run out. *)
   | Streams_full  (** A guest's link holds as many streams as a guest may. *)
 
 val code : t -> string

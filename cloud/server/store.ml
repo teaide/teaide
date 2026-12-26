@@ -7,6 +7,8 @@ type principal = Owner of Cloud_wire.Account.t | Member of Member.t
 let account_session_lifetime = 30. *. 86400.
 let device_session_lifetime = 86400.
 let challenge_lifetime = 120.
+let work_lifetime = 86400.
+let pass_lifetime = 3600.
 let digest secret = Digestif.SHA256.to_hex (Digestif.SHA256.digest_string secret)
 let refused problem = Error (`Store (Refused problem))
 let corrupt what = Error (`Store (Unavailable ("a stored " ^ what ^ " does not read back")))
@@ -47,7 +49,8 @@ let open_ path =
       guarded "open" (fun () ->
           List.iter
             (fun create -> ignore (create db))
-            [ Db.create_account; Db.create_accounts; Db.create_identities; Db.create_account_sessions; Db.create_devices; Db.create_challenges; Db.create_device_sessions ];
+            [ Db.create_account; Db.create_accounts; Db.create_identities; Db.create_account_sessions; Db.create_devices; Db.create_challenges; Db.create_device_sessions;
+              Db.create_account_emails; Db.create_company_setups; Db.create_companies; Db.create_company_admins; Db.create_company_awaited; Db.create_passes ];
           ignore (Db.carry_v0_account db);
           (match Db.add_device_kind db with
           | _ -> ()
@@ -56,7 +59,34 @@ let open_ path =
 
 let close db = ignore (Sqlite3.db_close db)
 
-let sign_in db ~now ~random identity ~name =
+(** A proven company as it is kept: what people see of it, where it signs in, and its Microsoft tenant. *)
+type kept = { company : Cloud_wire.Company.t; provider : Cloud_wire.Provider.t; tenant : string option }
+
+let kept_of_row (id, name, domain, rule, since, provider, tenant) =
+  match
+    ( Cloud_wire.Company.Id.of_string id,
+      Cloud_wire.Name.of_string name,
+      Cloud_wire.Domain.of_string domain,
+      Cloud_wire.Company.rule_of_string rule,
+      Cloud_wire.Provider.of_string provider )
+  with
+  | Some id, Some name, Some domain, Some rule, Some provider -> Ok { company = { id; name; domain; since; rule }; provider; tenant }
+  | _ -> corrupt "company"
+
+let absent row read = Option.fold row ~none:(Ok None) ~some:(fun row -> Result.map Option.some (read row))
+let company_at db domain = absent (Db.company_of_domain db ~domain:(Cloud_wire.Domain.to_string domain)) kept_of_row
+
+let mail_of db account =
+  absent
+    (Db.email_of_account db ~account:(Cloud_wire.Account.Id.to_string account))
+    (fun (email, voucher, tenant, seen) ->
+      match (Cloud_wire.Email.of_string email, Mail.voucher_of_parts (voucher, tenant)) with
+      | Some email, Some voucher -> Ok ({ Mail.email; voucher }, seen)
+      | _ -> corrupt "address")
+
+let lowered email = String.lowercase_ascii (Cloud_wire.Email.to_string email)
+
+let sign_in db ~now ~random ?mail identity ~name =
   guarded "sign_in" (fun () ->
       let provider = Cloud_wire.Identity.provider identity and subject = Cloud_wire.Identity.subject identity in
       let found =
@@ -72,6 +102,24 @@ let sign_in db ~now ~random identity ~name =
       Result.map
         (fun (account : Cloud_wire.Account.t) ->
           let session = Cloud_wire.Session.fresh_account random in
+          let own = Cloud_wire.Account.Id.to_string account.id in
+          Option.iter
+            (fun ({ email; voucher } as mail : Mail.t) ->
+              let voucher, tenant = Mail.voucher_to_parts voucher and domain = Cloud_wire.Email.domain email in
+              ignore (Db.forget_account_email db ~account:own);
+              ignore
+                (Db.add_account_email db ~account:own ~email:(Cloud_wire.Email.to_string email) ~domain:(Cloud_wire.Domain.to_string domain) ~voucher ~tenant ~seen:now);
+              Result.iter
+                (Option.iter (fun { company; tenant; _ } ->
+                     Option.iter
+                       (fun work ->
+                         let company = Cloud_wire.Company.Id.to_string company.id and email = lowered (Mail.Work.email work) in
+                         match Int64.to_int (Db.forget_company_awaited db ~company ~email).affected_rows with
+                         | 0 -> ()
+                         | _ -> ignore (Db.add_company_admin db ~company ~account:own ~added:now))
+                       (Mail.Work.at domain ~tenant mail)))
+                (company_at db domain))
+            mail;
           ignore
             (Db.add_account_session db
                ~digest:(digest (Cloud_wire.Session.secret session))
@@ -170,3 +218,172 @@ let prove db ~now ~random (proof : Cloud_wire.Proof.t) =
               ignore
                 (Db.add_device_session db ~digest:(digest (Cloud_wire.Session.secret session)) ~device:(Cloud_wire.Device.Id.to_string device.id) ~expires);
               Ok { Cloud_wire.Proof.session; expires }))
+
+let provider_at db domain = guarded "company.provider" (fun () -> Result.map (Option.map (fun kept -> kept.provider)) (company_at db domain))
+
+(** A company an account runs, or is a colleague in. *)
+type place = Runs of kept | Works_in of kept
+
+let place db account =
+  let open Result.Syntax in
+  let* run = absent (Db.company_run_by db ~account:(Cloud_wire.Account.Id.to_string account)) kept_of_row in
+  match run with
+  | Some kept -> Ok (Some (Runs kept))
+  | None ->
+      let* mail = mail_of db account in
+      Option.fold mail ~none:(Ok None) ~some:(fun ((mail : Mail.t), _) ->
+          let domain = Cloud_wire.Email.domain mail.email in
+          let* kept = company_at db domain in
+          Ok (Option.bind kept (fun kept -> Option.map (fun _ -> Works_in kept) (Mail.Work.at domain ~tenant:kept.tenant mail))))
+
+let standing db account =
+  let open Result.Syntax in
+  let own = Cloud_wire.Account.Id.to_string account in
+  let* place = place db account in
+  match place with
+  | Some (Works_in { company; _ }) -> Ok (Cloud_wire.Company.Inside { company; seat = Colleague })
+  | Some (Runs { company; _ }) ->
+      let id = Cloud_wire.Company.Id.to_string company.id in
+      let people =
+        List.filter_map Fun.id
+          (Db.List.company_admins db ~company:id (fun ~id ~name ->
+               Option.map (fun name -> match String.equal id own with true -> Cloud_wire.Company.You name | false -> Person name) (Cloud_wire.Name.of_string name)))
+      in
+      let awaited = List.filter_map (Option.map (fun email -> Cloud_wire.Company.Awaited email)) (Db.List.company_awaited db ~company:id (fun ~email -> Cloud_wire.Email.of_string email)) in
+      Ok (Inside { company; seat = Admin (people @ awaited) })
+  | None ->
+      Option.fold (Db.company_setup db ~account:own) ~none:(Ok Cloud_wire.Company.Outside) ~some:(fun (name, email, record, looked) ->
+          match (Cloud_wire.Name.of_string name, Cloud_wire.Email.of_string email) with
+          | Some name, Some email ->
+              Ok (Cloud_wire.Company.Proving { name; email; record; looked = Option.fold ~none:Cloud_wire.Company.Not_yet ~some:(fun _ -> Cloud_wire.Company.Missing) looked })
+          | _ -> corrupt "company setup")
+
+let company db account = guarded "company" (fun () -> standing db account)
+
+let found db ~random account ({ name; email } : Cloud_wire.Company.founding) =
+  guarded "company.found" (fun () ->
+      let open Result.Syntax in
+      let own = Cloud_wire.Account.Id.to_string account and domain = Cloud_wire.Email.domain email in
+      let* place = place db account in
+      let* taken = company_at db domain in
+      match (place, taken) with
+      | Some _, _ -> standing db account
+      | None, Some _ -> refused (Cloud_wire.Problem.Domain_taken domain)
+      | None, None ->
+          let fresh () =
+            let symbols = "0123456789abcdefghjkmnpqrstvwxyz" in
+            let group at = String.init 4 (fun nth -> symbols.[Char.code at.[nth] land 31]) in
+            "teaide-domain=" ^ String.concat "-" (List.init 3 (fun _ -> group (random 4)))
+          in
+          let kept =
+            Option.bind (Db.company_setup db ~account:own) (fun (_, before, record, _) ->
+                Option.bind (Cloud_wire.Email.of_string before) (fun before ->
+                    match Cloud_wire.Domain.equal domain (Cloud_wire.Email.domain before) with true -> Some record | false -> None))
+          in
+          let record = Option.value kept ~default:(fresh ()) in
+          ignore (Db.forget_company_setup db ~account:own);
+          ignore
+            (Db.add_company_setup db ~account:own ~name:(Cloud_wire.Name.to_string name) ~email:(Cloud_wire.Email.to_string email) ~domain:(Cloud_wire.Domain.to_string domain) ~record);
+          standing db account)
+
+type due = { domain : Cloud_wire.Domain.t; record : string }
+
+let due db ~before account =
+  guarded "company.due" (fun () ->
+      Ok
+        (Option.bind (Db.company_setup db ~account:(Cloud_wire.Account.Id.to_string account)) (fun (_, email, record, looked) ->
+             match looked with
+             | Some at when at > before -> None
+             | Some _ | None -> Option.map (fun email -> { domain = Cloud_wire.Email.domain email; record }) (Cloud_wire.Email.of_string email))))
+
+let looked db ~now ~random account found =
+  guarded "company.looked" (fun () ->
+      let open Result.Syntax in
+      let own = Cloud_wire.Account.Id.to_string account in
+      match (Db.company_setup db ~account:own, found) with
+      | None, _ -> standing db account
+      | Some _, None ->
+          ignore (Db.look_company_setup db ~looked:(Some now) ~account:own);
+          standing db account
+      | Some (name, _, _, _), Some ({ domain; provider; tenant } : Directory.proven) -> (
+          let* taken = company_at db domain in
+          match taken with
+          | Some _ -> refused (Cloud_wire.Problem.Domain_taken domain)
+          | None ->
+              let id = Cloud_wire.Company.Id.to_string (Cloud_wire.Company.Id.fresh random) in
+              ignore
+                (Db.add_company db ~id ~name ~domain:(Cloud_wire.Domain.to_string domain)
+                   ~rule:(Cloud_wire.Company.rule_to_string Unless_chosen)
+                   ~provider:(Cloud_wire.Provider.to_string provider) ~tenant ~since:now);
+              ignore (Db.add_company_admin db ~company:id ~account:own ~added:now);
+              ignore (Db.forget_company_setup db ~account:own);
+              standing db account))
+
+let run_by db account run =
+  Result.bind (place db account) (function
+    | Some (Runs kept) -> run kept
+    | Some (Works_in _) -> refused Cloud_wire.Problem.Not_admin
+    | None -> refused Cloud_wire.Problem.No_company)
+
+let rule db account rule =
+  guarded "company.rule" (fun () ->
+      run_by db account (fun { company; _ } ->
+          ignore (Db.set_company_rule db ~rule:(Cloud_wire.Company.rule_to_string rule) ~id:(Cloud_wire.Company.Id.to_string company.id));
+          standing db account))
+
+let add_admin db ~now account email =
+  guarded "company.admin" (fun () ->
+      run_by db account (fun { company; tenant; _ } ->
+          let id = Cloud_wire.Company.Id.to_string company.id in
+          match Cloud_wire.Domain.equal company.domain (Cloud_wire.Email.domain email) with
+          | false -> refused (Cloud_wire.Problem.Outside_company { domain = company.domain; signed = Some email })
+          | true ->
+              let known =
+                List.filter_map Fun.id
+                  (Db.List.accounts_at_domain db ~domain:(Cloud_wire.Domain.to_string company.domain) (fun ~account ~email:theirs ~voucher ~tenant:held ->
+                       Option.bind (Cloud_wire.Email.of_string theirs) (fun theirs ->
+                           Option.bind (Mail.voucher_of_parts (voucher, held)) (fun voucher ->
+                               Option.bind (Mail.Work.at company.domain ~tenant { email = theirs; voucher }) (fun work ->
+                                   match String.equal (lowered (Mail.Work.email work)) (lowered email) with true -> Some account | false -> None)))))
+              in
+              (match known with
+              | [] -> ignore (Db.add_company_awaited db ~company:id ~email:(lowered email) ~added:now)
+              | known -> List.iter (fun account -> ignore (Db.add_company_admin db ~company:id ~account ~added:now)) known);
+              standing db account))
+
+let pass db ~now ~random account ({ domain; door; box } : Cloud_wire.Pass.wanted) =
+  guarded "pass.give" (fun () ->
+      let open Result.Syntax in
+      let* kept = company_at db domain in
+      let* mail = mail_of db account in
+      match (kept, mail) with
+      | None, _ -> refused Cloud_wire.Problem.No_company
+      | Some _, None -> refused (Cloud_wire.Problem.Outside_company { domain; signed = None })
+      | Some { tenant; _ }, Some (mail, seen) -> (
+          match (Mail.Work.at domain ~tenant mail, seen +. work_lifetime > now) with
+          | None, _ -> refused (Cloud_wire.Problem.Outside_company { domain; signed = Some mail.email })
+          | Some _, false -> refused Cloud_wire.Problem.Sign_in_stale
+          | Some work, true ->
+              let pass = Cloud_wire.Pass.fresh random in
+              ignore (Db.forget_expired_passes db ~now);
+              ignore
+                (Db.add_pass db
+                   ~digest:(digest (Cloud_wire.Pass.secret pass))
+                   ~domain:(Cloud_wire.Domain.to_string domain) ~door:(Cloud_wire.Door.Id.to_string door)
+                   ~box:(Cloud_wire.Decode.base64url (Cloud_wire.Public_key.Box.to_octets box))
+                   ~email:(Cloud_wire.Email.to_string (Mail.Work.email work))
+                   ~expires:(now +. pass_lifetime));
+              Ok pass))
+
+let pass_held db ~now pass =
+  guarded "pass.read" (fun () ->
+      Option.fold (Db.pass_held db ~digest:(digest (Cloud_wire.Pass.secret pass)) ~now) ~none:(refused Cloud_wire.Problem.Pass_unknown)
+        ~some:(fun (domain, door, box, email, expires) ->
+          match
+            ( Cloud_wire.Domain.of_string domain,
+              Cloud_wire.Door.Id.of_string door,
+              Option.bind (Result.to_option (Cloud_wire.Decode.of_base64url box)) Cloud_wire.Public_key.Box.of_octets,
+              Cloud_wire.Email.of_string email )
+          with
+          | Some domain, Some door, Some box, Some email -> Ok { Cloud_wire.Pass.wanted = { domain; door; box }; email; expires }
+          | _ -> corrupt "pass"))

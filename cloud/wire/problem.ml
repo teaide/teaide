@@ -20,6 +20,12 @@ type t =
   | Stream_taken of Stream.Id.t
   | Malformed of Decode.error
   | Door_closed
+  | Domain_taken of Domain.t
+  | No_company
+  | Not_admin
+  | Outside_company of { domain : Domain.t; signed : Email.t option }
+  | Sign_in_stale
+  | Pass_unknown
   | Streams_full
 
 (** The word a problem is coded by on the wire. *)
@@ -44,6 +50,12 @@ module Code = struct
     | Stream_taken [@name "stream_taken"]
     | Malformed [@name "malformed"]
     | Door_closed [@name "door_closed"]
+    | Domain_taken [@name "domain_taken"]
+    | No_company [@name "no_company"]
+    | Not_admin [@name "not_admin"]
+    | Outside_company [@name "outside_company"]
+    | Sign_in_stale [@name "sign_in_stale"]
+    | Pass_unknown [@name "pass_unknown"]
     | Streams_full [@name "streams_full"]
   [@@deriving json] [@@compact_variants]
 end
@@ -68,6 +80,12 @@ let coded : t -> Code.t = function
   | Stream_taken _ -> Stream_taken
   | Malformed _ -> Malformed
   | Door_closed -> Door_closed
+  | Domain_taken _ -> Domain_taken
+  | No_company -> No_company
+  | Not_admin -> Not_admin
+  | Outside_company _ -> Outside_company
+  | Sign_in_stale -> Sign_in_stale
+  | Pass_unknown -> Pass_unknown
   | Streams_full -> Streams_full
 
 let code t = Derived.Word.said Code.to_json (coded t)
@@ -81,17 +99,22 @@ type wire = {
   malformed : Derived.Foreign.t option; [@option] [@drop_default]
   provider : string option; [@option] [@drop_default]
   domain : string option; [@option] [@drop_default]
+  signed : string option; [@option] [@drop_default]
   report : string option; [@option] [@drop_default]
 }
 [@@deriving to_json]
 
 let to_json t =
-  let details = { code = coded t; name = None; retry_after = None; device = None; stream = None; malformed = None; provider = None; domain = None; report = None } in
+  let details = { code = coded t; name = None; retry_after = None; device = None; stream = None; malformed = None; provider = None; domain = None; signed = None; report = None } in
   let wire =
     match t with
-    | Local_off | Sign_in_unknown | Sign_in_expired | Unauthenticated | Device_unknown | Device_revoked | Challenge_unknown | Signature_invalid | Door_closed | Streams_full -> details
+    | Local_off | Sign_in_unknown | Sign_in_expired | Unauthenticated | Device_unknown | Device_revoked | Challenge_unknown | Signature_invalid | Door_closed | No_company | Not_admin | Sign_in_stale | Pass_unknown
+    | Streams_full ->
+        details
     | Provider_off provider -> { details with provider = Some (Provider.to_string provider) }
     | No_sso domain -> { details with domain = Some domain }
+    | Domain_taken domain -> { details with domain = Some (Domain.to_string domain) }
+    | Outside_company { domain; signed } -> { details with domain = Some (Domain.to_string domain); signed = Option.map Email.to_string signed }
     | Sign_in_failed report -> { details with report = Some report }
     | Device_name_taken name -> { details with name = Some (Name.to_string name) }
     | Rate_limited { retry_after } | Sign_ins_full { retry_after } -> { details with retry_after = Some retry_after }
@@ -124,4 +147,13 @@ let of_json json =
     | Stream_taken -> Result.map (fun stream -> Stream_taken stream) (Stream.Id.of_json "stream" json)
     | Malformed -> Result.map (fun error -> Malformed error) (Result.bind (Decode.field "malformed" json) Decode.error_of_json)
     | Door_closed -> Ok Door_closed
+    | Domain_taken -> Result.map (fun domain -> Domain_taken domain) (Domain.of_json "domain" json)
+    | No_company -> Ok No_company
+    | Not_admin -> Ok Not_admin
+    | Outside_company ->
+        Result.map
+          (fun domain -> Outside_company { domain; signed = Result.to_option (Email.of_json "signed" json) })
+          (Domain.of_json "domain" json)
+    | Sign_in_stale -> Ok Sign_in_stale
+    | Pass_unknown -> Ok Pass_unknown
     | Streams_full -> Ok Streams_full)

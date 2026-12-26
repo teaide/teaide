@@ -5,9 +5,9 @@ type endpoints = { authorize : string; token : string }
 type github = { client : client; endpoints : endpoints; api : string }
 type oidc = { client : client; endpoints : endpoints; issuer : Openid.Id_token.issuer }
 type apple = { id : string; team : string; key_id : string; key : Mirage_crypto_ec.P256.Dsa.priv; endpoints : endpoints; issuer : string }
-type company = { domain : string; issuer : string; client : client }
+type company = { domain : Cloud_wire.Domain.t; issuer : string; client : client }
 type provider = Github of github | Google of oidc | Microsoft of oidc | Apple of apple
-type t = { base : string; providers : provider list; companies : company list; local : Cloud_wire.Pending.local; app : Cloud_wire.Origin.t option }
+type t = { base : string; providers : provider list; companies : company list; local : Cloud_wire.Pending.local; app : Cloud_wire.Origin.t option; dns : string }
 
 type client_wire = {
   client_id : string;
@@ -39,10 +39,12 @@ type wire = {
   microsoft : client_wire option; [@option]
   apple : apple_wire option; [@option]
   sso : company_wire list option; [@option]
+  dns_url : string option; [@option]
 }
 [@@deriving of_json]
 
-let bare ~base ~local = { base; providers = []; companies = []; local; app = None }
+let resolver = "https://cloudflare-dns.com/dns-query"
+let bare ~base ~local = { base; providers = []; companies = []; local; app = None; dns = resolver }
 let serving t app = { t with app = Some app }
 
 let read ~path ~base ~local =
@@ -127,18 +129,19 @@ let read ~path ~base ~local =
       (fun (wire : company_wire) rest ->
         let* rest = rest in
         let* domain =
-          Option.fold ~none:(failed ("sso domain " ^ wire.domain ^ " is not a domain")) ~some:(fun email -> Ok (Cloud_wire.Email.domain email)) (Cloud_wire.Email.of_string ("a@" ^ wire.domain))
+          Option.fold ~none:(failed ("sso domain " ^ wire.domain ^ " is not a domain")) ~some:Result.ok (Cloud_wire.Domain.of_string wire.domain)
         in
-        let* issuer = url ("sso " ^ domain ^ " issuer") wire.issuer in
-        let* client = client ("sso " ^ domain) { client_id = wire.client_id; client_secret = wire.client_secret; authorize_url = None; token_url = None; api_url = None; issuer = None } in
+        let* issuer = url ("sso " ^ Cloud_wire.Domain.to_string domain ^ " issuer") wire.issuer in
+        let* client = client ("sso " ^ Cloud_wire.Domain.to_string domain) { client_id = wire.client_id; client_secret = wire.client_secret; authorize_url = None; token_url = None; api_url = None; issuer = None } in
         Ok ({ domain; issuer; client } :: rest))
       (Option.value ~default:[] wire.sso) (Ok [])
   in
-  Ok { base; providers = List.filter_map Fun.id [ github; google; apple; microsoft ]; companies; local; app = None }
+  let* dns = given "dns_url" resolver wire.dns_url in
+  Ok { base; providers = List.filter_map Fun.id [ github; google; apple; microsoft ]; companies; local; app = None; dns }
 
 let named = function Github _ -> Cloud_wire.Provider.Github | Google _ -> Google | Microsoft _ -> Microsoft | Apple _ -> Apple
 let provider (t : t) wanted = List.find_opt (fun provider -> named provider = wanted) t.providers
-let company (t : t) email = List.find_opt (fun (company : company) -> String.equal company.domain (Cloud_wire.Email.domain email)) t.companies
+let company (t : t) email = List.find_opt (fun (company : company) -> Cloud_wire.Domain.equal company.domain (Cloud_wire.Email.domain email)) t.companies
 
 let offer (t : t) =
   {

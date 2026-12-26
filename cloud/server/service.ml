@@ -30,11 +30,13 @@ let handler store (config : Config.t) limits ~idle =
         let status, headers =
           match (problem : Cloud_wire.Problem.t) with
           | Unauthenticated | Challenge_unknown | Signature_invalid -> (named Unauthorized, [])
-          | Local_off | Device_revoked -> (named Forbidden, [])
+          | Local_off | Device_revoked | Not_admin | Outside_company _ -> (named Forbidden, [])
+          | Sign_in_stale -> (named Unauthorized, [])
+          | No_company | Pass_unknown -> (named Not_found, [])
           | Device_unknown | Peer_offline _ | Provider_off _ | No_sso _ | Sign_in_unknown -> (named Not_found, [])
           | Sign_in_expired -> (named Gone, [])
           | Sign_in_failed _ -> (named Unauthorized, [])
-          | Device_name_taken _ -> (`Conflict, [])
+          | Device_name_taken _ | Domain_taken _ -> (`Conflict, [])
           | Rate_limited { retry_after } -> (named Too_many_requests, waits retry_after)
           | Sign_ins_full { retry_after } -> (named Unavailable, waits retry_after)
           | Stream_unknown _ | Stream_taken _ | Malformed _ -> (named Bad_request, [])
@@ -199,10 +201,10 @@ let handler store (config : Config.t) limits ~idle =
                 match
                   Result.bind
                     (Result.map_error (fun report -> (Observe.Unverified, report)) identified)
-                    (fun (identity, name) ->
+                    (fun ({ identity; name; mail } : Flow.identified) ->
                       Result.map_error
                         (fun (`Store failure) -> (Observe.Store_failed, match failure with Store.Unavailable report -> report | Refused problem -> Cloud_wire.Problem.code problem))
-                        (Store.sign_in store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets identity ~name))
+                        (Store.sign_in store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets ?mail identity ~name))
                 with
                 | Error (failure, report) -> failed failure report
                 | Ok answer ->
@@ -210,6 +212,33 @@ let handler store (config : Config.t) limits ~idle =
                     Observe.sign_in pending.way pending.back (Signed answer.account.id);
                     sign_ins := Sign_ins.settle !sign_ins pending.page (Signed answer);
                     after pending (fun () -> html Pages.signed))))
+  in
+  let settled_way (way, back) =
+    match way with
+    | Cloud_wire.Pending.With _ -> Ok (way, None, back)
+    | At_work email -> (
+        match Config.company config email with
+        | Some _ -> Ok (way, None, back)
+        | None ->
+            Result.map
+              (Option.fold ~none:(way, None, back) ~some:(fun provider -> (Cloud_wire.Pending.With provider, Some email, back)))
+              (Store.provider_at store (Cloud_wire.Email.domain email)))
+  in
+  let owned request run =
+    Result.bind (principal request) (function Store.Owner account -> run account.id | Member _ -> Error (`Problem Cloud_wire.Problem.Unauthenticated))
+  in
+  let looked account before =
+    match Store.due store ~before account with
+    | Error failure -> Lwt.return_error failure
+    | Ok None -> Lwt.return (Store.company store account)
+    | Ok (Some { domain; record }) ->
+        let+ records = Telemetry.Span.lwt Nested "company.look" [] (fun _ -> Directory.look config domain) in
+        Store.looked store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets account
+          (match records with
+          | Ok records -> Directory.proven domain ~record records
+          | Error (`Directory report) ->
+              Dream.log "company: a domain could not be looked at (%s)" report;
+              None)
   in
   let get path handler = Dream.get path (Observe.route path handler) in
   let post path handler = Dream.post path (Observe.route path handler) in
@@ -251,7 +280,7 @@ let handler store (config : Config.t) limits ~idle =
       post "/sign-in/start" (anyone Starting (fun request ->
           let* asked = body request Cloud_wire.Pending.started_way_of_json in
           answered Cloud_wire.Pending.started_to_json
-            (Result.bind asked (fun (way, back) ->
+            (Result.bind (Result.bind asked settled_way) (fun (way, hint, back) ->
                  Telemetry.Span.run Nested "sign_in.start" [ Observe.way way; Observe.back back ] (fun span ->
                      Telemetry.Span.outcome span code
                        (Result.map
@@ -266,7 +295,7 @@ let handler store (config : Config.t) limits ~idle =
                               left = int_of_float Cloud_wire.Pending.lifetime;
                             })
                           (Result.bind (Flow.target config way) (fun _ ->
-                               Sign_ins.start !sign_ins ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets ~back way))))))));
+                               Sign_ins.start !sign_ins ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets ~back ?hint way))))))));
       post "/sign-in/poll" (anyone Asking (fun request ->
           let* asked = body request Cloud_wire.Pending.poll_of_json in
           answered Cloud_wire.Pending.polled_to_json
@@ -306,7 +335,7 @@ let handler store (config : Config.t) limits ~idle =
                   Telemetry.Span.set span [ Observe.way pending.way; Observe.back pending.back ];
                   let* sending =
                     Result.fold
-                      ~ok:(fun target -> Lwt.map (Result.map_error (fun report -> (Observe.Provider_unreachable, report))) (Flow.authorize config pending.way target sent))
+                      ~ok:(fun target -> Lwt.map (Result.map_error (fun report -> (Observe.Provider_unreachable, report))) (Flow.authorize config ~hint:pending.hint pending.way target sent))
                       ~error:(fun _ -> Lwt.return_error (Observe.Way_off, "this way of signing in is off on this server"))
                       (Flow.target config pending.way)
                   in
@@ -323,6 +352,35 @@ let handler store (config : Config.t) limits ~idle =
           match form with
           | `Ok fields -> callback request ~fields
           | _ -> Dream.html ~status:`Bad_Request (Pages.failed "the provider's answer did not read")));
+      get "/company" (anyone Asking (fun request ->
+          let* standing =
+            match principal request with
+            | Error failure -> Lwt.return_error failure
+            | Ok principal -> looked (account_of principal) (Unix.gettimeofday () -. 60.)
+          in
+          answered Cloud_wire.Company.standing_to_json standing));
+      post "/company" (anyone Starting (fun request ->
+          let* asked = body request Cloud_wire.Company.founding_of_json in
+          answered Cloud_wire.Company.standing_to_json
+            (owned request (fun account -> Result.bind asked (Store.found store ~random:Cloud_seal.Entropy.octets account)))));
+      post "/company/check" (anyone Starting (fun request ->
+          let* standing = Result.fold (owned request Result.ok) ~error:Lwt.return_error ~ok:(fun account -> looked account (Unix.gettimeofday ())) in
+          answered Cloud_wire.Company.standing_to_json standing));
+      post "/company/rule" (anyone Asking (fun request ->
+          let* asked = body request Cloud_wire.Company.rule_of_json in
+          answered Cloud_wire.Company.standing_to_json (owned request (fun account -> Result.bind asked (Store.rule store account)))));
+      post "/company/admins" (anyone Asking (fun request ->
+          let* asked = body request Cloud_wire.Company.admin_of_json in
+          answered Cloud_wire.Company.standing_to_json
+            (owned request (fun account -> Result.bind asked (Store.add_admin store ~now:(Unix.gettimeofday ()) account)))));
+      post "/pass" (anyone Asking (fun request ->
+          let* asked = body request Cloud_wire.Pass.wanted_of_json in
+          answered Cloud_wire.Pass.to_json
+            (owned request (fun account -> Result.bind asked (Store.pass store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets account)))));
+      post "/pass/read" (anyone Asking (fun request ->
+          let* asked = body request Cloud_wire.Pass.of_json in
+          answered Cloud_wire.Pass.held_to_json
+            (owned request (fun _ -> Result.bind asked (Store.pass_held store ~now:(Unix.gettimeofday ()))))));
       post "/devices" (fun request ->
           let* asked = body request Cloud_wire.Enrol.of_json in
           answered Cloud_wire.Device.to_json

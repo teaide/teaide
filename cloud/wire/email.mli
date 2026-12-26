@@ -4,5 +4,5 @@ type t
 
 val of_string : string -> t option
 val to_string : t -> string
-
-val domain : t -> string
+val domain : t -> Domain.t
+val of_json : string -> Yojson.Safe.t -> (t, [> `Cloud_wire of Decode.error ]) result

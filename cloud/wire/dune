@@ -2,4 +2,4 @@
  (name cloud_wire)
  (public_name teaide.cloud_wire)
  (libraries derived jsonkit yojson base64 unix)
- (preprocess (pps jsonkit.ppx)))
+ (preprocess (pps jsonkit.ppx ppx_deriving.eq)))

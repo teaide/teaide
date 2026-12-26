@@ -66,3 +66,67 @@ INSERT INTO device_sessions (digest, device, expires) VALUES (@digest, @device, 
 SELECT devices.id, devices.account, devices.name, devices.sign_key, devices.box_key, devices.kind
 FROM device_sessions JOIN devices ON devices.id = device_sessions.device
 WHERE device_sessions.digest = @digest AND device_sessions.expires > @now AND devices.revoked IS NULL LIMIT 1;
+
+-- @forget_account_email
+DELETE FROM account_emails WHERE account = @account;
+
+-- @add_account_email
+INSERT INTO account_emails (account, email, domain, voucher, tenant, seen) VALUES (@account, @email, @domain, @voucher, @tenant, @seen);
+
+-- @email_of_account
+SELECT email, voucher, tenant, seen FROM account_emails WHERE account = @account LIMIT 1;
+
+-- @accounts_at_domain
+SELECT account, email, voucher, tenant FROM account_emails WHERE domain = @domain ORDER BY account;
+
+-- @forget_company_setup
+DELETE FROM company_setups WHERE account = @account;
+
+-- @add_company_setup
+INSERT INTO company_setups (account, name, email, domain, record, looked) VALUES (@account, @name, @email, @domain, @record, NULL);
+
+-- @company_setup
+SELECT name, email, record, looked FROM company_setups WHERE account = @account LIMIT 1;
+
+-- @look_company_setup
+UPDATE company_setups SET looked = @looked WHERE account = @account;
+
+-- @add_company
+INSERT INTO companies (id, name, domain, rule, provider, tenant, since) VALUES (@id, @name, @domain, @rule, @provider, @tenant, @since);
+
+-- @company_of_domain
+SELECT id, name, domain, rule, since, provider, tenant FROM companies WHERE domain = @domain LIMIT 1;
+
+-- @company_run_by
+SELECT companies.id, companies.name, companies.domain, companies.rule, companies.since, companies.provider, companies.tenant
+FROM company_admins JOIN companies ON companies.id = company_admins.company
+WHERE company_admins.account = @account ORDER BY companies.since, companies.id LIMIT 1;
+
+-- @set_company_rule
+UPDATE companies SET rule = @rule WHERE id = @id;
+
+-- @add_company_admin
+INSERT OR IGNORE INTO company_admins (company, account, added) VALUES (@company, @account, @added);
+
+-- @company_admins
+SELECT accounts.id, accounts.name
+FROM company_admins JOIN accounts ON accounts.id = company_admins.account
+WHERE company_admins.company = @company ORDER BY company_admins.added, accounts.id;
+
+-- @add_company_awaited
+INSERT OR IGNORE INTO company_awaited (company, email, added) VALUES (@company, @email, @added);
+
+-- @company_awaited
+SELECT email FROM company_awaited WHERE company = @company ORDER BY added, email;
+
+-- @forget_company_awaited
+DELETE FROM company_awaited WHERE company = @company AND email = @email;
+
+-- @add_pass
+INSERT INTO passes (digest, domain, door, box, email, expires) VALUES (@digest, @domain, @door, @box, @email, @expires);
+
+-- @pass_held
+SELECT domain, door, box, email, expires FROM passes WHERE digest = @digest AND expires > @now LIMIT 1;
+
+-- @forget_expired_passes
+DELETE FROM passes WHERE expires <= @now;

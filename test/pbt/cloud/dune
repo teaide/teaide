@@ -122,3 +122,10 @@
  (name pbt_cloud_doors)
  (modules pbt_cloud_doors)
  (libraries pbt cloud_wire cloud_seal cloud_server digestif qcheck-core))
+
+; Companies in the cloud: who proves a domain, who is in the company, who runs it, and who gets a pass through one door.
+
+(test
+ (name pbt_cloud_companies)
+ (modules pbt_cloud_companies)
+ (libraries pbt cloud_wire cloud_seal cloud_server qcheck-core))

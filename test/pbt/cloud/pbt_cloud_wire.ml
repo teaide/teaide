@@ -252,7 +252,7 @@ let () =
           Option.fold ~none:true
             ~some:(fun shown ->
               Option.fold ~none:false
-                ~some:(fun email -> Email.to_string email = shown && String.contains (Email.domain email) '.' && Email.domain email = String.lowercase_ascii (Email.domain email))
+                ~some:(fun email -> Email.to_string email = shown && (let domain = Domain.to_string (Email.domain email) in String.contains domain '.' && domain = String.lowercase_ascii domain))
                 (Email.of_string shown))
             shown);
       round_trip "a proof"

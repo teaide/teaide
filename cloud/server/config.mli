@@ -13,7 +13,7 @@ type oidc = { client : client; endpoints : endpoints; issuer : Openid.Id_token.i
 type apple = { id : string; team : string; key_id : string; key : Mirage_crypto_ec.P256.Dsa.priv; endpoints : endpoints; issuer : string }
 
 (** A company's sign-in for the work email addresses of one domain: its OpenID issuer, found by discovery. *)
-type company = { domain : string; issuer : string; client : client }
+type company = { domain : Cloud_wire.Domain.t; issuer : string; client : client }
 
 type provider = Github of github | Google of oidc | Microsoft of oidc | Apple of apple
 
@@ -23,6 +23,7 @@ type t = private {
   companies : company list;
   local : Cloud_wire.Pending.local;
   app : Cloud_wire.Origin.t option;  (** The phone app's origin: the only one CORS answers, and where a sign-in started there returns. *)
+  dns : string;  (** Where a company's domain records are read, over DNS-over-HTTPS in JSON. *)
 }
 
 val bare : base:string -> local:Cloud_wire.Pending.local -> t

@@ -1,6 +1,6 @@
 (library
  (name cloud_server)
- (modules member store limit gate hub say config sign_ins flow pages observe service listen)
+ (modules member store limit gate hub say config mail directory sign_ins flow pages observe service listen)
  (libraries
   cloud_wire
   cloud_seal
@@ -10,6 +10,7 @@
   openid
   re
   cloud_sql
+  derived
   jsonkit
   telemetry
   mtime
@@ -29,7 +30,7 @@
   lwt
   lwt.unix
   unix)
- (preprocess (per_module ((pps jsonkit.ppx) service config flow observe) ((pps ppx_deriving.ord) gate))))
+ (preprocess (per_module ((pps jsonkit.ppx) service config mail directory flow observe) ((pps ppx_deriving.ord) gate))))
 
 (executable
  (name main)
