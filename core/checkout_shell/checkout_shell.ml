@@ -68,6 +68,11 @@ module Shared = struct
   [@@deriving to_json, enumerate] [@@compact_variants]
 end
 
+(** The folders of the home folder's secret places that hold the person's skills, which a command may read. *)
+module Skill_folder = struct
+  type t = Codex [@name ".codex/skills"] | Claude [@name ".claude/skills"] [@@deriving to_json, enumerate] [@@compact_variants]
+end
+
 (** A variable of TeaIDE's environment a command is given; any other may hold a key. *)
 module Variable = struct
   type t =
@@ -234,6 +239,7 @@ let run (checkout : Checkout.t) writing { within; halted } command =
       let real path = match Unix.realpath path with path -> Some path | exception Unix.Unix_error _ -> None in
       let scratch = Unix.realpath (Filename.temp_dir "teaide-shell" "") in
       let inside path = Filename.concat checkout.folder path in
+      let at_home path = Option.bind (Sys.getenv_opt (Derived.Word.said Variable.to_json Home)) (fun home -> real (Filename.concat home path)) in
       let reach =
         {
           Sandbox.checkout;
@@ -244,9 +250,10 @@ let run (checkout : Checkout.t) writing { within; halted } command =
               (fun (secret : Shell_reach.Secret.t) ->
                 match secret with
                 | Processes | Dotenv -> None
-                | _ -> Option.bind (Sys.getenv_opt (Derived.Word.said Variable.to_json Home)) (fun home -> real (Filename.concat home (Shell_reach.Secret.path secret))))
+                | _ -> at_home (Shell_reach.Secret.path secret))
               Shell_reach.Secret.all;
-          opened = List.filter_map (fun shared -> real (List.fold_left Filename.concat checkout.folder [ Derived.Word.said Settings.to_json Teaide; Derived.Word.said Shared.to_json shared ])) Shared.all;
+          opened = List.filter_map (fun shared -> real (List.fold_left Filename.concat checkout.folder [ Derived.Word.said Settings.to_json Teaide; Derived.Word.said Shared.to_json shared ])) Shared.all
+            @ List.filter_map (fun folder -> at_home (Derived.Word.said Skill_folder.to_json folder)) Skill_folder.all;
           fixed = List.sort_uniq String.compare (List.map (fun settings -> inside (Derived.Word.said Settings.to_json settings)) Settings.all @ List.filter_map real checkout.kept);
         }
       in

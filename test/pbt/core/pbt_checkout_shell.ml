@@ -78,6 +78,26 @@ let () =
           && (not (Sys.file_exists (Filename.concat dir ".mcp.json")))
           && (not (List.exists (fun line -> String.ends_with ~suffix:"hidden" line) (String.split_on_char '\n' ran.output)))
           && List.mem " M src/b.ml" (String.split_on_char '\n' ran.output));
+      case "a command reads the person's own skills, never the sign-ins that lie beside them" (fun () ->
+          let dir = project () in
+          let home = Unix.realpath (Pbt.temp_dir "teaide-pbt-home") in
+          sh home
+            "for own in .codex .claude; do mkdir -p $own/skills/tidy && echo tidy up > $own/skills/tidy/SKILL.md && echo hidden > $own/auth.json; done; ln -s \
+             ../auth.json .codex/skills/linked";
+          let own = Sys.getenv "HOME" in
+          Unix.putenv "HOME" home;
+          let ran =
+            Fun.protect
+              ~finally:(fun () -> Unix.putenv "HOME" own)
+              (fun () ->
+                Lwt_main.run
+                  (ran dir Files
+                     "for own in .codex .claude; do cat ~/$own/skills/tidy/SKILL.md ~/$own/auth.json; echo x >> ~/$own/skills/tidy/SKILL.md; done; cat ~/.codex/skills/linked"))
+          in
+          let lines = String.split_on_char '\n' ran.output in
+          List.length (List.filter (String.equal "tidy up") lines) = 2
+          && (not (List.mem "hidden" lines))
+          && text (List.fold_left Filename.concat home [ ".codex"; "skills"; "tidy"; "SKILL.md" ]) = Some "tidy up\n");
       case "files under a folder git ignores cost a command nothing" (fun () ->
           let dir = project () in
           sh dir "mkdir -p out && cd out && for d in $(seq 1 100); do mkdir $d; (cd $d && touch $(seq 1 200)); done";

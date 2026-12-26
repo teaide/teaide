@@ -4675,7 +4675,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                       network, writes nothing outside the project, and leaves git's own state as it is. A \
                                       command that needs more, such as installing what the project lacks, a commit, or a \
                                       build that keeps its cache elsewhere, goes through terminal__run_command, which asks \
-                                      the person first: use it for such a command only. When \
+                                      the person first: use it for such a command only. A skill you are given by its path only, \
+                                      wherever its SKILL.md is, you open with session__shell and cat, with the files it names, before you follow it. When \
                                       a build or a check fails, find the cause and fix it, or call the tool that \
                                       fixes it, which asks the person when it must; never stop at reporting the failure. Your edits land in the \
                                       project before a command runs and when this turn ends, and the person can review or \

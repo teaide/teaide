@@ -1,5 +1,5 @@
 (** A chat's shell command, run in the chat's own checkout under the system's sandbox (Seatbelt, or bwrap on Linux):
-    no copy of the project, no network, secrets out of reach, git's and the tools' own settings read-only. git tells
+    no copy of the project, no network, secrets out of reach but for the skills beside them, git's and the tools' own settings read-only. git tells
     what the command changed, so each file can be put back. *)
 
 (** A folder in a git repository that has a commit: what a command changes there can be told and put back. *)
