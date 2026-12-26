@@ -1907,6 +1907,18 @@ let run (t : t) =
         (List.concat_map (fun inner -> Option.value ~default:[] (app (Filename.concat folder inner) origin)) (List.sort String.compare (listed folder))
         @ List.map (fun (name, path) -> (name, Alone path, origin)) (elm folder))
   in
+  let redrawn due =
+    Hashtbl.fold (fun name entry acc -> (name, entry) :: acc) t.entries []
+    |> Lwt_list.iter_s (fun (name, entry) ->
+           match entry.built with
+           | Running running when due name running = `Due ->
+               Lwt.map (fun built -> Hashtbl.replace t.entries name { entry with built }) (moved ~drawing:Visible t name running)
+           | Running _ | Waiting _ | Broken _ -> Lwt.return_unit)
+  in
+  let awaited () =
+    redrawn (fun name running ->
+        match (running.view, Display.shown t.display (Widget_id name)) with Behind _, Shown -> `Due | (Behind _ | Current _), _ -> `Later)
+  in
   let scan reach =
     let through = Log.last t.log in
     Lwt.map (fun () -> rights_seen := through) @@
@@ -2300,9 +2312,10 @@ let run (t : t) =
                         in
                         (match built with Running { program; _ } -> superseded t name program | Waiting _ | Broken _ -> ());
                         Hashtbl.replace t.entries name { stamp; generation; key; source; built; doc; accepts })
-                      (build t name modules ceiling
-                         ~path:(match making with Alone path -> Some path | Entry { folder; _ } -> Some (Filename.concat folder (name ^ ".elm")) | Unreadable { folder; _ } -> Some folder)
-                         ~config:(match origin with Personal | Installed -> Some (Config_folder.id t.own) | Project | Pack _ -> None)))))
+                      (Lwt.bind (awaited ()) (fun () ->
+                           build t name modules ceiling
+                             ~path:(match making with Alone path -> Some path | Entry { folder; _ } -> Some (Filename.concat folder (name ^ ".elm")) | Unreadable { folder; _ } -> Some folder)
+                             ~config:(match origin with Personal | Installed -> Some (Config_folder.id t.own) | Project | Pack _ -> None))))))
       found
   in
   t.refresh_rights <-
@@ -2327,13 +2340,7 @@ let run (t : t) =
       else (
         rights_seen := through;
         Lwt.return_unit));
-  let draw () =
-    Hashtbl.fold (fun name entry acc -> (name, entry) :: acc) t.entries []
-    |> Lwt_list.iter_s (fun (name, entry) ->
-           match entry.built with
-           | Waiting _ | Broken _ -> Lwt.return_unit
-           | Running running -> Lwt.map (fun built -> Hashtbl.replace t.entries name { entry with built }) (moved ~drawing:Visible t name running))
-  in
+  let draw () = redrawn (fun _ _ -> `Due) in
   let briefed generation =
     if generation <> Integration.Hub.generation t.hub then begin
       let modules = List.map (fun outline -> "```elm\n" ^ outline ^ "\n```") (outlines t) in
