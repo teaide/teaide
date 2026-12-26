@@ -44,6 +44,14 @@ val here : t -> Cloud_wire.Device.t option
 
 val devices : t -> Cloud_wire.Device.t list
 
+(** How the account stands with companies, as last read; none before that, signed out, or on a cloud without companies. *)
+val company : t -> Cloud_wire.Company.standing option
+
+val run_company : t -> Client.act -> (unit, [> `Account of error | `Client of Client.error ]) result Lwt.t
+
+(** Whom the cloud gave this pass to. *)
+val passed : t -> Cloud_wire.Pass.t -> (Cloud_wire.Pass.held, [> `Account of error | `Client of Client.error ]) result Lwt.t
+
 val sign_in : t -> Cloud_wire.Name.t -> (Client.login, [> `Account of error | `Client of Client.error | `Credentials of Credentials.error ]) result Lwt.t
 val offer : t -> Cloud_wire.Pending.offer option
 val attempt : t -> attempt

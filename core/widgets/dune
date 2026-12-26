@@ -47,6 +47,7 @@
   contained
   project_command
   chat_api
+  cloud_wire
   mcp_api
   mcp_server
   team

@@ -48,6 +48,9 @@ module Widget exposing
     , Here(..)
     , Someone
     , oneOf
+    , explained
+    , settled
+    , Explained
     , pair
     , linkField
     , helper
@@ -914,6 +917,10 @@ type Widget msg
     | EntryField { label : String, helper : String, start : String, onInput : String -> msg, onSubmit : String -> msg }
       -- A sheet's choice of exactly one of several: how it is drawn, its label, the options before the picked one, the picked one, the options after it, and a helper line under it ("" for none).
     | OneOf { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String }
+      -- A sheet's choice whose options each say what they mean, one under another.
+    | ExplainedOf { label : String, before : List (Explained msg), picked : Explained msg, after : List (Explained msg) }
+      -- A choice made elsewhere, shown in its field: its label, what it is, and why.
+    | Settled { label : String, words : String, helper : String }
       -- Two blocks of a sheet side by side: a wide one and a 160 px one at its right; stacked on a phone.
     | Pair { wide : Widget msg, narrow : Widget msg }
       -- A link to hand on: its label, and the link in mono beside a Copy button that copies it.
@@ -1074,6 +1081,22 @@ its name when there is none) on its colour, with the words beside it.
 type Here
     = PersonHere Someone
     | AgentHere { name : String, color : Color, mark : Maybe String, words : String }
+
+
+{-| An option that says what it means under its label.
+-}
+type alias Explained msg =
+    { label : String, detail : String, onPick : msg }
+
+
+explained : { label : String, before : List (Explained msg), picked : Explained msg, after : List (Explained msg) } -> Widget msg
+explained spec =
+    ExplainedOf spec
+
+
+settled : { label : String, words : String, helper : String } -> Widget msg
+settled spec =
+    Settled spec
 
 
 oneOf : { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String } -> Widget msg

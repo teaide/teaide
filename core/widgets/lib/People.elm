@@ -1,4 +1,4 @@
-module People exposing (Agent, Found(..), Invite, Invited, Person, Problem(..), Role(..), Scope(..), Secret, Secrets, Standing(..), Where, agents, here, invite, invites, project, revoke, secrets, zone)
+module People exposing (Audience(..), Agent, Found(..), Invite, Invited, Person, Problem(..), Role(..), Scope(..), Secret, Secrets, Standing(..), Where, agents, here, invite, inviteTo, invites, project, revoke, secrets, zone)
 
 {-| The people of this project, for a widget whose app.json holds `"people": "see"` (who is here) or
 `"people": "invite"` (also invite links) in its `rights`. A widget acts for the person who pressed it and never gets
@@ -27,7 +27,9 @@ when they stop (seconds since the epoch) and what they open; a link's secret is 
 (one chat by its key, as a person's `here.item` names it, such as "goal:g1@sqlgg"): whoever comes in with it sees that
 chat, its changes and the files it touches, and nothing else; `UnknownChat` says the key names no chat. A link opens
 at an address other computers reach (Tailscale, or this Wi-Fi once the owner allows it, `Phone.reach`); with none,
-`People.invite` makes no link and answers `Unreachable`.
+`People.invite` makes no link and answers `Unreachable`. `People.inviteTo` also says whom the link lets in: `Anyone` who
+has it, or `OnlyMyCompany`, people who sign in at the owner's company; `People.invite` keeps it to the company when there
+is one.
 `People.secrets` gives, before a link exists, the secrets an invite would let its guest reach: to the chat the owner is
 in, and to the whole project. Each `Secret` says what it is in plain words ("a GitHub token") and where (`InChat` a
 step as the chat shows it, `InFile` a path). A guest never gets any of them: they read [redacted], and files of secrets
@@ -56,6 +58,13 @@ type Role
 type Scope
     = ThisProject
     | ThisChat String
+
+
+{-| Whom an invite's link lets in: anyone who has it, or only people of the owner's company in the cloud.
+-}
+type Audience
+    = Anyone
+    | OnlyMyCompany
 
 
 {-| Whether a person here is the project's owner or came in later.
@@ -87,13 +96,13 @@ type alias Agent =
 {-| A live invite link, without its secret.
 -}
 type alias Invited =
-    { id : String, name : String, role : Role, expires : Int, scope : Scope, by : String }
+    { id : String, name : String, role : Role, expires : Int, scope : Scope, company : Maybe String, by : String }
 
 
 {-| A link just made: the only time its `link` is told.
 -}
 type alias Invite =
-    { id : String, person : String, name : String, link : String, role : Role, expires : Int, scope : Scope }
+    { id : String, person : String, name : String, link : String, role : Role, expires : Int, scope : Scope, company : Maybe String }
 
 
 {-| Where a secret is: in a step or a message of the chat (as the chat shows it, such as "Ran gh auth status"), in a
@@ -194,19 +203,42 @@ invites : (List Invited -> msg) -> Sub msg
 invites toMsg =
     let
         invited =
-            Decode.map6 (\id name given expires scope by -> { id = id, name = name, role = given, expires = expires, scope = scope, by = by })
+            Decode.map7 (\id name given expires scope by company -> { id = id, name = name, role = given, expires = expires, scope = scope, company = company, by = by })
                 (Decode.field "invite" Decode.string)
                 (Decode.field "name" Decode.string)
                 (Decode.field "role" (Decode.map role Decode.string))
                 (Decode.field "expires" Decode.int)
                 (Decode.field "scope" scoped)
                 (Decode.field "by" Decode.string)
+                keptFor
     in
     Live.listen "people.invites" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list invited) value)))
 
 
 invite : { name : String, role : Role, hours : Int, scope : Scope } -> Task Problem Invite
 invite order =
+    minting [] order
+
+
+inviteTo : Audience -> { name : String, role : Role, hours : Int, scope : Scope } -> Task Problem Invite
+inviteTo audience order =
+    minting
+        [ ( "audience"
+          , Encode.string
+                (case audience of
+                    Anyone ->
+                        "anyone"
+
+                    OnlyMyCompany ->
+                        "company"
+                )
+          )
+        ]
+        order
+
+
+minting : List ( String, Encode.Value ) -> { name : String, role : Role, hours : Int, scope : Scope } -> Task Problem Invite
+minting kept order =
     let
         minted =
             Decode.field "kind" Decode.string
@@ -214,7 +246,7 @@ invite order =
                     (\kind ->
                         if kind == "invite.minted" then
                             Decode.field "payload"
-                                (Decode.map7 (\id person name link given expires scope -> { id = id, person = person, name = name, link = link, role = given, expires = expires, scope = scope })
+                                (Decode.map8 (\id person name link given expires scope company -> { id = id, person = person, name = name, link = link, role = given, expires = expires, scope = scope, company = company })
                                     (Decode.field "invite" Decode.string)
                                     (Decode.field "person" Decode.string)
                                     (Decode.field "name" Decode.string)
@@ -222,6 +254,7 @@ invite order =
                                     (Decode.field "role" (Decode.map role Feed.constructor))
                                     (Decode.field "expires" Decode.int)
                                     (Decode.oneOf [ Decode.field "scope" scoped, Decode.succeed ThisProject ])
+                                    keptFor
                                 )
 
                         else
@@ -233,7 +266,7 @@ invite order =
                 [ ( "kind", Encode.string "person.invite" )
                 , ( "payload"
                   , Encode.object
-                        [ ( "name", Encode.string order.name )
+                        (kept ++ [ ( "name", Encode.string order.name )
                         , ( "role"
                           , Encode.string
                                 (case order.role of
@@ -259,7 +292,7 @@ invite order =
                                 ThisChat chat ->
                                     Encode.list identity [ Encode.string "chat", Encode.object [ ( "chat", Encode.string chat ) ] ]
                           )
-                        ]
+                        ])
                   )
                 ]
     in
@@ -371,6 +404,11 @@ revoke id =
         |> Agent.map (\_ -> ())
 
 
+keptFor : Decode.Decoder (Maybe String)
+keptFor =
+    Decode.oneOf [ Decode.field "company" (Decode.nullable Decode.string), Decode.succeed Nothing ]
+
+
 role : String -> Role
 role word =
     case word of
@@ -426,6 +464,12 @@ problem said =
 
         "invite_unknown" ->
             UnknownInvite
+
+        "invite_company_only" ->
+            Failed "your company keeps what its people share inside"
+
+        "invite_no_company" ->
+            Failed "you are in no company here"
 
         "invite_unreachable" ->
             Unreachable

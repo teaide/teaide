@@ -9,6 +9,9 @@ type wanted = { domain : Domain.t; door : Door.Id.t; box : Public_key.Box.t }
 (** Whom a pass was given to, and what for. *)
 type held = { wanted : wanted; email : Email.t; expires : float }
 
+(** It, while it lasts at [now] and was given for exactly this. *)
+val fits : now:float -> wanted -> held -> held option
+
 val fresh : (int -> string) -> t
 val secret : t -> string
 val to_string : t -> string

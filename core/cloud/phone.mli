@@ -18,6 +18,8 @@ type refusal =
   | Socket  (** The core did not take the socket. *)
   | Busy  (** This Mac is checking as many codes as it takes at once, or a phone asked moments ago: try again soon. *)
   | Ended  (** A guest's invite was revoked or ran out, or its stream proved another one. *)
+  | Company  (** The link is only for a company, and the guest showed no pass for it that holds. *)
+  | Unchecked  (** This Mac could not ask the cloud about the pass: try again soon. *)
 
 (** A request's target as a phone gives it: from "/", printable ASCII with no space, so it stays one request line. *)
 module Target : sig
@@ -29,6 +31,12 @@ end
 (** What a phone paired through the cloud is bound to: its cloud device, that device's box key, and its streams' key. *)
 type bond = { phone : Cloud_wire.Device.Id.t; box : Cloud_wire.Public_key.Box.t; key : Cloud_seal.Channel.Proof.t }
 
+(** Whom a door lets in: anyone with its link, or people who show a pass for the company's domain. *)
+type kept = For_anyone | For_company of Cloud_wire.Domain.t
+
+(** An invite's door: what its secret gives, whom it is kept for, and how its guest's connections are served. *)
+type visited = { invite : Cloud_seal.Invited.t; kept : kept; serve : Lwt_unix.file_descr -> unit Lwt.t }
+
 (** What this Mac gives the bridge: its pairing, and its listener as a paired phone. *)
 type 'device host = {
   asked : name:string -> (unit, refusal) result;  (** A phone asks to pair: show a code under Waiting for you. *)
@@ -37,8 +45,8 @@ type 'device host = {
   pair : code:string -> name:string -> peer:Cloud_wire.Device.t -> (paired, refusal) result;  (** Pairs and bonds the phone to [peer]. *)
   proven : string -> ('device * bond) option;  (** A device paired through the cloud by its id, and its bond. *)
   serve : 'device -> Lwt_unix.file_descr -> unit Lwt.t;
-  invited : Cloud_wire.Door.Id.t -> (Cloud_seal.Invited.t * (Lwt_unix.file_descr -> unit Lwt.t)) option;
-      (** A live invite by its door: what its secret gives, and how its guest's connections are served. *)
+  invited : Cloud_wire.Door.Id.t -> visited option;  (** A live invite by its door. *)
+  passed : Cloud_wire.Pass.t -> (Cloud_wire.Pass.held, refusal) result Lwt.t;  (** Whom the cloud gave a pass to, asked of the cloud itself. *)
   version : string;  (** This core's release; a phone's shell must be the same. *)
   origin : string;  (** The phone app's origin, written on every request. *)
 }

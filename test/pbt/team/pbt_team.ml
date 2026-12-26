@@ -87,7 +87,7 @@ let commands : (Protocol.command * Team.Right.t) list =
     (Access_answer { access = Access_id "a1"; answer = Allow_access; note = "" }, Rule);
     (Pull_rule { pull = Pull_id "o/r#1"; ruling = Approve_pull }, Rule);
     (Consent_answer { consent = Consent_id "c1"; grant = "once" }, Answer_consent);
-    (Person_invite { name = "Ada"; role = None; hours = None; scope = None }, Invite);
+    (Person_invite { name = "Ada"; role = None; hours = None; scope = None; audience = None }, Invite);
     (Invite_revoke { invite = "0123456789abcdef" }, Invite);
   ]
 
@@ -190,7 +190,7 @@ let invites =
     (fun (entropy, lifetime, after, fate) ->
       let now = 1_800_000_000. in
       let book, invite, code =
-        Team.Invite.mint Team.Invite.empty ~now ~lifetime ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Approver ~scope:Project ~entropy
+        Team.Invite.mint Team.Invite.empty ~now ~lifetime ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Approver ~scope:Project ~audience:Anyone ~entropy
       in
       let book = match fate with `Kept -> book | `Revoked -> fst (Result.get_ok (Team.Invite.revoke book ~now ~by:(handle "ravi-patel") invite.id)) in
       let read = Result.get_ok (Team.Invite.of_json (Team.Invite.to_json book)) in
@@ -315,10 +315,10 @@ let claims =
               let fresh handle = not (List.mem (Team.Handle.to_string handle) held) in
               match way with
               | `Invite -> (
-                  match Team.Door.invite door (Result.get_ok (Team.Permit.grant (Team.Door.owner door) Invite)) ~name ~role:Approver ~hours:1 ~scope:Project with
+                  match Team.Door.invite door (Result.get_ok (Team.Permit.grant (Team.Door.owner door) Invite)) ~name ~role:Approver ~hours:1 ~scope:Project ~audience:Anyone with
                   | Ok (invite, code) ->
                       fresh invite.handle
-                      && Option.fold ~none:false ~some:(fun ((member : Team.Member.t), _) -> fresh member.profile.handle && member.profile.github = None) (Team.Door.enter door (Team.Invite.Code.to_string code))
+                      && Option.fold ~none:false ~some:(fun ((member : Team.Member.t), _) -> fresh member.profile.handle && member.profile.github = None) (Team.Door.enter door ~way:Straight (Team.Invite.Code.to_string code))
                   | Error _ -> false)
               | `Sso -> (
                   match Team.Door.sign_in door { subject = "u9"; email = "new@elsewhere.dev"; name; groups = [] } Member ~issuer:"http://idp" with
@@ -379,7 +379,7 @@ let scopes =
     Gen.(triple scope (string_size ~gen:printable (int_range 0 12)) entropy)
     (fun (scope, noise, entropy) ->
       let book, _, _ =
-        Team.Invite.mint Team.Invite.empty ~now:1_800_000_000. ~lifetime:60. ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Member ~scope ~entropy
+        Team.Invite.mint Team.Invite.empty ~now:1_800_000_000. ~lifetime:60. ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Member ~scope ~audience:Anyone ~entropy
       in
       Team.Invite.Scope.of_string (Team.Invite.Scope.to_string scope) = Ok scope
       && Team.Invite.Scope.of_protocol (Team.Invite.Scope.to_protocol scope) = Ok scope
@@ -407,7 +407,7 @@ let ceiling =
               match Team.Permit.grant (Team.Member.seated (profile "lena-fischer") runner) Invite with
               | Error _ -> Team.Role.rank runner < Team.Role.rank Approver
               | Ok permit -> (
-                  match (Team.Door.invite door permit ~name:"Sam Okafor" ~role:asked ~hours:1 ~scope, scope) with
+                  match (Team.Door.invite door permit ~name:"Sam Okafor" ~role:asked ~hours:1 ~scope ~audience:Anyone, scope) with
                   | Error (`Door (Team.Door.Above_inviter _)), _ -> Team.Role.rank asked > Team.Role.rank runner
                   | Ok (invite, code), _ -> (
                       Team.Role.rank invite.role <= Team.Role.rank runner
@@ -415,9 +415,47 @@ let ceiling =
                       &&
                       let token = Team.Invite.Code.to_string code in
                       match fate with
-                      | `Kept -> Option.is_some (Team.Door.enter door token)
-                      | `Revoked -> Result.is_ok (Team.Door.revoke door permit invite.id) && Option.is_none (Team.Door.enter door token))
+                      | `Kept -> Option.is_some (Team.Door.enter door ~way:Straight token)
+                      | `Revoked -> Result.is_ok (Team.Door.revoke door permit invite.id) && Option.is_none (Team.Door.enter door ~way:Straight token))
                   | Error _, _ -> false))))
+
+let audience =
+  let domain = Gen.map (fun name -> Option.get (Cloud_wire.Domain.of_string (name ^ ".example"))) (Gen.oneof_list [ "acme"; "other" ]) in
+  let company domain = Team.Invite.Company { name = Option.get (Cloud_wire.Name.of_string "Acme"); domain } in
+  Test.make
+    ~name:"a company's link admits only through the cloud, a rule that keeps links inside stops the ones for anyone and the ones for another company, for good, and a link's audience outlives a restart"
+    ~count:(Pbt.count 60)
+    Gen.(quad (option domain) (option domain) (oneof_list [ Team.Door.Straight; Through_cloud ]) (oneof_list [ `Running; `Restarted ]))
+    (fun (kept, only, way, run) ->
+      let project = Filename.temp_dir "teaide-pbt-audience" "" in
+      Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote project))) (fun () ->
+          let log = Result.get_ok (Log.open_ ~dir:project) in
+          let opened () = Team.Door.create log ~session:(Protocol.Session_id "s") ~project ~org:(Filename.concat project "org") ~owner:(profile "ravi-patel") in
+          let door = opened () in
+          let permit = Result.get_ok (Team.Permit.grant (Team.Member.seated (profile "ravi-patel") Approver) Invite) in
+          let minted door audience = Team.Door.invite door permit ~name:"Sam Okafor" ~role:Member ~hours:1 ~scope:Project ~audience in
+          let invite, code = Result.get_ok (minted door (Option.fold ~none:Team.Invite.Anyone ~some:company kept)) in
+          let door = match run with `Running -> door | `Restarted -> opened () in
+          let turned = Team.Door.keep door only in
+          let admits =
+            match (kept, way, only) with
+            | None, _, None | Some _, Through_cloud, None -> true
+            | Some kept, Through_cloud, Some only -> Cloud_wire.Domain.equal kept only
+            | None, _, Some _ | Some _, Straight, _ -> false
+          in
+          (turned = `Turned) = Option.is_some only
+          && Team.Door.keep door only = `Same
+          && Option.is_some (Team.Door.enter door ~way (Team.Invite.Code.to_string code)) = admits
+          && Option.is_some (Team.Door.keyed door ~way invite.id) = admits
+          && Result.is_error (minted door Anyone) = Option.is_some only
+          &&
+          let stays = match (kept, only) with _, None -> true | None, Some _ -> false | Some kept, Some only -> Cloud_wire.Domain.equal kept only in
+          let live door = List.exists (fun (held : Team.Invite.t) -> held.id = invite.id && held.state = Live) (Team.Door.invites door) in
+          let relaxed = Team.Door.keep door None in
+          (relaxed = `Turned) = Option.is_some only
+          && live door = stays
+          && Option.is_some (Team.Door.enter door ~way:Through_cloud (Team.Invite.Code.to_string code)) = stays
+          && live (opened ()) = stays))
 
 let sight =
   let session = Protocol.Session_id "s" in
@@ -586,4 +624,4 @@ let owners_asks =
              match kind with `Widget _ | `Granted _ -> not (List.memq event shown) | `Widget_call _ | `Agent _ -> List.memq event shown)
            kinds events)
 
-let () = Pbt.run [ matrix_total; monotone; settled; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight; appearances; owners_asks ]
+let () = Pbt.run [ matrix_total; monotone; settled; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; audience; sight; appearances; owners_asks ]

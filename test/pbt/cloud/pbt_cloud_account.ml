@@ -162,6 +162,7 @@ let () =
                          proven = (fun _ -> None);
                          serve = (fun () _ -> Lwt.return_unit);
                          invited = (fun _ -> None);
+                         passed = (fun _ -> Lwt.return_error Cloud.Phone.Company);
                          version = "test";
                          origin = "https://app.test";
                        })

@@ -94,6 +94,7 @@ module Ui.Os exposing
     , choice
     , pair
     , linkField
+    , settled
     , hereNow
     , presence
     , fact
@@ -2524,6 +2525,15 @@ options shown =
 pair : Html msg -> Html msg -> Html msg
 pair wide narrow =
     Html.div [ class "hs-pair" ] [ wide, narrow ]
+
+
+settled : { label : String, words : String, helper : String } -> Html msg
+settled shown =
+    Html.div [ class "hs-choice" ]
+        [ Html.span [ class "hs-choice-label" ] [ Html.text shown.label ]
+        , Html.input [ class "hs-entry-input", attribute "type" "text", attribute "readonly" "", attribute "aria-label" shown.label, property "value" (Json.Encode.string shown.words) ] []
+        , Html.span [ class "hs-helper" ] [ Html.text shown.helper ]
+        ]
 
 
 linkField : { label : String, link : String } -> Html msg

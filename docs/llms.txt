@@ -197,6 +197,9 @@ module Widget exposing
     , Here(..)
     , Someone
     , oneOf
+    , explained
+    , settled
+    , Explained
     , pair
     , linkField
     , helper
@@ -895,6 +898,15 @@ its name when there is none) on its colour, with the words beside it.
 type Here
     = PersonHere Someone
     | AgentHere { name : String, color : Color, mark : Maybe String, words : String }
+
+{-| An option that says what it means under its label.
+-}
+type alias Explained msg =
+    { label : String, detail : String, onPick : msg }
+
+explained : { label : String, before : List (Explained msg), picked : Explained msg, after : List (Explained msg) } -> Widget msg
+
+settled : { label : String, words : String, helper : String } -> Widget msg
 
 oneOf : { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String } -> Widget msg
 
@@ -1943,7 +1955,7 @@ asks : Widget.BarAsking msg -> Widget msg
 Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where), `People.project GotProject` (the project's name, its folder's), `People.zone GotZone` (the owner's clock in minutes east of UTC) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
 
 ```elm
-module People exposing (Agent, Found(..), Invite, Invited, Person, Problem(..), Role(..), Scope(..), Secret, Secrets, Standing(..), Where, agents, here, invite, invites, project, revoke, secrets, zone)
+module People exposing (Audience(..), Agent, Found(..), Invite, Invited, Person, Problem(..), Role(..), Scope(..), Secret, Secrets, Standing(..), Where, agents, here, invite, inviteTo, invites, project, revoke, secrets, zone)
 
 {-| What a person may do here: watch, comment, drive the agents, or run and approve (and invite).
 -}
@@ -1958,6 +1970,12 @@ type Role
 type Scope
     = ThisProject
     | ThisChat String
+
+{-| Whom an invite's link lets in: anyone who has it, or only people of the owner's company in the cloud.
+-}
+type Audience
+    = Anyone
+    | OnlyMyCompany
 
 {-| Whether a person here is the project's owner or came in later.
 -}
@@ -1984,12 +2002,12 @@ type alias Agent =
 {-| A live invite link, without its secret.
 -}
 type alias Invited =
-    { id : String, name : String, role : Role, expires : Int, scope : Scope, by : String }
+    { id : String, name : String, role : Role, expires : Int, scope : Scope, company : Maybe String, by : String }
 
 {-| A link just made: the only time its `link` is told.
 -}
 type alias Invite =
-    { id : String, person : String, name : String, link : String, role : Role, expires : Int, scope : Scope }
+    { id : String, person : String, name : String, link : String, role : Role, expires : Int, scope : Scope, company : Maybe String }
 
 {-| Where a secret is: in a step or a message of the chat (as the chat shows it, such as "Ran gh auth status"), in a
 file of the project, or a whole file of secrets such as .env (by its path).
@@ -2036,6 +2054,8 @@ zone : (Int -> msg) -> Sub msg
 invites : (List Invited -> msg) -> Sub msg
 
 invite : { name : String, role : Role, hours : Int, scope : Scope } -> Task Problem Invite
+
+inviteTo : Audience -> { name : String, role : Role, hours : Int, scope : Scope } -> Task Problem Invite
 
 secrets : (Secrets -> msg) -> Sub msg
 
@@ -2129,7 +2149,7 @@ wifi : Switch -> Task Problem ()
 This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut { providers, atWork, ended }` with the providers the server offers, `SigningIn { code, via, until }` while the person finishes in the browser, or `SignedIn { name, device, via }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signInWith provider` (`GitHub`, `Google`, `Apple`, `Microsoft`) or `Cloud.signInAtWork email` (opens the sign-in page in the browser and answers its code; `Cloud.account` turns `SignedIn` by itself), `Cloud.stopSigningIn`, `Cloud.openSignInAgain`, `Cloud.signIn name` (only on a server started with `--local-sign-in`, else `LocalOff`), `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). `Cloud.waiting GotWaiting` lists this widget's calls waiting for the person's answer on a consent card (`WaitingToSignIn`, `WaitingToSignOut`, `WaitingToRevoke id`), to say so while one waits. Each person has an account of their own; an unknown work domain is `NoCompanySignIn`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
 
 ```elm
-module Cloud exposing (Account(..), Device, Ended(..), Form(..), Kind(..), Naming(..), Offer, Problem(..), Provider(..), Started, Via(..), Waiting(..), Work(..), account, devices, openSignInAgain, owner, revoke, signIn, signInAtWork, signInWith, signOut, stopSigningIn, waiting)
+module Cloud exposing (Account(..), Admin(..), Company(..), Looked(..), Rule(..), Seat(..), company, setUpCompany, lookAgain, shareRule, addAdmin, Device, Ended(..), Form(..), Kind(..), Naming(..), Offer, Problem(..), Provider(..), Started, Via(..), Waiting(..), Work(..), account, devices, openSignInAgain, owner, revoke, signIn, signInAtWork, signInWith, signOut, stopSigningIn, waiting)
 
 {-| Whether a cloud server is set, and where this computer stands with it: signed out, before the server has said which
 ways it offers (`Reaching`) or after; finishing a sign-in in the browser; or signed in.
@@ -2236,13 +2256,60 @@ type Problem
     | NobodyPressed
     | Declined
     | NotGranted
+    | DomainTaken
+    | NotAtWork
+    | SignInAgain
     | Failed String
+
+{-| How the account stands with a company in the cloud: unknown until the cloud says (or on a cloud without companies),
+in none, setting one up until its domain shows the record, or in one.
+-}
+type Company
+    = NoCompanies
+    | Outside
+    | Proving { name : String, domain : String, record : String, looked : Looked }
+    | Inside { name : String, domain : String, since : Int, rule : Rule, seat : Seat }
+
+{-| What the last look for the domain's record found.
+-}
+type Looked
+    = NotYet
+    | Missing
+
+{-| Whom colleagues may share with: the company unless one of them chooses otherwise, or the company only.
+-}
+type Rule
+    = UnlessChosen
+    | OnlyCompany
+
+{-| Whether the person runs the company, and with whom, or is a colleague in it.
+-}
+type Seat
+    = RunsIt (List Admin)
+    | Colleague
+
+{-| An admin: this person, another by name, or an address that becomes one when its person signs in.
+-}
+type Admin
+    = You String
+    | Another String
+    | Awaited String
 
 account : (Account -> msg) -> Sub msg
 
 devices : (List Device -> msg) -> Sub msg
 
 owner : (String -> msg) -> Sub msg
+
+company : (Company -> msg) -> Sub msg
+
+setUpCompany : { name : String, email : String } -> Task Problem ()
+
+lookAgain : Task Problem ()
+
+shareRule : Rule -> Task Problem ()
+
+addAdmin : String -> Task Problem ()
 
 waiting : (List Waiting -> msg) -> Sub msg
 

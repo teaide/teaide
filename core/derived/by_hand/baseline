@@ -59,7 +59,7 @@ core/streaming/chat_completions.ml 0 1
 core/streaming/claude_code.ml 1 0
 core/studio/studio.ml 1 2
 core/team/asks.ml 2 0
-core/team/invite.ml 0 3
+core/team/invite.ml 0 2
 core/team/policy.ml 0 4
 core/team/sso.ml 0 1
 core/team/veil.ml 2 4

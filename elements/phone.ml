@@ -43,6 +43,7 @@ external content : json -> string = "content" [@@mel.get]
 external location : location = "location"
 external assign : location -> string -> unit = "assign" [@@mel.send]
 external reload : location -> unit = "reload" [@@mel.send]
+external now : unit -> float = "now" [@@mel.scope "Date"]
 external user_agent : string = "userAgent" [@@mel.scope "navigator"]
 external fragment : location -> string = "hash" [@@mel.get]
 external pathname : location -> string = "pathname" [@@mel.get]
@@ -113,9 +114,21 @@ type offer = Unanswered | Answered of ways
 (** Why the cloud did not start a company's sign-in: no company for the email's domain, or no email. *)
 type turned = No_company of string | Not_an_email
 
+(** The company whose people alone a link lets in, by its name and the domain their work accounts are at. *)
+type company = { called : string; domain : string }
+
+(** What a link opens: one chat, or a project. *)
+type opens = A_chat | A_project
+
 (** A guest's invite through the cloud, from its link's fragment: the code the Mac admits, its id and secret, the host's
-    Mac, and who invited. *)
-type guest = { code : string; invite : string; secret : string; mac : mac; by : string option }
+    Mac, who invited, what it opens, and the company it is kept to, if any. *)
+type guest = { code : string; invite : string; secret : string; mac : mac; by : string option; opens : opens; kept : company option }
+
+(** Why a guest of a company's link is not signed in yet: an address elsewhere, a company with no sign-in here, or a sign-in that did not finish. *)
+type unsigned = Elsewhere | No_sign_in | Unfinished
+
+(** What the cloud says of a guest to the link's company: let in, with what each opening shows for it; to sign in first; signed in as someone outside; or nothing. *)
+type admitted = Admitted of (string * json) list | Sign_in_first | Outside of string option | Unheard
 
 (** Where the phone app is: each state is a screen of board L's "Your phone from anywhere" or of its guest's way in. *)
 type state =
@@ -136,6 +149,8 @@ type state =
   | Stale of { mac : mac; core : string }  (** Newer still after a reload: the app's host serves this same release. *)
   | Visiting of guest  (** A guest's link opens the invite's door. *)
   | Unvisited of guest  (** The cloud opened no door: the Mac is away, or the invite ended. *)
+  | Colleagues of { visit : guest; company : company; unsigned : unsigned option }  (** A company's link asks for a work account. *)
+  | Outsider of { visit : guest; company : company; email : string option }  (** The account signed in is not the company's. *)
   | Ended of guest  (** The Mac or the cloud said the invite was revoked or ran out. *)
 
 (** An answer to a stream's opening, as the Mac sent it. *)
@@ -164,6 +179,8 @@ let guest =
                     secret = String.sub code (dot + 1) (String.length code - dot - 1);
                     mac = { device; box; name = Option.value (named "name") ~default:"Mac" };
                     by = named "by";
+                    opens = (match given "opens" with Some "chat" -> A_chat | Some _ | None -> A_project);
+                    kept = Option.map (fun domain -> { domain; called = Option.value (named "company") ~default:domain }) (given "domain");
                   })
                 (String.index_opt code '.')
           | _ -> None))
@@ -229,6 +246,16 @@ let told () =
     | Stale { mac = found; core } -> ("state", str "stale") :: ("core", str core) :: ("shell", str shell) :: mac found
     | Visiting visit -> (("state", str "visiting") :: mac visit.mac) @ inviter visit
     | Unvisited visit -> (("state", str "unvisited") :: mac visit.mac) @ inviter visit
+    | Colleagues { visit; company; unsigned } ->
+        ("state", str "colleagues")
+        :: ("company", str company.called) :: ("domain", str company.domain)
+        :: ("opens", str (match visit.opens with A_chat -> "chat" | A_project -> "project"))
+        :: ("refused", str (match unsigned with None -> "" | Some Elsewhere -> "elsewhere" | Some No_sign_in -> "no-sign-in" | Some Unfinished -> "unfinished"))
+        :: (mac visit.mac @ inviter visit)
+    | Outsider { visit; company; email } ->
+        (("state", str "outsider") :: ("company", str company.called) :: ("domain", str company.domain) :: mac visit.mac)
+        @ Option.fold email ~none:[] ~some:(fun email -> [ ("email", str email) ])
+        @ inviter visit
     | Ended visit -> (("state", str "ended") :: mac visit.mac) @ inviter visit
   in
   ignore (dispatch (custom_event "teaide-cloud" { detail = obj words }))
@@ -239,6 +266,7 @@ let moved next =
 
 let ended visit =
   session_remove "teaide-guest";
+  session_remove "teaide-guest-session";
   replaced Js.Json.null "" (pathname location ^ query location);
   moved (Ended visit)
 
@@ -271,6 +299,35 @@ let call ?session verb path body =
     (let* answer = fetched (base ^ path) { verb; headers; body = Option.map Js.Json.stringify body; cache = "no-store" } in
      let* words = answered_text answer in
      resolved (answered_status answer, parsed words))
+
+let shown : (string * float) option ref = ref None
+
+let admitted (visit : guest) =
+  match (visit.kept, !shown, Js.Nullable.toOption (session_get "teaide-guest-session"), visitor) with
+  | None, _, _, _ -> resolved (Admitted [])
+  | Some _, Some (pass, until), _, _ when now () < until -> resolved (Admitted [ ("pass", str pass) ])
+  | Some _, _, None, _ | Some _, _, _, None -> resolved Sign_in_first
+  | Some company, _, Some session, Some visitor ->
+      let fresh = 50. *. 60. *. 1000. in
+      let* keys = visitor in
+      let* box = Phone_seal.raw keys.box.publicKey in
+      let* status, said = call ~session "POST" "/pass" (Some (obj [ ("domain", str company.domain); ("door", str visit.invite); ("box", str (Phone_seal.encoded box)) ])) in
+      resolved
+        (match (status, Option.bind said (text "pass"), Option.bind said (text "code")) with
+        | 200, Some pass, _ ->
+            shown := Some (pass, now () +. fresh);
+            Admitted [ ("pass", str pass) ]
+        | _, _, Some "outside_company" -> Outside (Option.bind said (text "signed"))
+        | _, _, Some ("unauthenticated" | "sign_in_stale") ->
+            session_remove "teaide-guest-session";
+            Sign_in_first
+        | _ -> Unheard)
+
+let unadmitted (visit : guest) outcome =
+  match (outcome, visit.kept) with
+  | Sign_in_first, Some company -> moved (Colleagues { visit; company; unsigned = None })
+  | Outside email, Some company -> moved (Outsider { visit; company; email })
+  | (Admitted _ | Unheard), _ | (Sign_in_first | Outside _), None -> moved (Unvisited visit)
 
 let enrolled () : enrolled option Js.Promise.t = read "enrolment"
 
@@ -528,21 +585,28 @@ and ask (mac : mac) =
 and visit (visit : guest) =
   moved (Visiting visit);
   later (fun () -> match !state with Visiting still when still == visit -> moved (Unvisited visit) | _ -> ()) 4000;
-  let* wire = wired () in
-  match wire with
-  | None -> resolved (moved (Unvisited visit))
-  | Some wire ->
+  let* outcome = admitted visit in
+  let* wire = match outcome with Admitted _ -> wired () | Sign_in_first | Outside _ | Unheard -> resolved None in
+  match (outcome, wire) with
+  | (Sign_in_first | Outside _ | Unheard), _ | Admitted _, None -> resolved (unadmitted visit outcome)
+  | Admitted shows, Some wire ->
       let* proof = Phone_seal.invited visit.secret in
-      let* answered = stream wire visit.mac ~claim:"invited" ~paired:None ~proof (opening "fetch" [ ("path", str "/"); ("method", str "GET") ]) in
+      let* answered = stream wire visit.mac ~claim:"invited" ~paired:None ~proof (opening "fetch" (("path", str "/") :: ("method", str "GET") :: shows)) in
       resolved
         (match answered with
         | Some (Ok { said; _ }) -> (
-            match (text "answer" said, versioned visit.mac said) with
-            | _, Some screen -> moved screen
-            | Some "fetched", None -> ready visit.mac
-            | _ -> moved (Unvisited visit))
+            match (text "answer" said, versioned visit.mac said, refusal said) with
+            | _, Some screen, _ -> moved screen
+            | Some "fetched", None, _ -> ready visit.mac
+            | _, None, "company" -> turned_back visit
+            | _, None, _ -> moved (Unvisited visit))
         | Some (Error said) when refusal said = "ended" -> ended visit
         | Some (Error _) | None -> moved (Unvisited visit))
+
+and turned_back visit =
+  shown := None;
+  session_remove "teaide-guest-session";
+  unadmitted visit Sign_in_first
 
 and ready mac =
   moved (Ready mac);
@@ -570,7 +634,7 @@ let pair typed name =
               | _ -> resolved (moved (Option.value (versioned mac said) ~default:(Pairing { mac; refused = Some (match refusal said with "expired" | "used" -> Expired | "locked" -> Locked | _ -> Unknown) }))))
           | Some (Error said) -> resolved (moved (Pairing { mac; refused = Some (match refusal said with "locked" -> Locked | "busy" -> Unknown | _ -> Wrong) }))
           | None -> resolved (moved (Offline mac))))
-  | (Direct | Starting | Signed_out _ | Turned_away _ | Signing _ | Sign_in_failed _ | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _ | Stale _ | Visiting _ | Unvisited _ | Ended _), _ -> resolved ()
+  | (Direct | Starting | Signed_out _ | Turned_away _ | Signing _ | Sign_in_failed _ | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _ | Stale _ | Visiting _ | Unvisited _ | Colleagues _ | Outsider _ | Ended _), _ -> resolved ()
 
 let choosing begun (device : enrolled) =
   let* wire = wired () in
@@ -587,22 +651,21 @@ let choosing begun (device : enrolled) =
       later (fun () -> match !state with Starting -> show wire.peers | _ -> ()) 4000;
       resolved ()
 
-let rec polled begun poll tries =
+let rec polled poll ~signed ~failed tries =
   let* status, said = call "POST" "/sign-in/poll" (Some (obj [ ("poll", str poll) ])) in
   let failed () =
     session_remove "teaide-sign-in";
-    resolved (moved (Sign_in_failed (Some begun)))
+    resolved (failed ())
   in
   match (status, Option.bind said (text "state")) with
   | 200, Some "signed" -> (
       session_remove "teaide-sign-in";
-      let signed = Option.bind said (field "signed") in
-      match (Option.bind signed (text "session"), Option.bind signed (field "account")) with
-      | Some session, Some account -> (
-          let* device = enrol ~session ~account:(Option.value (text "name" account) ~default:"") ~via:(Option.value (Option.bind signed (text "via")) ~default:"") in
-          match device with Some device -> choosing (Some begun) device | None -> failed ())
+      let answered = Option.bind said (field "signed") in
+      match (Option.bind answered (text "session"), Option.bind answered (field "account")) with
+      | Some session, Some account ->
+          signed ~session ~account:(Option.value (text "name" account) ~default:"") ~via:(Option.value (Option.bind answered (text "via")) ~default:"")
       | _ -> failed ())
-  | 200, Some "waiting" when tries < 30 -> Js.Promise.make (fun ~resolve ~reject:_ -> later (fun () -> resolve (polled begun poll (tries + 1)) [@u]) 2000) |> Js.Promise.then_ (fun next -> next)
+  | 200, Some "waiting" when tries < 30 -> Js.Promise.make (fun ~resolve ~reject:_ -> later (fun () -> resolve (polled poll ~signed ~failed:(fun () -> ignore (failed ())) (tries + 1)) [@u]) 2000) |> Js.Promise.then_ (fun next -> next)
   | _ -> failed ()
 
 let offered () =
@@ -629,9 +692,19 @@ let rec signed_out () =
 let start () =
   match (cloud, guest) with
   | None, _ -> moved Direct
-  | Some _, Some visiting ->
+  | Some _, Some visiting -> (
       told ();
-      ignore (visit visiting)
+      let pending = Option.bind (Js.Nullable.toOption (session_get "teaide-sign-in")) parsed in
+      match (visiting.kept, Option.bind pending (text "poll"), Option.bind pending way_of) with
+      | Some company, Some poll, Some begun ->
+          moved (Signing begun);
+          ignore
+            (polled poll 0
+               ~signed:(fun ~session ~account:_ ~via:_ ->
+                 session_set "teaide-guest-session" session;
+                 visit visiting)
+               ~failed:(fun () -> moved (Colleagues { visit = visiting; company; unsigned = Some Unfinished })))
+      | _ -> ignore (visit visiting))
   | Some _, None ->
       told ();
       ignore
@@ -639,10 +712,21 @@ let start () =
          let pending = Option.bind (Js.Nullable.toOption (session_get "teaide-sign-in")) parsed in
          match (device, Option.bind pending (text "poll"), Option.bind pending way_of) with
          | _, Some poll, Some begun ->
+             let failed () = moved (Sign_in_failed (Some begun)) in
              moved (Signing begun);
-             polled begun poll 0
+             polled poll 0 ~failed ~signed:(fun ~session ~account ~via ->
+                 let* device = enrol ~session ~account ~via in
+                 match device with Some device -> choosing (Some begun) device | None -> resolved (failed ()))
          | Some device, _, _ -> choosing None device
          | None, (Some _ | None), (Some _ | None) -> signed_out ())
+
+let sign_in begun ~refused =
+  let* status, said = call "POST" "/sign-in/start" (Some (obj [ way_field begun; ("back", str "app") ])) in
+  match (status, Option.bind said (text "page"), Option.bind said (text "poll")) with
+  | 200, Some page, Some poll ->
+      session_set "teaide-sign-in" (Js.Json.stringify (obj [ ("poll", str poll); way_field begun ]));
+      resolved (assign location (page ^ "/continue"))
+  | _ -> refused said
 
 let act order =
   let given name = Option.value (text name order) ~default:"" in
@@ -650,13 +734,15 @@ let act order =
   | Some "sign-in", Some _ ->
       Option.iter
         (fun begun ->
+          match (!state, begun) with
+          | Colleagues wanted, At_work email ->
+              let still unsigned = moved (Colleagues { wanted with unsigned = Some unsigned }) in
+              (match String.ends_with ~suffix:("@" ^ wanted.company.domain) (String.lowercase_ascii email) with
+              | false -> still Elsewhere
+              | true -> ignore (sign_in begun ~refused:(fun said -> resolved (still (match Option.bind said (text "code") with Some "no_sso" -> No_sign_in | Some _ | None -> Unfinished)))))
+          | _ ->
           ignore
-            (let* status, said = call "POST" "/sign-in/start" (Some (obj [ way_field begun; ("back", str "app") ])) in
-             match (status, Option.bind said (text "page"), Option.bind said (text "poll")) with
-             | 200, Some page, Some poll ->
-                 session_set "teaide-sign-in" (Js.Json.stringify (obj [ ("poll", str poll); way_field begun ]));
-                 resolved (assign location (page ^ "/continue"))
-             | _ -> (
+            (sign_in begun ~refused:(fun said ->
                  let turned =
                    match (begun, Option.bind said (text "code")) with
                    | At_work email, Some "no_sso" -> Some (email, No_company (Option.value (Option.bind said (text "domain")) ~default:""))
@@ -669,6 +755,7 @@ let act order =
                      let* found = offered () in
                      resolved (moved (Option.fold found ~none:(Sign_in_failed (Some begun)) ~some:(fun ways -> Turned_away { ways; email; turned }))))))
         (way_of order)
+  | Some "other-account", Some _ -> (match !state with Outsider { visit; _ } -> turned_back visit | _ -> ())
   | Some "back", Some _ -> (
       match !state with
       | Turned_away { ways; _ } | Signed_out (Answered ways) -> moved (Signed_out (Answered ways))
@@ -714,7 +801,8 @@ let ready_mac () =
 
 let relayed_stream kind extra =
   let* mac = ready_mac () in
-  let* wire = wired () in
+  let* outcome = Option.fold guest ~none:(resolved (Admitted [])) ~some:admitted in
+  let* wire = match outcome with Admitted _ -> wired () | Sign_in_first | Outside _ | Unheard -> resolved None in
   let* paired = pair_record mac in
   let* proven =
     match (guest, paired) with
@@ -722,13 +810,19 @@ let relayed_stream kind extra =
     | None, Some paired -> Js.Promise.then_ (fun proof -> resolved (Some ("paired", Some paired.device, proof))) (Phone_seal.paired paired.credential)
     | None, None -> resolved None
   in
-  match (wire, proven) with
-  | Some wire, Some (claim, paired, proof) ->
+  match (wire, proven, outcome, guest) with
+  | Some wire, Some (claim, paired, proof), Admitted shows, _ ->
       Js.Promise.then_
         (fun answered ->
-          (match (answered, guest) with Some (Error said), Some visiting when refusal said = "ended" -> ended visiting | _ -> ());
+          (match (answered, guest) with
+          | Some (Error said), Some visiting when refusal said = "ended" -> ended visiting
+          | Some (Ok { said; _ }), Some visiting when refusal said = "company" -> turned_back visiting
+          | _ -> ());
           resolved (Option.map (fun answered -> (wire, answered)) answered))
-        (stream wire mac ~claim ~paired ~proof (opening kind extra))
+        (stream wire mac ~claim ~paired ~proof (opening kind (extra @ shows)))
+  | _, _, (Sign_in_first | Outside _), Some visiting ->
+      unadmitted visiting outcome;
+      resolved None
   | _ -> resolved None
 
 let request path (init : json) =

@@ -17,6 +17,7 @@ let all =
       ("cloud.sign_in_reopen", "cloud.sign_in_reopen", Changes);
       ("cloud.sign_out", "cloud.sign_out", Changes);
       ("cloud.revoke", "cloud.revoke", Changes);
+      ("cloud.company", "cloud.company", Changes);
       ("brought.rule", "room.agents_rule", Changes);
       ("brought.offers", "room.offers", Reads);
       ("brought.bring", "room.bring", Changes);

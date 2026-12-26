@@ -21,6 +21,7 @@ run chat-shell
 run chats-window
 run cloud
 run command-proposal
+run company
 run daemon-upgrade
 run devices
 run dictation

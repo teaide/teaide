@@ -132,4 +132,19 @@ let wire =
         ])
     (fun standing -> Company.standing_of_json (Company.standing_to_json standing) = Ok standing)
 
-let () = Pbt.run [ passes; proving; running; wire ]
+let fitting =
+  Test.make ~name:"a pass opens the one door, for the one box key and the one company it was given for, until it runs out" ~count:(Pbt.count 100)
+    Gen.(quad (oneof_list [ `Same; `Other ]) (oneof_list [ `Same; `Other ]) (oneof_list [ `Same; `Other ]) (int_range (-2) 2))
+    (fun (domains, doors, boxes, left) ->
+      let wanted n =
+        let at which = match (n, which) with `Given, _ | `Shown, `Same -> 1 | `Shown, `Other -> 2 in
+        {
+          Cloud_wire.Pass.domain = Option.get (Cloud_wire.Domain.of_string (Printf.sprintf "acme%d.example" (at domains)));
+          door = Option.get (Cloud_wire.Door.Id.of_string (String.make 16 (Char.chr (0x30 + at doors))));
+          box = Option.get (Cloud_wire.Public_key.Box.of_octets (String.make 32 (Char.chr (at boxes))));
+        }
+      in
+      let held = { Cloud_wire.Pass.wanted = wanted `Given; email = email "asya@acme.example"; expires = 100. +. float_of_int left } in
+      Option.is_some (Cloud_wire.Pass.fits ~now:100. (wanted `Shown) held) = (left > 0 && List.for_all (fun which -> which = `Same) [ domains; doors; boxes ]))
+
+let () = Pbt.run [ passes; fitting; proving; running; wire ]

@@ -12,6 +12,18 @@ val poll : Cloud_wire.Origin.t -> Cloud_wire.Pending.Poll.t -> (Cloud_wire.Pendi
 val cancel : Cloud_wire.Origin.t -> Cloud_wire.Pending.Poll.t -> (unit, [> `Client of error ]) result Lwt.t
 val devices : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> (Cloud_wire.Device.t list, [> `Client of error ]) result Lwt.t
 val revoke : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> Cloud_wire.Device.Id.t -> (Cloud_wire.Device.Id.t, [> `Client of error ]) result Lwt.t
+
+(** How the account stands with companies (docs/cloud.md, "Companies"). *)
+val company : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> (Cloud_wire.Company.standing, [> `Client of error ]) result Lwt.t
+
+(** What a person does with their company: set it up, have its domain looked at now, set whom colleagues may share with, or name an admin. *)
+type act = Found of Cloud_wire.Company.founding | Check | Rule of Cloud_wire.Company.rule | Admin of Cloud_wire.Email.t
+
+val run_company : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> act -> (Cloud_wire.Company.standing, [> `Client of error ]) result Lwt.t
+
+(** Whom a guest's pass was given to, as the cloud says. *)
+val pass : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> Cloud_wire.Pass.t -> (Cloud_wire.Pass.held, [> `Client of error ]) result Lwt.t
+
 val session : Credentials.t -> (Cloud_wire.Proof.answer, [> `Client of error ]) result Lwt.t
 
 (** The name this device was enrolled under: the one asked for, or the next free one beside the live device with other keys that holds it. *)

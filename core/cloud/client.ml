@@ -34,6 +34,23 @@ let revoke server session device =
     (Post (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t))
     Cloud_wire.Device.revoked_of_json
 
+let company server session = call server ~path:"/company" ~authorization:(Cloud_wire.Session.authorization session) Get Cloud_wire.Company.standing_of_json
+
+type act = Found of Cloud_wire.Company.founding | Check | Rule of Cloud_wire.Company.rule | Admin of Cloud_wire.Email.t
+
+let run_company server session act =
+  let path, asked =
+    match act with
+    | Found founding -> ("/company", Cloud_wire.Company.founding_to_json founding)
+    | Check -> ("/company/check", (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t))
+    | Rule rule -> ("/company/rule", Cloud_wire.Company.rule_to_json rule)
+    | Admin email -> ("/company/admins", Cloud_wire.Company.admin_to_json email)
+  in
+  call server ~path ~authorization:(Cloud_wire.Session.authorization session) (Post asked) Cloud_wire.Company.standing_of_json
+
+let pass server session pass =
+  call server ~path:"/pass/read" ~authorization:(Cloud_wire.Session.authorization session) (Post (Cloud_wire.Pass.to_json pass)) Cloud_wire.Pass.held_of_json
+
 let session (credentials : Credentials.t) =
   let* challenge =
     call credentials.server ~path:"/challenge"

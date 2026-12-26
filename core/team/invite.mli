@@ -24,6 +24,9 @@ module Scope : sig
   val to_protocol : t -> Protocol.invite_scope
 end
 
+(** Whom a link lets in: anyone who has it, or people who sign in to the cloud with a work account at the company's domain. *)
+type audience = Anyone | Company of { name : Cloud_wire.Name.t; domain : Cloud_wire.Domain.t }
+
 type state = Live | Revoked of { by : Handle.t; at : float }
 
 type t = private {
@@ -32,6 +35,7 @@ type t = private {
   name : string;
   role : Role.t;
   scope : Scope.t;
+  audience : audience;
   expires : float;  (** Seconds since the epoch. *)
   by : Handle.t;  (** Who minted it. *)
   state : state;
@@ -46,7 +50,7 @@ type book
 val empty : book
 
 val mint :
-  book -> now:float -> lifetime:float -> by:Handle.t -> handle:Handle.t -> name:string -> role:Role.t -> scope:Scope.t -> entropy:string -> book * t * Code.t
+  book -> now:float -> lifetime:float -> by:Handle.t -> handle:Handle.t -> name:string -> role:Role.t -> scope:Scope.t -> audience:audience -> entropy:string -> book * t * Code.t
 
 val revoke : book -> now:float -> by:Handle.t -> string -> (book * t, [> `Invite of refusal ]) result
 

@@ -15,9 +15,14 @@ type refusal =
   | Socket [@name "socket"]
   | Busy [@name "busy"]
   | Ended [@name "ended"]
+  | Company [@name "company"]
+  | Unchecked [@name "unchecked"]
 [@@deriving json] [@@compact_variants]
 
 type bond = { phone : Cloud_wire.Device.Id.t; box : Cloud_wire.Public_key.Box.t; key : Cloud_seal.Channel.Proof.t }
+
+type kept = For_anyone | For_company of Cloud_wire.Domain.t
+type visited = { invite : Cloud_seal.Invited.t; kept : kept; serve : Lwt_unix.file_descr -> unit Lwt.t }
 
 type 'device host = {
   asked : name:string -> (unit, refusal) result;
@@ -26,7 +31,8 @@ type 'device host = {
   pair : code:string -> name:string -> peer:Cloud_wire.Device.t -> (paired, refusal) result;
   proven : string -> ('device * bond) option;
   serve : 'device -> Lwt_unix.file_descr -> unit Lwt.t;
-  invited : Cloud_wire.Door.Id.t -> (Cloud_seal.Invited.t * (Lwt_unix.file_descr -> unit Lwt.t)) option;
+  invited : Cloud_wire.Door.Id.t -> visited option;
+  passed : Cloud_wire.Pass.t -> (Cloud_wire.Pass.held, refusal) result Lwt.t;
   version : string;
   origin : string;
 }
@@ -75,6 +81,7 @@ module Wire = struct
     verb : verb option; [@key "method"] [@option] [@drop_default]
     body : string option; [@option] [@drop_default]
     name : string option; [@option] [@drop_default]
+    pass : string option; [@option] [@drop_default]  (** What a guest of a company's link shows: the cloud gave it for this door and this box key. *)
   }
   [@@deriving json]
 
@@ -186,7 +193,7 @@ let frame input =
   in
   Lwt.catch (fun () -> next []) (fun _ -> Lwt.return Ended)
 
-let answered (host : _ host) (carrier : Tunnel.carrier) ~pair channel plain held =
+let answered (host : _ host) (carrier : Tunnel.carrier) ~pair ~admit channel plain held =
   let channel = ref channel in
   let sent message =
     match Cloud_seal.Channel.seal !channel message with
@@ -212,7 +219,9 @@ let answered (host : _ host) (carrier : Tunnel.carrier) ~pair channel plain held
       | Ok { device; name; credential } ->
           Lwt.bind (replied { (Wire.answer Paired) with device = Some device; name = Some name; credential = Some credential }) carrier.close
       | Error refusal -> refused refusal)
-  | Some (Speaks _, (({ opens = Socket | Fetch; _ } as opening), target)), Bridged serve -> (
+  | Some (Speaks _, (({ opens = Socket | Fetch; _ } as opening), target)), Bridged serve ->
+      let* admitted = admit opening.pass in
+      Result.fold admitted ~error:refused ~ok:(fun () ->
       let ours, theirs = Lwt_unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
       Lwt.async (fun () -> Lwt.catch (fun () -> serve theirs) (fun _ -> Lwt.return_unit));
       let input = Lwt_io.of_fd ~mode:Lwt_io.input ours and output = Lwt_io.of_fd ~mode:Lwt_io.output ours in
@@ -316,7 +325,7 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
       | Error refusal, _ -> turned refusal
       | Ok None, Pairing -> turned (host.missed ())
       | Ok None, (Holding | Asking | Visiting) -> turned Unpaired
-      | Ok (Some (channel, plain, held)), _ -> answered host carrier ~pair:(host.pair ~peer) channel plain held)
+      | Ok (Some (channel, plain, held)), _ -> answered host carrier ~pair:(host.pair ~peer) ~admit:(fun _ -> Lwt.return_ok ()) channel plain held)
 
 let visit (credentials : Credentials.t) (Host host) ~door (carrier : Tunnel.carrier) =
   let turned refused = Lwt.bind (carrier.send (Yojson.Safe.to_string (Wire.turned_to_json { refused } :> Yojson.Safe.t))) carrier.close in
@@ -336,7 +345,7 @@ let visit (credentials : Credentials.t) (Host host) ~door (carrier : Tunnel.carr
   match (greeting, host.invited door) with
   | None, _ -> carrier.close ()
   | Some _, None -> turned Ended
-  | Some (box, theirs), Some (invite, serve) -> (
+  | Some (box, theirs), Some { invite; kept; serve } -> (
       let pending, hello = Cloud_seal.Channel.start () in
       let* () = Tunnel.say credentials carrier hello in
       let* sealed = received () in
@@ -348,4 +357,14 @@ let visit (credentials : Credentials.t) (Host host) ~door (carrier : Tunnel.carr
       in
       match opened with
       | None -> turned Ended
-      | Some (channel, plain) -> answered host carrier ~pair:(fun ~code:_ ~name:_ -> Error Opening) channel plain (Bridged serve))
+      | Some (channel, plain) ->
+          let admit pass =
+            match (kept, Option.bind pass Cloud_wire.Pass.of_string) with
+            | For_anyone, _ -> Lwt.return_ok ()
+            | For_company _, None -> Lwt.return_error Company
+            | For_company domain, Some pass ->
+                let+ held = host.passed pass in
+                Result.bind held (fun held ->
+                    Option.fold ~none:(Error Company) ~some:(fun _ -> Ok ()) (Cloud_wire.Pass.fits ~now:(Unix.gettimeofday ()) { domain; door; box } held))
+          in
+          answered host carrier ~pair:(fun ~code:_ ~name:_ -> Error Opening) ~admit channel plain (Bridged serve))

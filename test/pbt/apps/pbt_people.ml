@@ -78,13 +78,13 @@ let () =
                   passes manifest call
                   =
                   match call with
-                  | "listen.cloud.account" | "listen.cloud.devices" | "listen.cloud.waiting" | "listen.cloud.owner" -> account <> No_account
+                  | "listen.cloud.account" | "listen.cloud.devices" | "listen.cloud.waiting" | "listen.cloud.owner" | "listen.cloud.company" -> account <> No_account
                   | _ -> account = Sign_in_account && standing = Widgets.Manifest.Granted)
-                [ "cloud.sign_in"; "cloud.sign_in_stop"; "cloud.sign_in_reopen"; "cloud.sign_out"; "cloud.revoke"; "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting"; "listen.cloud.owner" ]
+                [ "cloud.sign_in"; "cloud.sign_in_stop"; "cloud.sign_in_reopen"; "cloud.sign_out"; "cloud.revoke"; "cloud.company"; "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting"; "listen.cloud.owner"; "listen.cloud.company" ]
               && Widgets.Manifest.account manifest = (match (standing, account) with Withheld, Sign_in_account -> See_account | _, account -> account));
       Test.make ~name:"a widget without an app.json never signs in, out or revokes, and sees no account" ~count:1 Gen.unit (fun () ->
           let manifest = Widgets.Manifest.declared devices [ "module Uses exposing (main)\n\nimport Cloud\n" ] in
-          List.for_all (fun call -> not (passes manifest call)) [ "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke" ]
+          List.for_all (fun call -> not (passes manifest call)) [ "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke"; "cloud.company" ]
           && Widgets.Manifest.account manifest = No_account);
       Test.make ~name:"a widget without an app.json never invites or pairs, and sees nobody" ~count:1 Gen.unit (fun () ->
           let manifest = Widgets.Manifest.declared devices sources in

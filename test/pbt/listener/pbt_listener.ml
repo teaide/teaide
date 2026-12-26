@@ -72,7 +72,7 @@ let token core = function
   | Guest scope ->
       let permit = Result.get_ok (Team.Permit.grant (Team.Door.owner core.door) Invite) in
       Result.fold ~ok:(fun (_, code) -> Team.Invite.Code.to_string code) ~error:(fun _ -> failwith "the invite is not minted")
-        (Team.Door.invite core.door permit ~name:"Sam Okafor" ~role:Builder ~hours:1 ~scope)
+        (Team.Door.invite core.door permit ~name:"Sam Okafor" ~role:Builder ~hours:1 ~scope ~audience:Anyone)
 
 let opened ?(host = "127.0.0.1") ?origin core token =
   let port = int_of_string (List.nth (String.split_on_char ':' core.started.origin) 2) in

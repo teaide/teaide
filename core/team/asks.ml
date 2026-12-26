@@ -161,7 +161,7 @@ let command held (command : Protocol.command) =
   | Widget_event { widget; _ } | Widget_pointer { widget; _ } -> Option.to_result ~none:(beyond Beyond_other_chat) (Option.map (fun _ -> command) (Sight.shows held widget))
   | File_list _ | Widget_create _ | Widget_create_from_bus _ | Comment_on_widget _ | Comment_on_node _ | Person_invite _
   | Invite_revoke _ | Github_connect _ | Integration_secret _ | Integration_use _ | Widget_undo _ | Widget_drop _ | Widget_restore _ | Device_pair _ | Device_revoke _ | Device_decline _ | Wifi_set _
-  | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Auto_view _ | Chat_action _ | Ref_focused _ | Room_agents_rule _
+  | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Cloud_company _ | Auto_view _ | Chat_action _ | Ref_focused _ | Room_agents_rule _
   | Chat_place _ | Chat_edits_choose _ | Chat_access_remove _ | Bar_place _ | Chat_opener _ | Chat_open _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _
   | Worktree_retire _ | Model_settings _ | Model_configure _ | Chat_model _ | Conversation_set _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Pull_rule _
   | Access_answer _ | Trust_grant _ | Trust_review _ | Evidence_export _ | Browser_forget _ ->

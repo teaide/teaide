@@ -8208,6 +8208,15 @@ problemText owner problem =
         Protocol.CloudRefused p ->
             "The TeaIDE cloud refused it: " ++ p.code
 
+        Protocol.CompanyDomainTaken ->
+            "Another company in the TeaIDE cloud already proved this domain."
+
+        Protocol.CompanyNotAtWork ->
+            "That address is not at the company’s domain."
+
+        Protocol.CompanySignInAgain ->
+            "Sign in with your work account again, then try once more."
+
         Protocol.CloudDeviceUnknown _ ->
             "Your account has no such device."
 
@@ -8373,6 +8382,12 @@ problemText owner problem =
 
         Protocol.InviteUnreachable ->
             "No other computer reaches this one yet, so no link was made."
+
+        Protocol.InviteCompanyOnly ->
+            "Your company keeps what its people share inside, so no link for anyone was made."
+
+        Protocol.InviteNoCompany ->
+            "You are in no company here, so no link for one was made."
 
         Protocol.OutsideChat p ->
             case p.beyond of

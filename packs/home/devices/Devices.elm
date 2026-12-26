@@ -4,7 +4,8 @@ module Devices exposing (main)
 providers the cloud offers and a company's sign-in by work email, and while the person finishes in the browser it shows
 the code the sign-in page shows; signed in it lists this computer, the account's other devices and the phones paired here, says
 how a phone reaches this computer, lets the person allow phones on this Wi-Fi (after a sheet that asks) or turn
-that off, and offers a one-time code to add one. A factory widget: it uses only the public `Cloud` and `Phone`
+that off, and offers a one-time code to add one. On a cloud with companies it also sets one up: its name and work email,
+the record that shows the domain is theirs, then whom colleagues may share with and who else runs it. A factory widget: it uses only the public `Cloud` and `Phone`
 modules and the rights in its app.json.
 -}
 
@@ -51,12 +52,22 @@ type Pane
     = Plain
     | Ways
     | Consent
+    | AtCompany
+    | CompanyAnew
+    | CompanyAdmin
+
+
+{-| The rule on the company's sheet: as it stands, or one picked and not saved yet. -}
+type Ruling
+    = AsItStands
+    | Picked Cloud.Rule
 
 
 type Call
     = SigningIn
     | SigningOut
     | Revoking String
+    | Running
 
 
 type alias Model =
@@ -71,6 +82,11 @@ type alias Model =
     , pane : Pane
     , pending : List Call
     , waiting : List Cloud.Waiting
+    , company : Cloud.Company
+    , companyName : String
+    , workEmail : String
+    , adminEmail : String
+    , ruling : Ruling
     }
 
 
@@ -105,15 +121,28 @@ type Msg
     | Allowed (Result Phone.Problem ())
     | TurnOff
     | TurnedOff (Result Phone.Problem ())
+    | GotCompany Cloud.Company
+    | NamedCompany String
+    | WroteWorkEmail String
+    | WroteAdminEmail String
+    | SetUp
+    | IsSetUp (Result Cloud.Problem ())
+    | LookAgain
+    | Looked (Result Cloud.Problem ())
+    | Rules Cloud.Rule
+    | SaveRule
+    | SavedRule (Result Cloud.Problem ())
+    | AddAdmin
+    | AddedAdmin (Result Cloud.Problem ())
 
 
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, entry = Untouched, step = Choosing, code = NoCode, asking = NotAsking, note = Quiet, pane = Plain, pending = [], waiting = [] }, Cmd.none )
+        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, entry = Untouched, step = Choosing, code = NoCode, asking = NotAsking, note = Quiet, pane = Plain, pending = [], waiting = [], company = Cloud.NoCompanies, companyName = "", workEmail = "", adminEmail = "", ruling = AsItStands }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Cloud.waiting GotWaiting, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Cloud.waiting GotWaiting, Cloud.company GotCompany, Phone.reach GotReach ]
         }
 
 
@@ -181,6 +210,15 @@ update msg model =
                 Cloud.NotGranted ->
                     "Your devices has no right to do that here."
 
+                Cloud.DomainTaken ->
+                    "Another company already showed that this domain is theirs."
+
+                Cloud.NotAtWork ->
+                    "That address isn’t at your company’s domain, or you didn’t sign in with a work account there."
+
+                Cloud.SignInAgain ->
+                    "Sign in with your work account again, then try once more."
+
                 Cloud.Failed why ->
                     "TeaIDE could not finish it (" ++ why ++ "). Try again; if it keeps failing, restart TeaIDE."
 
@@ -206,6 +244,17 @@ update msg model =
 
                 Phone.Failed why ->
                     "TeaIDE could not finish it (" ++ why ++ "). Try again; if it keeps failing, restart TeaIDE."
+
+        running after task =
+            sending Running (\sent -> ( sent, Live.attempt after task ))
+
+        ranBy result next =
+            case result of
+                Ok () ->
+                    ( next { model | pending = settled Running }, Cmd.none )
+
+                Err problem ->
+                    ( { model | pending = settled Running, note = Told (said problem) }, Cmd.none )
 
         settled call =
             List.filter (\other -> other /= call) model.pending
@@ -312,7 +361,7 @@ update msg model =
             ( { model | code = Unoffered problem }, Cmd.none )
 
         Show pane ->
-            ( { model | pane = pane, note = Quiet }, Cmd.none )
+            ( { model | pane = pane, note = Quiet, ruling = AsItStands }, Cmd.none )
 
         Allow ->
             ( { model | note = Quiet }, Live.attempt Allowed (Phone.wifi Phone.TurnOn) )
@@ -331,6 +380,50 @@ update msg model =
 
         TurnedOff (Err problem) ->
             ( { model | note = Told (phoneSaid problem) }, Cmd.none )
+
+        GotCompany company ->
+            ( { model | company = company }, Cmd.none )
+
+        NamedCompany text ->
+            ( { model | companyName = text }, Cmd.none )
+
+        WroteWorkEmail text ->
+            ( { model | workEmail = text }, Cmd.none )
+
+        WroteAdminEmail text ->
+            ( { model | adminEmail = text }, Cmd.none )
+
+        SetUp ->
+            running IsSetUp (Cloud.setUpCompany { name = model.companyName, email = model.workEmail })
+
+        IsSetUp result ->
+            ranBy result (\ran -> { ran | pane = AtCompany })
+
+        LookAgain ->
+            running Looked Cloud.lookAgain
+
+        Looked result ->
+            ranBy result identity
+
+        Rules rule ->
+            ( { model | ruling = Picked rule }, Cmd.none )
+
+        SaveRule ->
+            case model.ruling of
+                AsItStands ->
+                    ( { model | pane = Plain, note = Quiet }, Cmd.none )
+
+                Picked rule ->
+                    running SavedRule (Cloud.shareRule rule)
+
+        SavedRule result ->
+            ranBy result (\ran -> { ran | pane = Plain, ruling = AsItStands })
+
+        AddAdmin ->
+            running AddedAdmin (Cloud.addAdmin model.adminEmail)
+
+        AddedAdmin result ->
+            ranBy result (\ran -> { ran | pane = AtCompany, adminEmail = "" })
 
         Tick ->
             case model.code of
@@ -363,19 +456,23 @@ view model =
                 asked =
                     case call of
                         SigningIn ->
-                            Cloud.WaitingToSignIn
+                            Just Cloud.WaitingToSignIn
 
                         SigningOut ->
-                            Cloud.WaitingToSignOut
+                            Just Cloud.WaitingToSignOut
 
                         Revoking id ->
-                            Cloud.WaitingToRevoke id
-            in
-            if List.member asked model.waiting then
-                "Waiting for your answer…"
+                            Just (Cloud.WaitingToRevoke id)
 
-            else
-                doing
+                        Running ->
+                            Nothing
+            in
+            case Maybe.map (\each -> List.member each model.waiting) asked of
+                Just True ->
+                    "Waiting for your answer…"
+
+                _ ->
+                    doing
 
         named provider =
             case provider of
@@ -757,26 +854,155 @@ view model =
                                     { label = "Add another device", weight = Widget.Bordered, onPress = Pair }
                                 ]
                             ]
-            in
-            case model.pane of
-                Consent ->
-                    Widget.asking
-                        { opener = Widget.OpenedByFace account.name
-                        , heading = "Let phones on this Wi-Fi reach TeaIDE?"
-                        , body =
-                            [ Widget.paragraph
-                                [ Widget.Prose "Phones on this Wi-Fi will open TeaIDE at "
-                                , Widget.Mono opening
-                                , Widget.Prose " over plain HTTP. Anyone on this network can read that traffic, pairing codes, phones’ sign-ins and invite links included."
-                                ]
-                            , Widget.lede "Only phones you pair and people you invite get in. This computer’s own link never works this way. It stays on until you turn it off. Tailscale is the encrypted way."
-                            ]
-                                ++ noted
-                        , answers = [ { label = "Not now", weight = Widget.Plain, onPress = Show Plain }, { label = "Allow on this Wi-Fi", weight = Widget.Leading, onPress = Allow } ]
-                        , dismiss = Show Plain
-                        }
 
-                _ ->
+                working =
+                    if sent Running then
+                        [ Widget.lede "Asking the TeaIDE cloud…" ]
+
+                    else
+                        []
+
+                titled heading body =
+                    Widget.sheet { opener = Widget.OpenedByFace account.name, heading = heading, body = body ++ working ++ noted }
+
+                founding back =
+                    titled "Set up your company"
+                        [ Widget.lede "Everyone with a work account at your company’s domain can then open what colleagues share, and no one else unless you allow it."
+                        , Widget.entryField { label = "Company name", helper = "", start = model.companyName, onInput = NamedCompany, onSubmit = \_ -> SetUp }
+                        , Widget.entryField { label = "Your work email", helper = "Its domain becomes the company’s. Personal addresses such as gmail.com don’t work here.", start = model.workEmail, onInput = WroteWorkEmail, onSubmit = \_ -> SetUp }
+                        , Widget.actions [ { label = "Cancel", weight = Widget.Plain, onPress = Show back }, { label = "Continue", weight = Widget.Leading, onPress = SetUp } ]
+                        ]
+
+                proving found =
+                    titled ("Show that " ++ found.domain ++ " is yours")
+                        [ Widget.lede "Add this TXT record where the domain is managed. TeaIDE checks by itself; you can close this sheet."
+                        , Widget.section ("TXT record for " ++ found.domain)
+                            [ Widget.linkField { label = "TXT record for " ++ found.domain, link = found.record }
+                            , Widget.helper
+                                (case found.looked of
+                                    Cloud.NotYet ->
+                                        "Not checked yet. A new record can take up to an hour to appear."
+
+                                    Cloud.Missing ->
+                                        "Not found yet. A new record can take up to an hour to appear."
+                                )
+                            ]
+                        , Widget.actions [ { label = "Back", weight = Widget.Plain, onPress = Show CompanyAnew }, { label = "Check now", weight = Widget.Bordered, onPress = LookAgain } ]
+                        ]
+
+                dayOf seconds =
+                    let
+                        z =
+                            seconds // 86400 + 719468
+
+                        doe =
+                            z - z // 146097 * 146097
+
+                        yoe =
+                            (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+
+                        doy =
+                            doe - (365 * yoe + yoe // 4 - yoe // 100)
+
+                        mp =
+                            (5 * doy + 2) // 153
+                    in
+                    String.fromInt (doy - (153 * mp + 2) // 5 + 1)
+                        ++ " "
+                        ++ Maybe.withDefault "" (List.head (List.drop (modBy 12 (mp + 2)) [ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" ]))
+
+                inside company =
+                    let
+                        domainRow =
+                            Widget.Listed { lead = Widget.LeadIcon Widget.LockedIcon, title = company.domain, detail = "Yours since " ++ dayOf company.since, presses = [] }
+
+                        adding_ =
+                            [ { label = "Add an admin", weight = Widget.Quiet, onPress = Show CompanyAdmin } ]
+
+                        adminRow admin =
+                            case admin of
+                                Cloud.You name ->
+                                    Widget.Listed { lead = Widget.LeadFace name, title = name ++ " (you)", detail = "Admin", presses = adding_ }
+
+                                Cloud.Another name ->
+                                    Widget.Listed { lead = Widget.LeadPerson { name = name, color = Widget.Teal }, title = name, detail = "Admin", presses = [] }
+
+                                Cloud.Awaited email ->
+                                    Widget.Listed { lead = Widget.LeadIcon Widget.UserIcon, title = email, detail = "Becomes an admin on signing in with this address", presses = [] }
+
+                        unlessChosen =
+                            { label = "Only " ++ company.name ++ ", unless they choose otherwise", detail = "A new link is for " ++ company.name ++ ". A colleague can pick Anyone with the link.", onPick = Rules Cloud.UnlessChosen }
+
+                        onlyCompany =
+                            { label = "Only " ++ company.name, detail = "No link opens outside " ++ company.name ++ ". Links already open to anyone stop working.", onPick = Rules Cloud.OnlyCompany }
+
+                        asked =
+                            "Who may colleagues share with"
+
+                        rule =
+                            case model.ruling of
+                                AsItStands ->
+                                    company.rule
+
+                                Picked picked ->
+                                    picked
+                    in
+                    case company.seat of
+                        Cloud.RunsIt admins ->
+                            titled company.name
+                                [ Widget.listing (domainRow :: List.map adminRow admins)
+                                , case rule of
+                                    Cloud.UnlessChosen ->
+                                        Widget.explained { label = asked, before = [], picked = unlessChosen, after = [ onlyCompany ] }
+
+                                    Cloud.OnlyCompany ->
+                                        Widget.explained { label = asked, before = [ unlessChosen ], picked = onlyCompany, after = [] }
+                                , Widget.actions [ { label = "Close", weight = Widget.Plain, onPress = Show Plain }, { label = "Save", weight = Widget.Leading, onPress = SaveRule } ]
+                                ]
+
+                        Cloud.Colleague ->
+                            titled company.name
+                                [ Widget.listing [ domainRow ]
+                                , Widget.settled
+                                    { label = asked
+                                    , words =
+                                        case company.rule of
+                                            Cloud.UnlessChosen ->
+                                                unlessChosen.label
+
+                                            Cloud.OnlyCompany ->
+                                                onlyCompany.label
+                                    , helper = "An admin of " ++ company.name ++ " sets this."
+                                    }
+                                , Widget.actions [ { label = "Close", weight = Widget.Plain, onPress = Show Plain } ]
+                                ]
+
+                naming company =
+                    titled "Add an admin"
+                        [ Widget.lede ("An admin sets who colleagues of " ++ company.name ++ " may share with, and adds other admins.")
+                        , Widget.entryField { label = "Their work email", helper = "An address at " ++ company.domain ++ ". They become an admin when they sign in with it.", start = model.adminEmail, onInput = WroteAdminEmail, onSubmit = \_ -> AddAdmin }
+                        , Widget.actions [ { label = "Cancel", weight = Widget.Plain, onPress = Show AtCompany }, { label = "Add", weight = Widget.Leading, onPress = AddAdmin } ]
+                        ]
+
+                companyRow =
+                    let
+                        entry title detail label =
+                            [ Widget.section "Company" [ Widget.listing [ Widget.Listed { lead = Widget.LeadIcon Widget.LockedIcon, title = title, detail = detail, presses = [ { label = label, weight = Widget.Quiet, onPress = Show AtCompany } ] } ] ] ]
+                    in
+                    case model.company of
+                        Cloud.NoCompanies ->
+                            []
+
+                        Cloud.Outside ->
+                            entry "No company yet" "Share with colleagues only, by their work accounts" "Set up"
+
+                        Cloud.Proving found ->
+                            entry found.name ("Waiting for the record of " ++ found.domain) "Open"
+
+                        Cloud.Inside company ->
+                            entry company.name company.domain "Open"
+
+                devicesSheet =
                     Widget.sheet
                         { opener = Widget.OpenedByFace account.name
                         , heading = "Your devices"
@@ -795,11 +1021,54 @@ view model =
                                      else
                                         "Your devices act for you: they answer agents, allow and review while you’re away. Each device signs in as you; remove one here at any time."
                                     )
-                                :: Widget.section "Devices" [ Widget.listing (List.map row model.devices) ]
+                                :: companyRow
+                                ++ Widget.section "Devices" [ Widget.listing (List.map row model.devices) ]
                                 :: Widget.section "How your devices reach each other" reach
                                 :: adding
                                 ++ noted
                         }
+            in
+            case ( model.pane, model.company ) of
+                ( AtCompany, Cloud.Outside ) ->
+                    founding Plain
+
+                ( AtCompany, Cloud.Proving found ) ->
+                    proving found
+
+                ( AtCompany, Cloud.Inside company ) ->
+                    inside company
+
+                ( CompanyAnew, Cloud.Inside company ) ->
+                    inside company
+
+                ( CompanyAnew, Cloud.Proving _ ) ->
+                    founding AtCompany
+
+                ( CompanyAnew, Cloud.Outside ) ->
+                    founding Plain
+
+                ( CompanyAdmin, Cloud.Inside company ) ->
+                    naming company
+
+                ( Consent, _ ) ->
+                    Widget.asking
+                        { opener = Widget.OpenedByFace account.name
+                        , heading = "Let phones on this Wi-Fi reach TeaIDE?"
+                        , body =
+                            [ Widget.paragraph
+                                [ Widget.Prose "Phones on this Wi-Fi will open TeaIDE at "
+                                , Widget.Mono opening
+                                , Widget.Prose " over plain HTTP. Anyone on this network can read that traffic, pairing codes, phones’ sign-ins and invite links included."
+                                ]
+                            , Widget.lede "Only phones you pair and people you invite get in. This computer’s own link never works this way. It stays on until you turn it off. Tailscale is the encrypted way."
+                            ]
+                                ++ noted
+                        , answers = [ { label = "Not now", weight = Widget.Plain, onPress = Show Plain }, { label = "Allow on this Wi-Fi", weight = Widget.Leading, onPress = Allow } ]
+                        , dismiss = Show Plain
+                        }
+
+                _ ->
+                    devicesSheet
 
 
 typed : Entry -> String

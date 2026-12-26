@@ -74,6 +74,21 @@ type Refusal
     | UnknownRefusal
 
 
+{-| What a company's link opens: one chat, or a project.
+-}
+type Opens
+    = AChat
+    | AProject
+
+
+{-| Why a guest of a company's link is not signed in yet: an address elsewhere, a company with no sign-in here, or a sign-in that did not finish.
+-}
+type Unsigned
+    = Elsewhere
+    | NoSignIn
+    | Unfinished
+
+
 {-| Where the browser side stands, one constructor per screen of the board.
 -}
 type Standing
@@ -92,6 +107,8 @@ type Standing
     | Stale { mac : Mac, core : String, shell : String }
     | Visiting { mac : Mac, by : Maybe String }
     | Unvisited { mac : Mac, by : Maybe String }
+    | Colleagues { by : Maybe String, company : String, domain : String, opens : Opens, unsigned : Maybe Unsigned }
+    | Outsider { by : Maybe String, company : String, domain : String, email : Maybe String }
     | Ended { mac : Mac, by : Maybe String }
 
 
@@ -126,6 +143,7 @@ type Cloud
 type Msg
     = SignIn Way
     | AtWorkStep
+    | OtherAccount
     | Emailed String
     | Choose String
     | Coded String
@@ -316,6 +334,47 @@ heard =
                 "unvisited" ->
                     visited Unvisited
 
+                "colleagues" ->
+                    Decode.map5 (\by company domain opens unsigned -> Colleagues { by = by, company = company, domain = domain, opens = opens, unsigned = unsigned })
+                        (Decode.maybe (Decode.field "by" Decode.string))
+                        (Decode.field "company" Decode.string)
+                        (Decode.field "domain" Decode.string)
+                        (Decode.field "opens" Decode.string
+                            |> Decode.map
+                                (\word ->
+                                    case word of
+                                        "chat" ->
+                                            AChat
+
+                                        _ ->
+                                            AProject
+                                )
+                        )
+                        (Decode.field "refused" Decode.string
+                            |> Decode.map
+                                (\word ->
+                                    case word of
+                                        "elsewhere" ->
+                                            Just Elsewhere
+
+                                        "no-sign-in" ->
+                                            Just NoSignIn
+
+                                        "unfinished" ->
+                                            Just Unfinished
+
+                                        _ ->
+                                            Nothing
+                                )
+                        )
+
+                "outsider" ->
+                    Decode.map4 (\by company domain email -> Outsider { by = by, company = company, domain = domain, email = email })
+                        (Decode.maybe (Decode.field "by" Decode.string))
+                        (Decode.field "company" Decode.string)
+                        (Decode.field "domain" Decode.string)
+                        (Decode.maybe (Decode.field "email" Decode.string))
+
                 "ended" ->
                     visited Ended
 
@@ -442,6 +501,9 @@ update msg cloud =
                             SigningInAtWork atWork ->
                                 SigningInAtWork { atWork | turned = Nothing }
 
+                            Colleagues wanted ->
+                                Colleagues { wanted | unsigned = Nothing }
+
                             other ->
                                 other
                 }
@@ -490,6 +552,9 @@ update msg cloud =
 
         ( Retry, _ ) ->
             ( cloud, order "retry" [] )
+
+        ( OtherAccount, _ ) ->
+            ( cloud, order "other-account" [] )
 
         ( Macs, _ ) ->
             ( cloud, order "macs" [] )
@@ -557,6 +622,17 @@ view wrap cloud =
 
                 AtWorkAs _ ->
                     "your company’s sign-in"
+
+        emailReady away =
+            case ( away.sending, String.trim away.email ) of
+                ( Sent, _ ) ->
+                    Ui.Os.Answering
+
+                ( Composing, "" ) ->
+                    Ui.Os.Unfilled
+
+                ( Composing, _ ) ->
+                    Ui.Os.Ready
 
         shown away =
             case away.standing of
@@ -631,16 +707,7 @@ view wrap cloud =
                             { slot = "cloud-sso"
                             , label = "Continue"
                             , weight = Ui.Os.Lead
-                            , readiness =
-                                case ( away.sending, String.trim away.email ) of
-                                    ( Sent, _ ) ->
-                                        Ui.Os.Answering
-
-                                    ( Composing, "" ) ->
-                                        Ui.Os.Unfilled
-
-                                    ( Composing, _ ) ->
-                                        Ui.Os.Ready
+                            , readiness = emailReady away
                             , onPress = wrap (SignIn (AtWorkAs away.email))
                             }
                         , press "cloud-back" Ui.Os.Light "Back" Back
@@ -834,6 +901,79 @@ view wrap cloud =
                         , Ui.Os.said (unvisited.mac.name ++ " may be asleep, closed or offline, or " ++ inviter unvisited.by ++ " ended the invite.")
                         , Ui.Os.helper ("If it stays this way, ask " ++ inviter unvisited.by ++ " for a new link.")
                         , press "cloud-retry" Ui.Os.Outlined "Try now" Retry
+                        ]
+
+                Colleagues wanted ->
+                    let
+                        heading =
+                            Maybe.withDefault "Someone" wanted.by
+                                ++ (case wanted.opens of
+                                        AChat ->
+                                            " shared a chat with "
+
+                                        AProject ->
+                                            " shared a project with "
+                                   )
+                                ++ wanted.company
+                                ++ "."
+                    in
+                    page heading
+                        Ui.Os.InMiddle
+                        [ Ui.Os.pageTitle Ui.Os.Bare heading
+                        , Ui.Os.said "Sign in with your work account to open it."
+                        , Ui.Os.field
+                            { slot = "cloud-email"
+                            , label = "Work email"
+                            , kind = Ui.Os.EmailField
+                            , value = away.email
+                            , placeholder = ""
+                            , under =
+                                case wanted.unsigned of
+                                    Nothing ->
+                                        Ui.Os.Unsaid
+
+                                    Just Elsewhere ->
+                                        Ui.Os.Invalid ("Type your " ++ wanted.domain ++ " address.")
+
+                                    Just NoSignIn ->
+                                        Ui.Os.Invalid ("TeaIDE knows no sign-in for " ++ wanted.domain ++ " yet. Tell " ++ inviter wanted.by ++ ".")
+
+                                    Just Unfinished ->
+                                        Ui.Os.Invalid "The sign-in didn’t finish. Try again."
+                            , onInput = wrap << Emailed
+                            }
+                        , Ui.Os.submitted
+                            { slot = "cloud-sso"
+                            , label = "Continue"
+                            , weight = Ui.Os.Lead
+                            , readiness = emailReady away
+                            , onPress = wrap (SignIn (AtWorkAs away.email))
+                            }
+                        , Ui.Os.helper "TeaIDE gets your name, email and picture only."
+                        ]
+
+                Outsider outsider ->
+                    page ("This link is only for " ++ outsider.company)
+                        Ui.Os.InMiddle
+                        [ Ui.Os.pageTitle Ui.Os.Bare ("This link is only for " ++ outsider.company ++ ".")
+                        , Ui.Os.said
+                            (Maybe.withDefault ("The account you signed in with isn’t an " ++ outsider.domain ++ " account.")
+                                (Maybe.map
+                                    (\email ->
+                                        "You signed in as "
+                                            ++ email
+                                            ++ (if String.endsWith ("@" ++ outsider.domain) (String.toLower email) then
+                                                    ", but nobody at " ++ outsider.company ++ " vouches for that account."
+
+                                                else
+                                                    ", which isn’t an " ++ outsider.domain ++ " account."
+                                               )
+                                    )
+                                    outsider.email
+                                )
+                            )
+                        , Ui.Os.helper ("If you should have access, ask " ++ inviter outsider.by ++ " for a link for people outside " ++ outsider.company ++ ".")
+                        , press "cloud-other-account" Ui.Os.Outlined "Use another account" OtherAccount
                         ]
 
                 Ended ended ->

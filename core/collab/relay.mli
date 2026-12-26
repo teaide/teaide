@@ -32,7 +32,7 @@ type reach =
 type door = {
   may : Protocol.command -> (unit, Protocol.problem) result;
   invite :
-    name:Person.Name.t -> role:Protocol.team_role option -> hours:int option -> scope:Protocol.invite_scope option -> (Protocol.reply, Protocol.problem) result;
+    name:Person.Name.t -> role:Protocol.team_role option -> hours:int option -> scope:Protocol.invite_scope option -> audience:Protocol.invite_audience option -> (Protocol.reply, Protocol.problem) result;
   revoke : string -> (unit, Protocol.problem) result;
   admitted : Protocol.reply;
   reach : reach;

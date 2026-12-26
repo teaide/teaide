@@ -24,11 +24,12 @@ let command ~agent (command : Protocol.command) =
   String.map (function '\n' | '\r' -> ' ' | c -> c)
   @@
   match command with
-  | Person_invite { name; role = given; hours; scope } ->
-      Printf.sprintf "invite %s to %s as %s for %d hours" name
+  | Person_invite { name; role = given; hours; scope; audience } ->
+      Printf.sprintf "invite %s to %s as %s for %d hours%s" name
         (match scope with Some (Scope_chat _) -> "this chat" | Some Scope_project | None -> "this project")
         (role (Option.value ~default:Protocol.Role_member given))
         (Option.value ~default:72 hours)
+        (match audience with Some Audience_anyone -> ", with a link anyone can open" | Some Audience_company -> ", with a link only your company can open" | None -> "")
   | Invite_revoke { invite } -> "revoke the invite link " ^ invite ^ ", which then admits nobody"
   | Device_pair _ -> "pair a new phone or tablet with this computer"
   | Device_revoke { device = Device_id device } -> "unpair the device " ^ device
@@ -42,6 +43,11 @@ let command ~agent (command : Protocol.command) =
   | Cloud_sign_in_reopen -> "open the sign-in page in the browser again"
   | Cloud_sign_out -> "sign this computer out of your TeaIDE account"
   | Cloud_revoke { device } -> "remove the device " ^ device ^ " from your TeaIDE account"
+  | Cloud_company { act = Company_found { name; email } } -> Printf.sprintf "set up the company %s in the TeaIDE cloud with the work email %s" name email
+  | Cloud_company { act = Company_check } -> "look for the company domain's record now"
+  | Cloud_company { act = Company_ruled { rule = Company_unless_chosen } } -> "let your colleagues also share with people outside the company"
+  | Cloud_company { act = Company_ruled { rule = Company_only } } -> "keep what your colleagues share inside the company; links open to anyone stop"
+  | Cloud_company { act = Company_admin { email } } -> "make " ^ email ^ " an admin of your company"
   | Room_agents_rule { agents = Room_agent_only; _ } -> "keep this chat to its own agent"
   | Room_agents_rule { agents = Bring_own _; _ } -> "let people bring their own agents into this chat"
   | Room_offers _ -> "see which agents this device can bring"

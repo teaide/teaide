@@ -1678,6 +1678,87 @@ cloudWayDecoder =
                         Decode.fail ("unknown cloud_way " ++ constructor)
             )
 
+type InviteAudience
+    = AudienceAnyone
+    | AudienceCompany
+
+inviteAudienceDecoder : Decode.Decoder InviteAudience
+inviteAudienceDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "anyone" ->
+                        Decode.succeed AudienceAnyone
+
+                    "company" ->
+                        Decode.succeed AudienceCompany
+
+                    _ ->
+                        Decode.fail ("unknown invite_audience " ++ constructor)
+            )
+
+type CompanyRule
+    = CompanyUnlessChosen
+    | CompanyOnly
+
+companyRuleDecoder : Decode.Decoder CompanyRule
+companyRuleDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "unless_chosen" ->
+                        Decode.succeed CompanyUnlessChosen
+
+                    "only_company" ->
+                        Decode.succeed CompanyOnly
+
+                    _ ->
+                        Decode.fail ("unknown company_rule " ++ constructor)
+            )
+
+type CompanyAct
+    = CompanyFound { name : String, email : String }
+    | CompanyCheck
+    | CompanyRuled { rule : CompanyRule }
+    | CompanyAdmin { email : String }
+
+companyActDecoder : Decode.Decoder CompanyAct
+companyActDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "found" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\name email -> CompanyFound { name = name, email = email })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "email" Decode.string)
+                            )
+
+                    "check" ->
+                        Decode.succeed CompanyCheck
+
+                    "rule" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\rule -> CompanyRuled { rule = rule })
+                                (Decode.field "rule" companyRuleDecoder)
+                            )
+
+                    "admin" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\email -> CompanyAdmin { email = email })
+                                (Decode.field "email" Decode.string)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown company_act " ++ constructor)
+            )
+
 type TypingState
     = TypingIn { item : String }
     | TypingStopped
@@ -6205,6 +6286,9 @@ type Problem
     | CloudSignedOut
     | CloudUnreachable { report : String }
     | CloudRefused { code : String }
+    | CompanyDomainTaken
+    | CompanyNotAtWork
+    | CompanySignInAgain
     | CloudDeviceUnknown { device : String }
     | PushSubscriptionRefused { refusal : SubscriptionRefusal }
     | PushUnavailable { report : String }
@@ -6277,6 +6361,8 @@ type Problem
     | InviteRoleAbove { role : TeamRole, inviter : TeamRole }
     | InviteChatUnknown { chat : String }
     | InviteUnreachable
+    | InviteCompanyOnly
+    | InviteNoCompany
     | OutsideChat { beyond : BeyondChat }
     | HiddenFromGuests { path : String }
     | AdmissionEnded
@@ -6868,6 +6954,15 @@ problemDecoder =
                                 (Decode.field "code" Decode.string)
                             )
 
+                    "company_domain_taken" ->
+                        Decode.succeed CompanyDomainTaken
+
+                    "company_not_at_work" ->
+                        Decode.succeed CompanyNotAtWork
+
+                    "company_sign_in_again" ->
+                        Decode.succeed CompanySignInAgain
+
                     "cloud_device_unknown" ->
                         Decode.index 1
                             (Decode.map
@@ -7378,6 +7473,12 @@ problemDecoder =
 
                     "invite_unreachable" ->
                         Decode.succeed InviteUnreachable
+
+                    "invite_company_only" ->
+                        Decode.succeed InviteCompanyOnly
+
+                    "invite_no_company" ->
+                        Decode.succeed InviteNoCompany
 
                     "outside_chat" ->
                         Decode.index 1
@@ -9643,6 +9744,42 @@ encodeCloudWay value =
             Encode.list identity [ Encode.string "by_name", Encode.object [ ( "name", Encode.string fields.name ) ] ]
 
 
+encodeInviteAudience : InviteAudience -> Encode.Value
+encodeInviteAudience value =
+    case value of
+        AudienceAnyone ->
+            Encode.string "anyone"
+
+        AudienceCompany ->
+            Encode.string "company"
+
+
+encodeCompanyRule : CompanyRule -> Encode.Value
+encodeCompanyRule value =
+    case value of
+        CompanyUnlessChosen ->
+            Encode.string "unless_chosen"
+
+        CompanyOnly ->
+            Encode.string "only_company"
+
+
+encodeCompanyAct : CompanyAct -> Encode.Value
+encodeCompanyAct value =
+    case value of
+        CompanyFound fields ->
+            Encode.list identity [ Encode.string "found", Encode.object [ ( "name", Encode.string fields.name ), ( "email", Encode.string fields.email ) ] ]
+
+        CompanyCheck ->
+            Encode.string "check"
+
+        CompanyRuled fields ->
+            Encode.list identity [ Encode.string "rule", Encode.object [ ( "rule", (encodeCompanyRule fields.rule) ) ] ]
+
+        CompanyAdmin fields ->
+            Encode.list identity [ Encode.string "admin", Encode.object [ ( "email", Encode.string fields.email ) ] ]
+
+
 encodeTypingState : TypingState -> Encode.Value
 encodeTypingState value =
     case value of
@@ -10665,7 +10802,7 @@ type Command
     | CommentOnNode { node : String, text : String }
     | CommentReply { thread : CommentId, text : String }
     | ThreadResolve { thread : CommentId }
-    | PersonInvite { name : String, role : Maybe TeamRole, hours : Maybe Int, scope : Maybe InviteScope }
+    | PersonInvite { name : String, role : Maybe TeamRole, hours : Maybe Int, scope : Maybe InviteScope, audience : Maybe InviteAudience }
     | InviteRevoke { invite : String }
     | RoomAgentsRule { conversation : ConversationId, agents : RoomAgents }
     | RoomAgentPause { conversation : ConversationId, agent : String, state : BroughtState }
@@ -10691,6 +10828,7 @@ type Command
     | CloudSignInReopen {}
     | CloudSignOut {}
     | CloudRevoke { device : String }
+    | CloudCompany { act : CompanyAct }
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
     | GoalStop { goal : GoalId }
@@ -10781,7 +10919,7 @@ type Reply
     | ToolRefused { call : String, problem : Problem }
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
     | EditorOpen { path : String, line : Maybe Int, column : Maybe Int, changes : Maybe Baseline }
-    | InviteMinted { person : PersonId, name : String, link : String, invite : String, role : TeamRole, expires : Int, scope : Maybe InviteScope }
+    | InviteMinted { person : PersonId, name : String, link : String, invite : String, role : TeamRole, expires : Int, scope : Maybe InviteScope, company : Maybe String }
     | MemberAdmitted { person : String, name : String, role : TeamRole, seat : Seat, rights : List String, github : Maybe String, invitation : Maybe Invitation }
     | PairingAsks { asks : List PhoneAsk }
     | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
@@ -11940,8 +12078,8 @@ replyDecoder kind =
                 (Decode.oneOf [ Decode.field "column" (Decode.nullable Decode.int), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "changes" (Decode.nullable baselineDecoder), Decode.succeed Nothing ])
         "invite.minted" ->
-            Decode.map7
-                (\person name link invite role expires scope -> InviteMinted { person = person, name = name, link = link, invite = invite, role = role, expires = expires, scope = scope })
+            Decode.map8
+                (\person name link invite role expires scope company -> InviteMinted { person = person, name = name, link = link, invite = invite, role = role, expires = expires, scope = scope, company = company })
                 (Decode.field "person" (Decode.map PersonId Decode.string))
                 (Decode.field "name" Decode.string)
                 (Decode.field "link" Decode.string)
@@ -11949,6 +12087,7 @@ replyDecoder kind =
                 (Decode.field "role" teamRoleDecoder)
                 (Decode.field "expires" Decode.int)
                 (Decode.oneOf [ Decode.field "scope" (Decode.nullable inviteScopeDecoder), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "company" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "member.admitted" ->
             Decode.map7
                 (\person name role seat rights github invitation -> MemberAdmitted { person = person, name = name, role = role, seat = seat, rights = rights, github = github, invitation = invitation })
@@ -12239,7 +12378,7 @@ encodeCommand command =
         PersonInvite payload ->
             Encode.object
                 [ ( "kind", Encode.string "person.invite" )
-                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ), ( "role", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeTeamRole present)) payload.role)) ), ( "hours", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) payload.hours)) ), ( "scope", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeInviteScope present)) payload.scope)) ) ] )
+                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ), ( "role", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeTeamRole present)) payload.role)) ), ( "hours", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) payload.hours)) ), ( "scope", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeInviteScope present)) payload.scope)) ), ( "audience", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeInviteAudience present)) payload.audience)) ) ] )
                 ]
         InviteRevoke payload ->
             Encode.object
@@ -12365,6 +12504,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "cloud.revoke" )
                 , ( "payload", Encode.object [ ( "device", Encode.string payload.device ) ] )
+                ]
+        CloudCompany payload ->
+            Encode.object
+                [ ( "kind", Encode.string "cloud.company" )
+                , ( "payload", Encode.object [ ( "act", (encodeCompanyAct payload.act) ) ] )
                 ]
         SourceWatch payload ->
             Encode.object

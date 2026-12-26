@@ -4045,6 +4045,22 @@ decoded depth wiring path =
                                 (text "helper")
                             )
 
+                    "ExplainedOf" ->
+                        let
+                            option steps =
+                                Decode.map2 (\label detail -> { label = label, detail = detail, onPick = pressed (steps ++ [ key "onPick" ]) }) (text "label") (text "detail")
+                        in
+                        at 1
+                            (Decode.map4 (\label before picked after -> Native (Ui.Os.options { label = label, before = before, picked = picked, after = after }))
+                                (text "label")
+                                (Decode.field "before" (indexed (\index -> option [ int 1, key "before", int index ])))
+                                (Decode.field "picked" (option [ int 1, key "picked" ]))
+                                (Decode.field "after" (indexed (\index -> option [ int 1, key "after", int index ])))
+                            )
+
+                    "Settled" ->
+                        at 1 (Decode.map3 (\label words helper -> Native (Ui.Os.settled { label = label, words = words, helper = helper })) (text "label") (text "words") (text "helper"))
+
                     "Pair" ->
                         at 1 (Decode.map2 (\wide narrow -> Native (Ui.Os.pair (view wide) (view narrow))) (Decode.field "wide" (child [ int 1, key "wide" ])) (Decode.field "narrow" (child [ int 1, key "narrow" ])))
 

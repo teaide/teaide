@@ -505,6 +505,18 @@ let protocol =
               named "by_name" "cloud_by_name" [ field "name" String ];
             ];
         };
+        { name = "invite_audience"; cases = [ named "anyone" "audience_anyone" []; named "company" "audience_company" [] ] };
+        { name = "company_rule"; cases = [ named "unless_chosen" "company_unless_chosen" []; named "only_company" "company_only" [] ] };
+        {
+          name = "company_act";
+          cases =
+            [
+              named "found" "company_found" [ field "name" String; field "email" String ];
+              named "check" "company_check" [];
+              named "rule" "company_ruled" [ field "rule" (Variant "company_rule") ];
+              named "admin" "company_admin" [ field "email" String ];
+            ];
+        };
         { name = "typing_state"; cases = [ named "typing" "typing_in" [ field "item" String ]; named "stopped" "typing_stopped" [] ] };
         { name = "invite_scope"; cases = [ named "project" "scope_project" []; named "chat" "scope_chat" [ field "chat" String ] ] };
         {
@@ -1388,6 +1400,9 @@ let protocol =
               case "cloud_signed_out" [];
               case "cloud_unreachable" [ field "report" String ];
               case "cloud_refused" [ field "code" String ];
+              case "company_domain_taken" [];
+              case "company_not_at_work" [];
+              case "company_sign_in_again" [];
               case "cloud_device_unknown" [ field "device" String ];
               case "push_subscription_refused" [ field "refusal" (Variant "subscription_refusal") ];
               case "push_unavailable" [ field "report" String ];
@@ -1460,6 +1475,8 @@ let protocol =
               case "invite_role_above" [ field "role" (Variant "team_role"); field "inviter" (Variant "team_role") ];
               case "invite_chat_unknown" [ field "chat" String ];
               case "invite_unreachable" [];
+              case "invite_company_only" [];
+              case "invite_no_company" [];
               case "outside_chat" [ field "beyond" (Variant "beyond_chat") ];
               case "hidden_from_guests" [ field "path" String ];
               case "admission_ended" [];
@@ -2450,8 +2467,8 @@ let protocol =
         { kind = "comment.reply"; about = "Reply in a comment thread."; fields = [ field "thread" (Id "comment"); field "text" String ] };
         { kind = "thread.resolve"; about = "Resolve a comment thread."; fields = [ field "thread" (Id "comment") ] };
         {
-          kind = "person.invite"; about = "Invite a person by name, with a role, a lifetime in hours and a scope (the project or one chat); answers the invite link.";
-          fields = [ field "name" String; field "role" (Option (Variant "team_role")); field "hours" (Option Int); field "scope" (Option (Variant "invite_scope")) ];
+          kind = "person.invite"; about = "Invite a person by name, with a role, a lifetime in hours, a scope (the project or one chat) and an audience (anyone with the link, or only the owner's company; the company when there is one); answers the invite link.";
+          fields = [ field "name" String; field "role" (Option (Variant "team_role")); field "hours" (Option Int); field "scope" (Option (Variant "invite_scope")); field "audience" (Option (Variant "invite_audience")) ];
         };
         { kind = "invite.revoke"; about = "Revoke a live invite link by its id."; fields = [ field "invite" String ] };
         { kind = "room.agents_rule"; about = "Set which agents a chat's room admits and the rules for brought ones."; fields = [ field "conversation" (Id "conversation"); field "agents" (Variant "room_agents") ] };
@@ -2485,6 +2502,11 @@ let protocol =
         { kind = "cloud.sign_in_reopen"; about = "Open the browser's sign-in page again."; fields = [] };
         { kind = "cloud.sign_out"; about = "Sign this computer out of the TeaIDE account."; fields = [] };
         { kind = "cloud.revoke"; about = "Remove a device from the TeaIDE account."; fields = [ field "device" String ] };
+        {
+          kind = "cloud.company";
+          about = "Set up the person's company in the TeaIDE cloud, look for its domain's record now, set whom colleagues may share with, or name an admin.";
+          fields = [ field "act" (Variant "company_act") ];
+        };
         { kind = "source.watch"; about = "Watch these data sources; their values come back as they change."; fields = [ field "sources" (List String) ] };
         { kind = "auto.view"; about = "Draw any value as Auto.view would."; fields = [ field "call" String; field "value" Json ] };
         { kind = "goal.stop"; about = "Stop a running goal."; fields = [ field "goal" (Id "goal") ] };
@@ -2638,6 +2660,7 @@ let protocol =
               field "role" (Variant "team_role");
               field "expires" Int;
               field "scope" (Option (Variant "invite_scope"));
+              field "company" (Option String);
             ];
         };
         {

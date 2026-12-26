@@ -81,6 +81,8 @@ type cloud = {
   reopen : unit -> (unit, Protocol.problem) result Lwt.t;
   sign_out : unit -> (unit, Protocol.problem) result Lwt.t;
   revoke : string -> (unit, Protocol.problem) result Lwt.t;
+  colleagues : unit -> Cloud_wire.Company.t option;
+  company : Protocol.company_act -> (unit, Protocol.problem) result Lwt.t;
   here : by:string -> string option;
   doors_changed : unit -> unit;
 }
@@ -110,7 +112,7 @@ type started = {
   stopped : unit Lwt.t;
   relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;
   invited : string -> Lwt_unix.file_descr -> unit Lwt.t;
-  keyed : string -> string option;
+  keyed : string -> (string * Team.Invite.audience) option;
   doors : unit -> (string * string * float) list;
   redeem :
     bond:(Devices.Credential.t -> Devices.Registry.bond) ->
@@ -407,7 +409,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
       let phone side request =
         Option.bind (standing side request) (function Devices.Registry.Paired device -> Some device | Devices.Registry.Revoked _ -> None)
       in
-      let entered candidate =
+      let entered side candidate =
         Option.fold (Token.matches token candidate)
           ~some:(fun _ -> Some Launch)
           ~none:
@@ -426,20 +428,20 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                          ~none:(Collab.Person.make ~id:(Protocol.Person_id (Team.Handle.to_string member.profile.handle)) ~name ~colour:Collab.Colour.Gray ~role:Protocol.Guest)
                          ~some:(fun relay -> Collab.Relay.welcome relay name);
                    })
-               (Team.Door.enter commands.team.door candidate))
+               (Team.Door.enter commands.team.door ~way:(match side with Invited _ -> Through_cloud | Loopback | Network | Relayed _ -> Straight) candidate))
       in
       let app_origin = Option.value (Sys.getenv_opt "TEAIDE_APP_ORIGIN") ~default:Release.app_origin in
       let principal side (request : Request.t) =
         let tokened =
           match side with
           | Relayed _ -> None
-          | Loopback -> Option.bind (Request.parameter "token" request) entered
+          | Loopback -> Option.bind (Request.parameter "token" request) (entered side)
           | Invited invite ->
-              Option.bind (Option.bind (Request.parameter "token" request) entered) (function
+              Option.bind (Option.bind (Request.parameter "token" request) (entered side)) (function
                 | Member { entry = Team.Door.By_invite admitted; _ } as guest when String.equal admitted.id invite -> Some guest
                 | Member { entry = Team.Door.By_invite _ | Team.Door.Launch | Team.Door.By_sso _; _ } | Launch | Phone _ -> None)
           | Network ->
-              Option.bind (Option.bind (Request.parameter "token" request) entered) (function
+              Option.bind (Option.bind (Request.parameter "token" request) (entered side)) (function
                 | Member { entry = Team.Door.By_invite _; _ } as guest -> Some guest
                 | Member { entry = Team.Door.Launch | Team.Door.By_sso _; _ } | Launch | Phone _ -> None)
         in
@@ -570,15 +572,28 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                         Option.bind item (fun item -> Option.map (fun _ -> state) (Team.Room.names room item)));
                   });
           invite =
-            (fun ~name ~role ~hours ~scope ->
+            (fun ~name ~role ~hours ~scope ~audience ->
               Result.bind
                 (permit member Team.Right.Invite)
                 (fun permit ->
                   Result.bind
-                    (match (Option.bind cloud (fun cloud -> cloud.here ~by:(String.capitalize_ascii member.profile.name)), reach ()) with
-                    | Some mac, _ -> Ok (fun code -> Printf.sprintf "%s/#invite=%s&%s" app_origin code mac)
-                    | None, ((Protocol.Remote | Protocol.Lan), shared) -> Ok (fun code -> Printf.sprintf "%s/?token=%s" shared code)
-                    | None, (Protocol.Local, _) -> Error Protocol.Invite_unreachable)
+                    (match (audience, Option.bind cloud (fun cloud -> cloud.colleagues ())) with
+                    | Some Protocol.Audience_anyone, _ | None, None -> Ok Team.Invite.Anyone
+                    | (Some Protocol.Audience_company | None), Some { name; domain; _ } -> Ok (Company { name; domain })
+                    | Some Audience_company, None -> Error Protocol.Invite_no_company)
+                  @@ fun audience ->
+                  Result.bind
+                    (match (Option.bind cloud (fun cloud -> cloud.here ~by:(String.capitalize_ascii member.profile.name)), audience, reach ()) with
+                    | Some mac, Anyone, _ -> Ok (fun code -> Printf.sprintf "%s/#invite=%s&%s" app_origin code mac)
+                    | Some mac, Company { name; domain }, _ ->
+                        Ok
+                          (fun code ->
+                            Printf.sprintf "%s/#invite=%s&%s&opens=%s&company=%s&domain=%s" app_origin code mac
+                              (match scope with Some (Protocol.Scope_chat _) -> "chat" | Some Scope_project | None -> "project")
+                              (Cloud_wire.Decode.base64url (Cloud_wire.Name.to_string name))
+                              (Cloud_wire.Domain.to_string domain))
+                    | None, Anyone, ((Protocol.Remote | Protocol.Lan), shared) -> Ok (fun code -> Printf.sprintf "%s/?token=%s" shared code)
+                    | None, Anyone, (Protocol.Local, _) | None, Company _, _ -> Error Protocol.Invite_unreachable)
                   @@ fun linked ->
                   Result.bind
                     (Result.map_error
@@ -589,7 +604,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                     Team.Door.invite commands.team.door permit ~name:(Collab.Person.Name.to_string name)
                       ~role:(Option.fold ~none:Team.Role.Member ~some:Team.Role.of_protocol role)
                       ~hours:(Option.value ~default:72 hours)
-                      ~scope
+                      ~scope ~audience
                   with
                   | Ok (invite, code) ->
                       Option.iter (fun cloud -> cloud.doors_changed ()) cloud;
@@ -604,11 +619,13 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                              role = Team.Role.to_protocol invite.role;
                              expires = int_of_float invite.expires;
                              scope = Some (Team.Invite.Scope.to_protocol invite.scope);
+                             company = (match invite.audience with Anyone -> None | Company { name; _ } -> Some (Cloud_wire.Name.to_string name));
                            })
                   | Error (`Door (Team.Door.Unwritable { path; report })) -> Error (Protocol.Roster_unwritten { path; report })
                   | Error (`Door (Team.Door.Unknown_invite invite)) -> Error (Protocol.Invite_unknown { invite })
                   | Error (`Door (Team.Door.Departed handle)) -> Error (Protocol.Invite_unknown { invite = Team.Handle.to_string handle })
                   | Error (`Door (Team.Door.Not_permitted right)) -> Error (Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol member.role })
+                  | Error (`Door Team.Door.Outside_not_allowed) -> Error Protocol.Invite_company_only
                   | Error (`Door (Team.Door.Above_inviter { role; inviter })) ->
                       Error (Protocol.Invite_role_above { role = Team.Role.to_protocol role; inviter = Team.Role.to_protocol inviter })));
           revoke =
@@ -619,7 +636,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                   Result.map_error
                     (function
                       | `Door (Team.Door.Unwritable { path; report }) -> Protocol.Roster_unwritten { path; report }
-                      | `Door (Team.Door.Unknown_invite _ | Departed _ | Not_permitted _ | Above_inviter _) -> Protocol.Invite_unknown { invite })
+                      | `Door (Team.Door.Unknown_invite _ | Departed _ | Not_permitted _ | Outside_not_allowed | Above_inviter _) -> Protocol.Invite_unknown { invite })
                     (Team.Door.revoke commands.team.door permit invite)));
         }
       in
@@ -817,13 +834,14 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                     (match state with Typing_in { item } -> Some item | Typing_stopped -> None))
                 collab;
               Lwt.return_ok []
-          | (Protocol.Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
-          | (Protocol.Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
+          | (Protocol.Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Cloud_company _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
+          | (Protocol.Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Cloud_company _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
           | Protocol.Cloud_sign_in { way }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in way))
           | Protocol.Cloud_sign_in_stop, Launch, Some cloud -> Lwt.return (Result.map (fun () -> []) (cloud.stop ()))
           | Protocol.Cloud_sign_in_reopen, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.reopen ()))
           | Protocol.Cloud_sign_out, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.sign_out ()))
           | Protocol.Cloud_revoke { device }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.revoke device))
+          | Protocol.Cloud_company { act }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.company act))
           | Protocol.Push_test { device }, _, _ -> (
               match (principal, notifier) with
               | _, None -> Lwt.return_error (Protocol.Push_failed { device; report = "Push notifications are off in the core on your computer." })
@@ -832,7 +850,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
               | (Member _ | Phone _), Some _ -> Lwt.return_error Protocol.Owner_only)
           | _ -> (
               match (command, principal, pairing) with
-              | Protocol.Person_invite { name; role; hours; scope }, (Launch | Member _), _ ->
+              | Protocol.Person_invite { name; role; hours; scope; audience }, (Launch | Member _), _ ->
                   Lwt.return
                     (Result.bind
                        (Result.map_error
@@ -841,7 +859,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
                             | `Name Collab.Person.Name.Too_long -> Protocol.Name_too_long { name }
                             | `Name Collab.Person.Name.Not_text -> Protocol.Name_not_text { name })
                           (Collab.Person.Name.of_string name))
-                       (fun name -> Result.map (fun minted -> [ minted ]) ((door principal).invite ~name ~role ~hours ~scope)))
+                       (fun name -> Result.map (fun minted -> [ minted ]) ((door principal).invite ~name ~role ~hours ~scope ~audience)))
               | Protocol.Invite_revoke { invite }, (Launch | Member _), _ -> Lwt.return (Result.map (fun () -> []) ((door principal).revoke invite))
               | (Protocol.Person_invite _ | Invite_revoke _), Phone _, _ -> Lwt.return_error Protocol.Owner_only
               | Protocol.Device_pair { replaces }, _, Some pairing -> Lwt.return (Result.map (fun minted -> [ minted ]) (paired pairing replaces))
@@ -1293,7 +1311,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
           | Some _ | None -> Request.parameter "token" request
         in
         let handle = function Launch | Phone _ -> "owner" | Member { member; _ } -> Team.Handle.to_string member.profile.handle in
-        match (Option.bind (header "origin") (fun sent -> Option.fold ~none:(Some sent) ~some:(fun _ -> None) (origins Loopback sent)), Option.bind candidate entered) with
+        match (Option.bind (header "origin") (fun sent -> Option.fold ~none:(Some sent) ~some:(fun _ -> None) (origins Loopback sent)), Option.bind candidate (entered Loopback)) with
         | Some _, _ -> bare Status.Forbidden
         | None, None -> bare Status.Unauthorized
         | None, Some principal -> (
@@ -1535,10 +1553,10 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
           stopped = accept Loopback socket (fst (Lwt.wait ()));
           relayed = (fun device fd -> connection (Relayed device) fd);
           invited = (fun invite fd -> connection (Invited invite) fd);
-          keyed = (fun invite -> Option.map snd (Team.Door.keyed commands.team.door invite));
+          keyed = (fun invite -> Option.map (fun ((invite : Team.Invite.t), digest) -> (digest, invite.audience)) (Team.Door.keyed commands.team.door ~way:Through_cloud invite));
           doors =
             (fun () ->
-              List.filter_map (fun (invite : Team.Invite.t) -> Option.map (fun (_, digest) -> (invite.id, digest, invite.expires)) (Team.Door.keyed commands.team.door invite.id))
+              List.filter_map (fun (invite : Team.Invite.t) -> Option.map (fun (_, digest) -> (invite.id, digest, invite.expires)) (Team.Door.keyed commands.team.door ~way:Through_cloud invite.id))
                 (Team.Door.invites commands.team.door));
           redeem =
             (fun ~bond ~code ~name ->

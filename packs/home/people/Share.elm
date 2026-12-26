@@ -75,6 +75,8 @@ type alias Model =
     , invites : List People.Invited
     , reach : Phone.Reach
     , account : Maybe Cloud.Account
+    , company : Cloud.Company
+    , audience : People.Audience
     , name : String
     , role : People.Role
     , lasting : Lasting
@@ -95,6 +97,8 @@ type Msg
     | GotInvites (List People.Invited)
     | GotReach Phone.Reachable
     | GotAccount Cloud.Account
+    | GotCompany Cloud.Company
+    | LetsIn People.Audience
     | Typed String
     | Submitted String
     | Lasts Lasting
@@ -131,10 +135,10 @@ route model =
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { here = [], agents = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, account = Nothing, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet, secrets = { thisChat = [], project = [] }, showing = Folded }, Cmd.none )
+        { init = ( { here = [], agents = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, account = Nothing, company = Cloud.NoCompanies, audience = People.OnlyMyCompany, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet, secrets = { thisChat = [], project = [] }, showing = Folded }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.agents GotAgents, People.project GotProject, People.zone GotZone, People.invites GotInvites, People.secrets GotSecrets, Phone.reach GotReach, Cloud.account GotAccount ]
+        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.agents GotAgents, People.project GotProject, People.zone GotZone, People.invites GotInvites, People.secrets GotSecrets, Phone.reach GotReach, Cloud.account GotAccount, Cloud.company GotCompany ]
         }
 
 
@@ -196,7 +200,7 @@ update msg model =
         making typed =
             ( { model | name = typed, stage = Making, note = Quiet }
             , Live.attempt Created
-                (People.invite
+                (People.inviteTo (letsIn model)
                     { name = String.trim typed
                     , role = model.role
                     , hours =
@@ -240,13 +244,32 @@ update msg model =
             ( { model | offset = offset }, Cmd.none )
 
         GotInvites invites ->
-            ( { model | invites = invites }, Cmd.none )
+            let
+                holds id =
+                    List.any (\invited -> invited.id == id)
+            in
+            case model.stage of
+                Made made ->
+                    if holds made.id model.invites && not (holds made.id invites) then
+                        ( { model | invites = invites, stage = Inviting, name = "" }, Cmd.none )
+
+                    else
+                        ( { model | invites = invites }, Cmd.none )
+
+                _ ->
+                    ( { model | invites = invites }, Cmd.none )
 
         GotReach reachable ->
             ( { model | reach = reachable.reach }, Cmd.none )
 
         GotAccount account ->
             ( { model | account = Just account }, Cmd.none )
+
+        GotCompany company ->
+            ( { model | company = company }, Cmd.none )
+
+        LetsIn audience ->
+            ( { model | audience = audience }, Cmd.none )
 
         Typed typed ->
             ( { model | name = typed }, Cmd.none )
@@ -548,6 +571,7 @@ view model =
                         People.ThisChat _ ->
                             "This chat"
                     )
+                        ++ Maybe.withDefault "" (Maybe.map (\company -> " · only " ++ company) invited.company)
                         ++ " · until "
                         ++ until invited.expires
                 , presses = [ { label = "Revoke", weight = Widget.Risky, onPress = Ask invited.id } ]
@@ -647,6 +671,7 @@ view model =
                             , helper = "They see " ++ model.project ++ "’s chats and files. Not your other projects. To share one chat, open it and press Share."
                             }
                  ]
+                    ++ audience
                     ++ opens
                         (if String.isEmpty (String.trim model.name) then
                             "Whoever you invite"
@@ -672,10 +697,38 @@ view model =
                     ++ making
                 )
 
+        audience =
+            case model.company of
+                Cloud.Inside company ->
+                    case ( company.rule, letsIn model ) of
+                        ( Cloud.OnlyCompany, _ ) ->
+                            [ Widget.settled { label = "Who can open it", words = "Only " ++ company.name, helper = "They sign in with their " ++ company.domain ++ " account. " ++ company.name ++ " allows no links for people outside." } ]
+
+                        ( Cloud.UnlessChosen, picked ) ->
+                            [ oneOf Widget.AsRadios
+                                "Who can open it"
+                                (around picked [ ( People.OnlyMyCompany, { label = "Only " ++ company.name, onPick = LetsIn People.OnlyMyCompany } ), ( People.Anyone, { label = "Anyone with the link", onPick = LetsIn People.Anyone } ) ])
+                                (case picked of
+                                    People.OnlyMyCompany ->
+                                        "They sign in with their " ++ company.domain ++ " account. Forwarded outside " ++ company.name ++ ", the link opens for no one."
+
+                                    People.Anyone ->
+                                        "No sign-in: whoever has the link gets in, outside " ++ company.name ++ " too."
+                                )
+                            ]
+
+                _ ->
+                    []
+
         opens who =
             case ( route model, offer ) of
                 ( Anywhere, _ ) ->
-                    [ Widget.helper "The link opens anywhere." ]
+                    case model.company of
+                        Cloud.Inside _ ->
+                            []
+
+                        _ ->
+                            [ Widget.helper "The link opens anywhere." ]
 
                 ( OnTailnet, _ ) ->
                     [ Widget.helper ("The link opens only for people on your tailnet. " ++ who ++ " needs to be on it.") ]
@@ -747,9 +800,16 @@ view model =
                             [ Widget.section ("Link for " ++ made.name)
                                 ([ Widget.linkField { label = "Link for " ++ made.name, link = made.link }
                                 , Widget.helper
-                                    ("Whoever opens it joins as "
-                                        ++ made.name
-                                        ++ " and can "
+                                    ((case ( made.company, model.company ) of
+                                        ( Just company, Cloud.Inside at ) ->
+                                            "Only " ++ company ++ ": they sign in with their " ++ at.domain ++ " account. " ++ made.name ++ " can "
+
+                                        ( Just company, _ ) ->
+                                            "Only " ++ company ++ ": they sign in with their work account. " ++ made.name ++ " can "
+
+                                        ( Nothing, _ ) ->
+                                            "Whoever opens it joins as " ++ made.name ++ " and can "
+                                     )
                                         ++ String.toLower (roleWords made.role)
                                         ++ (case made.scope of
                                                 People.ThisChat _ ->
@@ -760,9 +820,13 @@ view model =
                                            )
                                         ++ " until "
                                         ++ until made.expires
-                                        ++ ". Send it only to "
-                                        ++ made.name
-                                        ++ "."
+                                        ++ (case made.company of
+                                                Just _ ->
+                                                    "."
+
+                                                Nothing ->
+                                                    ". Send it only to " ++ made.name ++ "."
+                                           )
                                     )
                                 ]
                                     ++ opens made.name
@@ -781,6 +845,22 @@ view model =
                    )
                 ++ links
         }
+
+
+{-| Whom a new link lets in: anyone while there is no company, the company while its rule says so, else what was picked. -}
+letsIn : Model -> People.Audience
+letsIn model =
+    case model.company of
+        Cloud.Inside company ->
+            case company.rule of
+                Cloud.OnlyCompany ->
+                    People.OnlyMyCompany
+
+                Cloud.UnlessChosen ->
+                    model.audience
+
+        _ ->
+            People.Anyone
 
 
 chatOf : Model -> Maybe String

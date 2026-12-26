@@ -11,7 +11,7 @@ type member = { handle : string; name : string; role : Protocol.team_role; right
 
 (** A live invite link as [People.invites] lists it, never its secret: its id, who it admits, their role, when it stops
     admitting (seconds since the epoch), what it opens and who made it. *)
-type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; by : string }
+type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; company : string option; by : string }
 
 (** A phone or tablet paired with this computer, as [Phone.paired] lists it. *)
 type paired = { device : Protocol.device_id; name : string }
@@ -69,7 +69,8 @@ type workspace = {
   paired : unit -> paired list;  (** The devices paired now. *)
   asks : unit -> Protocol.phone_ask list;  (** The phones that asked through the cloud, with their live codes. *)
   account : unit -> account;  (** This computer's standing with the cloud. *)
-  enrolled : unit -> enrolled list;  (** The account's devices as last read. *)
+  enrolled : unit -> enrolled list;
+  company : unit -> Cloud_wire.Company.standing option;  (** The account's devices as last read. *)
   owner : unit -> string;  (** The owner's name as people see it: the account's when signed in, else the system's, capitalised. *)
   agents : Team.Room.t -> Team.Crew.t list;  (** The agents in one chat. *)
   reach : unit -> Protocol.reach * string;  (** How a phone reaches this computer now, and at which origin. *)

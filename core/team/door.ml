@@ -1,3 +1,4 @@
+type way = Straight | Through_cloud
 type entry = Launch | By_invite of Invite.t | By_sso of string
 
 type error =
@@ -5,6 +6,7 @@ type error =
   | Unknown_invite of string
   | Departed of Handle.t
   | Not_permitted of Right.t
+  | Outside_not_allowed
   | Above_inviter of { role : Role.t; inviter : Role.t }
 
 type t = {
@@ -15,6 +17,7 @@ type t = {
   vault : Vault.t;
   profile : Member.profile;
   mutable book : Invite.book;
+  mutable only : Cloud_wire.Domain.t option;
   sessions : (string, Handle.t * string) Hashtbl.t;
   welcomed : (string, unit) Hashtbl.t;
   changed : (Handle.t * string option) Lwt_condition.t;
@@ -32,6 +35,7 @@ let create log ~session ~project ~org ~owner =
     vault = Vault.of_env ~project;
     profile = owner;
     book = Result.value ~default:Invite.empty (Invite.read ~path:invites);
+    only = None;
     sessions = Hashtbl.create 4;
     welcomed = Hashtbl.create 4;
     changed = Lwt_condition.create ();
@@ -48,7 +52,13 @@ let owner t =
   | Some (Active member | Departed member) -> Member.seated member.profile Approver
   | None -> Member.seated t.profile Approver
 
-let enter t token =
+let admitting t ~way (invite : Invite.t) =
+  match (invite.audience, way, t.only) with
+  | Company { domain; _ }, Through_cloud, Some only when Cloud_wire.Domain.equal domain only -> Some invite
+  | Company _, Through_cloud, None | Anyone, (Straight | Through_cloud), None -> Some invite
+  | Company _, Straight, _ | Company _, Through_cloud, Some _ | Anyone, _, Some _ -> None
+
+let enter t ~way token =
   let now = Unix.gettimeofday () in
   let welcome key (member : Member.t) entry =
     if not (Hashtbl.mem t.welcomed key) then begin
@@ -60,7 +70,7 @@ let enter t token =
   | Ok code -> (
       match Invite.admit t.book ~now code with
       | Ok invite ->
-          Result.to_option (Roster.admit (roster t) invite.handle)
+          Option.bind (admitting t ~way invite) (fun invite -> Result.to_option (Roster.admit (roster t) invite.handle))
           |> Option.map (fun member ->
                  welcome ("invite:" ^ invite.id) member (Entered_invite { invite = invite.id });
                  (member, By_invite invite))
@@ -83,6 +93,28 @@ let saved t book =
   | Error (`Invite (Invite.Unwritable { path; report })) -> Error (`Door (Unwritable { path; report }))
   | Error (`Invite (Invite.Unreadable report)) -> Error (`Door (Unwritable { path = t.invites; report }))
 
+let keep t only =
+  match Option.equal Cloud_wire.Domain.equal t.only only with
+  | true -> `Same
+  | false ->
+      t.only <- only;
+      let by = (owner t).profile.handle and now = Unix.gettimeofday () in
+      let book, ended =
+        List.fold_left
+          (fun (book, ended) (invite : Invite.t) ->
+            match (invite.state, admitting t ~way:Through_cloud invite) with
+            | Revoked _, _ | Live, Some _ -> (book, ended)
+            | Live, None -> Result.fold ~ok:(fun (book, invite) -> (book, invite :: ended)) ~error:(fun _ -> (book, ended)) (Invite.revoke book ~now ~by invite.id))
+          (t.book, []) (Invite.invites t.book)
+      in
+      (match ended with [] -> () | _ :: _ -> ignore (saved t book));
+      List.iter
+        (fun (invite : Invite.t) ->
+          append t (Invite_revoked { invite = invite.id; by = Handle.to_string by });
+          Lwt_condition.broadcast t.changed (invite.handle, Some invite.id))
+        ended;
+      `Turned
+
 let enrolled t (member : Member.t) =
   let roster = Roster.enrol (roster t) member in
   Result.map_error (fun (`Roster (Roster.Unwritable { path; report })) -> `Door (Unwritable { path; report })) (Roster.write ~folder:t.org roster)
@@ -93,8 +125,9 @@ let unclaimed t handle =
   let rec from n = if free (Handle.numbered handle n) then Handle.numbered handle n else from (n + 1) in
   if free handle then handle else from 2
 
-let invite t (permit : Permit.t) ~name ~role ~hours ~scope =
+let invite t (permit : Permit.t) ~name ~role ~hours ~scope ~audience =
   match (permit, scope) with
+  | _ when audience = Invite.Anyone && Option.is_some t.only -> Error (`Door Outside_not_allowed)
   | { right = Invite; member = by }, _ when Role.rank role > Role.rank by.role -> Error (`Door (Above_inviter { role; inviter = by.role }))
   | { right = Invite; member = by }, (Invite.Scope.Project | Chat _) ->
       let open Result.Syntax in
@@ -103,7 +136,7 @@ let invite t (permit : Permit.t) ~name ~role ~hours ~scope =
       let profile = { Member.handle; name; email = ""; team = ""; title = ""; layer = None; github = None } in
       let* () = enrolled t (Member.seated profile role) in
       let book, invite, code =
-        Invite.mint t.book ~now:(Unix.gettimeofday ()) ~lifetime:(float_of_int (max 1 hours) *. 3600.) ~by:by.profile.handle ~handle ~name:profile.name ~role ~scope ~entropy:(random 40)
+        Invite.mint t.book ~now:(Unix.gettimeofday ()) ~lifetime:(float_of_int (max 1 hours) *. 3600.) ~by:by.profile.handle ~handle ~name:profile.name ~role ~scope ~audience ~entropy:(random 40)
       in
       let* () = saved t book in
       append t
@@ -121,7 +154,7 @@ let invite t (permit : Permit.t) ~name ~role ~hours ~scope =
   | { right; _ }, _ -> Error (`Door (Not_permitted right))
 
 let invites t = Invite.invites t.book
-let keyed t id = Result.to_option (Invite.keyed t.book ~now:(Unix.gettimeofday ()) id)
+let keyed t ~way id = Option.bind (Result.to_option (Invite.keyed t.book ~now:(Unix.gettimeofday ()) id)) (fun (invite, digest) -> Option.map (fun invite -> (invite, digest)) (admitting t ~way invite))
 
 let revoke t (permit : Permit.t) id =
   match permit with

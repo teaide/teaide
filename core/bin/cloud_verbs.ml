@@ -150,7 +150,7 @@ let run ~config = function
                 (Cloud_wire.Name.to_string forwarding.peer.device.name) forwarding.port;
               fst (Lwt.wait ()))
 
-let phones pairing (started : Listener.started) =
+let phones account pairing (started : Listener.started) =
   Cloud.Phone.Host
     {
       asked =
@@ -198,7 +198,24 @@ let phones pairing (started : Listener.started) =
       invited =
         (fun door ->
           let id = Cloud_wire.Door.Id.to_string door in
-          Option.map (fun invite -> (invite, started.invited id)) (Option.bind (started.keyed id) Cloud_seal.Invited.of_digest));
+          Option.bind (started.keyed id) (fun (digest, (audience : Team.Invite.audience)) ->
+              Option.map
+                (fun invite ->
+                  { Cloud.Phone.invite; kept = (match audience with Anyone -> For_anyone | Company { domain; _ } -> For_company domain); serve = started.invited id })
+                (Cloud_seal.Invited.of_digest digest)));
+      passed =
+        (let known = Hashtbl.create 4 in
+         fun pass ->
+           let now = Unix.gettimeofday () and key = Cloud_wire.Pass.to_string pass in
+           Hashtbl.filter_map_inplace (fun _ (held : Cloud_wire.Pass.held) -> if held.expires > now then Some held else None) known;
+           Option.fold (Hashtbl.find_opt known key) ~some:Lwt.return_ok ~none:
+             (let+ held = Cloud.Account.passed account pass in
+              match held with
+              | Ok held ->
+                  Hashtbl.replace known key held;
+                  Ok held
+              | Error (`Client (Cloud.Client.Refused _)) -> Error Cloud.Phone.Company
+              | Error (`Client (Unreachable _ | Garbled _) | `Account _) -> Error Unchecked));
       version = Node.Version.number;
       origin = Option.value (Sys.getenv_opt "TEAIDE_APP_ORIGIN") ~default:Release.app_origin;
     }
@@ -226,6 +243,9 @@ let served account =
     | `Client (Refused (Cloud_wire.Problem.Provider_off provider)) -> Cloud_provider_off { provider = Cloud_wire.Provider.to_string provider }
     | `Client (Refused (Cloud_wire.Problem.No_sso domain)) -> Cloud_no_sso { domain }
     | `Client (Refused (Cloud_wire.Problem.Device_unknown | Device_revoked)) -> Cloud_device_unknown { device = "" }
+    | `Client (Refused (Cloud_wire.Problem.Domain_taken _)) -> Company_domain_taken
+    | `Client (Refused (Cloud_wire.Problem.Outside_company _)) -> Company_not_at_work
+    | `Client (Refused Cloud_wire.Problem.Sign_in_stale) -> Company_sign_in_again
     | `Client (Refused refusal) -> Cloud_refused { code = Cloud_wire.Problem.code refusal }
     | `Client (Unreachable report | Garbled report) -> Cloud_unreachable { report }
     | `Credentials failure -> Cloud_unreachable { report = Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure) }
@@ -237,6 +257,13 @@ let served account =
       ~error:(fun failure -> Error (clouded failure))
       begun
   in
+  let named name =
+    match Cloud_wire.Name.of_string name with
+    | Some name -> Ok name
+    | None when String.trim name = "" -> Error Protocol.Name_empty
+    | None when String.length (String.trim name) > 64 -> Error (Name_too_long { name })
+    | None -> Error (Name_not_text { name })
+  in
   {
     Listener.sign_in =
       (function
@@ -245,11 +272,9 @@ let served account =
       | Cloud_at_work { email } ->
           Option.fold ~none:(Lwt.return_error (Protocol.Cloud_email_invalid { email })) ~some:(fun email -> begun (At_work email)) (Cloud_wire.Email.of_string email)
       | Cloud_by_name { name } -> (
-          match Cloud_wire.Name.of_string name with
-          | None when String.trim name = "" -> Lwt.return_error Protocol.Name_empty
-          | None when String.length (String.trim name) > 64 -> Lwt.return_error (Protocol.Name_too_long { name })
-          | None -> Lwt.return_error (Protocol.Name_not_text { name })
-          | Some name ->
+          match named name with
+          | Error refused -> Lwt.return_error refused
+          | Ok name ->
               let+ signed = Cloud.Account.sign_in account name in
               Result.fold
                 ~ok:(fun ({ credentials; naming } : Cloud.Client.login) ->
@@ -266,6 +291,22 @@ let served account =
     reopen = (fun () -> Lwt.map (Result.map_error clouded) (Cloud.Account.reopen account));
     sign_out = (fun () -> Lwt.map (Result.map_error clouded) (Cloud.Account.sign_out account));
     revoke = (fun device -> Lwt.map (Result.map_error clouded) (Cloud.Account.revoke account device));
+    colleagues = (fun () -> match Cloud.Account.company account with Some (Inside { company; _ }) -> Some company | Some (Outside | Proving _) | None -> None);
+    company =
+      (fun act ->
+        let asked =
+          match act with
+          | Protocol.Company_check -> Ok Cloud.Client.Check
+          | Company_ruled { rule = Company_unless_chosen } -> Ok (Rule Unless_chosen)
+          | Company_ruled { rule = Company_only } -> Ok (Rule Only_company)
+          | Company_admin { email } -> Option.fold ~none:(Error (Protocol.Cloud_email_invalid { email })) ~some:(fun email -> Ok (Cloud.Client.Admin email)) (Cloud_wire.Email.of_string email)
+          | Company_found { name; email } -> (
+              match (named name, Cloud_wire.Email.of_string email) with
+              | Error refused, _ -> Error refused
+              | Ok _, None -> Error (Cloud_email_invalid { email })
+              | Ok name, Some email -> Ok (Found { name; email }))
+        in
+        Result.fold asked ~error:Lwt.return_error ~ok:(fun act -> Lwt.map (Result.map_error clouded) (Cloud.Account.run_company account act)));
     here =
       (fun ~by ->
         Option.map

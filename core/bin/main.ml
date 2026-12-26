@@ -218,6 +218,7 @@ let () =
                         role = Team.Role.to_protocol invite.role;
                         expires = int_of_float invite.expires;
                         scope = Team.Invite.Scope.to_protocol invite.scope;
+                        company = (match invite.audience with Anyone -> None | Company { name; _ } -> Some (Cloud_wire.Name.to_string name));
                         by = Team.Handle.to_string invite.by;
                       }
                 | Live | Revoked _ -> None)
@@ -236,6 +237,16 @@ let () =
               ~server:(Cloud_wire.Origin.of_string (Option.value (Sys.getenv_opt "TEAIDE_CLOUD") ~default:Release.cloud_origin))
               ~device:(Cloud_verbs.this_computer ()) ~browse:Cloud_verbs.browse ~every:2.
               ~changed:(fun () -> !poke ())
+          in
+          let kept () =
+            match
+              Team.Door.keep door
+              (match Cloud.Account.company account with
+              | Some (Inside { company = { rule = Only_company; domain; _ }; _ }) -> Some domain
+              | Some (Inside { company = { rule = Unless_chosen; _ }; _ } | Outside | Proving _) | None -> None)
+            with
+            | `Same -> ()
+            | `Turned -> Lwt.async (fun () -> Cloud.Account.announce account)
           in
           let signed () =
             match (Cloud.Account.standing account, Cloud.Account.attempt account) with
@@ -348,6 +359,7 @@ let () =
                       List.map (fun (ask : Devices.Pairing.asked) -> { Protocol.pairing = ask.pairing; name = ask.name; code = ask.code; expires = ask.expires }) (Devices.Pairing.asks pairing));
                   account = signed;
                   enrolled;
+                  company = (fun () -> Cloud.Account.company account);
                   owner = shown_owner;
                   agents = (fun room -> !crew room);
                   reach = (fun () -> !reached ());
@@ -359,7 +371,11 @@ let () =
                       | Unavailable report -> Wifi_unavailable report);
                 }
           in
-          poke := (fun () -> Widgets.Host.poke host);
+          kept ();
+          poke :=
+            (fun () ->
+              kept ();
+              Widgets.Host.poke host);
           let seen = Seen.create ~project:root_dir ~config ~packs:starters in
           let arranged, arranging = Lwt.wait () in
           let machines =
@@ -1253,7 +1269,7 @@ let () =
                  Printf.printf "TeaIDE: %s\nlog: %d events\n%!" address (Log.last log);
                  shown address;
                  Integration.Hub.serving hub ~origin:started.origin;
-                 Cloud_verbs.serve account ~config:(Layers.Stack.config ()) ~origin:started.origin ~phones:(Cloud_verbs.phones pairing started) ~started;
+                 Cloud_verbs.serve account ~config:(Layers.Stack.config ()) ~origin:started.origin ~phones:(Cloud_verbs.phones account pairing started) ~started;
                  Lwt.async (fun () ->
                      let rec follow next =
                        Lwt.bind next (fun () ->

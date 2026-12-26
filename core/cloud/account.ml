@@ -16,6 +16,7 @@ type t = {
   every : float;
   changed : unit -> unit;
   mutable listed : Cloud_wire.Device.t list;
+  mutable company : Cloud_wire.Company.standing option;  (** As last read; none before that, signed out, or on a cloud without companies. *)
   mutable serving : serving;
   mutable offered : Cloud_wire.Pending.offer option;
   mutable attempt : attempt;
@@ -24,7 +25,7 @@ type t = {
 }
 
 let create ~config ~server ~device ~browse ~every ~changed =
-  { config; server; device; browse; every; changed; listed = []; serving = Unserved; offered = None; attempt = Idle; round = 0; signing = Lwt_mutex.create () }
+  { config; server; device; browse; every; changed; listed = []; company = Kept_company.read ~config; serving = Unserved; offered = None; attempt = Idle; round = 0; signing = Lwt_mutex.create () }
 
 let standing t =
   match Credentials.read ~config:t.config with
@@ -32,6 +33,16 @@ let standing t =
   | Ok Signed_out | Error (`Credentials _) -> Option.fold ~none:Unconfigured ~some:(fun server -> Signed_out server) t.server
 
 let devices t = t.listed
+let company t = t.company
+
+let placed t company =
+  let known = t.company in
+  t.company <- company;
+  match known = company with
+  | true -> ()
+  | false ->
+      Kept_company.write ~config:t.config company;
+      t.changed ()
 
 let kept t listed =
   let same =
@@ -59,6 +70,8 @@ let asked t server =
 let forgotten t =
   let forgotten = Credentials.forget ~config:t.config in
   t.listed <- [];
+  t.company <- None;
+  Kept_company.write ~config:t.config None;
   t.changed ();
   (match standing t with Signed_out server -> Lwt.async (fun () -> asked t server) | Unconfigured | Signed_in _ -> ());
   forgotten
@@ -90,8 +103,10 @@ let here t =
   | Served _, (Signed_in _ | Unconfigured | Signed_out _) | Unserved, _ -> None
 
 let read t (credentials : Credentials.t) =
-  let+ listed = Client.devices credentials.server credentials.session in
-  Result.iter (kept t) listed
+  let+ listed = Client.devices credentials.server credentials.session
+  and+ company = Client.company credentials.server credentials.session in
+  Result.iter (kept t) listed;
+  Result.iter (fun company -> placed t (Some company)) company
 
 let sign_in t name =
   Lwt_mutex.with_lock t.signing (fun () ->
@@ -192,6 +207,18 @@ let revoke t device =
       let* revoked = Client.revoke credentials.server credentials.session id in
       let* () = read t credentials in
       Lwt.return (Result.map (fun _ -> ()) revoked)
+
+let run_company t act =
+  match standing t with
+  | Unconfigured | Signed_out _ -> Lwt.return_error (`Account Not_signed_in)
+  | Signed_in credentials ->
+      let+ company = Client.run_company credentials.server credentials.session act in
+      Result.map (fun company -> placed t (Some company)) company
+
+let passed t pass =
+  match standing t with
+  | Unconfigured | Signed_out _ -> Lwt.return_error (`Account Not_signed_in)
+  | Signed_in credentials -> Client.pass credentials.server credentials.session pass
 
 let rec watch t ~every =
   let* () =

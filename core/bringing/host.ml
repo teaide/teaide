@@ -142,11 +142,11 @@ let reach t guest (agent : brought) =
          }))
 
 let linked t carrier =
-  let* opened = Link.answered ~keyed:(fun id -> Option.map snd (Team.Door.keyed t.door id)) carrier in
+  let* opened = Link.answered ~keyed:(fun id -> Option.map snd (Team.Door.keyed t.door ~way:Straight id)) carrier in
   match Result.to_option opened with
   | None -> carrier.close ()
   | Some (id, link) -> (
-      match Team.Door.keyed t.door id with
+      match Team.Door.keyed t.door ~way:Straight id with
       | None -> Link.close link
       | Some (invite, _) ->
           let person = Team.Handle.to_string invite.handle in

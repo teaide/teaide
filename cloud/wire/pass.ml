@@ -5,6 +5,15 @@ type wanted = { domain : Domain.t; door : Door.Id.t; box : Public_key.Box.t }
 type held = { wanted : wanted; email : Email.t; expires : float }
 
 let prefix = "pass."
+let fits ~now wanted held =
+  match held.wanted with
+  | { domain; door; box }
+    when held.expires > now && Domain.equal domain wanted.domain
+         && String.equal (Door.Id.to_string door) (Door.Id.to_string wanted.door)
+         && String.equal (Public_key.Box.to_octets box) (Public_key.Box.to_octets wanted.box) ->
+      Some held
+  | _ -> None
+
 let fresh random = random 32
 let secret t = t
 let to_string t = prefix ^ Decode.base64url t

@@ -54,7 +54,7 @@ type appearing = { place : Protocol.chat_place; since : float; showing : showing
 type countdown = { named : string; from : float }
 
 type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
-type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; by : string }
+type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; company : string option; by : string }
 type paired = { device : Protocol.device_id; name : string }
 type sso = Sso_offered | No_sso
 
@@ -73,6 +73,15 @@ type wifi = Wifi_on of string | Wifi_off of string | Wifi_unavailable of string
 
 type form = Phone | Mac | Computer | Unrecorded
 type enrolled = { device : string; name : string; here : here; form : form }
+
+(** What the cloud tells a widget that listens, by the name it listens to. *)
+type cloud_feed =
+  | Of_account [@name "cloud.account"]
+  | Of_devices [@name "cloud.devices"]
+  | Of_waiting [@name "cloud.waiting"]
+  | Of_owner [@name "cloud.owner"]
+  | Of_company [@name "cloud.company"]
+[@@deriving of_json] [@@compact_variants]
 
 (** What the sources a widget follows answer, and what its calls read and answer. *)
 module Fed = struct
@@ -126,7 +135,7 @@ module Fed = struct
   (** A question about the account that waits for the person, asked by this widget. *)
   type waiting = { call : cloud_call; device : string option [@option] [@drop_default] } [@@deriving to_json]
 
-  type invited = { invite : string; name : string; role : string; expires : int; scope : Derived.Foreign.t; by : string } [@@deriving to_json]
+  type invited = { invite : string; name : string; role : string; expires : int; scope : Derived.Foreign.t; company : string option; [@option] [@drop_default] by : string } [@@deriving to_json]
   type paired = { device : string; name : string } [@@deriving to_json]
 
   (** A phone that asked through the cloud and its live code. *)
@@ -196,6 +205,7 @@ type workspace = {
   asks : unit -> Protocol.phone_ask list;
   account : unit -> account;
   enrolled : unit -> enrolled list;
+  company : unit -> Cloud_wire.Company.standing option;
   owner : unit -> string;
   agents : Team.Room.t -> Team.Crew.t list;
   reach : unit -> Protocol.reach * string;
@@ -397,6 +407,7 @@ let hosted =
             ("cloud.sign_in_reopen", Value.Irreversible { question = "open the TeaIDE sign-in page in the browser again"; declined = Value.V_string "declined" });
             ("cloud.sign_out", Value.Irreversible { question = "sign this computer out of your TeaIDE account"; declined = Value.V_string "declined" });
             ("cloud.revoke", Value.Irreversible { question = "remove a device from your TeaIDE account"; declined = Value.V_string "declined" });
+            ("cloud.company", Value.Irreversible { question = "set up or change your company in the TeaIDE cloud"; declined = Value.V_string "declined" });
           ];
       Device.hosted ~name:"Media" ~source:Library.media
         ~calls:[ ("media.load", Value.Egress { declined = Error (Value.V_string "declined") }) ];
@@ -749,10 +760,12 @@ let data bus source =
   let fed to_json value = Some (to_json value : Yojson.Basic.t :> Yojson.Safe.t) in
   let refusal error = (Fed.refused_to_json { error } :> Yojson.Safe.t) in
   let unseen_devices = "no right to see paired devices: app.json grants no \"devices\" in rights" in
+  let cloud = Derived.Word.read cloud_feed_of_json source in
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
-         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "people.secrets"; "phone.paired"; "phone.reach"; "phone.asked"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner"; "clip.changed"; "audio.clips" ]))
+         && Option.is_none cloud
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "people.secrets"; "phone.paired"; "phone.reach"; "phone.asked"; "clip.changed"; "audio.clips" ]))
          && (not (String.starts_with ~prefix:"mcp:" source))
          && (not (String.starts_with ~prefix:"room." source))
          && not (String.starts_with ~prefix:"bar.countdown:" source) ->
@@ -770,7 +783,7 @@ let data bus source =
       Some (refusal "no right to list invite links: app.json grants no \"people\": \"invite\" in rights")
   | _ when source = "people.secrets" && Manifest.people bus.manifest <> Invite_people ->
       Some (refusal "no right to check an invite for secrets: app.json grants no \"people\": \"invite\" in rights")
-  | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ] && Manifest.account bus.manifest = No_account ->
+  | _ when Option.is_some cloud && Manifest.account bus.manifest = No_account ->
       Some (refusal "no right to see the account: app.json grants no \"account\" in rights")
   | _ when List.mem_assoc source audio_sources -> (
       match (List.assoc source audio_sources, Manifest.audio bus.manifest) with
@@ -795,7 +808,7 @@ let data bus source =
                 | Wifi_off origin -> { state = Off; origin = Some origin; report = None }
                 | Wifi_unavailable report -> { state = Unavailable; origin = None; report = Some report });
             })
-  | _ when source = "cloud.account" ->
+  | _ when cloud = Some Of_account ->
       fed Fed.account_to_json
         (let none : Fed.account =
            { state = Unconfigured; name = None; device = None; via = None; providers = None; sso = None; local = None; ended = None; report = None; code = None; way = None; until = None }
@@ -815,8 +828,12 @@ let data bus source =
              }
          | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (Duration.to_ms (Duration.of_seconds until)) }
          | Signed_in { name; device; via } -> { none with state = Signed_in; name = Some name; device = Some device; via = Some via })
-  | _ when source = "cloud.owner" -> fed Fed.owner_to_json { name = bus.host.workspace.owner () }
-  | _ when source = "cloud.devices" ->
+  | _ when cloud = Some Of_owner -> fed Fed.owner_to_json { name = bus.host.workspace.owner () }
+  | _ when cloud = Some Of_company ->
+      fed
+        (Jsonkit.Primitives.option_to_json Derived.Foreign.to_json)
+        (Option.map (fun standing -> Derived.Foreign.taken (Cloud_wire.Company.standing_to_json standing)) (bus.host.workspace.company ()))
+  | _ when cloud = Some Of_devices ->
       fed (Jsonkit.Primitives.list_to_json Fed.device_to_json)
         (List.map
            (fun (enrolled : enrolled) : Fed.device ->
@@ -835,7 +852,7 @@ let data bus source =
             List.map
               (fun ({ device = Protocol.Device_id device; name } : paired) : Fed.device -> { device; name; kind = Paired; form = Phone })
               (bus.host.workspace.paired ()))
-  | _ when source = "cloud.waiting" ->
+  | _ when cloud = Some Of_waiting ->
       let seen = Log.last bus.host.log in
       if fst !(bus.host.questions) <> seen then
         bus.host.questions :=
@@ -874,6 +891,7 @@ let data bus source =
                role = Protocol.team_role_name invited.role;
                expires = invited.expires;
                scope = Foreign (Protocol.invite_scope_to_json invited.scope);
+               company = invited.company;
                by = invited.by;
              })
            (bus.host.workspace.invites ()))
@@ -1266,12 +1284,16 @@ let ran bus program task =
                in
                let asked question = Value.Irreversible { question; declined = Value.V_string "declined" } in
                match commanded ~name argument with
-               | `Command (Person_invite { name = person; role; hours; scope }) ->
+               | `Command (Person_invite { name = person; role; hours; scope; audience }) ->
                    asked
-                     (Printf.sprintf "make an invite link for %s to come into %s as %s, for %d hours" person
+                     (Printf.sprintf "make an invite link for %s to come into %s as %s, for %d hours%s" person
                         (match scope with Some (Scope_chat { chat }) -> "the chat " ^ chat | Some Scope_project | None -> "this project")
                         (roles (Option.value ~default:Protocol.Role_member role))
-                        (Option.value ~default:72 hours))
+                        (Option.value ~default:72 hours)
+                        (match audience with
+                        | Some Audience_anyone -> "; anyone who has the link can open it"
+                        | Some Audience_company -> "; only people of your company can open it"
+                        | None -> ""))
                | `Command (Invite_revoke { invite }) -> asked ("revoke the invite link " ^ invite ^ ", which then admits nobody")
                | `Command (Device_pair _) -> asked "pair a new phone or tablet with this computer: it gets your rights here"
                | `Command (Protocol.Device_revoke { device = Protocol.Device_id device }) ->

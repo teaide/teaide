@@ -8,7 +8,7 @@ val browse : string -> unit Lwt.t
 
 val run : config:string -> Node.Cli.cloud -> Verbs.ending Lwt.t
 (** This core's paired phones through the cloud: its pairing, and its listener as a phone. *)
-val phones : Devices.Pairing.t -> Listener.started -> Cloud.Phone.t
+val phones : Cloud.Account.t -> Devices.Pairing.t -> Listener.started -> Cloud.Phone.t
 
 val serve : Cloud.Account.t -> config:string -> origin:string -> phones:Cloud.Phone.t -> started:Listener.started -> unit
 

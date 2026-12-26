@@ -1,4 +1,4 @@
-module Cloud exposing (Account(..), Device, Ended(..), Form(..), Kind(..), Naming(..), Offer, Problem(..), Provider(..), Started, Via(..), Waiting(..), Work(..), account, devices, openSignInAgain, owner, revoke, signIn, signInAtWork, signInWith, signOut, stopSigningIn, waiting)
+module Cloud exposing (Account(..), Admin(..), Company(..), Looked(..), Rule(..), Seat(..), company, setUpCompany, lookAgain, shareRule, addAdmin, Device, Ended(..), Form(..), Kind(..), Naming(..), Offer, Problem(..), Provider(..), Started, Via(..), Waiting(..), Work(..), account, devices, openSignInAgain, owner, revoke, signIn, signInAtWork, signInWith, signOut, stopSigningIn, waiting)
 
 {-| This computer's TeaIDE account and its devices, for a widget whose app.json holds `"account": "see"` (the account
 and its devices) or `"account": "sign-in"` (also signing in and out, and removing a device) in its `rights`. A widget
@@ -21,7 +21,9 @@ phones and tablets paired with this computer over the same Wi-Fi or Tailscale wh
 each says what it is as its enrolment recorded it (`Phone`, `Mac` for this computer when TeaIDE knows it runs macOS,
 `Computer`), or `Unrecorded` for a device enrolled before kinds were, never guessed from its name; a phone paired here
 is a `Phone`. `Cloud.owner` gives the owner's name as people see it: the account's name when signed in, else the
-computer's user name, capitalised, the name to start a sign-in with.
+computer's user name, capitalised, the name to start a sign-in with. `Cloud.company` says how the account stands with a
+company; `Cloud.setUpCompany`, `Cloud.lookAgain`, `Cloud.shareRule` and `Cloud.addAdmin` set one up and run it, for an
+admin only and with `"account": "sign-in"`.
 `Cloud.signInWith` starts a sign-in with a provider and `Cloud.signInAtWork` one with the company sign-in of a work
 email (`NoCompanySignIn` when the server knows no company for its domain): each opens the sign-in page in the browser
 and answers its code and the seconds it works for; `Cloud.account` turns signed in by itself once the person has
@@ -162,7 +164,49 @@ type Problem
     | NobodyPressed
     | Declined
     | NotGranted
+    | DomainTaken
+    | NotAtWork
+    | SignInAgain
     | Failed String
+
+
+{-| How the account stands with a company in the cloud: unknown until the cloud says (or on a cloud without companies),
+in none, setting one up until its domain shows the record, or in one.
+-}
+type Company
+    = NoCompanies
+    | Outside
+    | Proving { name : String, domain : String, record : String, looked : Looked }
+    | Inside { name : String, domain : String, since : Int, rule : Rule, seat : Seat }
+
+
+{-| What the last look for the domain's record found.
+-}
+type Looked
+    = NotYet
+    | Missing
+
+
+{-| Whom colleagues may share with: the company unless one of them chooses otherwise, or the company only.
+-}
+type Rule
+    = UnlessChosen
+    | OnlyCompany
+
+
+{-| Whether the person runs the company, and with whom, or is a colleague in it.
+-}
+type Seat
+    = RunsIt (List Admin)
+    | Colleague
+
+
+{-| An admin: this person, another by name, or an address that becomes one when its person signs in.
+-}
+type Admin
+    = You String
+    | Another String
+    | Awaited String
 
 
 account : (Account -> msg) -> Sub msg
@@ -258,6 +302,114 @@ devices toMsg =
 owner : (String -> msg) -> Sub msg
 owner toMsg =
     Live.listen "cloud.owner" (\value -> toMsg (Result.withDefault "" (Decode.decodeValue (Decode.field "name" Decode.string) value)))
+
+
+company : (Company -> msg) -> Sub msg
+company toMsg =
+    let
+        rule word =
+            case word of
+                "only_company" ->
+                    OnlyCompany
+
+                _ ->
+                    UnlessChosen
+
+        looked word =
+            case word of
+                "missing" ->
+                    Missing
+
+                _ ->
+                    NotYet
+
+        admin =
+            Decode.map2
+                (\word called ->
+                    case word of
+                        "you" ->
+                            You called
+
+                        "awaited" ->
+                            Awaited called
+
+                        _ ->
+                            Another called
+                )
+                (Decode.field "admin" Decode.string)
+                (Decode.field "called" Decode.string)
+
+        domainOf email =
+            Maybe.withDefault email (List.head (List.drop 1 (String.split "@" email)))
+
+        standing =
+            Decode.field "standing" Decode.string
+                |> Decode.andThen
+                    (\word ->
+                        case word of
+                            "outside" ->
+                                Decode.succeed Outside
+
+                            "proving" ->
+                                Decode.field "proving"
+                                    (Decode.map4 (\name email record found -> Proving { name = name, domain = domainOf email, record = record, looked = found })
+                                        (Decode.field "name" Decode.string)
+                                        (Decode.field "email" Decode.string)
+                                        (Decode.field "record" Decode.string)
+                                        (Decode.field "looked" (Decode.map looked Decode.string))
+                                    )
+
+                            "inside" ->
+                                Decode.field "company"
+                                    (Decode.map5 (\name domain since kept seat -> Inside { name = name, domain = domain, since = since, rule = kept, seat = seat })
+                                        (Decode.field "name" Decode.string)
+                                        (Decode.field "domain" Decode.string)
+                                        (Decode.field "since" (Decode.map round Decode.float))
+                                        (Decode.field "rule" (Decode.map rule Decode.string))
+                                        (Decode.oneOf [ Decode.field "admins" (Decode.map RunsIt (Decode.list admin)), Decode.succeed Colleague ])
+                                    )
+
+                            _ ->
+                                Decode.succeed NoCompanies
+                    )
+    in
+    Live.listen "cloud.company" (\value -> toMsg (Result.withDefault NoCompanies (Decode.decodeValue standing value)))
+
+
+ran : Encode.Value -> Task Problem ()
+ran act =
+    Elm.Kernel.Agent.call "cloud.company" (Encode.object [ ( "kind", Encode.string "cloud.company" ), ( "payload", Encode.object [ ( "act", act ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+setUpCompany : { name : String, email : String } -> Task Problem ()
+setUpCompany found =
+    ran (Encode.list identity [ Encode.string "found", Encode.object [ ( "name", Encode.string (String.trim found.name) ), ( "email", Encode.string (String.trim found.email) ) ] ])
+
+
+lookAgain : Task Problem ()
+lookAgain =
+    ran (Encode.string "check")
+
+
+shareRule : Rule -> Task Problem ()
+shareRule kept =
+    let
+        word =
+            case kept of
+                UnlessChosen ->
+                    "unless_chosen"
+
+                OnlyCompany ->
+                    "only_company"
+    in
+    ran (Encode.list identity [ Encode.string "rule", Encode.object [ ( "rule", Encode.string word ) ] ])
+
+
+addAdmin : String -> Task Problem ()
+addAdmin email =
+    ran (Encode.list identity [ Encode.string "admin", Encode.object [ ( "email", Encode.string (String.trim email) ) ] ])
 
 
 waiting : (List Waiting -> msg) -> Sub msg
@@ -467,6 +619,15 @@ problem said =
 
         "cloud_refused" ->
             Refused
+
+        "company_domain_taken" ->
+            DomainTaken
+
+        "company_not_at_work" ->
+            NotAtWork
+
+        "company_sign_in_again" ->
+            SignInAgain
 
         "cloud_device_unknown" ->
             UnknownDevice
