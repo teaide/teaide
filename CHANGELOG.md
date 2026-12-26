@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.16 · 2026-12-26
+
+- **A chat opens in the worktree you name.** Write its folder in the chat, and the chat moves there and goes on with your request. Before, TeaIDE kept asking for access the project already had, and the chat stayed where it was or landed in the main folder.
+- **A chat already in the project switches to another of its worktrees** the same way, wherever that worktree lies.
+
 ## 0.1.15 · 2026-12-26
 
 - **TeaIDE asks before it runs a project's code, right where you are.** Opening the terminal, or a widget that needs to run something, in a new project now shows the question at once. Allow it and the terminal opens by itself. Before, the terminal said "unreachable" and a widget said its integration was off.
