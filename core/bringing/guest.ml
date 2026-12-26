@@ -116,6 +116,7 @@ let run ~project ~author ~answers ~say ~relayed link =
                     next = !next;
                     settled = (fun place -> next := Native_session.Continuing place);
                     servers = Kept_off;
+                    own = Shut;
                     tools =
                       (fun () ->
                         Lwt.map

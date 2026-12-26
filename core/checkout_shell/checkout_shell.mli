@@ -37,4 +37,31 @@ type error =
 (** When a command is killed. *)
 type limits = { within : Duration.t; halted : unit Lwt.t }
 
+(** What the own shell of a runtime is told to leave alone while it works in a checkout, as real paths: what a command
+    here may not read, and the settings it may not change. git's own are not named: a runtime keeps those itself. *)
+module Closed : sig
+  type t = { secret : string list; fixed : string list }
+
+  val of_checkout : Checkout.t -> t Lwt.t
+end
+
+(** What a path means to a checkout. *)
+type place =
+  | Its_file
+  | Setting  (** Of git, TeaIDE or another tool. *)
+  | Outside
+
+val place : Checkout.t -> string -> place
+
+(** The files of a checkout as last looked at, to tell what somebody else's tool changed since. *)
+module Watched : sig
+  type t
+
+  val of_checkout : Checkout.t -> t Lwt.t
+  val looked : t -> unit Lwt.t
+
+  (** What changed since the last look, which this is one of. *)
+  val changed : t -> record Lwt.t
+end
+
 val run : Checkout.t -> writing -> limits -> string -> (t, [> `Checkout_shell of error ]) result Lwt.t

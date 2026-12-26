@@ -48,16 +48,4 @@ let () =
           Acted.of_tool (Read text) (Error (V_string text)) ~seconds:0. = None
           && Acted.of_tool (Shell text) (Ok (V_string text)) ~seconds:0. = None
           && Acted.of_tool (Write { path = text; content = text }) (Ok V_unit) ~seconds:0. = None);
-      Test.make ~name:"acted: a finished Codex command reads as the same action as a tool call" ~count
-        Gen.(triple words (int_range 0 3) (int_range 0 100_000))
-        (fun (command, code, ms) ->
-          let item =
-            Derived.Foreign.Foreign
-              (`Assoc
-              [ ("type", `String "commandExecution"); ("command", `String command); ("exitCode", `Int code); ("durationMs", `Int ms); ("aggregatedOutput", `String command) ])
-          in
-          Acted.of_codex item
-          = Acted.of_tool (Shell command) (Ok (V_record [ ("code", V_number (float_of_int code)); ("out", V_string command) ])) ~seconds:(float_of_int ms /. 1000.)
-          && Acted.of_codex (Foreign (`Assoc [ ("type", `String "commandExecution"); ("command", `String command) ])) = None
-          && Acted.of_codex (Foreign (`Assoc [ ("type", `String "agentMessage"); ("text", `String command) ])) = None);
     ]

@@ -154,7 +154,7 @@ let pairs argv =
   paired argv
 
 let claude = Claude.of_args ~program:"claude" [ "--model"; "claude-opus-5-5" ]
-let live ?(claude = claude) ?(servers = Claude.Ours_only) session = Claude.live claude ~servers ~folder:"/tmp/prompts" ~environment:[| "PATH=/bin"; "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" |] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session
+let live ?(claude = claude) ?(servers = Claude.Ours_only) ?(hands = Claude.Skills_only) session = Claude.live claude ~servers ~hands ~folder:"/tmp/prompts" ~environment:[| "PATH=/bin"; "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" |] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session
 let opening = Claude.Opening (Option.get (Native_session.Id.of_string "cccccccc-2222-4333-8444-555555555555"))
 
 let flags_as_recorded () =
@@ -254,6 +254,47 @@ let codex_servers () =
           Lwt.map
             (Result.map (fun (turned : Runtimes.Codex_server.turned) -> thread := Resumed turned.thread))
             (Runtimes.Codex_server.turn ~servers server settings ~thread:!thread ~operation:(Prompt { text; images = [] }) ~heard ~control:ignore))
+
+let own_tools =
+  let version = Gen.(triple (int_range 0 3) (int_range 0 200) (int_range 0 200)) in
+  [
+    Test.make ~name:"a runtime has its own tools from the version that closes the paths TeaIDE names, and not before" ~count:300
+      ~print:(fun (one, two, three) -> Printf.sprintf "%d.%d.%d" one two three)
+      version
+      (fun ((one, two, three) as version) ->
+        let fits runtime oldest = Option.is_some (Runtimes.Own_tools.fit runtime ~version:(Printf.sprintf "%d.%d.%d" one two three)) = (compare version oldest >= 0) in
+        fits Claude_code (2, 1, 113) && fits Codex (0, 158, 0));
+    Test.make ~name:"a shell's command line reads as the script it was given" ~count:300 ~print:Print.string
+      Gen.(string_size ~gen:(oneof_list [ 'a'; ' '; '"'; '$'; '\\'; '\n'; '>' ]) (int_range 1 20))
+      (fun script ->
+        let quoted = "\"" ^ String.concat "" (List.map (function ('"' | '\\' | '$') as c -> Printf.sprintf "\\%c" c | c -> String.make 1 c) (List.of_seq (String.to_seq script))) ^ "\"" in
+        Runtimes.Own_tools.script ("/bin/zsh -lc '" ^ script ^ "'") = script
+        && Runtimes.Own_tools.script ("/bin/bash -lc " ^ quoted) = script
+        && Runtimes.Own_tools.script "/bin/zsh -lc ls" = "ls"
+        && Runtimes.Own_tools.script ("git " ^ script) = "git " ^ script);
+    Test.make ~name:"a finished command of Claude Code's tells its exit code and output, and one that never ran tells nothing" ~count:300
+      Gen.(pair (int_range 1 255) (string_size ~gen:printable (int_range 0 30)))
+      (fun (code, output) ->
+        let foreign json = Derived.Foreign.Foreign json in
+        let call = Option.get (Runtimes.Own_tools.called "Bash" (Some (foreign (`Assoc [ ("command", `String "make") ])))) in
+        let ended said detail =
+          List.filter_map (function Streaming.Event.Own_tool step -> Some step | _ -> None) (Runtimes.Own_tools.ended call ~seconds:1. ~said ~detail)
+        in
+        let ran code = [ Streaming.Event.Command_ran { line = "make"; code; seconds = 1.; output } ] in
+        ended (Printf.sprintf "Exit code %d\n%s" code output) (Some (foreign (`String "Error"))) = ran code
+        && ended output (Some (foreign (`Assoc [ ("stdout", `String output) ]))) = ran 0
+        && ended "The person did not allow this" (Some (foreign (`String "Error: no"))) = []);
+  ]
+
+let own_tools_flags () =
+  let hands = Claude.Its_own { secret = [ "/home/a/.ssh" ]; fixed = [ "/work/.vscode" ] } in
+  let given = pairs (live ~hands opening).argv in
+  let settings = Yojson.Basic.from_string (List.assoc "--settings" given) in
+  let filesystem = field "filesystem" (field "sandbox" settings) in
+  (field "denyRead" filesystem = `List [ `String "/home/a/.ssh" ] && field "denyWrite" filesystem = `List [ `String "/work/.vscode" ] || Test.fail_report "the closed paths are not closed")
+  && (field "ask" (field "permissions" settings) = `List [ `String "Read(//home/a/.ssh)"; `String "Read(//home/a/.ssh/**)" ] || Test.fail_report "a read of a closed path is not asked about")
+  && (List.mem "--permission-prompt-tool" (live ~hands opening).argv || Test.fail_report "nobody answers its questions")
+  && (List.assoc "--tools" (pairs (live opening).argv) = "Skill" || Test.fail_report "a chat without them has more tools than Skill")
 
 let folder_servers () =
   let argv servers = (live ~servers opening).argv in
@@ -505,7 +546,7 @@ let each_model_once =
 
 let () =
   Pbt.run
-    [
+   ([
       once "Claude Code is asked for its models without a message to any: its default first, each by its name" claude_offers;
       once "Codex is asked for its models page by page: its default first, hidden ones left out" codex_offers;
       each_model_once;
@@ -522,7 +563,9 @@ let () =
       once "Claude Code starts a folder's own servers and heeds its rules only once the folder is trusted" folder_servers;
       once "a chat's live process is reused between turns and stops once idle" idle_server_stops;
       once "Claude Code's live process starts with nothing Claude Code 2.1.59 does not know" old_claude;
+      once "a chat with Claude Code's own tools closes the paths TeaIDE names to its shell, and asks before it reads them" own_tools_flags;
       last_words;
       idle_policy;
       bookkeeping;
     ]
+    @ own_tools)

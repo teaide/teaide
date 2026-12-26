@@ -1,6 +1,6 @@
 (** Codex's app server over its wire, kept for as long as its chat is live: threads persist on Codex's side, a chat's
-    next turn resumes its thread, and a fork of the chat forks the thread at a turn. Codex's own shell, images, web
-    search, apps, plugins and hooks are off. The person's AGENTS.md and skills stay as Codex finds them from [cwd], but
+    next turn resumes its thread, and a fork of the chat forks the thread at a turn. Codex's own web
+    search, apps, plugins and hooks are off, and its shell and edits too unless [turn] opens them. The person's AGENTS.md and skills stay as Codex finds them from [cwd], but
     every MCP server of the person's that [config/read] names for [cwd] starts disabled: only TeaIDE's [tools] run, when
     given, a program and its arguments that Codex starts over stdio and calls without asking, since TeaIDE asks for
     consent. A Codex that will not show its configuration runs no turn. *)
@@ -35,6 +35,7 @@ val models : t -> (Offered.t list, Problem.t) result Lwt.t
     of the person's own servers that Codex holds, as one that may change something, waits for the answer. *)
 val turn :
   ?servers:Own_server.reach ->
+  ?own:Own_tools.reach ->
   t ->
   settings ->
   thread:thread ->

@@ -3,6 +3,13 @@
 
 type native_activity = Running_command | Calling_integration of string option | Searching_web
 
+(** A finished step of a tool the runtime brings itself. *)
+type own_step =
+  | File_read of { path : string; lines : int option }
+  | Command_ran of { line : string; code : int; seconds : float; output : string }
+  | Page_read of { url : string; output : string }
+  | Web_searched of { query : string; results : int; output : string }
+
 type t =
   | Thinking of string  (** A piece of the model's thinking, as it arrives. *)
   | Text of string  (** A piece of the reply, as it arrives. *)
@@ -11,6 +18,8 @@ type t =
   | Tool of { name : string; input : Derived.Foreign.t }  (** A tool the model called, its input whole. *)
   | Own_server of { server : string; tool : string; outcome : (string, string) result }
       (** A finished call of an MCP server the person set up for the runtime itself, and what it said. *)
+  | Own_tool of own_step
+  | Files_touched  (** A command or an edit of the runtime's own ended: files of the checkout may have changed. *)
   | Native_activity of native_activity option
   | Usage of Llm.usage  (** The tokens one model call took so far, as the provider counts them. *)
   | Stopped of string  (** Why the model stopped: [end_turn], [max_tokens] and so on. *)

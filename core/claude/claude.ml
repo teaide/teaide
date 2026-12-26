@@ -160,9 +160,27 @@ module Repository = struct
 end
 
 type servers = Ours_only | Theirs | Theirs_barring of string list
+type hands = Skills_only | Its_own of { secret : string list; fixed : string list }
 
 (** Rules of Claude Code's own on what a call needs. *)
 type rules = { ask : string list } [@@deriving to_json]
+
+(** The tools of Claude Code's own a live process can have. *)
+type tool =
+  | Bash [@name "Bash"]
+  | Read [@name "Read"]
+  | Edit [@name "Edit"]
+  | Write [@name "Write"]
+  | Notebook_edit [@name "NotebookEdit"]
+  | Web_fetch [@name "WebFetch"]
+  | Web_search [@name "WebSearch"]
+  | Skill [@name "Skill"]
+[@@deriving to_json, enumerate] [@@compact_variants]
+
+(** Claude Code's own sandbox for the commands of its shell. *)
+
+type closed = { unread : string list; [@key "denyRead"] unwritten : string list [@key "denyWrite"] } [@@deriving to_json]
+type sandbox = { enabled : bool; unasked : bool; [@key "autoAllowBashIfSandboxed"] filesystem : closed } [@@deriving to_json]
 
 type settings = {
   hooks_off : bool; [@key "disableAllHooks"]
@@ -170,12 +188,13 @@ type settings = {
   skills : off Derived.Keyed.t option; [@key "skillOverrides"] [@option] [@drop_default]
   barred : string list option; [@key "disabledMcpjsonServers"] [@option] [@drop_default]
   permissions : rules option; [@option] [@drop_default]
+  sandbox : sandbox option; [@option] [@drop_default]
 }
 [@@deriving to_json]
 
 let telling ~environment =
   ( [ "-p"; "--input-format"; "stream-json"; "--output-format"; "stream-json"; "--verbose"; "--setting-sources"; ""; "--strict-mcp-config"; "--tools"; "" ]
-    @ [ "--no-session-persistence"; "--settings"; Yojson.Basic.to_string (settings_to_json { hooks_off = true; skill_shells_off = true; skills = None; barred = None; permissions = None }) ],
+    @ [ "--no-session-persistence"; "--settings"; Yojson.Basic.to_string (settings_to_json { hooks_off = true; skill_shells_off = true; skills = None; barred = None; permissions = None; sandbox = None }) ],
     filtered ~switched:[ "CLAUDE_CODE_DISABLE_CLAUDE_MDS"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY" ] environment )
 
 type stdio = Stdio [@name "stdio"] [@@deriving to_json] [@@compact_variants]
@@ -184,7 +203,7 @@ type hosted = { teaide : server } [@@deriving to_json]
 type mcp = { servers : hosted [@key "mcpServers"] } [@@deriving to_json]
 type live = { argv : string list; environment : string array; prefix : prefix }
 
-let live t ~folder ~environment ~system ~servers ~tools:(command, args) session =
+let live t ~folder ~environment ~system ~servers ~hands ~tools:(command, args) session =
   let prefix = prefix_of ~folder system in
   let id = Native_session.Id.to_string in
   {
@@ -202,16 +221,27 @@ let live t ~folder ~environment ~system ~servers ~tools:(command, args) session 
                  skill_shells_off = true;
                  skills = (match t.off with [] -> None | names -> Some (Keyed (List.map (fun name -> (name, Off)) names)));
                  barred = (match servers with Ours_only | Theirs -> None | Theirs_barring names -> Some names);
-                 permissions = (match servers with Ours_only | Theirs -> None | Theirs_barring _ -> Some { ask = [ "mcp__*" ] });
+                 permissions =
+                   (match
+                      (match servers with Ours_only | Theirs -> [] | Theirs_barring _ -> [ "mcp__*" ])
+                      @ (match hands with Skills_only -> [] | Its_own { secret; _ } -> List.concat_map (fun path -> [ "Read(/" ^ path ^ ")"; "Read(/" ^ path ^ "/**)" ]) secret)
+                    with
+                   | [] -> None
+                   | ask -> Some { ask });
+                 sandbox =
+                   (match hands with
+                   | Skills_only -> None
+                   | Its_own { secret; fixed } -> Some { enabled = true; unasked = true; filesystem = { unread = secret; unwritten = fixed } });
                });
           "--tools";
-          "Skill";
+          String.concat "," (List.map (Derived.Word.said tool_to_json) (match hands with Skills_only -> [ Skill ] | Its_own _ -> all_of_tool));
           "--mcp-config";
           Yojson.Basic.to_string (mcp_to_json { servers = { teaide = { type_ = Stdio; command; args } } });
           "--allowedTools";
           "mcp__teaide";
         ])
-    @ (match servers with Ours_only -> [ "--strict-mcp-config" ] | Theirs | Theirs_barring _ -> [ "--permission-prompt-tool"; "stdio" ])
+    @ (match servers with Ours_only -> [ "--strict-mcp-config" ] | Theirs | Theirs_barring _ -> [])
+    @ (match (servers, hands) with Ours_only, Skills_only -> [] | (Theirs | Theirs_barring _), _ | Ours_only, Its_own _ -> [ "--permission-prompt-tool"; "stdio" ])
     @ choices t
     @ [ "--system-prompt-file"; prefix.file; "--input-format"; "stream-json"; "--replay-user-messages" ]
     @ Streaming.Claude_code.flags
@@ -221,8 +251,9 @@ let live t ~folder ~environment ~system ~servers ~tools:(command, args) session 
       | Forking { parent; at; session } -> [ "--resume"; id parent; "--fork-session"; "--session-id"; id session; "--resume-session-at"; at ]);
     environment =
       filtered
-        ~passing:(match servers with Ours_only -> Needed | Theirs | Theirs_barring _ -> With_servers)
-        ~switched:[ "CLAUDE_CODE_DISABLE_AUTO_MEMORY"; "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS" ] environment;
+        ~passing:(match (servers, hands) with Ours_only, Skills_only -> Needed | (Theirs | Theirs_barring _), _ | Ours_only, Its_own _ -> With_servers)
+        ~switched:([ "CLAUDE_CODE_DISABLE_AUTO_MEMORY"; "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS" ] @ match hands with Skills_only -> [] | Its_own _ -> [ "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" ])
+        environment;
     prefix;
   }
 

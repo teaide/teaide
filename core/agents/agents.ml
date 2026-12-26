@@ -2278,6 +2278,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
               next = Native_session.Opening;
               settled = ignore;
               servers = Kept_off;
+              own = Shut;
               tools =
                 (fun () ->
                   Lwt.map
@@ -4018,6 +4019,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         | _ -> None
       in
       let answering_model = ref (Model.name model) and settled = ref None and cost = ref None in
+      let watched = ref None and noted = ref (fun () -> Lwt.return_unit) in
       let meter =
         Servers.Meter.metered model job
           ~charged:(fun (turn : Servers.Meter.spent) ->
@@ -4050,7 +4052,24 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                        action =
                          Acted.called (server ^ "." ^ tool) (Result.fold ~ok:(fun said -> Ok (Value.V_string said)) ~error:(fun said -> Error (Value.V_string said)) outcome);
                      })
-            | Streamed (Other item) -> Option.iter (fun action -> append t (Question_acted { question; action })) (Acted.of_codex item)
+            | Streamed (Own_tool step) ->
+                append t
+                  (Question_acted
+                     {
+                       question;
+                       action =
+                         (match step with
+                         | File_read { path; lines } ->
+                             let inside = !here ^ Filename.dir_sep in
+                             Action_read
+                               { path = (match String.starts_with ~prefix:inside path with true -> String.sub path (String.length inside) (String.length path - String.length inside) | false -> path); lines }
+                         | Command_ran { line; code; seconds; output } -> Acted.ran ~command:line ~code ~seconds ~output
+                         | Page_read { url; output } ->
+                             Action_web_read
+                               { url; words = List.length (List.filter_map Derived.Words.of_string (String.split_on_char ' ' output)); output = String.sub output 0 (min (String.length output) 1_200) }
+                         | Web_searched { query; results; output } -> Action_web_searched { query; results; output = String.sub output 0 (min (String.length output) 1_200) });
+                     })
+            | Streamed Files_touched -> Lwt.async !noted
             | Began | Over | Streamed _ -> ())
       in
       let on (event : Session.event) =
@@ -4454,6 +4473,17 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         | [] -> Lwt.return_ok ()
         | _ :: _ -> Lwt.map (Result.map applied) (Staging.Landed.written ~checkout:!here changes)
       in
+      let looking = Lwt_mutex.create () in
+      (noted :=
+         fun () ->
+           Lwt_mutex.with_lock looking (fun () ->
+               Option.fold ~none:Lwt.return_unit
+                 ~some:(fun watched ->
+                   Lwt.map
+                     (function Checkout_shell.Recorded (_ :: _ as changes) -> applied changes | Recorded [] | Untold -> ())
+                     (Checkout_shell.Watched.changed watched))
+                 !watched));
+      let seen () = Lwt_mutex.with_lock looking (fun () -> Option.fold ~none:Lwt.return_unit ~some:Checkout_shell.Watched.looked !watched) in
       let halted = Lwt.map ignore (Lwt.protected (Job.ended job)) and settling = ref Lwt.return_unit in
       let shelled command sources state =
         let refused reason after = Handler.Performed (Error (Device.refused ~name:"shell" reason), after) in
@@ -4627,6 +4657,15 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           | Hosted -> reading ()
           | Native ->
               let* () = Duration.timeout (Duration.of_seconds 2.) ~late:() (Integration.Hub.connected t.hub) in
+              let* hands =
+                match (thread, Build.code_edits, Trust.standing ~project:t.project) with
+                | Some (_ : thread), In_session, Trusted ->
+                    let* fit = Model.own_tools model in
+                    Option.fold ~none:Lwt.return_none
+                      ~some:(fun fit -> Lwt.map (Option.map (fun checkout -> (fit, checkout))) (Checkout_shell.Checkout.of_folder !here))
+                      fit
+                | (Some _ | None), (In_session | Through_work), (Trusted | Untrusted _) -> Lwt.return_none
+              in
               let* (stable, system), history =
                 match action with
                 | Some Review_working_tree ->
@@ -4665,8 +4704,23 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                  | Through_work -> working
                                  | In_session ->
                                      "Before your first tool call, say in one short sentence, in the person's language, what \
-                                      you are about to do: they see it at once, while the tools work. \
-                                      A message that needs code changed or a command run: do it yourself in this turn with \
+                                      you are about to do: they see it at once, while the tools work. "
+                                     ^ Option.fold hands
+                                         ~some:(fun _ ->
+                                           "A message that needs code changed or a command run: do it yourself in this turn, with your own \
+                                            shell and file tools, as you work in a terminal, never with Node.startWork. They work in the project \
+                                            itself: what you change is there at once, and the chat shows the person its diff. A command runs in your \
+                                            sandbox without asking. What the sandbox does not let through, such as installing what the project \
+                                            lacks, a commit, a build that keeps its cache elsewhere or the network, you ask for the way your \
+                                            tools offer, by asking to run it outside the sandbox: TeaIDE shows the person a card. Never ask in \
+                                            words first. A server or a watcher that should keep running goes through terminal__run_command, not \
+                                            your shell. TeaIDE's Session tools (session__read, session__grep, session__edit, session__write, \
+                                            session__shell) are for one case only: after node__chat_worktree moved this chat, your own tools still work in the former \
+                                            folder until this turn ends, so go on in the new one with those. "
+                                           ^ Option.fold ~none:""
+                                               ~some:(fun (program, arguments) -> "Run the project's own commands after `" ^ String.concat " " (program :: arguments) ^ "`. ")
+                                               (Toolchain.prefix !here))
+                                         ~none:"A message that needs code changed or a command run: do it yourself in this turn with \
                                       TeaIDE's Session tools (session__read, session__grep, session__edit, session__write, \
                                       session__shell), never with Node.startWork. Read what you need, make the edits, then \
                                       build or test with session__shell and fix what fails. Run any command there first, \
@@ -4676,10 +4730,10 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                       command that needs more, such as installing what the project lacks, a commit, or a \
                                       build that keeps its cache elsewhere, goes through terminal__run_command, which asks \
                                       the person first: use it for such a command only. A skill you are given by its path only, \
-                                      wherever its SKILL.md is, you open with session__shell and cat, with the files it names, before you follow it. When \
-                                      a build or a check fails, find the cause and fix it, or call the tool that \
-                                      fixes it, which asks the person when it must; never stop at reporting the failure. Your edits land in the \
-                                      project before a command runs and when this turn ends, and the person can review or \
+                                      wherever its SKILL.md is, you open with session__shell and cat, with the files it names, before you follow it. \
+                                      Your edits land in the project before a command runs and when this turn ends. "
+                                     ^ "When a build or a check fails, find the cause and fix it, or call the tool that \
+                                      fixes it, which asks the person when it must; never stop at reporting the failure. The person can review or \
                                       discard each file: end with a short \
                                       plain summary of what you changed. When the person asks to see the diff or the changes, call node__show_diff: \
                                       it puts the diff in the chat for them to open. "
@@ -4754,7 +4808,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 in
                 match !allowance with Up_to limit when !made < limit -> Lwt.return (counted ()) | Up_to _ | Halted -> Lwt_mutex.with_lock pausing going
               in
-              let settled_edits () = Lwt.map (Result.map (fun () -> overlay := Handler.Overlay.empty)) (landed !overlay) in
+              let settled_edits () =
+                let* () = !noted () in
+                let* result = landed !overlay in
+                Lwt.map (fun () -> Result.map (fun () -> overlay := Handler.Overlay.empty) result) (seen ())
+              in
               let performing (entry : Integration.Surface.entry) arguments =
                 let performed tool state =
                   Lwt.map
@@ -4798,38 +4856,33 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     | Some (Error refusal), _ -> Lwt.return_error refusal
                     | Some (Ok tool), _ ->
                         Lwt_mutex.with_lock editing (fun () ->
+                            let* () = !noted () in
                             let work = performed tool !overlay in
                             settling := Lwt.catch (fun () -> Lwt.map ignore (Lwt.protected work)) (fun _ -> Lwt.return_unit);
-                            Lwt.map
-                              (fun (result, after) ->
-                                overlay := after;
-                                result)
-                              work)
+                            let* result, after = work in
+                            overlay := after;
+                            Lwt.map (fun () -> result) (seen ()))
                     | None, Reads -> called ()
                     | None, Changes ->
                         Lwt.bind (Lwt_mutex.with_lock editing settled_edits) (function
-                          | Ok () -> called ()
+                          | Ok () ->
+                              let* result = called () in
+                              Lwt.map (fun () -> result) (seen ())
                           | Error reason -> Lwt.return_error (Device.refused ~name:entry.call ("your edits so far were not written: " ^ reason)))
               in
               let one_server_call = Lwt_mutex.create () in
-              let answering_server ({ server; tool; arguments = _ } as call : Runtimes.Own_server.t) =
-                Lwt_mutex.with_lock one_server_call @@ fun () ->
-                let capability = Capability.Server { server; tool } in
+              let replied capability ~why command =
+                let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
+                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability; why; command });
+                Lwt.map Capability.reply_of_protocol
+                  (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))
+              in
+              let permitted capability ~why command =
                 match Capability.requested !reach capability with
                 | Granted_already -> Lwt.return Runtimes.Own_server.Allowed
                 | Refused_already | Ask -> (
-                    let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
-                    append t
-                      (Capability_asked
-                         {
-                           ask;
-                           asker = Asked_by_question { question };
-                           capability = Capability.to_protocol capability;
-                           why = Printf.sprintf "Let the agent call %s of your MCP server %s?" tool server;
-                           command = Option.map (fun given -> Integration.Hub.clipped given 400) (Runtimes.Own_server.given call);
-                         });
-                    let+ answer = Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None) in
-                    match Capability.reply_of_protocol answer with
+                    let+ reply = replied (Capability.to_protocol capability) ~why command in
+                    match reply with
                     | Once -> Runtimes.Own_server.Allowed
                     | Always_here ->
                         reach := Capability.answered !reach capability Always_here;
@@ -4838,6 +4891,48 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                           (Capability.Remembered.keep ~place:(capability_place t) capability);
                         Allowed
                     | Refused -> Declined)
+              in
+              let answering_server ({ server; tool; arguments = _ } as call : Runtimes.Own_server.t) =
+                Lwt_mutex.with_lock one_server_call @@ fun () ->
+                permitted
+                  (Server { server; tool })
+                  ~why:(Printf.sprintf "Let the agent call %s of your MCP server %s?" tool server)
+                  (Option.map (fun given -> Integration.Hub.clipped given 400) (Runtimes.Own_server.given call))
+              in
+              let answering_own checkout (ask : Runtimes.Own_tools.ask) =
+                let once reading question shown =
+                  Lwt_mutex.with_lock one_server_call @@ fun () ->
+                  Lwt.map
+                    (function Capability.Once | Always_here -> Runtimes.Own_server.Allowed | Refused -> Declined)
+                    (replied (Capability_reading { reading }) ~why:(question shown) (Some shown))
+                in
+                let web shown = Lwt_mutex.with_lock one_server_call @@ fun () -> permitted Web ~why:shown None in
+                match ask with
+                | Command { line; why } ->
+                    once Reading_runs
+                      (fun shown -> Printf.sprintf "Run %s outside the project's sandbox?%s" shown (Option.fold ~none:"" ~some:(fun why -> " The agent says: " ^ Integration.Hub.clipped why 300) why))
+                      line
+                | Reading path -> once Reading_opens (Printf.sprintf "Let the agent read %s?") path
+                | Reaching host -> once Reading_opens (Printf.sprintf "Let the agent's command reach %s on the network?") host
+                | Page shown | Words shown -> web shown
+                | Another { tool; given } -> once Reading_opens (Printf.sprintf "Let the agent use its tool %s?") (Option.fold ~none:tool ~some:(fun given -> tool ^ " " ^ given) given)
+                | Writing paths -> (
+                    let placed place = List.filter (fun path -> Checkout_shell.place checkout path = place) paths in
+                    match (paths, placed Outside, placed Setting) with
+                    | _ :: _, [], [] ->
+                        let+ () = !noted () in
+                        Runtimes.Own_server.Allowed
+                    | [], _, _ | _ :: _, [], _ :: _ -> once Reading_opens (Printf.sprintf "Let the agent change %s, which other tools obey?") (String.concat ", " paths)
+                    | _ :: _, _ :: _, _ -> once Reading_opens (Printf.sprintf "Let the agent change %s, outside the project?") (String.concat ", " paths))
+              in
+              let* own =
+                Option.fold ~none:(Lwt.return Runtimes.Own_tools.Shut)
+                  ~some:(fun (fit, checkout) ->
+                    let* closed = Checkout_shell.Closed.of_checkout checkout in
+                    let+ looked = Checkout_shell.Watched.of_checkout checkout in
+                    watched := Some looked;
+                    Runtimes.Own_tools.Open { fit; secret = closed.secret; fixed = closed.fixed; asked = answering_own checkout })
+                  hands
               in
               let chat =
                 Option.map
@@ -4852,6 +4947,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                         next = thread.native;
                         settled = (fun place -> settled := Some place);
                         servers = Theirs { folder = (match Trust.standing ~project:t.project with Trusted -> Trusted | Untrusted _ -> Untrusted); asked = answering_server };
+                        own;
                         tools =
                           (fun () ->
                             Lwt.map
@@ -4903,6 +4999,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               in
               let* result = Lwt.pick (worked :: Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) :: Option.to_list keep) in
               let* () = Duration.timeout (Duration.of_seconds 3.) ~late:() !settling in
+              let* () = !noted () in
               Consent.withdraw_question t.log ~session:t.session question;
               let+ outcomes =
                 Option.fold ~none:(Lwt.return []) ~some:(fun widgets ->
@@ -5021,6 +5118,7 @@ let think t (thinking : thinking) prompt =
         next = thinking.next;
         settled = thinking.settled;
         servers = Kept_off;
+        own = Shut;
         tools =
           (fun () ->
             Lwt.map
@@ -5359,6 +5457,7 @@ let lane t (lane : lane) =
         next = lane.next;
         settled = lane.settled;
         servers = Kept_off;
+        own = Shut;
         tools =
           (fun () ->
             Lwt.map

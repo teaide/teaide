@@ -36,7 +36,7 @@ const coded = async (reply, asked, server) => {
 const opened = (params, chat) => {
   const id = params.threadId ?? randomUUID();
   threads.set(id, { server: params.config?.mcp_servers?.teaide, chat });
-  return { thread: { id } };
+  return { thread: { id }, activePermissionProfile: params.config?.default_permissions ? { id: params.config.default_permissions } : null };
 };
 const turned = async (params) => {
   const turn = randomUUID();

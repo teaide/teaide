@@ -3,6 +3,12 @@ open Derived.Lenient
 
 type native_activity = Running_command | Calling_integration of string option | Searching_web
 
+type own_step =
+  | File_read of { path : string; lines : int option }
+  | Command_ran of { line : string; code : int; seconds : float; output : string }
+  | Page_read of { url : string; output : string }
+  | Web_searched of { query : string; results : int; output : string }
+
 type t =
   | Thinking of string
   | Text of string
@@ -10,6 +16,8 @@ type t =
   | Composing of string
   | Tool of { name : string; input : Derived.Foreign.t }
   | Own_server of { server : string; tool : string; outcome : (string, string) result }
+  | Own_tool of own_step
+  | Files_touched
   | Native_activity of native_activity option
   | Usage of Llm.usage
   | Stopped of string

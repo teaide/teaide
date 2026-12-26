@@ -2,4 +2,4 @@
  (name claude)
  (public_name teaide.claude)
  (libraries build derived jsonkit streaming native_session yojson teagent.llm)
- (preprocess (pps jsonkit.ppx)))
+ (preprocess (pps jsonkit.ppx ppx_enumerate)))

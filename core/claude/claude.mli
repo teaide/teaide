@@ -55,16 +55,23 @@ end
     these of a folder they do not trust, whose settings then allow no call either. *)
 type servers = Ours_only | Theirs | Theirs_barring of string list
 
+(** The tools of Claude Code's own a live process has beside TeaIDE's. *)
+type hands =
+  | Skills_only
+  | Its_own of { secret : string list; fixed : string list }
+      (** Its shell, in its own sandbox, its file edits and its web, each step out of the project asked about on stdout; commands
+          cannot read [secret] nor change [fixed]. *)
+
 (** A chat's live process: [claude -p] reading stream-json user messages on stdin until stdin closes, writing
     stream-json with each message it takes echoed, its session kept by Claude Code. It loads the person's user, project
     and local settings, so their CLAUDE.md files and skills apply, minus the skills [off] names; their hooks, the shell
     lines in skills and, unless [servers] says otherwise, every MCP server of theirs stay off. With their servers it
-    asks on stdout before a call their rules don't allow, and may read the environment they rely on. Its tools are [Skill], which only loads a skill's text, and
+    asks on stdout before a call their rules don't allow, and may read the environment they rely on. Its tools are [Skill], which only loads a skill's text, those [hands] gives it, and
     TeaIDE's MCP server, the program and arguments [tools], allowed without a prompt. The environment is [run]'s
     without the switch that keeps CLAUDE.md out, and with the one that drops the skills Claude Code bundles. *)
 type live = { argv : string list; environment : string array; prefix : prefix }
 
-val live : t -> folder:string -> environment:string array -> system:string -> servers:servers -> tools:string * string list -> session -> live
+val live : t -> folder:string -> environment:string array -> system:string -> servers:servers -> hands:hands -> tools:string * string list -> session -> live
 
 (** The name TeaIDE lists a tool under, of the name Claude Code gives it. *)
 val own_tool : string -> string

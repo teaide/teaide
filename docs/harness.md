@@ -255,7 +255,7 @@ Run on 2026-12-13 against the installed CLIs, Claude Code 2.1.346 and codex-cli 
 
 ## 10. The person's own setup under the harness
 
-Built 2026-12-14. People expect their CLAUDE.md, AGENTS.md and skills to apply when Claude Code or Codex runs inside TeaIDE, in the owner's lane agents and in brought agents alike. The harness rule stays: no shell or file tool of the runtime's own, TeaIDE's MCP is the only way to touch a project.
+Built 2026-12-14. People expect their CLAUDE.md, AGENTS.md and skills to apply when Claude Code or Codex runs inside TeaIDE, in the owner's lane agents and in brought agents alike. The harness rule stays for lanes, goals and brought agents: no shell or file tool of the runtime's own, TeaIDE's MCP is the only way to touch a project. The owner's own chats have the runtime's tools (section 12).
 
 **What was off, and what is on now.**
 
@@ -285,7 +285,7 @@ Built 2026-12-14. People expect their CLAUDE.md, AGENTS.md and skills to apply w
 
 **The person's own MCP servers in their chats** (built 2026-12-26). A chat the owner asks in starts the servers of their own Claude Code or Codex, whichever the chat's model runs on. Both behave the same:
 - A tool its server marks as read-only (`readOnlyHint`) runs at once. Any other call waits on a card with the server, the tool and its arguments: Allow once, Always allow in this project, Not now. "Always" is kept per place, server and tool in `capabilities.json`.
-- Claude Code runs without `--strict-mcp-config` and with `--permission-prompt-tool stdio`; `Claude_live` answers its `can_use_tool` requests and learns the read-only tools from `mcp_status`. Codex runs under `approvalPolicy: "on-request"` and asks by `mcpServer/elicitation/request`; every other request of its own (a file change, a command) is still refused.
+- Claude Code runs without `--strict-mcp-config` and with `--permission-prompt-tool stdio`; `Claude_live` answers its `can_use_tool` requests and learns the read-only tools from `mcp_status`. Codex runs under `approvalPolicy: "on-request"` and asks by `mcpServer/elicitation/request`; its other requests are section 12's.
 - Claude Code starts the servers of a repository's `.mcp.json` under `-p` without asking. So the trust card names them, a changed `.mcp.json` asks again, and until the folder is trusted they are listed in `disabledMcpjsonServers` and its allow rules are overruled by `ask: ["mcp__*"]`.
 - These servers run beside TeaIDE, not in its sandbox: what they do is outside the lane and the journal, which keeps only the call. A server that starts slowly delays the chat's first answer.
 - Lane, goal and brought agents still have none of them.
@@ -308,3 +308,25 @@ Built 2026-12-14, after a live room where Claude, a native lane agent, could not
 - **The person never goes to a terminal.** Each lane turn's briefing says so: do it with TeaIDE's tools, and when a yes is needed, call the tool and TeaIDE asks on a card. It also names the sandbox's limits, `Terminal.startProcess` for servers, and `Capabilities.request` then `BrowserTools.open` to show a page.
 - **Tests.** `pbt_web`: a host grant never matches another host, in TeaIDE's report reading or in teagent's own `Tools.aimed`; a server's line yields its local address and only a local one. e2e `browser.mjs`: the chat becomes a room with the fake Codex (a native runtime that keeps its process and MCP host across turns) in Greg's lane; on its second turn it asks for the browser and opens a local docs page after the card; its `lane__run` of curl to a local "registry" is blocked, raises the network card, and after Allow once gets the package; it starts a dev server that keeps running, opens the URL it printed, and the chat's Stop ends it.
 - **Brought agents** list `capabilities__*` and `browsertools__*` but not `terminal__*`: the terminal's reads would show a guest the owner's terminals. A guest's agent asks the owner for a server through the chat for now.
+
+## 12. The runtime's own tools in the owner's chats
+
+Built 2026-12-26. teagent is for widgets; a chat acts as the model would in a terminal. A chat the owner asks in, in a trusted folder that is a git repository with a commit, runs Claude Code or Codex with the runtime's own shell and file edits, under the runtime's own sandbox. Both behave the same.
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Tools | `--tools Bash,Read,Edit,Write,NotebookEdit,WebFetch,WebSearch,Skill` | `shell_tool`, `unified_exec` and `apply_patch` left on; its web search stays off, TeaIDE's asks first |
+| Sandbox | `sandbox.enabled`, `autoAllowBashIfSandboxed` | a permission profile `teaide` that extends `:workspace` |
+| Closed to commands: keys, `.env` files, TeaIDE's state (`Checkout_shell.Closed`) | `sandbox.filesystem.denyRead`, and `permissions.ask` for `Read` | `filesystem.<path> = "deny"` |
+| Settings other tools obey: `.mcp.json`, `.vscode`, `.claude` and the like | `denyWrite`; an edit asks | `filesystem.<path> = "read"` |
+| Asks TeaIDE by | `can_use_tool` | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` |
+| From version | 2.1.113 | 0.158.0 |
+
+- **What asks.** An edit of the project's files and a sandboxed command go on at once. A command outside the sandbox (an install, a commit, the network), a read or an edit outside the project, a closed file and an edit of a setting wait on a card. `Own_tools` reads each runtime's request into one type; `answering_own` in `agents.ml` answers it.
+- **What the chat keeps.** `Checkout_shell.Watched` looks at the checkout when the turn starts and after each command or edit of the runtime's; what changed becomes the same staged and applied diff as before, so the diff and Discard work. A file the person saves by hand between two looks is told as the turn's.
+- **Left out.** `Grep` and `Glob`: Claude Code's `Grep` prints lines of files a `permissions.ask` rule covers; `grep` in its shell cannot. Background commands (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`): a server runs in TeaIDE's terminal. Subagents, for now.
+- **Everywhere else** the Session tools stay: an older runtime, an API key's model, a folder not trusted or with no commit, lanes, goals, brought agents and guests. They also serve the rest of a turn in which the chat moved to a new worktree, since the runtime's tools stay in the folder it started in.
+
+**Probes** (2026-12-26, no network, fake endpoints): Claude Code 2.1.59 ignores `denyRead` and `denyWrite`; 2.1.113, 2.1.175, 2.1.235 and 2.1.356 keep them. Codex 0.132.0 and 0.145.0 refuse the profile; 0.158.0 and 0.180.0 keep it. TeaIDE reads the thread's `activePermissionProfile` and starts no turn without it.
+
+**Tests.** e2e `own-tools.mjs`, on stand-ins or, with `TEAIDE_REAL_RUNTIMES=yes`, the installed programs. `pbt_checkout_shell`: the watcher, places and closed paths. `pbt_runtimes`: versions, scripts, flags.

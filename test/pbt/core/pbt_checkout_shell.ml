@@ -59,6 +59,45 @@ let () =
               Result.get_ok
                 (Lwt_main.run (Tools.commit (Tools.at dir) (List.map (fun (change : Tools.change) -> { change with before = change.after; after = change.before }) changes)));
               state () = before);
+      Test.make ~name:"a watcher tells what somebody else changed since its last look, once" ~count:(Pbt.count 10) ~print:Print.(pair (list line) (list line))
+        Gen.(pair (list_size (int_range 1 4) step) (list_size (int_range 1 4) step))
+        (fun (first, second) ->
+          let dir = project () in
+          let state () = List.map (fun file -> (file, text (Filename.concat dir file))) files in
+          let watched = Lwt_main.run (Lwt.bind (Checkout_shell.Checkout.of_folder dir) (fun checkout -> Checkout_shell.Watched.of_checkout (Option.get checkout))) in
+          let told steps =
+            let before = state () in
+            sh dir (String.concat "\n" (List.map line steps));
+            let changed =
+              List.filter_map (fun ((file, was), (_, is)) -> match Option.equal String.equal was is with true -> None | false -> Some (file, was, is)) (List.combine before (state ()))
+            in
+            match Lwt_main.run (Checkout_shell.Watched.changed watched) with
+            | Untold -> Test.fail_report "git did not answer"
+            | Recorded changes -> List.sort compare (List.map (fun (change : Tools.change) -> ((change.path :> string), change.before, change.after)) changes) = List.sort compare changed
+          in
+          told first && told second && Lwt_main.run (Checkout_shell.Watched.changed watched) = Recorded []);
+      case "a watcher looks past a commit" (fun () ->
+          let dir = project () in
+          let watched = Lwt_main.run (Lwt.bind (Checkout_shell.Checkout.of_folder dir) (fun checkout -> Checkout_shell.Watched.of_checkout (Option.get checkout))) in
+          sh dir "git add -A && git commit -qm two";
+          Lwt_main.run (Checkout_shell.Watched.changed watched) = Recorded []);
+      case "a path is the project's own file, a setting other tools obey, or outside, by where it really lies" (fun () ->
+          let dir = project () in
+          sh dir "ln -s /etc away && ln -s .git inner";
+          let checkout = Option.get (Lwt_main.run (Checkout_shell.Checkout.of_folder dir)) in
+          let all place paths = List.for_all (fun path -> Checkout_shell.place checkout path = place || Test.fail_reportf "%s" path) paths in
+          all Its_file [ "a.ml"; "src/new/deep.ml"; Filename.concat dir "a.ml"; "src/../a.ml" ]
+          && all Setting [ ".git/config"; ".Git/hooks/x"; "inner/config"; ".mcp.json"; "src/.vscode/tasks.json"; Filename.concat dir ".claude/settings.json" ]
+          && all Outside [ "away/hosts"; "../other/a.ml"; dir ^ "-other/a.ml"; "/etc/hosts" ]);
+      case "the paths closed to a runtime's shell are its keys and TeaIDE's state, never the project or its skills" (fun () ->
+          let dir = project () in
+          sh dir "mkdir -p src/deep .teaide/rules && echo KEY=x > src/deep/.env && echo KEY= > .env.example";
+          let closed = Lwt_main.run (Lwt.bind (Checkout_shell.Checkout.of_folder dir) (fun checkout -> Checkout_shell.Closed.of_checkout (Option.get checkout))) in
+          let inside = List.map (Filename.concat dir) in
+          List.for_all (fun path -> List.mem path closed.secret || Test.fail_reportf "%s is open" path) (inside [ ".env"; "src/deep/.env"; ".teaide/private" ])
+          && List.for_all (fun path -> (not (List.mem path closed.secret)) || Test.fail_reportf "%s is closed" path) (dir :: inside [ ".env.example"; ".teaide"; ".teaide/rules"; "a.ml" ])
+          && List.for_all (fun path -> List.mem path closed.fixed) (inside [ ".mcp.json"; ".vscode"; ".claude"; ".teaide" ])
+          && not (List.mem (Filename.concat dir ".git") closed.fixed));
       case "a command that only reads changes nothing" (fun () ->
           let dir = project () in
           let ran = Lwt_main.run (ran dir Nothing "cat a.ml; echo x > a.ml; echo x > made.txt") in

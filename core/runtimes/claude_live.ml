@@ -33,7 +33,7 @@ type line = {
 (** What Claude Code and TeaIDE ask each other of the process itself. *)
 
 type subtype = Can_use_tool [@name "can_use_tool"] | Mcp_status [@name "mcp_status"] [@@deriving json] [@@compact_variants]
-type question = { subtype : subtype; tool_name : string option; [@option] input : Derived.Foreign.t option [@option] } [@@deriving of_json]
+type question = { subtype : subtype; tool_name : string option; [@option] tool_use_id : string option; [@option] input : Derived.Foreign.t option [@option] } [@@deriving of_json]
 type asked = { request_id : string; request : question } [@@deriving of_json]
 type facts = { read_only : bool option [@key "readOnly"] [@option] } [@@deriving of_json]
 type offered = { name : string; annotations : facts option [@option] } [@@deriving of_json]
@@ -64,13 +64,14 @@ type piece = {
   id : string option; [@option]
   name : string option; [@option]
   answered : string option; [@key "tool_use_id"] [@option]
+  input : Derived.Foreign.t option; [@option]
   content : Derived.Foreign.t option; [@option]
   is_error : bool option; [@option]
 }
 [@@deriving of_json]
 
 type pieces = { content : piece list option [@option] } [@@deriving of_json]
-type carrying = { message : pieces } [@@deriving of_json]
+type carrying = { message : pieces; detail : Derived.Foreign.t option [@key "tool_use_result"] [@option] } [@@deriving of_json]
 
 (** What a tool of a server does, as the server says. *)
 type touch = Reads | May_change
@@ -105,7 +106,7 @@ let opened wire =
   Lwt.async read;
   t
 
-let turn ?(servers = Own_server.Kept_off) t history ~heard ~control =
+let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~heard ~control =
   match t.standing with
   | Gone reason -> Lwt.return_error reason
   | Open ->
@@ -130,7 +131,7 @@ let turn ?(servers = Own_server.Kept_off) t history ~heard ~control =
             let told = Problem.Told (match problem with Failure report -> report | problem -> Printexc.to_string problem) in
             Lwt.map Result.error (Duration.timeout (Duration.of_seconds 4.) ~late:told (Lwt.protected t.gone)))
       in
-      let calls = Hashtbl.create 4 in
+      let calls = Hashtbl.create 4 and working = Hashtbl.create 4 in
       let ruled ({ request_id; request } : asked) =
         let answered ruling = Wire.send t.wire (reply_to_json { type_ = Control_response; response = { subtype = Success; request_id; response = ruling } }) in
         let allowed () = answered { behavior = Allow; input = request.input; message = None } in
@@ -158,7 +159,16 @@ let turn ?(servers = Own_server.Kept_off) t history ~heard ~control =
                     | Declined ->
                         refused
                           "The person did not allow this call now. Do not make it again in this turn: say in a sentence what it would have done and what is left for them."))
-        | Can_use_tool, Some _, Kept_off | Can_use_tool, None, _ -> refused "TeaIDE does not give this tool to the chat."
+        | Can_use_tool, None, _ -> (
+            match (own, Own_tools.of_claude name request.input) with
+            | Shut, _ | Open _, None -> refused "TeaIDE does not give this tool to the chat."
+            | Open { asked; _ }, Some ask ->
+                Lwt.bind (asked ask) (function
+                  | Own_server.Allowed ->
+                      Option.iter (fun id -> Option.iter (fun (call, _) -> Hashtbl.replace working id (call, Unix.gettimeofday ())) (Hashtbl.find_opt working id)) request.tool_use_id;
+                      allowed ()
+                  | Declined -> refused "The person did not allow this now. Do not try it again in this turn or another way round: say in a sentence what it would have done and what is left for them."))
+        | Can_use_tool, Some _, Kept_off -> refused "TeaIDE does not give this tool to the chat."
       in
       let listed servers =
         List.iter
@@ -174,12 +184,20 @@ let turn ?(servers = Own_server.Kept_off) t history ~heard ~control =
       in
       let traced json =
         Result.iter
-          (fun ({ message = { content } } : carrying) ->
+          (fun ({ message = { content }; detail } : carrying) ->
             List.iter
               (fun piece ->
                 match (piece.type_, piece.id, Option.bind piece.name (Own_server.of_wire_name ~arguments:None), piece.answered) with
                 | Tool_use, Some id, Some call, _ when not (String.equal call.server Own_server.ours) -> Hashtbl.replace calls id call
+                | Tool_use, Some id, None, _ ->
+                    Option.iter (fun call -> Hashtbl.replace working id (call, Unix.gettimeofday ())) (Option.bind piece.name (fun name -> Own_tools.called name piece.input))
                 | Tool_result, _, _, Some id ->
+                    Option.iter
+                      (fun (call, began) ->
+                        Hashtbl.remove working id;
+                        let said = Option.fold ~none:"" ~some:Own_server.said piece.content in
+                        List.iter heard (Own_tools.ended call ~seconds:(Unix.gettimeofday () -. began) ~said ~detail))
+                      (Hashtbl.find_opt working id);
                     Option.iter
                       (fun ({ server; tool; arguments = _ } : Own_server.t) ->
                         Hashtbl.remove calls id;

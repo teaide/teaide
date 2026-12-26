@@ -53,6 +53,7 @@ run render
 run rich-answers
 run room
 run own-servers
+run own-tools
 run runtime-closed
 run search
 run secret-gate

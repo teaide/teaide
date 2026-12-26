@@ -72,6 +72,7 @@ type chat = {
   tools : unit -> (tools * (unit -> unit Lwt.t), string) result Lwt.t;
   settled : Native_session.place -> unit;
   servers : Runtimes.Own_server.reach;  (** The MCP servers the person set up for the runtime itself. *)
+  own : Runtimes.Own_tools.reach;  (** The runtime's own shell, edits and web. *)
 }
 
 (** How a chat's turn reaches TeaIDE's tools: as MCP calls of a runtime that runs natively with its own sessions
@@ -81,6 +82,9 @@ val chat_transport : t -> chat_transport
 
 (** The runtime that keeps this provider's sessions, if it has one. *)
 val runtime : t -> Native_session.runtime option
+
+(** Whether this machine's runtime is new enough to work with its own tools in a chat. *)
+val own_tools : t -> Runtimes.Own_tools.fit option Lwt.t
 
 (** What pays for its turns, read where it runs: a plan answers only the person signed in to it. *)
 val backing : t -> Backing.t

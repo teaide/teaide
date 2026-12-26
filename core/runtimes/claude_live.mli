@@ -15,6 +15,7 @@ val opened : Wire.t -> t
     person's own servers that only reads, as the server says, runs at once; any other waits for the answer. *)
 val turn :
   ?servers:Own_server.reach ->
+  ?own:Own_tools.reach ->
   t -> Llm.message list -> heard:(Streaming.Event.t -> unit) -> control:((string -> (unit, string) result Lwt.t) option -> unit) -> (turned, Problem.t) result Lwt.t
 
 val live : t -> [ `Live | `Closed ]

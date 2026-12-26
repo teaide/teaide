@@ -89,6 +89,7 @@ type chat = {
   tools : unit -> (tools * (unit -> unit Lwt.t), string) result Lwt.t;
   settled : Native_session.place -> unit;
   servers : Runtimes.Own_server.reach;
+  own : Runtimes.Own_tools.reach;
 }
 
 type cue =
@@ -355,6 +356,17 @@ let runtime model =
   | Plan (Codex _) -> Some Native_session.Codex
   | Plan (Claude _) -> Some Native_session.Claude_code
   | Plan (Command _) | Key (Anthropic _ | Openai _ | Replay _ | Absent) -> None
+
+let own_tools model =
+  Option.fold ~none:Lwt.return_none
+    ~some:(fun (runtime, program) ->
+      Option.fold ~none:Lwt.return_none
+        ~some:(fun installed -> Lwt.map (fun version -> Option.bind version (fun version -> Runtimes.Own_tools.fit runtime ~version)) (Runtimes.Installed.version installed))
+        (Runtimes.Installed.of_program program))
+    (match model.provider with
+    | Plan (Codex _) -> Some (Native_session.Codex, "codex")
+    | Plan (Claude claude) -> Some (Claude_code, Claude.program claude)
+    | Plan (Command _) | Key (Anthropic _ | Openai _ | Replay _ | Absent) -> None)
 
 let backing model =
   match model.provider with
@@ -704,25 +716,12 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
     match problem with
     | Runtimes.Problem.Told report -> fault (Protocol.Request_failed { report = named ^ ": " ^ report })
     | Ended { status; said } -> (
-        let found =
-          match Filename.is_implicit program && String.equal (Filename.basename program) program with
-          | false -> (match Sys.file_exists program with true -> Some program | false -> None)
-          | true ->
-              List.find_opt Sys.file_exists
-                (List.map (fun folder -> Filename.concat folder program) (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))))
-        in
-        match found with
+        match Runtimes.Installed.of_program program with
         | None -> fault (Protocol.Runtime_missing { runtime })
-        | Some path ->
-            Lwt.bind
-              (Lwt.catch
-                 (fun () -> Lwt_process.pread ~timeout:(Duration.to_seconds (Duration.of_seconds 5.)) ~stdin:`Dev_null ~stderr:`Dev_null (path, [| path; "--version" |]))
-                 (function Lwt.Canceled -> Lwt.fail Lwt.Canceled | _ -> Lwt.return ""))
-              (fun printed ->
-                let version =
-                  Option.map (fun numbers -> Re.Group.get numbers 0) (Re.exec_opt (Re.compile Re.(seq [ rep1 digit; rep1 (seq [ char '.'; rep1 digit ]) ])) printed)
-                in
-                Printf.eprintf "teaide: %s %s at %s ended before it answered: %s\n%!" named (Option.value ~default:"(version unknown)" version) path
+        | Some installed ->
+            Lwt.bind (Runtimes.Installed.version installed)
+              (fun version ->
+                Printf.eprintf "teaide: %s %s at %s ended before it answered: %s\n%!" named (Option.value ~default:"(version unknown)" version) (Runtimes.Installed.path installed)
                   (Runtimes.Problem.words problem);
                 fault
                   (Protocol.Runtime_closed
@@ -735,10 +734,12 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
           (Runtimes.Problem.Told "it did not start: the machine this chat runs on allows no more processes. Close projects you do not use there, or raise its limit, then send again.")
     | problem -> broken runtime ~named ~program:"" (Told (Printexc.to_string problem))
   in
-  let served : Runtimes.Own_server.reach -> string = function
+  let served (chat : chat) =
+    (match chat.servers with
     | Kept_off -> "ours only"
     | Theirs { folder = Trusted; _ } -> "their servers"
-    | Theirs { folder = Untrusted; _ } -> "their servers, not the folder's"
+    | Theirs { folder = Untrusted; _ } -> "their servers, not the folder's")
+    ^ match chat.own with Shut -> "" | Open _ -> ", its own tools"
   in
   let codex ~model ~effort ~off way =
       let cwd = Option.value ~default:(Sys.getcwd ()) t.cwd in
@@ -803,7 +804,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                 Runtimes.Live.using chat.live ~chat:chat.conversation
                   {
                     runtime = Codex;
-                    started_with = String.concat " " ([ "codex"; Option.value ~default:"" model; effort; cwd; served chat.servers ] @ off);
+                    started_with = String.concat " " ([ "codex"; Option.value ~default:"" model; effort; cwd; served chat ] @ off);
                     session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
                   }
                   ~start:(fun () ->
@@ -825,7 +826,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                                     chat.settled { runtime = Codex; session; mark = turned.turn };
                                     (turned.reply, session))
                                   (Option.to_result ~none:(Runtimes.Problem.Told "Codex named no thread.") (Native_session.Id.of_string turned.thread))))
-                          (Runtimes.Codex_server.turn ~servers:chat.servers server (settings !relay) ~thread ~operation ~heard ~control:(Option.value ~default:ignore control)))
+                          (Runtimes.Codex_server.turn ~servers:chat.servers ~own:chat.own server (settings !relay) ~thread ~operation ~heard ~control:(Option.value ~default:ignore control)))
           in
           Lwt.catch
             (fun () -> Lwt.bind ran (function Ok reply -> Lwt.return (streamed reply) | Error problem -> broken Runtime_codex ~named:"Codex" ~program:"codex" problem))
@@ -870,7 +871,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
             Runtimes.Live.using chat.live ~chat:chat.conversation
               {
                 runtime = Claude_code;
-                started_with = String.concat " " (Claude.shown claude @ [ Option.value ~default:"" t.cwd; served chat.servers ] @ Claude.off claude);
+                started_with = String.concat " " (Claude.shown claude @ [ Option.value ~default:"" t.cwd; served chat ] @ Claude.off claude);
                 session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
               }
               ~start:(fun () ->
@@ -889,7 +890,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                         | Theirs { folder = Trusted; _ } -> Theirs
                         | Theirs { folder = Untrusted; _ } -> Theirs_barring (List.map fst (Claude.Repository.servers (Option.value ~default:(Sys.getcwd ()) t.cwd)))
                       in
-                      let live = Claude.live claude ~folder ~environment:(Unix.environment ()) ~system:prompt ~servers ~tools:(tools.command, tools.args) session in
+                      let live = Claude.live claude ~folder ~environment:(Unix.environment ()) ~system:prompt ~servers ~hands:(match chat.own with Shut -> Skills_only | Open { secret; fixed; _ } -> Its_own { secret; fixed }) ~tools:(tools.command, tools.args) session in
                       written live.prefix;
                       let wire = Runtimes.Wire.spawned ?cwd:t.cwd ~environment:live.environment ~name:"claude" (Claude.program claude) (List.tl live.argv) in
                       Lwt.return_ok (Runtimes.Live.Claude (Runtimes.Claude_live.opened wire), closing)))
@@ -905,7 +906,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                                 (match turned.mark with "" -> () | mark -> chat.settled { runtime = Claude_code; session; mark });
                                 (turned.reply, session))
                               (Option.to_result ~none:(Runtimes.Problem.Told "Claude Code named no session.") (Native_session.Id.of_string turned.session))))
-                      (Runtimes.Claude_live.turn ~servers:chat.servers process
+                      (Runtimes.Claude_live.turn ~servers:chat.servers ~own:chat.own process
                          (List.filter (fun (message : Llm.message) -> message.parts <> [ Text "" ]) ({ Llm.role = User; parts = [ Text lead ] } :: history))
                          ~heard ~control:(Option.value ~default:ignore control)))
           in

@@ -1,16 +1,3 @@
-open Jsonkit.Primitives
-open Derived.Lenient
-
-(** A finished item of a Codex turn that ran a command. *)
-type item = {
-  type_ : string option; [@key "type"] [@option]
-  command : string option; [@option]
-  exit_code : int option; [@key "exitCode"] [@option]
-  took : Duration.t option; [@key "durationMs"] [@option]
-  aggregated_output : string option; [@key "aggregatedOutput"] [@option]
-}
-[@@deriving of_json]
-
 let kept = 8_000
 
 let tail output =
@@ -71,12 +58,3 @@ let of_tool (tool : Value.tool) result ~seconds =
           Some (ran ~command ~code:(Float.to_int code) ~seconds ~output:(match output with Some (V_string text) -> text | Some _ | None -> ""))
       | (Some _ | None), _ -> None)
   | (Read _ | Grep _ | Shell _ | Run _ | Write _ | Edit _ | Call _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _), _ -> None
-
-let of_codex item =
-  match Derived.Foreign.read item_of_json item with
-  | Ok { type_ = Some "commandExecution"; command = Some command; exit_code = Some code; took; aggregated_output } ->
-      Some
-        (ran ~command ~code
-           ~seconds:(Option.fold ~none:0. ~some:Duration.to_seconds took)
-           ~output:(Option.value ~default:"" aggregated_output))
-  | Ok _ | Error _ -> None

@@ -49,6 +49,10 @@ val adopt : string -> adoption
 val readiness : t -> string -> readiness
 val remedy : switch:string -> string list -> string
 val shell : root:string -> string -> string
+
+(** The command prefix [.teaide/toolchain.json] names for the project, a program and its first arguments. *)
+val prefix : string -> (string * string list) option
+
 val wrapped : root:string -> string -> string list -> string * string list
 val environment_of_sexp : string -> ((string * string) list, [> `Toolchain of error ]) result
 val holds : t -> string -> string option

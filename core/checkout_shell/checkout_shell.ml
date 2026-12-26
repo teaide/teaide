@@ -170,6 +170,89 @@ module Before = struct
       now
 end
 
+let real path = match Unix.realpath path with path -> Some path | exception Unix.Unix_error _ -> None
+let at_home path = Option.bind (Sys.getenv_opt (Derived.Word.said Variable.to_json Home)) (fun home -> real (Filename.concat home path))
+
+let dotenvs (checkout : Checkout.t) =
+  Lwt.map
+    (fun listed -> List.map (Filename.concat checkout.folder) (split '\000' (Option.value ~default:"" listed)))
+    (git checkout.folder [ "ls-files"; "--cached"; "--others"; "--directory"; "-z"; "--"; ":(glob)**/.env"; ":(glob)**/.env.*"; ":(exclude,glob)**/*.example"; ":(exclude,glob)**/*.sample"; ":(exclude,glob)**/*.template"; ":(exclude,glob)**/*.dist" ])
+
+let recorded work = Duration.timeout (Duration.of_seconds 10.) ~late:None work
+
+let within folder path = String.equal folder path || String.starts_with ~prefix:(folder ^ Filename.dir_sep) path
+
+type place = Its_file | Setting | Outside
+
+let place (checkout : Checkout.t) path =
+  let rec settled path = match real path with Some path -> path | None -> Filename.concat (settled (Filename.dirname path)) (Filename.basename path) in
+  let path = settled (match Filename.is_relative path with true -> Filename.concat checkout.folder path | false -> path) in
+  match within checkout.folder path with
+  | false -> Outside
+  | true ->
+      let inside = String.sub path (String.length checkout.folder) (String.length path - String.length checkout.folder) in
+      let names = List.map String.lowercase_ascii (split '/' inside) in
+      let settings = List.map (Derived.Word.said Settings.to_json) Settings.all in
+      if List.exists (fun name -> List.mem name settings) names then Setting else Its_file
+
+module Closed = struct
+  type t = { secret : string list; fixed : string list }
+
+  (** What a runtime keeps in its own folder that no command should read; the rest it needs itself. *)
+  module Kept = struct
+    type t =
+      | Claude_login [@name ".credentials.json"]
+      | Claude_projects [@name "projects"]
+      | Claude_settings [@name "settings.json"]
+      | Claude_pasted [@name "paste-cache"]
+      | Claude_files [@name "file-history"]
+      | History [@name "history.jsonl"]
+      | Codex_login [@name "auth.json"]
+      | Codex_config [@name "config.toml"]
+      | Codex_sessions [@name "sessions"]
+      | Codex_archived [@name "archived_sessions"]
+    [@@deriving to_json, enumerate] [@@compact_variants]
+  end
+
+  let of_checkout (checkout : Checkout.t) =
+    let children folder = match Sys.readdir folder with names -> List.map (Filename.concat folder) (Array.to_list names) | exception Sys_error _ -> [] in
+    let rec around path =
+      if String.equal path checkout.folder then [] else if within path checkout.folder then List.concat_map around (List.filter_map real (children path)) else [ path ]
+    in
+    let kept_by_runtime folder = List.filter_map (fun kept -> real (Filename.concat folder (Derived.Word.said Kept.to_json kept))) Kept.all in
+    let at_home =
+      List.concat_map
+        (fun (secret : Shell_reach.Secret.t) ->
+          let found = match secret with Processes | Dotenv -> None | _ -> at_home (Shell_reach.Secret.path secret) in
+          match secret with
+          | Claude | Codex -> List.concat_map kept_by_runtime (Option.to_list found)
+          | _ -> List.concat_map around (Option.to_list found))
+        Shell_reach.Secret.all
+    in
+    let moved = List.concat_map (fun name -> List.concat_map kept_by_runtime (Option.to_list (Sys.getenv_opt name))) [ "CLAUDE_CONFIG_DIR"; "CODEX_HOME" ] in
+    let shared = List.map (Derived.Word.said Shared.to_json) Shared.all in
+    let ours = List.filter (fun path -> not (List.mem (Filename.basename path) shared)) (children (Filename.concat checkout.folder (Derived.Word.said Settings.to_json Teaide))) in
+    let+ dotenvs = dotenvs checkout in
+    {
+      secret = List.sort_uniq String.compare (at_home @ moved @ ours @ dotenvs);
+      fixed = List.filter_map (fun settings -> match settings with Settings.Git -> None | _ -> Some (Filename.concat checkout.folder (Derived.Word.said Settings.to_json settings))) Settings.all;
+    }
+end
+
+module Watched = struct
+  type t = { checkout : Checkout.t; mutable before : Before.t option }
+
+  let looked t = Lwt.map (fun before -> t.before <- before) (recorded (Before.taken t.checkout))
+
+  let of_checkout checkout =
+    let t = { checkout; before = None } in
+    Lwt.map (fun () -> t) (looked t)
+
+  let changed t =
+    let* changes = Option.fold ~none:Lwt.return_none ~some:(fun before -> recorded (Before.changes t.checkout before)) t.before in
+    Lwt.map (fun () -> Option.fold ~none:Untold ~some:(fun changes -> Recorded changes) changes) (looked t)
+end
+
 (** The system's sandbox program, by where it is. *)
 module Sandbox = struct
   type t = Seatbelt [@name "/usr/bin/sandbox-exec"] | Bubblewrap [@name "/usr/bin/bwrap"] [@@deriving to_json, enumerate] [@@compact_variants]
@@ -216,7 +299,7 @@ module Sandbox = struct
       let masked path = match Sys.is_directory path with true -> [ "--tmpfs"; path ] | false -> [ "--ro-bind"; "/dev/null"; path ] | exception Sys_error _ -> [] in
       let there paths = List.filter Sys.file_exists paths in
       let bound binding path = [ Derived.Word.said binding_to_json binding; path; path ] in
-      let+ dotenvs = git checkout.folder [ "ls-files"; "--cached"; "--others"; "--directory"; "-z"; "--"; ":(glob)**/.env"; ":(glob)**/.env.*"; ":(exclude,glob)**/*.example"; ":(exclude,glob)**/*.sample"; ":(exclude,glob)**/*.template"; ":(exclude,glob)**/*.dist" ] in
+      let+ dotenvs = dotenvs checkout in
       [ "--ro-bind"; "/"; "/"; "--dev"; "/dev"; "--proc"; "/proc"; "--tmpfs"; "/tmp" ]
       @ List.concat_map (fun path -> [ "--tmpfs"; path ]) (there [ "/run" ])
       @ List.concat_map masked secret
@@ -225,7 +308,7 @@ module Sandbox = struct
       @ List.concat_map (fun path -> [ Derived.Word.said binding_to_json Read_only; "/dev/null"; path ]) (placeholders t reach)
       @ List.concat_map masked (there [ Filename.concat checkout.folder (Derived.Word.said Settings.to_json Teaide) ])
       @ List.concat_map (bound Read_only) opened
-      @ List.concat_map masked (List.map (Filename.concat checkout.folder) (split '\000' (Option.value ~default:"" dotenvs)))
+      @ List.concat_map masked dotenvs
       @ bound Writable scratch
       @ [ "--chdir"; checkout.folder; "--unshare-all"; "--die-with-parent" ]
     in
@@ -236,10 +319,8 @@ let run (checkout : Checkout.t) writing { within; halted } command =
   match List.find_opt (fun sandbox -> Sys.file_exists (Sandbox.program sandbox)) Sandbox.all with
   | None -> Lwt.return_error (`Checkout_shell No_sandbox)
   | Some sandbox ->
-      let real path = match Unix.realpath path with path -> Some path | exception Unix.Unix_error _ -> None in
       let scratch = Unix.realpath (Filename.temp_dir "teaide-shell" "") in
       let inside path = Filename.concat checkout.folder path in
-      let at_home path = Option.bind (Sys.getenv_opt (Derived.Word.said Variable.to_json Home)) (fun home -> real (Filename.concat home path)) in
       let reach =
         {
           Sandbox.checkout;
@@ -310,7 +391,6 @@ let run (checkout : Checkout.t) writing { within; halted } command =
                 let* words = Lwt_io.read probe#stderr in
                 Lwt.map (fun status -> match Exit_status.of_unix status with Exited 0 -> None | _ -> Some (String.trim words)) probe#status)
       in
-      let recorded work = Duration.timeout (Duration.of_seconds 10.) ~late:None work in
       Lwt.finalize
         (fun () ->
           let* before = match writing with Nothing -> Lwt.return_some [] | Files -> recorded (Before.taken checkout) in

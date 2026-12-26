@@ -15,6 +15,13 @@ type about = { name : string; title : string; version : string } [@@deriving to_
 type initialize = { about : about [@key "clientInfo"] } [@@deriving to_json]
 type located = { cwd : string } [@@deriving to_json]
 type approval = Never [@name "never"] | On_request [@name "on-request"] | Approve [@name "approve"] [@@deriving to_json] [@@compact_variants]
+(** What a command may do with a path. *)
+type access = Deny [@name "deny"] | Look [@name "read"] [@@deriving to_json] [@@compact_variants]
+
+type built_in = Workspace [@name ":workspace"] [@@deriving to_json] [@@compact_variants]
+type profile = { extends : built_in; filesystem : access Derived.Keyed.t } [@@deriving to_json]
+type profiles = { teaide : profile } [@@deriving to_json]
+type chosen = Teaide [@name "teaide"] [@@deriving json] [@@compact_variants]
 type sandbox = Read_only [@name "read-only"] [@@deriving to_json] [@@compact_variants]
 type search = Disabled [@name "disabled"] [@@deriving to_json] [@@compact_variants]
 
@@ -30,7 +37,14 @@ module Server = struct
   let to_json = function Ours ours -> ours_to_json ours | Theirs theirs -> theirs_to_json theirs
 end
 
-type config = { web_search : search; features : bool Derived.Keyed.t; mcp_servers : Server.t Derived.Keyed.t } [@@deriving to_json]
+type config = {
+  web_search : search;
+  features : bool Derived.Keyed.t;
+  mcp_servers : Server.t Derived.Keyed.t;
+  default_permissions : chosen option; [@option] [@drop_default]
+  permissions : profiles option; [@option] [@drop_default]
+}
+[@@deriving to_json]
 
 type on_thread = {
   parent : string option; [@key "threadId"] [@option] [@drop_default]
@@ -38,7 +52,7 @@ type on_thread = {
   cwd : string;
   model : string option; [@option] [@drop_default]
   approval : approval; [@key "approvalPolicy"]
-  sandbox : sandbox;
+  sandbox : sandbox option; [@option] [@drop_default]
   config : config;
   ephemeral : bool option; [@option] [@drop_default]
   no_turns : bool option; [@key "excludeTurns"] [@option] [@drop_default]
@@ -71,9 +85,25 @@ type about_call = { kind : approving; [@key "codex_approval_kind"] tool_name : s
 type elicited = { server : string; [@key "serverName"] about : about_call [@key "_meta"] } [@@deriving of_json]
 
 (** The requests of the app server TeaIDE answers; it refuses any other. *)
-type wanted = Elicitation [@name "mcpServer/elicitation/request"] [@@deriving of_json] [@@compact_variants]
+type wanted =
+  | Elicitation [@name "mcpServer/elicitation/request"]
+  | Command_approval [@name "item/commandExecution/requestApproval"]
+  | File_approval [@name "item/fileChange/requestApproval"]
+[@@deriving of_json] [@@compact_variants]
+
+type networked = { host : string } [@@deriving of_json]
+
+(** What Codex asks of a command or an edit its sandbox does not cover. *)
+type approved = {
+  item : string; [@key "itemId"]
+  command : string option; [@option]
+  reason : string option; [@option]
+  network : networked option; [@key "networkApprovalContext"] [@option]
+}
+[@@deriving of_json]
 
 type action = Accept [@name "accept"] | Decline [@name "decline"] [@@deriving to_json] [@@compact_variants]
+type decided = { decision : action } [@@deriving to_json]
 type ruled = { action : action; content : Derived.Empty.t option [@option] } [@@deriving to_json]
 
 (** What it answers and tells. *)
@@ -81,7 +111,8 @@ type ruled = { action : action; content : Derived.Empty.t option [@option] } [@@
 type configured = { mcp_servers : Derived.Foreign.t Derived.Keyed.t option [@option] } [@@deriving of_json]
 type shown = { config : configured option [@option] } [@@deriving of_json]
 type identified = { id : string option [@option] } [@@deriving of_json]
-type threaded = { thread : identified option [@option] } [@@deriving of_json]
+type active = { id : chosen } [@@deriving of_json]
+type threaded = { thread : identified option; [@option] profile : active option [@key "activePermissionProfile"] [@option] } [@@deriving of_json]
 (** The kinds of Codex's errors TeaIDE tells apart ([codexErrorInfo]); any other reads as none. *)
 type kind = Usage_limit_exceeded [@name "usageLimitExceeded"] | Unauthorized [@name "unauthorized"] | Server_overloaded [@name "serverOverloaded"]
 [@@deriving of_json] [@@compact_variants]
@@ -99,12 +130,15 @@ type item_kind =
   | Agent_message [@name "agentMessage"]
   | Exited_review_mode [@name "exitedReviewMode"]
   | Command_execution [@name "commandExecution"]
+  | File_change [@name "fileChange"]
   | Mcp_tool_call [@name "mcpToolCall"]
   | Web_search [@name "webSearch"]
 [@@deriving of_json] [@@compact_variants]
 
 (** What a tool of an MCP server answered. *)
 type answered = { content : Derived.Foreign.t option [@option] } [@@deriving of_json]
+
+type changed = { path : string } [@@deriving of_json]
 
 type item = {
   type_ : item_kind; [@key "type"]
@@ -115,6 +149,11 @@ type item = {
   server : string option; [@option]
   result : answered option; [@option]
   error : problem option; [@option]
+  command : string option; [@option]
+  exit_code : int option; [@key "exitCode"] [@option]
+  took : Duration.t option; [@key "durationMs"] [@option]
+  output : string option; [@key "aggregatedOutput"] [@option]
+  changes : changed list option; [@option]
 }
 [@@deriving of_json]
 
@@ -160,6 +199,8 @@ type t = {
   loaded : (string, unit) Hashtbl.t;
   mutable listener : heard -> notice -> unit;  (** The running turn's ear for notifications. *)
   mutable asked : Own_server.t -> Own_server.answer Lwt.t;  (** Who answers for the running turn's calls of the person's own servers. *)
+  mutable own : Own_tools.ask -> Own_server.answer Lwt.t;  (** Who answers for the running turn's own commands and edits. *)
+  changing : (string, string list) Hashtbl.t;  (** The paths each edit under way changes, by its item. *)
   mutable closing : Problem.t -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
   gone : Problem.t Lwt.t;  (** Resolves once the wire closed. *)
@@ -187,7 +228,7 @@ let request t method_ params =
 let opened wire =
   let gone, go = Lwt.wait () in
   let t =
-    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; listener = (fun _ _ -> ()); asked = (fun _ -> Lwt.return Own_server.Declined); closing = ignore; standing = Open; gone }
+    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; listener = (fun _ _ -> ()); asked = (fun _ -> Lwt.return Own_server.Declined); own = (fun _ -> Lwt.return Own_server.Declined); changing = Hashtbl.create 4; closing = ignore; standing = Open; gone }
   in
   let rec read () =
     let* line = Wire.receive wire in
@@ -223,19 +264,32 @@ let opened wire =
                 (Derived.Word.read heard_of_json method_);
               Lwt.return_unit
           | Some (Request { id; method_; params }) when Option.is_some (Derived.Word.read wanted_of_json method_) ->
+              let until_gone answer = Lwt.pick [ answer; Lwt.map (fun _ -> Own_server.Declined) (Lwt.protected t.gone) ] in
+              let approved ask =
+                Lwt.bind (Option.fold ~none:(Lwt.return Own_server.Declined) ~some:(fun ask -> until_gone (t.own ask)) ask) (fun (answer : Own_server.answer) ->
+                    Wire.send wire
+                      (Json_rpc.to_json Bare
+                         (Json_rpc.answer ~id (decided_to_json { decision = (match answer with Allowed -> Accept | Declined -> Decline) }))))
+              in
               let ruled action content = Wire.send wire (Json_rpc.to_json Bare (Json_rpc.answer ~id (ruled_to_json { action; content }))) in
               Lwt.async (fun () ->
                   Lwt.catch
                     (fun () ->
-                      match Option.bind params (told elicited_of_json) with
-                      | None -> ruled Decline None
-                      | Some { server; about = { tool_name; tool_params; kind = Mcp_tool_call } } ->
+                      let asked = Option.bind params (told approved_of_json) in
+                      match (Derived.Word.read wanted_of_json method_, Option.bind params (told elicited_of_json)) with
+                      | Some Command_approval, _ ->
+                          approved
+                            (Option.bind asked (fun (asked : approved) ->
+                                 match (asked.network, asked.command) with
+                                 | Some { host }, _ -> Some (Own_tools.Reaching host)
+                                 | None, Some command -> Some (Command { line = Own_tools.script command; why = Derived.Words.spoken asked.reason })
+                                 | None, None -> None))
+                      | Some File_approval, _ ->
+                          approved (Option.bind asked (fun (asked : approved) -> Option.map (fun paths -> Own_tools.Writing paths) (Hashtbl.find_opt t.changing asked.item)))
+                      | (Some Elicitation | None), None -> ruled Decline None
+                      | (Some Elicitation | None), Some { server; about = { tool_name; tool_params; kind = Mcp_tool_call } } ->
                           Lwt.bind
-                            (Lwt.pick
-                               [
-                                 t.asked { server; tool = tool_name; arguments = tool_params };
-                                 Lwt.map (fun _ -> Own_server.Declined) (Lwt.protected t.gone);
-                               ])
+                            (until_gone (t.asked { server; tool = tool_name; arguments = tool_params }))
                             (function Own_server.Allowed -> ruled Accept (Some Empty) | Declined -> ruled Decline None))
                     (fun _ -> Lwt.return_unit));
               Lwt.return_unit
@@ -286,7 +340,7 @@ let models t =
            (List.map (fun ({ model; display; _ } : offer) -> { Offered.model; name = Option.value ~default:model display; age = Current }) (first @ others))))
     (from [] None)
 
-let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~operation ~heard ~control =
+let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : settings) ~thread ~operation ~heard ~control =
   let ( let*? ) promise run = Lwt.bind promise (function Ok value -> run value | Error _ as error -> Lwt.return error) in
   let input ?(images = []) text =
     Input.Words { type_ = Text; text } :: List.map (fun path -> Input.Image { type_ = Local_image; path }) images
@@ -297,8 +351,8 @@ let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~opera
       through = None;
       cwd = settings.cwd;
       model = settings.model;
-      approval = (match servers with Kept_off -> Never | Theirs _ -> On_request);
-      sandbox = Read_only;
+      approval = (match (servers, own) with Kept_off, Shut -> Never | Theirs _, _ | Kept_off, Open _ -> On_request);
+      sandbox = (match own with Shut -> Some Read_only | Open _ -> None);
       config =
         {
           web_search = Disabled;
@@ -306,7 +360,8 @@ let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~opera
             Keyed
               (List.map
                  (fun feature -> (feature, false))
-                 [ "shell_tool"; "unified_exec"; "view_image"; "image_generation"; "apps"; "plugins"; "browser_use"; "computer_use"; "in_app_browser"; "tool_suggest"; "sleep_tool"; "goals"; "hooks" ]);
+                 ((match own with Shut -> [ "shell_tool"; "unified_exec"; "view_image" ] | Open _ -> [])
+                 @ [ "image_generation"; "apps"; "plugins"; "browser_use"; "computer_use"; "in_app_browser"; "tool_suggest"; "sleep_tool"; "goals"; "hooks" ]));
           mcp_servers =
             Keyed
               (Option.fold ~none:[]
@@ -314,6 +369,12 @@ let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~opera
                    [ (Own_server.ours, Server.Ours { command; args; startup_timeout_sec = 30; tool_timeout_sec = 3600; default_tools_approval_mode = Approve }) ])
                  settings.tools
               @ List.map (fun name -> (name, Server.Theirs { enabled = false })) theirs);
+          default_permissions = (match own with Shut -> None | Open _ -> Some Teaide);
+          permissions =
+            (match own with
+            | Shut -> None
+            | Open { secret; fixed; _ } ->
+                Some { teaide = { extends = Workspace; filesystem = Keyed (List.map (fun path -> (path, Deny)) secret @ List.map (fun path -> (path, Look)) fixed) } });
         };
       ephemeral = None;
       no_turns = None;
@@ -333,15 +394,19 @@ let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~opera
       (request t "config/read" (located_to_json { cwd = settings.cwd }))
   in
   let identified result =
-    Option.to_result ~none:(Problem.Told "Codex did not identify its thread.")
-      (Option.bind (Option.bind (told threaded_of_json result) (fun answer -> answer.thread)) (fun (thread : identified) -> thread.id))
+    let answer = told threaded_of_json result in
+    match (own, Option.bind answer (fun answer -> answer.profile)) with
+    | Open _, None -> Error (Problem.Told "Codex did not take the limits TeaIDE set for its commands, so the turn did not start.")
+    | Open _, Some { id = Teaide } | Shut, _ ->
+        Option.to_result ~none:(Problem.Told "Codex did not identify its thread.")
+          (Option.bind (Option.bind answer (fun answer -> answer.thread)) (fun (thread : identified) -> thread.id))
   in
   let*? thread_id =
     match thread with
     | Resumed id when Hashtbl.mem t.loaded id -> Lwt.return_ok id
     | Resumed id ->
         let*? theirs = theirs () in
-        Lwt.map (Result.map (fun _ -> id)) (request t "thread/resume" (on_thread_to_json { (on_thread theirs) with parent = Some id; no_turns = Some true }))
+        Lwt.map (fun result -> Result.map (fun _ -> id) (Result.bind result identified)) (request t "thread/resume" (on_thread_to_json { (on_thread theirs) with parent = Some id; no_turns = Some true }))
     | Fresh Kept ->
         let*? theirs = theirs () in
         Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (on_thread_to_json (on_thread theirs)))
@@ -380,9 +445,10 @@ let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~opera
   let in_turn (notice : notice) =
     match !native_turn with Some turn -> notice.thread = Some thread_id && Option.value ~default:turn notice.turn_id = turn | None -> false
   in
-  let itemed (notice : notice) hear = Option.iter (fun item -> Option.iter (hear item) (told item_of_json item)) notice.item in
+  let itemed (notice : notice) hear = Option.iter hear (Option.bind notice.item (told item_of_json)) in
   t.closing <- (fun reason -> settle (Error reason));
   t.asked <- (match servers with Kept_off -> fun _ -> Lwt.return Own_server.Declined | Theirs { asked; _ } -> asked);
+  t.own <- (match own with Shut -> fun _ -> Lwt.return Own_server.Declined | Open { asked; _ } -> asked);
   t.listener <-
     (fun method_ notice ->
       match method_ with
@@ -397,11 +463,12 @@ let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~opera
               emit (Message { item = Some id; text = Buffer.contents buffer })
           | _ -> ())
       | Item_completed when in_turn notice ->
-          itemed notice (fun whole item ->
+          itemed notice (fun item ->
               match item.type_ with
               | Agent_message -> Option.iter (fun text -> emit (Message { item = item.id; text })) item.text
               | Exited_review_mode -> Option.iter (fun text -> emit (Message { item = item.id; text })) item.review
-              | Command_execution | Mcp_tool_call | Web_search ->
+              | Command_execution | File_change | Mcp_tool_call | Web_search ->
+                  Option.iter (Hashtbl.remove t.changing) item.id;
                   Option.iter
                     (fun id ->
                       Option.iter
@@ -411,7 +478,21 @@ let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~opera
                         (List.assoc_opt id !activity))
                     item.id;
                   (match (item.type_, item.server, item.tool) with
-                  | Command_execution, _, _ -> emit (Other whole)
+                  | Command_execution, _, _ ->
+                      Option.iter
+                        (fun (line, code) ->
+                          emit
+                            (Own_tool
+                               (Command_ran
+                                  {
+                                    line = Own_tools.script line;
+                                    code;
+                                    seconds = Option.fold ~none:0. ~some:Duration.to_seconds item.took;
+                                    output = Option.value ~default:"" item.output;
+                                  })))
+                        (Option.bind item.command (fun line -> Option.map (fun code -> (line, code)) item.exit_code));
+                      emit Files_touched
+                  | File_change, _, _ -> emit Files_touched
                   | Mcp_tool_call, Some server, Some tool when not (String.equal server Own_server.ours) ->
                       emit
                         (Own_server
@@ -426,13 +507,14 @@ let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~opera
                            })
                   | (Mcp_tool_call | Web_search | Agent_message | Exited_review_mode), _, _ -> ()))
       | Item_started when in_turn notice ->
-          itemed notice (fun _ item ->
+          itemed notice (fun item ->
               let began work =
                 Option.iter (fun id -> activity := (id, work) :: List.remove_assoc id !activity; busy ()) item.id
               in
               match item.type_ with
               | Command_execution -> began Running_command
               | Mcp_tool_call -> began (Calling_integration item.tool)
+              | File_change -> Option.iter (fun id -> Hashtbl.replace t.changing id (List.map (fun (changed : changed) -> changed.path) (Option.value ~default:[] item.changes))) item.id
               | Web_search -> began Searching_web
               | Agent_message | Exited_review_mode -> ())
       | Token_usage_updated when in_turn notice ->
