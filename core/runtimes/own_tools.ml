@@ -10,14 +10,33 @@ type ask =
   | Words of string
   | Another of { tool : string; given : string option }
 
-type fit = Fit
+type recent = Recent of Native_session.runtime
 
-let fit (runtime : Native_session.runtime) ~version =
+let recent (runtime : Native_session.runtime) ~version =
   let oldest = match runtime with Claude_code -> [ 2; 1; 113 ] | Codex -> [ 0; 158; 0 ] in
   let numbers = List.map int_of_string_opt (String.split_on_char '.' version) in
   match List.compare_lengths numbers oldest with
-  | 0 when List.compare (Option.compare Int.compare) numbers (List.map Option.some oldest) >= 0 -> Some Fit
+  | 0 when List.compare (Option.compare Int.compare) numbers (List.map Option.some oldest) >= 0 -> Some (Recent runtime)
   | _ -> None
+
+type fit = Fit
+
+let fit installed (Recent runtime) =
+  let ran program arguments =
+    Lwt.catch
+      (fun () ->
+        Lwt.map
+          (function Unix.WEXITED 0 -> Some Fit | WEXITED _ | WSIGNALED _ | WSTOPPED _ -> None)
+          (Lwt_process.exec ~timeout:(Duration.to_seconds (Duration.of_seconds 5.)) ~stdin:`Dev_null ~stdout:`Dev_null ~stderr:`Dev_null (program, Array.of_list (program :: arguments))))
+      (function Lwt.Canceled -> Lwt.fail Lwt.Canceled | _ -> Lwt.return_none)
+  in
+  match (Sys.file_exists "/usr/bin/sandbox-exec", runtime) with
+  | true, _ -> Lwt.return_some Fit
+  | false, Codex -> ran (Installed.path installed) [ "sandbox"; "--"; "/bin/true" ]
+  | false, Claude_code ->
+      Option.fold ~none:Lwt.return_none
+        ~some:(fun _ -> ran "bwrap" [ "--ro-bind"; "/"; "/"; "--unshare-all"; "/bin/true" ])
+        (Installed.of_program "socat")
 
 type reach = Shut | Open of { fit : fit; secret : string list; fixed : string list; asked : ask -> Own_server.answer Lwt.t }
 

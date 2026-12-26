@@ -7,7 +7,7 @@
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -100,6 +100,7 @@ writeFileSync(join(codexHome, "config.toml"), `model = "gpt-5.5"\nmodel_provider
 
 if (real) for (const name of ["claude", "codex"]) symlinkSync(which(name), join(bin, name));
 else {
+  for (const name of ["bwrap", "socat"]) writeFileSync(join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const common = `#!${process.execPath}
 const fs = require("node:fs");
 const { join } = require("node:path");
@@ -151,6 +152,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 `, { mode: 0o755 });
   writeFileSync(join(bin, "codex"), common + `
 if (process.argv.includes("--version")) { console.log("codex-cli 0.180.0"); process.exit(0); }
+if (process.argv[2] === "sandbox") process.exit(0);
 if (!process.argv.includes("app-server")) process.exit(2);
 const waiting = new Map();
 let closed = [];
@@ -279,6 +281,6 @@ try {
   await browser.close();
   endpoint.close();
   for (const env of homes) try { execFileSync(core, ["daemon", "stop"], { env, stdio: "ignore", timeout: 15000 }); } catch {}
-  if (real) execFileSync("/bin/rm", ["-rf", scratch]);
+  if (real) rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 process.exit(failures === 0 ? 0 : 1);

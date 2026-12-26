@@ -361,7 +361,9 @@ let own_tools model =
   Option.fold ~none:Lwt.return_none
     ~some:(fun (runtime, program) ->
       Option.fold ~none:Lwt.return_none
-        ~some:(fun installed -> Lwt.map (fun version -> Option.bind version (fun version -> Runtimes.Own_tools.fit runtime ~version)) (Runtimes.Installed.version installed))
+        ~some:(fun installed -> 
+          Lwt.bind (Runtimes.Installed.version installed) (fun version ->
+              Option.fold ~none:Lwt.return_none ~some:(Runtimes.Own_tools.fit installed) (Option.bind version (fun version -> Runtimes.Own_tools.recent runtime ~version))))
         (Runtimes.Installed.of_program program))
     (match model.provider with
     | Plan (Codex _) -> Some (Native_session.Codex, "codex")

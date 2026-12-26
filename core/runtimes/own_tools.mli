@@ -11,10 +11,15 @@ type ask =
   | Words of string  (** What it searches the web for. *)
   | Another of { tool : string; given : string option }
 
-(** A runtime new enough to keep the closed paths closed to its own commands. *)
+(** A version of a runtime new enough to keep the closed paths closed to its own commands. *)
+type recent
+
+val recent : Native_session.runtime -> version:string -> recent option
+
+(** A runtime that is recent and whose sandbox works on this machine: on Linux that takes more than the runtime itself. *)
 type fit
 
-val fit : Native_session.runtime -> version:string -> fit option
+val fit : Installed.t -> recent -> fit option Lwt.t
 
 type reach =
   | Shut  (** The runtime's own tools are off. *)

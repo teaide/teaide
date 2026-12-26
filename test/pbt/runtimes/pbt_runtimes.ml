@@ -262,7 +262,7 @@ let own_tools =
       ~print:(fun (one, two, three) -> Printf.sprintf "%d.%d.%d" one two three)
       version
       (fun ((one, two, three) as version) ->
-        let fits runtime oldest = Option.is_some (Runtimes.Own_tools.fit runtime ~version:(Printf.sprintf "%d.%d.%d" one two three)) = (compare version oldest >= 0) in
+        let fits runtime oldest = Option.is_some (Runtimes.Own_tools.recent runtime ~version:(Printf.sprintf "%d.%d.%d" one two three)) = (compare version oldest >= 0) in
         fits Claude_code (2, 1, 113) && fits Codex (0, 158, 0));
     Test.make ~name:"a shell's command line reads as the script it was given" ~count:300 ~print:Print.string
       Gen.(string_size ~gen:(oneof_list [ 'a'; ' '; '"'; '$'; '\\'; '\n'; '>' ]) (int_range 1 20))

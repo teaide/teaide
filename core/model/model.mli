@@ -83,7 +83,7 @@ val chat_transport : t -> chat_transport
 (** The runtime that keeps this provider's sessions, if it has one. *)
 val runtime : t -> Native_session.runtime option
 
-(** Whether this machine's runtime is new enough to work with its own tools in a chat. *)
+(** Whether this machine's runtime can work with its own tools in a chat. *)
 val own_tools : t -> Runtimes.Own_tools.fit option Lwt.t
 
 (** What pays for its turns, read where it runs: a plan answers only the person signed in to it. *)
