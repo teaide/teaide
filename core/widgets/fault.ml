@@ -25,6 +25,11 @@ let of_fault : Protocol.agent_fault -> t = function
           }
       | Signed_out { runtime } -> { said = Printf.sprintf "%s is signed out. Sign in to %s again, then send your message again." (named runtime) (named runtime); next = Set_up_model }
       | Runtime_missing { runtime } -> { said = Printf.sprintf "%s is not installed on the machine this runs on. Install it there, or choose another model." (named runtime); next = Set_up_model }
+      | Runtime_outdated { runtime; version; needed } ->
+          {
+            said = Printf.sprintf "%s %s is too old for this model, which needs %s or newer. Update %s on the machine this runs on, or choose another model." (named runtime) version needed (named runtime);
+            next = Set_up_model;
+          }
       | Runtime_closed { runtime; version; code; said } ->
           {
             said =

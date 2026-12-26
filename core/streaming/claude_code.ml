@@ -14,7 +14,10 @@ type block = {
 }
 [@@deriving of_json]
 
-type message = { content : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+(** The name Claude Code gives a message it wrote itself, such as an error its [result] line repeats. *)
+type author = Synthetic [@name "<synthetic>"] [@@deriving of_json] [@@compact_variants]
+
+type message = { model : Derived.Foreign.t option; [@option] content : Derived.Foreign.t list option [@option] } [@@deriving of_json]
 type assistant = { message : message } [@@deriving of_json]
 
 type result = {
@@ -32,14 +35,15 @@ let events_of line =
   carried line_of_json (function
     | { type_ = Some "stream_event"; _ } -> carried stream_event_of_json (fun { event } -> Messages.events_of event)
     | { type_ = Some "assistant"; uuid } ->
-        carried assistant_of_json (fun { message = { content } } ->
+        carried assistant_of_json (fun { message = { model; content } } ->
+            let written = Option.fold ~none:(Option.value ~default:[] content) ~some:(fun Synthetic -> []) (Option.bind model (fun model -> Result.to_option (Derived.Foreign.read author_of_json model))) in
             match
               List.filter_map
                 (fun content ->
                   Option.bind (Result.to_option (Derived.Foreign.read block_of_json content)) (function
                     | { type_ = Text; text; _ } -> Option.map (fun text -> Event.Message { item = uuid; text }) text
                     | { type_ = Tool_use; name; input; _ } -> Some (Event.Tool { name = Option.value ~default:"" name; input })))
-                (Option.value ~default:[] content)
+                written
             with
             | [] -> other
             | said -> said)

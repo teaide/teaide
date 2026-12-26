@@ -1,6 +1,6 @@
-module Palette exposing (Access(..), Command, Context, Model, Msg, Outcome(..), Placement(..), Symbol, Tool, answered, catalog, listed, memorable, refused, skeleton, start, update, view)
+module Palette exposing (Access(..), Command, Context, Model, Msg, Outcome(..), Symbol, Thing, Tool, answered, catalog, listed, memorable, refused, skeleton, start, update, view)
 
-{-| Quick Open and the command palette in one Carbon modal: files, then > commands and every integration tool, @ symbols of the open file, # workspace symbols and : a line.
+{-| One search for everything (board Q): chats, files, servers, projects and actions, and the words to an agent. Typed first, > lists the actions with every integration tool, @ the symbols of the open file, # the workspace's symbols and : goes to a line.
 -}
 
 import Dict exposing (Dict)
@@ -9,24 +9,16 @@ import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Modal
-import Ranking
 import Protocol
+import Ranking
 import Skeleton
-import Ui.Products
+import Ui.Find
 
 
-{-| Where the palette floats: centred as a Carbon modal over the built-in screens, or dropped from a workspace pack's command centre as a floating layer with key chips (visual.md 2.11).
--}
-type Placement
-    = Centred
-    | Dropped
-
-
-{-| A shell command listed after >: what it does, its stable id, its name and its keys.
+{-| A shell command: what it does, its stable id, its name, its keys and its icon.
 -}
 type alias Command action =
-    { action : action, id : String, name : String, keys : String }
+    { action : action, id : String, name : String, keys : String, icon : String }
 
 
 {-| How one argument of a tool is given.
@@ -73,7 +65,7 @@ type alias Symbol =
 {-| What the palette searches, by the first character of the query; each carries the rest.
 -}
 type Mode
-    = Files String
+    = Everything String
     | Commands String
     | Outline String
     | Workspace String
@@ -116,20 +108,47 @@ type Choice
     | OpenFirstWhenAnswered
 
 
+{-| `chosen` is the key of the row the person moved to; until they move, the first row is the one Enter opens.
+-}
 type alias Model =
-    { query : String, answered : Maybe String, files : List String, symbols : List Symbol, chosen : Int, choice : Choice, stage : Stage }
+    { query : String, answered : Maybe String, files : List String, symbols : List Symbol, chosen : Maybe String, choice : Choice, stage : Stage }
 
 
 {-| What the palette learns from the rest of the shell each time it draws or acts.
 -}
 type alias Context action =
-    { commands : List (Command action), tools : List Tool, outline : List Symbol, active : Maybe String, recent : List String }
+    { starters : List (Command action)
+    , commands : List (Command action)
+    , chats : List (Thing action)
+    , servers : List (Thing action)
+    , projects : List (Thing action)
+    , ask : String -> action
+    , tools : List Tool
+    , outline : List Symbol
+    , active : Maybe String
+    , recent : List String
+    , hint : String
+    }
+
+
+{-| A chat, a server or a project the person has, found by its title and its detail.
+-}
+type alias Thing action =
+    { key : String, icon : String, title : String, detail : String, aside : Ui.Find.Aside, action : action }
+
+
+{-| Rows of one kind under their title.
+-}
+type alias Section action =
+    { title : String, entries : List (Entry action) }
 
 
 {-| One line of the list.
 -}
 type Entry action
     = Run (Command action)
+    | Meet (Thing action)
+    | Ask String
     | Use Tool
     | Visit String
     | Jump Symbol
@@ -138,21 +157,18 @@ type Entry action
 
 type Msg
     = Typed String
-    | Moved Int
-    | Picked Int
-    | Submitted
+    | Pressed Ui.Find.Key
+    | Picked String
     | Gave String Answer
     | Back
     | Ran
-    | Dismissed
 
 
 {-| What the shell does after a message: send commands and stay open, close, or act on the pick.
 -}
 type Outcome action
     = Stay (List Protocol.Command)
-    | Dismiss
-    | Act { id : String, action : action }
+    | Act { remembered : Maybe String, action : action }
     | Go { path : String, at : Maybe { line : Int, column : Int } }
     | Call { integration : String, tool : String, arguments : Encode.Value }
 
@@ -161,7 +177,7 @@ start : String -> ( Model, List Protocol.Command )
 start query =
     let
         model =
-            { query = query, answered = Nothing, files = [], symbols = [], chosen = 0, choice = Browsing, stage = Choosing }
+            { query = query, answered = Nothing, files = [], symbols = [], chosen = Nothing, choice = Browsing, stage = Choosing }
     in
     ( model, asked query )
 
@@ -172,11 +188,8 @@ memorable outcome =
         Stay _ ->
             Nothing
 
-        Dismiss ->
-            Nothing
-
         Act act ->
-            Just ("command:" ++ act.id)
+            act.remembered
 
         Go go ->
             Just ("file:" ++ go.path)
@@ -271,13 +284,16 @@ mode query =
             Line (String.trim rest)
 
         _ ->
-            Files (String.trim query)
+            Everything (String.trim query)
 
 
 asked : String -> List Protocol.Command
 asked query =
     case mode query of
-        Files wanted ->
+        Everything "" ->
+            []
+
+        Everything wanted ->
             [ Protocol.FileList { query = wanted } ]
 
         Workspace wanted ->
@@ -293,8 +309,33 @@ asked query =
             []
 
 
-entries : Context action -> Model -> List (Entry action)
-entries context model =
+keyOf : Entry action -> String
+keyOf entry =
+    case entry of
+        Run command ->
+            "command:" ++ command.id
+
+        Meet thing ->
+            thing.key
+
+        Ask _ ->
+            "ask"
+
+        Use tool ->
+            "tool:" ++ tool.integration ++ "." ++ tool.name
+
+        Visit path ->
+            "file:" ++ path
+
+        Jump symbol ->
+            "symbol:" ++ symbol.path ++ ":" ++ String.fromInt symbol.line ++ ":" ++ String.fromInt symbol.column ++ ":" ++ symbol.name
+
+        Reach line ->
+            "line:" ++ String.fromInt line
+
+
+sections : Context action -> Model -> List (Section action)
+sections context model =
     let
         inProject path =
             if String.startsWith "/" path || String.startsWith "~" path || List.member ".." (String.split "/" path) then
@@ -303,108 +344,170 @@ entries context model =
             else
                 Just path
 
-        ranked recent key text wanted items =
-            let
-                recency item =
-                    Maybe.withDefault 1000
-                        (List.head
-                            (List.filterMap identity
-                                (List.indexedMap
-                                    (\at known ->
-                                        if known == key item then
-                                            Just at
+        recency entry =
+            Maybe.withDefault (List.length context.recent)
+                (List.head
+                    (List.filterMap
+                        (\( at, known ) ->
+                            if known == keyOf entry then
+                                Just at
 
-                                        else
-                                            Nothing
-                                    )
-                                    recent
-                                )
-                            )
+                            else
+                                Nothing
                         )
-            in
+                        (List.indexedMap Tuple.pair context.recent)
+                    )
+                )
+
+        scattered wanted text =
+            Maybe.map (\( tier, points ) -> ( Ranking.order tier, negate points )) (Ranking.matched wanted text)
+
+        named wanted text =
+            List.foldl
+                (\word found ->
+                    case ( found, Ranking.matched word text ) of
+                        ( Just ( worst, sum ), Just ( tier, points ) ) ->
+                            if tier == Ranking.Scattered then
+                                Nothing
+
+                            else
+                                Just ( max worst (Ranking.order tier), sum - points )
+
+                        _ ->
+                            Nothing
+                )
+                (Just ( 0, 0 ))
+                (String.words wanted)
+
+        ranked matching items =
             items
-                |> List.filterMap (\item -> Maybe.map (\( tier, points ) -> ( item, Ranking.order tier, points )) (Ranking.matched wanted (text item)))
-                |> List.sortBy (\( item, tier, points ) -> ( tier, recency item, negate points ))
-                |> List.map (\( item, _, _ ) -> item)
-    in
-    case mode model.query of
-        Files wanted ->
-            if model.answered == Just model.query then
-                let
-                    remembered =
-                        List.filterMap
-                            (\key ->
-                                if String.startsWith "file:" key then
-                                    inProject (String.dropLeft 5 key)
+                |> List.filterMap (\( text, entry ) -> Maybe.map (\( tier, points ) -> ( ( tier, recency entry, points ), entry )) (matching text))
+                |> List.sortBy Tuple.first
 
-                                else
-                                    Nothing
-                            )
-                            context.recent
-
-                    listing =
-                        if String.isEmpty wanted then
-                            remembered ++ List.filter (\path -> not (List.member path remembered)) model.files
-
-                        else
-                            model.files
-                in
-                List.map Visit (ranked context.recent (\path -> "file:" ++ path) identity wanted listing)
-
-            else
+        only title entries =
+            if List.isEmpty entries then
                 []
 
+            else
+                [ { title = title, entries = entries } ]
+
+        thing one =
+            ( one.title ++ " " ++ one.detail, Meet one )
+
+        command one =
+            ( one.name, Run one )
+    in
+    case mode model.query of
+        Everything "" ->
+            let
+                things =
+                    context.chats ++ context.servers ++ context.projects
+
+                ( waiting, resting ) =
+                    List.partition (\chat -> chat.aside == Ui.Find.Needs) context.chats
+
+                remembered =
+                    List.filterMap
+                        (\key ->
+                            if String.startsWith "file:" key then
+                                Maybe.map Visit (inProject (String.dropLeft 5 key))
+
+                            else
+                                Maybe.map Meet (List.head (List.filter (\one -> one.key == key) things))
+                        )
+                        context.recent
+
+                once entries =
+                    List.foldl
+                        (\entry kept ->
+                            if List.member (keyOf entry) (List.map keyOf kept) then
+                                kept
+
+                            else
+                                kept ++ [ entry ]
+                        )
+                        []
+                        entries
+
+                latest =
+                    List.take 3 (once (List.map Meet waiting ++ remembered ++ List.map Meet resting))
+            in
+            only "Recent" (List.take 4 (once (latest ++ List.map Meet context.projects))) ++ only "Actions" (List.map Run context.starters)
+
+        Everything wanted ->
+            let
+                kinds =
+                    [ ( "Chats", 5, ranked (named wanted) (List.map thing context.chats) )
+                    , ( "Files"
+                      , 8
+                      , if model.answered == Just model.query then
+                            ranked (scattered wanted) (List.map (\path -> ( path, Visit path )) (List.filterMap inProject model.files))
+
+                        else
+                            []
+                      )
+                    , ( "Servers", 5, ranked (named wanted) (List.map thing context.servers) )
+                    , ( "Projects", 5, ranked (named wanted) (List.map thing context.projects) )
+                    , ( "Actions", 5, ranked (named wanted) (List.map command (context.starters ++ context.commands)) )
+                    ]
+            in
+            (kinds
+                |> List.indexedMap (\at ( title, most, found ) -> Maybe.map (\( ( tier, _, _ ), _ ) -> ( ( tier, at ), { title = title, entries = List.map Tuple.second (List.take most found) } )) (List.head found))
+                |> List.filterMap identity
+                |> List.sortBy Tuple.first
+                |> List.map Tuple.second
+            )
+                ++ [ { title = "Ask an agent", entries = [ Ask wanted ] } ]
+
         Commands wanted ->
-            ranked context.recent
-                (\entry ->
-                    case entry of
-                        Run command ->
-                            "command:" ++ command.id
-
-                        Use tool ->
-                            "tool:" ++ tool.integration ++ "." ++ tool.name
-
-                        _ ->
-                            ""
+            only "Actions"
+                (List.take 60
+                    (List.map Tuple.second
+                        (ranked (scattered wanted)
+                            (List.map command (context.starters ++ context.commands) ++ List.map (\tool -> ( tool.integration ++ ": " ++ tool.name, Use tool )) context.tools)
+                        )
+                    )
                 )
-                (\entry ->
-                    case entry of
-                        Run command ->
-                            command.name
-
-                        Use tool ->
-                            tool.integration ++ ": " ++ tool.name
-
-                        _ ->
-                            ""
-                )
-                wanted
-                (List.map Run context.commands ++ List.map Use context.tools)
 
         Outline wanted ->
-            List.map Jump (ranked [] .name .name wanted context.outline)
+            only "Symbols in this file" (List.take 60 (List.map Tuple.second (ranked (scattered wanted) (List.map (\symbol -> ( symbol.name, Jump symbol )) context.outline))))
 
         Workspace _ ->
             if model.answered == Just model.query then
-                List.filterMap (\symbol -> Maybe.map (\_ -> Jump symbol) (inProject symbol.path)) model.symbols
+                only "Symbols in the project" (List.take 60 (List.filterMap (\symbol -> Maybe.map (\_ -> Jump symbol) (inProject symbol.path)) model.symbols))
 
             else
                 []
 
         Line wanted ->
-            case ( String.toInt wanted, context.active ) of
-                ( Just number, Just _ ) ->
-                    [ Reach number ]
+            Maybe.withDefault [] (Maybe.map2 (\number path -> only path [ Reach number ]) (String.toInt wanted) context.active)
 
-                _ ->
-                    []
+
+chosenEntry : Context action -> Model -> Maybe (Entry action)
+chosenEntry context model =
+    let
+        shown =
+            List.concatMap .entries (sections context model)
+    in
+    case List.filter (\entry -> Just (keyOf entry) == model.chosen) shown of
+        entry :: _ ->
+            Just entry
+
+        [] ->
+            List.head shown
 
 
 picked : Context action -> Model -> Entry action -> ( Model, Outcome action )
 picked context model entry =
     case entry of
         Run command ->
-            ( model, Act { id = command.id, action = command.action } )
+            ( model, Act { remembered = Just (keyOf entry), action = command.action } )
+
+        Meet thing ->
+            ( model, Act { remembered = Just thing.key, action = thing.action } )
+
+        Ask words ->
+            ( model, Act { remembered = Nothing, action = context.ask words } )
 
         Use tool ->
             ( { model | stage = Filling { tool = tool, answers = Dict.empty, gaps = [] } }, Stay [] )
@@ -421,8 +524,8 @@ picked context model entry =
 
 listed : Context action -> String -> List String -> Model -> ( Model, Outcome action )
 listed context query paths model =
-    if Files (String.trim query) == mode model.query && model.answered /= Just model.query then
-        settled context { model | answered = Just model.query, files = paths, chosen = 0 }
+    if Everything (String.trim query) == mode model.query && model.answered /= Just model.query then
+        settled context { model | answered = Just model.query, files = paths }
 
     else
         ( model, Stay [] )
@@ -435,7 +538,6 @@ answered context call result model =
             (settled context
                 { model
                     | answered = Just model.query
-                    , chosen = 0
                     , symbols =
                         Result.withDefault []
                             (Decode.decodeValue
@@ -462,7 +564,7 @@ answered context call result model =
 refused : String -> Model -> Maybe Model
 refused call model =
     if call == "symbols:" ++ model.query then
-        Just { model | answered = Just model.query, symbols = [], chosen = 0, choice = Browsing }
+        Just { model | answered = Just model.query, symbols = [], choice = Browsing }
 
     else
         Nothing
@@ -470,7 +572,7 @@ refused call model =
 
 settled : Context action -> Model -> ( Model, Outcome action )
 settled context model =
-    case ( model.choice, List.head (entries context model) ) of
+    case ( model.choice, chosenEntry context model ) of
         ( OpenFirstWhenAnswered, Just first ) ->
             picked context { model | choice = Browsing } first
 
@@ -549,29 +651,90 @@ update context msg model =
     in
     case msg of
         Typed query ->
-            ( { model | query = query, chosen = 0, choice = Browsing }, Stay (asked query) )
+            ( { model | query = query, chosen = Nothing, choice = Browsing }, Stay (asked query) )
 
-        Moved delta ->
-            ( { model | chosen = clamp 0 (max 0 (List.length (entries context model) - 1)) (model.chosen + delta) }, Stay [] )
+        Picked key ->
+            Maybe.withDefault ( model, Stay [] )
+                (Maybe.map (picked context model) (List.head (List.filter (\entry -> keyOf entry == key) (List.concatMap .entries (sections context model)))))
 
-        Picked index ->
-            Maybe.withDefault ( model, Stay [] ) (Maybe.map (picked context model) (List.head (List.drop index (entries context model))))
+        Pressed Ui.Find.Enter ->
+            let
+                opened =
+                    Maybe.withDefault ( model, Stay [] ) (Maybe.map (picked context model) (chosenEntry context model))
 
-        Submitted ->
-            case List.head (List.drop model.chosen (entries context model)) of
-                Just entry ->
-                    picked context model entry
+                onceAnswered =
+                    if model.answered == Just model.query || model.chosen /= Nothing then
+                        opened
 
-                Nothing ->
-                    case mode model.query of
-                        Files _ ->
-                            ( { model | choice = OpenFirstWhenAnswered }, Stay [] )
+                    else
+                        ( { model | choice = OpenFirstWhenAnswered }, Stay [] )
+            in
+            case mode model.query of
+                Everything "" ->
+                    opened
 
-                        Workspace _ ->
-                            ( { model | choice = OpenFirstWhenAnswered }, Stay [] )
+                Everything _ ->
+                    onceAnswered
 
-                        _ ->
-                            ( model, Stay [] )
+                Workspace _ ->
+                    onceAnswered
+
+                _ ->
+                    opened
+
+        Pressed key ->
+            let
+                groups =
+                    List.map (\section -> List.map keyOf section.entries) (sections context model)
+
+                rows =
+                    List.concat groups
+
+                current =
+                    Maybe.withDefault "" (Maybe.map keyOf (chosenEntry context model))
+
+                placed fits items =
+                    Maybe.withDefault 0
+                        (List.head
+                            (List.filterMap
+                                (\( at, item ) ->
+                                    if fits item then
+                                        Just at
+
+                                    else
+                                        Nothing
+                                )
+                                (List.indexedMap Tuple.pair items)
+                            )
+                        )
+
+                row by =
+                    List.head (List.drop (clamp 0 (List.length rows - 1) (placed ((==) current) rows + by)) rows)
+
+                group by =
+                    Maybe.andThen List.head (List.head (List.drop (modBy (max 1 (List.length groups)) (placed (List.member current) groups + by)) groups))
+            in
+            ( { model
+                | choice = Browsing
+                , chosen =
+                    case key of
+                        Ui.Find.Down ->
+                            row 1
+
+                        Ui.Find.Up ->
+                            row -1
+
+                        Ui.Find.NextGroup ->
+                            group 1
+
+                        Ui.Find.PreviousGroup ->
+                            group -1
+
+                        Ui.Find.Enter ->
+                            model.chosen
+              }
+            , Stay []
+            )
 
         Gave name answer ->
             case model.stage of
@@ -583,9 +746,6 @@ update context msg model =
 
         Back ->
             ( { model | stage = Choosing }, Stay [] )
-
-        Dismissed ->
-            ( model, Dismiss )
 
         Ran ->
             case model.stage of
@@ -601,399 +761,100 @@ update context msg model =
                     ( model, Stay [] )
 
 
-{-| One result of the list with its place in it, so a row compares itself with the chosen place.
--}
-type alias Numbered action =
-    { index : Int, entry : Entry action }
+skeleton : msg -> Html msg
+skeleton close =
+    Ui.Find.waiting close [ Skeleton.rows 8 ]
 
 
-option : Placement -> String -> Int -> Numbered action -> Html Msg
-option placement wanted chosen numbered =
-    let
-        query =
-            String.toLower (String.replace " " "" wanted)
-
-        marked text =
-            let
-                lowered =
-                    String.toLower text
-
-                chars =
-                    String.toList text
-
-                spans from rest left =
-                    case left of
-                        [] ->
-                            if String.isEmpty rest then
-                                []
-
-                            else
-                                [ Html.text rest ]
-
-                        first :: _ ->
-                            let
-                                stretch length =
-                                    if List.member (first + length) left then
-                                        stretch (length + 1)
-
-                                    else
-                                        length
-
-                                run =
-                                    stretch 1
-
-                                plain =
-                                    String.left (first - from) rest
-                            in
-                            (if String.isEmpty plain then
-                                []
-
-                             else
-                                [ Html.text plain ]
-                            )
-                                ++ Html.mark [ class "palette-hit" ] [ Html.text (String.slice (first - from) (first - from + run) rest) ]
-                                :: spans (first + run) (String.dropLeft (first - from + run) rest) (List.filter (\at -> at >= first + run) left)
-
-                scattered =
-                    List.foldl
-                        (\( at, char ) ( needles, hits ) ->
-                            case needles of
-                                needle :: rest ->
-                                    if Char.toLower char == needle then
-                                        ( rest, at :: hits )
-
-                                    else
-                                        ( needles, hits )
-
-                                [] ->
-                                    ( needles, hits )
-                        )
-                        ( String.toList query, [] )
-                        (List.indexedMap Tuple.pair chars)
-
-                hits =
-                    if String.isEmpty query then
-                        []
-
-                    else
-                        case List.reverse (String.indexes query lowered) of
-                            last :: _ ->
-                                List.range last (last + String.length query - 1)
-
-                            [] ->
-                                case scattered of
-                                    ( [], found ) ->
-                                        found
-
-                                    _ ->
-                                        []
-            in
-            spans 0 text (List.sort hits)
-
-        split path =
-            case List.reverse (String.split "/" path) of
-                name :: folders ->
-                    ( name, List.reverse folders )
-
-                [] ->
-                    ( path, [] )
-
-        located path =
-            let
-                ( name, folders ) =
-                    split path
-
-                ( head, tail ) =
-                    case List.reverse folders of
-                        last :: before ->
-                            ( String.join "/" (List.reverse before), last )
-
-                        [] ->
-                            ( "", "" )
-            in
-            Html.span [ class "palette-file" ]
-                [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked name)
-                , if List.isEmpty folders then
-                    Html.text ""
-
-                  else
-                    Html.span [ class "cds--type-code-01 palette-folder" ]
-                        [ Html.span [ class "palette-folder-head" ]
-                            (if String.isEmpty head then
-                                []
-
-                             else
-                                marked (head ++ "/")
-                            )
-                        , Html.span [ class "palette-folder-tail" ] (marked tail)
-                        ]
-                ]
-
-        chips keys =
-            Html.span [ class "palette-keys" ]
-                (List.concatMap
-                    (\chord ->
-                        let
-                            modifiers =
-                                List.filter (\glyph -> List.member glyph [ "⌘", "⇧", "⌥", "⌃" ]) (List.map String.fromChar (String.toList chord))
-
-                            rest =
-                                String.dropLeft (List.length modifiers) chord
-                        in
-                        List.map (\key -> Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ])
-                            (modifiers
-                                ++ (if String.isEmpty rest then
-                                        []
-
-                                    else
-                                        [ rest ]
-                                   )
-                            )
-                    )
-                    (String.words (Maybe.withDefault "" (List.head (String.split " · " keys))))
-                )
-
-        tag tone text =
-            Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ tone) ] [ Html.span [ class "cds--tag__label" ] [ Html.text text ] ]
-
-        muted text =
-            Html.span [ class "cds--type-label-01 tone-muted palette-detail" ] [ Html.text text ]
-
-        line entry =
-            case entry of
-                Run command ->
-                    case placement of
-                        Centred ->
-                            [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked command.name), muted command.keys ]
-
-                        Dropped ->
-                            [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked command.name), chips command.keys ]
-
-                Use tool ->
-                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked tool.name)
-                    , tag "outline" tool.integration
-                    , case tool.access of
-                        Reads ->
-                            tag "green" "reads"
-
-                        Changes ->
-                            tag "magenta" "changes"
-                    , muted tool.about
-                    ]
-
-                Visit path ->
-                    [ located path ]
-
-                Jump symbol ->
-                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked symbol.name)
-                    , let
-                        ( name, folders ) =
-                            split symbol.path
-                      in
-                      Html.span [ class "cds--type-code-01 palette-folder" ]
-                        [ Html.span [ class "palette-folder-head" ] [ Html.text (symbol.kind ++ " · " ++ String.concat (List.map (\folder -> folder ++ "/") folders)) ]
-                        , Html.span [ class "palette-folder-tail" ] [ Html.text (name ++ ":" ++ String.fromInt symbol.line) ]
-                        ]
-                    ]
-
-                Reach number ->
-                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text ("Line " ++ String.fromInt number) ] ]
-    in
-    Html.div
-        [ class
-            (if chosen == numbered.index then
-                "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
-
-             else
-                "cds--list-box__menu-item"
-            )
-        , attribute "role" "option"
-        , attribute "id" ("palette-option-" ++ String.fromInt numbered.index)
-        , attribute "aria-selected"
-            (if chosen == numbered.index then
-                "true"
-
-             else
-                "false"
-            )
-        , attribute "data-command"
-            (case numbered.entry of
-                Run command ->
-                    command.id
-
-                Use _ ->
-                    ""
-
-                Visit _ ->
-                    ""
-
-                Jump _ ->
-                    ""
-
-                Reach _ ->
-                    ""
-            )
-        , Html.Events.onClick (Picked numbered.index)
-        ]
-        [ Html.div [ class "cds--list-box__menu-item__option palette-option" ] (line numbered.entry) ]
-
-
-skeleton : { close : msg, placement : Placement } -> Html msg
-skeleton wiring =
-    let
-        body =
-            [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 palette-skeleton" ]
-                [ Skeleton.field
-                , Skeleton.rows 8
-                , Skeleton.line Skeleton.ThreeQuarters
-                ]
-            ]
-    in
-    case wiring.placement of
-        Centred ->
-            Modal.view { name = "finder-loading", label = "Palette", heading = "Loading", size = Modal.Medium, close = wiring.close } body []
-
-        Dropped ->
-            Html.div [ class "wb-palette-layer" ]
-                [ Html.div [ class "wb-palette-scrim", Html.Events.onClick wiring.close ] []
-                , Html.div [ id "finder-loading", class "wb-palette", attribute "role" "dialog", attribute "aria-label" "Palette", attribute "aria-busy" "true" ] body
-                ]
-
-
-view : Context action -> { close : msg, wrap : Msg -> msg, placement : Placement } -> Model -> Html msg
+view : Context action -> { close : msg, wrap : Msg -> msg } -> Model -> Html msg
 view context wiring model =
     let
         choosing =
             let
                 shown =
-                    entries context model
+                    sections context model
 
-                wantedOf query =
-                    case mode query of
-                        Files wanted ->
-                            wanted
+                name path =
+                    Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
 
-                        Commands wanted ->
-                            wanted
+                folder path =
+                    String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" path))))
 
-                        Outline wanted ->
-                            wanted
+                row entry =
+                    let
+                        said icon title detail aside =
+                            { key = keyOf entry, icon = icon, title = title, detail = detail, aside = aside, onPress = wiring.wrap (Picked (keyOf entry)) }
+                    in
+                    case entry of
+                        Run command ->
+                            said command.icon command.name "" (Ui.Find.Keys (Maybe.withDefault "" (List.head (String.split " · " command.keys))))
 
-                        Workspace wanted ->
-                            wanted
+                        Meet thing ->
+                            said thing.icon thing.title thing.detail thing.aside
 
-                        Line _ ->
-                            ""
+                        Ask words ->
+                            said "send" ("“" ++ words ++ "”") "in a new chat" Ui.Find.Quiet
 
-                empty title =
-                    Html.node "clabs-empty-state" [ Ui.Products.emptyTitle title, attribute "subtitle" "Try a shorter or different part of the name.", attribute "kind" "notFound", attribute "size" "sm" ] []
-            in
-            Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-                [ Html.node "cds-search"
-                    [ id "file-search"
-                    , attribute "size"
-                        (case wiring.placement of
-                            Centred ->
-                                "md"
+                        Use tool ->
+                            said "plug"
+                                tool.name
+                                (tool.integration ++ " · " ++ tool.about)
+                                (Ui.Find.Said
+                                    (case tool.access of
+                                        Reads ->
+                                            "reads"
 
-                            Dropped ->
-                                "sm"
-                        )
-                    , attribute "label-text" "Path, or > @ # : first"
-                    , attribute "placeholder" "Search files by name…"
-                    , attribute "close-button-label-text" "Clear"
-                    , attribute "data-modal-primary-focus" ""
-                    , property "value" (Encode.string model.query)
-                    , Html.Events.on "cds-search-input" (Decode.map Typed (Decode.at [ "detail", "value" ] Decode.string))
-                    , Html.Events.preventDefaultOn "keydown"
-                        (Decode.field "key" Decode.string
-                            |> Decode.andThen
-                                (\key ->
-                                    case key of
-                                        "Enter" ->
-                                            Decode.succeed ( Submitted, True )
-
-                                        "ArrowDown" ->
-                                            Decode.succeed ( Moved 1, True )
-
-                                        "ArrowUp" ->
-                                            Decode.succeed ( Moved -1, True )
-
-                                        _ ->
-                                            Decode.fail key
-                                )
-                        )
-                    , Html.Events.on "keyup"
-                        (Decode.field "key" Decode.string
-                            |> Decode.andThen
-                                (\key ->
-                                    if key == "Escape" then
-                                        Decode.succeed Dismissed
-
-                                    else
-                                        Decode.fail key
-                                )
-                        )
-                    ]
-                    []
-                , case ( shown, mode model.query ) of
-                    ( [], Files _ ) ->
-                        if model.answered == Just model.query then
-                            empty "No matching files"
-
-                        else
-                            Html.text ""
-
-                    ( [], Workspace _ ) ->
-                        if model.answered == Just model.query then
-                            empty "No matching symbols"
-
-                        else
-                            Html.text ""
-
-                    ( [], Commands _ ) ->
-                        empty "No matching commands or tools"
-
-                    ( [], Outline _ ) ->
-                        empty "No matching symbols in the file"
-
-                    ( [], Line _ ) ->
-                        Html.text ""
-
-                    _ ->
-                        Html.div [ class "cds--list-box cds--list-box--expanded w-results palette-results" ]
-                            [ Html.div
-                                [ class "cds--list-box__menu"
-                                , attribute "role" "listbox"
-                                , attribute "aria-label" "Results"
-                                , attribute "tabindex" "0"
-                                , attribute "aria-activedescendant" ("palette-option-" ++ String.fromInt (clamp 0 (min 60 (List.length shown) - 1) model.chosen))
-                                , Html.Events.preventDefaultOn "keydown"
-                                    (Decode.field "key" Decode.string
-                                        |> Decode.andThen
-                                            (\key ->
-                                                case key of
-                                                    "Enter" ->
-                                                        Decode.succeed ( Submitted, True )
-
-                                                    "ArrowDown" ->
-                                                        Decode.succeed ( Moved 1, True )
-
-                                                    "ArrowUp" ->
-                                                        Decode.succeed ( Moved -1, True )
-
-                                                    _ ->
-                                                        Decode.fail key
-                                            )
+                                        Changes ->
+                                            "changes"
                                     )
-                                ]
-                                (List.map (option wiring.placement (wantedOf model.query) model.chosen) (List.indexedMap (\index entry -> { index = index, entry = entry }) (List.take 60 shown))) ]
-                , Html.p [ class "cds--type-helper-text-01 tone-muted palette-hints" ]
-                    (List.concatMap
-                        (\( key, what ) -> [ Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ], Html.span [] [ Html.text what ] ])
-                        [ ( "↑↓", "choose" ), ( "↵", "open" ), ( ">", "commands" ), ( "@", "symbols here" ), ( "#", "everywhere" ), ( ":", "line" ) ]
-                    )
-                ]
+                                )
+
+                        Visit path ->
+                            said "code" (name path) (folder path) Ui.Find.Quiet
+
+                        Jump symbol ->
+                            said "code" symbol.name (symbol.kind ++ " · " ++ symbol.path ++ ":" ++ String.fromInt symbol.line) Ui.Find.Quiet
+
+                        Reach number ->
+                            said "arrow--right" ("Line " ++ String.fromInt number) "" Ui.Find.Quiet
+
+                nothing =
+                    let
+                        found =
+                            List.concatMap .entries shown
+
+                        missing =
+                            Just "Nothing here has this name."
+                    in
+                    case ( mode model.query, found, model.answered == Just model.query ) of
+                        ( Everything "", _, _ ) ->
+                            Nothing
+
+                        ( Everything _, [ Ask _ ], True ) ->
+                            missing
+
+                        ( Workspace _, [], True ) ->
+                            missing
+
+                        ( Commands _, [], _ ) ->
+                            missing
+
+                        ( Outline _, [], _ ) ->
+                            missing
+
+                        _ ->
+                            Nothing
+            in
+            Ui.Find.view
+                { hint = context.hint
+                , words = model.query
+                , chosen = Maybe.map keyOf (chosenEntry context model)
+                , said = nothing
+                , groups = List.map (\section -> { title = section.title, rows = List.map row section.entries }) shown
+                , onWords = wiring.wrap << Typed
+                , onKey = wiring.wrap << Pressed
+                , onClose = wiring.close
+                }
 
         form filling =
             let
@@ -1203,80 +1064,18 @@ view context wiring model =
                     ++ [ Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "Enter in a field runs the tool · Esc to close" ] ]
                 )
 
-    in
-    let
-        floating name label heading escaping body footer =
-            case wiring.placement of
-                Centred ->
-                    Modal.view { name = name, label = label, heading = heading, size = Modal.Medium, close = wiring.close } body footer
-
-                Dropped ->
-                    Html.div [ class "wb-palette-layer" ]
-                        [ Html.div [ class "wb-palette-scrim", Html.Events.onClick wiring.close ] []
-                        , Html.div
-                            (id name
-                                :: class "wb-palette"
-                                :: attribute "role" "dialog"
-                                :: attribute "aria-label" (label ++ ": " ++ heading)
-                                :: escaping
-                            )
-                            (body
-                                ++ (if List.isEmpty footer then
-                                        []
-
-                                    else
-                                        [ Html.div [ class "wb-palette-footer" ] footer ]
-                                   )
-                            )
-                        ]
-
-        footerButton kind label attributes message =
-            case wiring.placement of
-                Centred ->
-                    Html.node "cds-modal-footer-button" (attribute "kind" kind :: Html.Events.onClick message :: attributes) [ Html.text label ]
-
-                Dropped ->
-                    Html.node "cds-button" (attribute "kind" kind :: attribute "size" "sm" :: Html.Events.onClick message :: attributes) [ Html.text label ]
+        act kind label attributes message =
+            Html.node "cds-button" (attribute "kind" kind :: attribute "size" "md" :: Html.Events.onClick message :: attributes) [ Html.text label ]
     in
     case model.stage of
         Choosing ->
-            let
-                ( label, heading ) =
-                    case mode model.query of
-                        Files _ ->
-                            ( "Project files", "Go to a file" )
-
-                        Commands _ ->
-                            ( "Commands and tools", "Command palette" )
-
-                        Outline _ ->
-                            ( "Symbols in " ++ Maybe.withDefault "no open file" context.active, "Go to a symbol in the file" )
-
-                        Workspace _ ->
-                            ( "Workspace symbols", "Go to a symbol" )
-
-                        Line _ ->
-                            ( Maybe.withDefault "No open file" context.active, "Go to a line" )
-            in
-            floating "finder" label heading [] [ Html.map wiring.wrap choosing ] []
+            choosing
 
         Filling filling ->
-            floating "palette-tool"
-                (filling.tool.title ++ " · tool")
-                filling.tool.name
-                [ Html.Events.on "keyup"
-                    (Decode.field "key" Decode.string
-                        |> Decode.andThen
-                            (\key ->
-                                if key == "Escape" then
-                                    Decode.succeed wiring.close
-
-                                else
-                                    Decode.fail key
-                            )
-                    )
-                ]
-                [ Html.map wiring.wrap (form filling) ]
-                [ footerButton "secondary" "Back" [] (wiring.wrap Back)
-                , footerButton "primary" "Run" [ id "palette-run" ] (wiring.wrap Ran)
-                ]
+            Ui.Find.form
+                { name = "palette-tool"
+                , title = filling.tool.name
+                , onClose = wiring.close
+                , body = [ Html.map wiring.wrap (form filling) ]
+                , acts = [ act "secondary" "Back" [] (wiring.wrap Back), act "primary" "Run" [ id "palette-run" ] (wiring.wrap Ran) ]
+                }

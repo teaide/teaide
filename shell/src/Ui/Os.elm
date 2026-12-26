@@ -390,11 +390,17 @@ type alias Present =
     { person : Person, seat : Seat, item : Maybe String, typing : Maybe String }
 
 
-{-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work, Share and Add an agent; for a guest, whose TeaIDE and project it is, who is here, Bring your agent and Leave.
+{-| The Search button and the keys that press it.
+-}
+type alias Search msg =
+    { keys : String, onPress : msg }
+
+
+{-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Search, the agents at work, Share and Add an agent; for a guest, whose TeaIDE and project it is, who is here, Bring your agent and Leave.
 -}
 type Bar msg
-    = HomeOnly { onHome : msg, extras : List (Extra msg) }
-    | Owned { on : Maybe String, extras : List (Extra msg), switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
+    = HomeOnly { search : Search msg, onHome : msg, extras : List (Extra msg) }
+    | Owned { on : Maybe String, extras : List (Extra msg), switchKey : String, search : Search msg, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg }
     | Visited { whose : String, people : List Face, onBring : msg, onLeave : msg }
 
 
@@ -967,7 +973,13 @@ tapped message =
     Html.Events.custom "click" (Json.Decode.succeed { message = message, stopPropagation = True, preventDefault = True })
 
 
-top : { extras : List (Extra msg), place : Maybe String, mode : Mode, onEdit : msg, aside : List (Html msg) } -> Html msg
+searching : Search msg -> Html msg
+searching search =
+    Html.button [ class "hs-search", attribute "type" "button", attribute "data-search" "", Html.Events.onClick search.onPress ]
+        [ Html.text "Search", Html.span [ class "hs-search-key" ] [ Html.text search.keys ] ]
+
+
+top : { search : Search msg, extras : List (Extra msg), place : Maybe String, mode : Mode, onEdit : msg, aside : List (Html msg) } -> Html msg
 top bar =
     Html.div [ class "hs-top" ]
         [ Html.span [ class "hs-place" ]
@@ -975,7 +987,8 @@ top bar =
         , Html.span [ class "hs-top-end" ]
             (barWidgets bar.extras
                 ++ bar.aside
-                ++ [ Html.button [ class "hs-edit", attribute "type" "button", attribute "data-edit-home" "", Html.Events.onClick bar.onEdit ]
+                ++ [ searching bar.search
+                   , Html.button [ class "hs-edit", attribute "type" "button", attribute "data-edit-home" "", Html.Events.onClick bar.onEdit ]
                         [ glyph "edit"
                         , Html.text
                             (case bar.mode of
@@ -1719,7 +1732,7 @@ tray shown =
            )
 
 
-switcher : { cards : List (Card msg), chosen : Int, home : Card msg, onCommands : msg } -> Html msg
+switcher : { cards : List (Card msg), chosen : Int, home : Card msg, onSearch : msg } -> Html msg
 switcher shown =
     let
         card classes each =
@@ -1727,7 +1740,7 @@ switcher shown =
                 [ Html.span [ class "hs-card-state" ] [ Html.text each.note ], Html.span [ class "hs-card-name" ] [ Html.text each.name ] ]
     in
     Html.div [ class "hs-switcher", attribute "role" "dialog", attribute "aria-label" "Switch apps" ]
-        ([ Html.button [ class "hs-switcher-commands", attribute "type" "button", Html.Events.onClick shown.onCommands ] [ Html.text "Commands" ] ]
+        ([ Html.button [ class "hs-switcher-search", attribute "type" "button", Html.Events.onClick shown.onSearch ] [ Html.text "Search" ] ]
             ++ List.indexedMap
                 (\index each ->
                     card
@@ -1786,7 +1799,7 @@ appBar drawn =
                         ]
                     ]
                 , Html.h1 [ class "hs-appbar-title" ] [ Html.text drawn.title ]
-                , Html.span [ class "hs-appbar-trail" ] (barWidgets bar.extras)
+                , Html.span [ class "hs-appbar-trail" ] (barWidgets bar.extras ++ [ searching bar.search ])
                 ]
 
         Visited visited ->
@@ -1821,8 +1834,7 @@ appBar drawn =
                             bar.share
                         )
                         ++ barWidgets bar.extras
-                        ++ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
-                            [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
+                        ++ searching bar.search
                         :: Maybe.withDefault []
                             (Maybe.map
                                 (\working ->

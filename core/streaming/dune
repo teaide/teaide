@@ -1,5 +1,5 @@
 (library
  (name streaming)
  (public_name teaide.streaming)
- (libraries derived jsonkit yojson teagent.llm)
+ (libraries derived jsonkit yojson re teagent.llm)
  (preprocess (pps jsonkit.ppx ppx_enumerate ppx_string_conv)))

@@ -1,10 +1,11 @@
-module Chats exposing (groomPicked, WidgetDrawing(..), AddressAct(..), heardOnly, heardIn, waitingAsked, worded, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, removalAsked, removed, remoteFolder, returned, returning, route, sayNow, routed, routedModel, landed, say, sources, started, stayed, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, consentFor, shownKey, workingSince, lookup, view, wrote)
+module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Lookup(..), Model, Recipient(..), Refusal(..), RoomAct, Roster, Route(..), Seat(..), WidgetDrawing(..), WorkspaceFeedback(..), actionStarted, addressing, agent, answered, attached, back, besideShown, bring, browsed, called, changeShown, changed, chatKey, chatOf, consentFor, dictated, doIt, elsewhere, empty, findable, first, groomPicked, heardIn, heardOnly, inSurface, key, landed, listed, lookup, markedOf, mentionShut, missingWords, modelReady, offered, offersAsked, openWithToggled, opened, picked, place, placeRefused, placing, readAgents, refused, remoteFolder, removalAsked, removed, requeue, returned, returning, roomOffered, roomed, roster, route, routed, routedModel, say, sayNow, selectedChat, shownKey, shut, sources, started, startedIn, stayed, surfaceAnswered, surfaceWidth, surfaced, takeWorkspace, togglePanel, told, transcribed, trustAsked, trustLater, trustReview, trusted, typed, unattached, unheard, view, waitingAsked, worded, workingSince, workspaceFeedback, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
 
 import Agents
 import Dict exposing (Dict)
+import FolderFacts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -18,6 +19,7 @@ import Trail
 import Ui.Answer
 import Ui.Chat
 import Ui.Editor
+import Ui.Find
 import Ui.Groom
 import Ui.ModelSettings
 import Ui.Os
@@ -727,17 +729,93 @@ shownKey model =
             Nothing
 
 
+listed : List String
+listed =
+    [ listSource, projectsSource ]
+
+
 sources : Model -> List String
 sources model =
     case model.pane of
         Showing shown ->
-            [ listSource, projectsSource, chatSource "chat" model shown, chatSource "changes" model shown ]
+            listed ++ [ chatSource "chat" model shown, chatSource "changes" model shown ]
 
         Unpicked ->
-            [ listSource, projectsSource ]
+            listed
 
         Fresh _ ->
-            [ listSource, projectsSource ]
+            listed
+
+
+findable : Model -> List { chat : Chat, title : String, project : String, aside : Ui.Find.Aside }
+findable model =
+    let
+        since row =
+            Maybe.withDefault Ui.Find.Quiet (Maybe.map Ui.Find.Since row.touched)
+    in
+    List.map
+        (\row ->
+            { chat = chatOf row.session model
+            , title = row.title
+            , project =
+                Maybe.withDefault ""
+                    (Maybe.andThen
+                        (\place_ ->
+                            if place_.kind == Protocol.GeneralProject then
+                                Nothing
+
+                            else
+                                Just place_.name
+                        )
+                        row.place
+                    )
+            , aside =
+                case row.state of
+                    ChatNeedsYou _ ->
+                        Ui.Find.Needs
+
+                    ChatNeedsRun _ ->
+                        Ui.Find.Needs
+
+                    ChatNeedsCapability _ ->
+                        Ui.Find.Needs
+
+                    ChatNeedsConsent _ ->
+                        Ui.Find.Needs
+
+                    ChatWorking _ ->
+                        Ui.Find.Said "Working"
+
+                    ChatDone ->
+                        since row
+
+                    ChatFailed ->
+                        since row
+
+                    ChatIdle ->
+                        since row
+            }
+        )
+        model.rows
+
+
+elsewhere : Model -> List { name : String, folder : String, at : String }
+elsewhere model =
+    Maybe.withDefault []
+        (Maybe.map
+            (\projects ->
+                List.filterMap
+                    (\project ->
+                        if project.key == projects.this || project.kind == Protocol.GeneralProject then
+                            Nothing
+
+                        else
+                            Just { name = project.name, folder = project.folder, at = FolderFacts.shown projects.home project.folder }
+                    )
+                    projects.listed
+            )
+            model.projects
+        )
 
 
 changed : { source : String, value : Decode.Value } -> Model -> Maybe Model

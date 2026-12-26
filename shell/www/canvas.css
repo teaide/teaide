@@ -14,7 +14,7 @@
 .wb-keymap-row { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-07); border-block-end: 1px solid var(--cds-border-subtle-01); }
 .wb-keymap-title { min-inline-size: 0; }
 .wb-keymap-row .wb-keys { flex: none; }
-@media (prefers-reduced-motion: reduce) { .wb-keymap { animation-name: wb-palette-fade; } }
+@media (prefers-reduced-motion: reduce) { .wb-keymap { animation-name: wb-keymap-fade; } @keyframes wb-keymap-fade { from { opacity: 0; } } }
 
 /* A code span in an agent's words is a way into the code: a path opens the code panel there, a name the symbols. */
 .wb-view code.w-md-code { cursor: pointer; text-decoration: underline; text-decoration-color: var(--cds-border-subtle-01); text-underline-offset: 3px; transition: text-decoration-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }

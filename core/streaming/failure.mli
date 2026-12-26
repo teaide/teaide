@@ -19,6 +19,7 @@ end
 type t =
   | Usage_limit of { runtime : runtime; resets : Reset.t option }  (** The plan's usage limit is reached. *)
   | Signed_out of runtime  (** The sign-in is missing or expired. *)
+  | Outdated of { runtime : runtime; version : string; needed : string }  (** The program is older than the chosen model takes. *)
   | Overloaded  (** The provider's servers are too busy now. *)
   | Unknown of string option  (** Another error, in the provider's words when it gave any. *)
 

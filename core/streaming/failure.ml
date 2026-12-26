@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type runtime = Claude_code | Codex
 
 module Reset = struct
@@ -38,7 +40,12 @@ module Reset = struct
     Option.fold ~none:time ~some:(fun day -> day ^ ", " ^ time) day
 end
 
-type t = Usage_limit of { runtime : runtime; resets : Reset.t option } | Signed_out of runtime | Overloaded | Unknown of string option
+type t = Usage_limit of { runtime : runtime; resets : Reset.t option } | Signed_out of runtime | Outdated of { runtime : runtime; version : string; needed : string } | Overloaded | Unknown of string option
+
+(** An error of the API as Claude Code prints it after its status. *)
+type refusal = { message : string } [@@deriving of_json]
+
+type refused = { error : refusal } [@@deriving of_json]
 
 let of_claude_code words =
   let at index needle = index + String.length needle <= String.length words && String.sub words index (String.length needle) = needle in
@@ -58,9 +65,21 @@ let of_claude_code words =
       (fun clause -> match String.starts_with ~prefix:marker clause with true -> Some (String.sub clause (String.length marker) (String.length clause - String.length marker)) | false -> None)
       clauses
   in
+  let outdated =
+    let version = Re.(group (seq [ rep1 digit; rep1 (seq [ char '.'; rep1 digit ]) ])) in
+    Option.map
+      (fun groups -> Outdated { runtime = Claude_code; version = Re.Group.get groups 1; needed = Re.Group.get groups 2 })
+      (Re.exec_opt (Re.compile Re.(seq [ str "Claude Code "; version; non_greedy (rep notnl); str "version "; version; str " or newer" ])) words)
+  in
+  let plain =
+    Option.fold ~none:words
+      ~some:(fun at ->
+        Result.fold ~error:(fun _ -> words) ~ok:(fun { error = { message } } -> message) (Derived.parsed refused_of_json (String.sub words at (String.length words - at))))
+      (String.index_opt words '{')
+  in
   match clauses with
   | lead :: _ when Option.is_some resets || String.starts_with ~prefix:"You've hit your" lead || String.ends_with ~suffix:"limit reached" lead ->
       Usage_limit { runtime = Claude_code; resets = Option.bind resets Reset.of_claude_code }
   | _ when found "/login" -> Signed_out Claude_code
   | _ when found "Overloaded" -> Overloaded
-  | _ -> Unknown (Derived.Words.spoken (Some words))
+  | _ -> Option.value ~default:(Unknown (Derived.Words.spoken (Some plain))) outdated

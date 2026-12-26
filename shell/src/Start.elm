@@ -177,7 +177,7 @@ type Event
     | WentBackToChat
     | WentBackWorkspace
     | WentBackFromEditor
-    | Commands
+    | Search
     | WentHome
     | Switched Int
     | SwitchedTo String

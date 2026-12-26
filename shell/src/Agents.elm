@@ -549,6 +549,9 @@ modelFaultText fault =
         Protocol.RuntimeMissing _ ->
             noticed
 
+        Protocol.RuntimeOutdated _ ->
+            noticed
+
         Protocol.RuntimeClosed _ ->
             noticed
 
@@ -632,6 +635,13 @@ modelNotice fault =
 
         Protocol.RuntimeMissing missing ->
             Just { title = named missing.runtime ++ " is not installed", body = "The machine this chat runs on has no " ++ named missing.runtime ++ ". Install it there, or choose another model.", said = [] }
+
+        Protocol.RuntimeOutdated old ->
+            Just
+                { title = named old.runtime ++ " " ++ old.version ++ " is too old for this model"
+                , body = "This model needs " ++ named old.runtime ++ " " ++ old.needed ++ " or newer. Update it on the machine this chat runs on, or choose another model."
+                , said = []
+                }
 
         Protocol.RuntimeClosed closed ->
             Just

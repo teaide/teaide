@@ -1,4 +1,4 @@
-module Ssh exposing (Model, Msg, Order(..), answered, closed, known, opened, polling, update, view)
+module Ssh exposing (Link(..), Model, Msg, Order(..), Roster, answered, closed, heard, known, nowhere, opened, polling, servers, sought, update, view)
 
 {-| Connect over SSH (board O, states ssh, ssh-host and ssh-wide): every host of the person's ~/.ssh/config as ssh -G
 resolves it, a Host field, and the connection's steps while the daemon dials, installs TeaIDE and starts it there.
@@ -112,9 +112,142 @@ type Order
     | Visit String
 
 
+{-| The person's servers as the search window knows them: the hosts of ~/.ssh/config and the names that are connected now.
+-}
+type alias Roster =
+    { hosts : List Host, connected : List String }
+
+
+{-| Whether TeaIDE is connected to a server now.
+-}
+type Link
+    = Connected
+    | Apart
+
+
 closed : Model
 closed =
     Closed
+
+
+nowhere : Roster
+nowhere =
+    { hosts = [], connected = [] }
+
+
+sought : List Command
+sought =
+    [ ToolCall { call = "find:hosts", integration = "machines", tool = "ssh_hosts", arguments = Encode.object [] }
+    , ToolCall { call = "find:joined", integration = "node", tool = "hosts", arguments = Encode.object [] }
+    ]
+
+
+heard : String -> Decode.Value -> Roster -> Roster
+heard key value kept =
+    case key of
+        "find:hosts" ->
+            Result.withDefault kept (Result.map (\hosts -> { kept | hosts = hosts }) (Decode.decodeValue hostsDecoder value))
+
+        "find:joined" ->
+            Result.withDefault kept (Result.map (\machines -> { kept | connected = connectedOf machines }) (Decode.decodeValue machinesDecoder value))
+
+        _ ->
+            kept
+
+
+servers : Roster -> List { called : String, at : String, link : Link }
+servers kept =
+    List.map
+        (\host ->
+            { called = host.called
+            , at = addressOf host
+            , link =
+                if List.member host.called kept.connected then
+                    Connected
+
+                else
+                    Apart
+            }
+        )
+        kept.hosts
+
+
+addressOf : Host -> String
+addressOf host =
+    Maybe.withDefault "" (Maybe.map (\user -> user ++ "@") host.user)
+        ++ Maybe.withDefault host.called host.address
+        ++ (case host.port_ of
+                SshDefault ->
+                    ""
+
+                Port port_ ->
+                    ":" ++ String.fromInt port_
+           )
+
+
+type alias Machine =
+    { id : String, target : String, state : String, joining : Maybe Joining }
+
+
+connectedOf : List Machine -> List String
+connectedOf machines =
+    List.concatMap (\one -> [ one.id, one.target ]) (List.filter (\one -> one.state == "connected") machines)
+
+
+hostsDecoder : Decode.Decoder (List Host)
+hostsDecoder =
+    let
+        maybe field decoder =
+            Decode.maybe (Decode.field field decoder)
+
+        host =
+            Decode.map6 Host
+                (Decode.field "alias" Decode.string)
+                (maybe "user" Decode.string)
+                (maybe "address" Decode.string)
+                (Decode.oneOf [ Decode.field "port" (Decode.index 1 (Decode.map Port Decode.int)), Decode.succeed SshDefault ])
+                (maybe "through" Decode.string)
+                (maybe "key" Decode.string)
+    in
+    Decode.field "hosts" (Decode.list host)
+
+
+machinesDecoder : Decode.Decoder (List Machine)
+machinesDecoder =
+    let
+        maybe field decoder =
+            Decode.maybe (Decode.field field decoder)
+
+        joining =
+            Decode.oneOf
+                [ Decode.string
+                    |> Decode.andThen
+                        (\word ->
+                            case word of
+                                "signing_in" ->
+                                    Decode.succeed SigningIn
+
+                                "starting" ->
+                                    Decode.succeed Starting
+
+                                _ ->
+                                    Decode.fail word
+                        )
+                , Decode.index 1
+                    (Decode.map2 (\version moved -> Installing { version = version, moved = moved })
+                        (Decode.at [ "release", "version" ] Decode.string)
+                        (maybe "moved" (Decode.map2 (\arrived whole -> { arrived = arrived, whole = whole }) (Decode.field "arrived" Decode.int) (maybe "whole" Decode.int)))
+                    )
+                ]
+
+        machine =
+            Decode.map4 Machine
+                (Decode.field "id" Decode.string)
+                (Decode.oneOf [ Decode.field "target" Decode.string, Decode.field "id" Decode.string ])
+                (Decode.field "state" Decode.string)
+                (maybe "joining" joining)
+    in
+    Decode.field "hosts" (Decode.list machine)
 
 
 call : String -> String -> String -> List ( String, Encode.Value ) -> Order
@@ -373,51 +506,9 @@ answered key result model =
             ( model, [] )
 
         Open sheet ->
-            let
-                maybe field decoder =
-                    Decode.maybe (Decode.field field decoder)
-
-                host =
-                    Decode.map6 Host
-                        (Decode.field "alias" Decode.string)
-                        (maybe "user" Decode.string)
-                        (maybe "address" Decode.string)
-                        (Decode.oneOf [ Decode.field "port" (Decode.index 1 (Decode.map Port Decode.int)), Decode.succeed SshDefault ])
-                        (maybe "through" Decode.string)
-                        (maybe "key" Decode.string)
-
-                joining =
-                    Decode.oneOf
-                        [ Decode.string
-                            |> Decode.andThen
-                                (\word ->
-                                    case word of
-                                        "signing_in" ->
-                                            Decode.succeed SigningIn
-
-                                        "starting" ->
-                                            Decode.succeed Starting
-
-                                        _ ->
-                                            Decode.fail word
-                                )
-                        , Decode.index 1
-                            (Decode.map2 (\version moved -> Installing { version = version, moved = moved })
-                                (Decode.at [ "release", "version" ] Decode.string)
-                                (maybe "moved" (Decode.map2 (\arrived whole -> { arrived = arrived, whole = whole }) (Decode.field "arrived" Decode.int) (maybe "whole" Decode.int)))
-                            )
-                        ]
-
-                machine =
-                    Decode.map4 (\id target state joined -> { id = id, target = target, state = state, joining = joined })
-                        (Decode.field "id" Decode.string)
-                        (Decode.oneOf [ Decode.field "target" Decode.string, Decode.field "id" Decode.string ])
-                        (Decode.field "state" Decode.string)
-                        (maybe "joining" joining)
-            in
             case ( key, result ) of
                 ( "ssh:hosts", Ok value ) ->
-                    ( Open { sheet | hosts = Result.withDefault (Broken "TeaIDE could not read ~/.ssh/config.") (Result.map Loaded (Decode.decodeValue (Decode.field "hosts" (Decode.list host)) value)) }, [] )
+                    ( Open { sheet | hosts = Result.withDefault (Broken "TeaIDE could not read ~/.ssh/config.") (Result.map Loaded (Decode.decodeValue hostsDecoder value)) }, [] )
 
                 ( "ssh:hosts", Err text ) ->
                     ( Open { sheet | hosts = Broken text }, [] )
@@ -425,14 +516,11 @@ answered key result model =
                 ( "ssh:joined", Ok value ) ->
                     let
                         machines =
-                            Result.withDefault [] (Decode.decodeValue (Decode.field "hosts" (Decode.list machine)) value)
-
-                        connectedNow =
-                            List.concatMap (\one -> [ one.id, one.target ]) (List.filter (\one -> one.state == "connected") machines)
+                            Result.withDefault [] (Decode.decodeValue machinesDecoder value)
                     in
                     ( Open
                         { sheet
-                            | connected = connectedNow
+                            | connected = connectedOf machines
                             , stage =
                                 case sheet.stage of
                                     Connecting connecting ->
@@ -553,19 +641,8 @@ view toMsg model =
                 named called =
                     List.head (List.filter (\host -> host.called == called) hosts)
 
-                address host =
-                    Maybe.withDefault "" (Maybe.map (\user -> user ++ "@") host.user)
-                        ++ Maybe.withDefault host.called host.address
-                        ++ (case host.port_ of
-                                SshDefault ->
-                                    ""
-
-                                Port number ->
-                                    ":" ++ String.fromInt number
-                           )
-
                 detail host =
-                    address host ++ Maybe.withDefault "" (Maybe.map (\through -> " · through " ++ through) host.through)
+                    addressOf host ++ Maybe.withDefault "" (Maybe.map (\through -> " · through " ++ through) host.through)
 
                 isConnected host =
                     List.member host.called sheet.connected
@@ -642,7 +719,7 @@ view toMsg model =
                             named connecting.target
 
                         shown =
-                            Maybe.withDefault connecting.target (Maybe.map address host)
+                            Maybe.withDefault connecting.target (Maybe.map addressOf host)
 
                         megabytes bytes =
                             String.fromInt (round (toFloat bytes / 1000000)) ++ " MB"
@@ -885,7 +962,7 @@ view toMsg model =
                                                                                     String.fromInt number
                                                                             )
                                                                         )
-                                                                    , fact "Through" (Maybe.map (\through -> through ++ Maybe.withDefault "" (Maybe.map (\jump -> " (" ++ address jump ++ ")") (named through))) host.through)
+                                                                    , fact "Through" (Maybe.map (\through -> through ++ Maybe.withDefault "" (Maybe.map (\jump -> " (" ++ addressOf jump ++ ")") (named through))) host.through)
                                                                     , fact "Key" host.key
                                                                     ]
                                                             , groups =

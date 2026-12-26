@@ -36,7 +36,7 @@ createInterface({ input: process.stdin }).on("line", async line => {
       reply({ config: { mcp_servers: {} }, origins: {} });
       break;
     case "thread/start":
-      if (params.cwd !== process.cwd() || params.sandbox !== "read-only" || params.approvalPolicy !== "never" || params.config?.web_search !== "disabled") process.exit(4);
+      if (params.cwd !== process.cwd() || params.sandbox !== "read-only" || !["never", "on-request"].includes(params.approvalPolicy) || params.config?.web_search !== "disabled") process.exit(4);
       tools = params.config.mcp_servers.teaide;
       reply({ thread: { id: threadId } });
       break;
@@ -206,7 +206,7 @@ const saveReplay = async (page, script) => {
   await page.getByRole("dialog", { name: "Model", exact: true }).waitFor({ state: "hidden" });
 };
 const changeModel = async page => {
-  const search = page.locator("#file-search input");
+  const search = page.locator("#file-search");
   await search.fill(">Change model");
   await search.press("Enter");
 };
@@ -315,7 +315,7 @@ try {
 
   const windows = await view(1440, "Win32");
   await windows.locator('.hs-dock [data-dock="view:explorer"]').click();
-  await windows.locator(".hs-appbar").getByRole("button", { name: /Commands Ctrl\+K/ }).waitFor();
+  await windows.locator(".hs-appbar").getByRole("button", { name: /Search\s*Ctrl\+K/ }).waitFor();
   await windows.keyboard.press("Control+k");
   await changeModel(windows);
   const globalProject = windows.getByRole("dialog", { name: "Project default" });
@@ -335,7 +335,7 @@ try {
   await page.locator('[data-start-switch]').click();
   await page.locator('.hs-switcher [data-switch="view:explorer"]').click();
   const bar = page.locator(".hs-appbar");
-  await bar.getByRole("button", { name: /Commands/ }).waitFor();
+  await bar.getByRole("button", { name: /Search/ }).waitFor();
   await page.waitForFunction(() => {
     const box = document.querySelector(".hs-appbar h1")?.getBoundingClientRect();
     return box && Math.abs(box.x + box.width / 2 - innerWidth / 2) < 1;
@@ -372,7 +372,7 @@ try {
   await phone.locator(".hs-indicator").dispatchEvent("hold");
   await phone.locator('.hs-switcher [data-switch="view:explorer"]').click();
   await phone.locator(".hs-indicator").dispatchEvent("hold");
-  await phone.getByRole("dialog", { name: "Switch apps" }).getByRole("button", { name: "Commands" }).click();
+  await phone.getByRole("dialog", { name: "Switch apps" }).getByRole("button", { name: "Search" }).click();
   await changeModel(phone);
   await phone.getByRole("dialog", { name: "Change model" }).getByRole("button", { name: /Current chat/ }).click();
   const phoneQuick = phone.getByRole("dialog", { name: "Model for this chat" });
@@ -470,7 +470,7 @@ try {
   assert.equal(await conversation.getByText("The project contains README.md.", { exact: true }).count(), 1);
 
   await page.keyboard.press("Meta+k");
-  const command = page.locator("#file-search input");
+  const command = page.locator("#file-search");
   await command.fill(">Review uncommitted changes");
   await page.locator("#finder").getByText("Review uncommitted changes").waitFor();
   await command.press("Enter");

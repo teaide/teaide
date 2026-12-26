@@ -164,7 +164,7 @@ let protocol =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "last_model" (Option String);
               field "place" (Option (Record "chat_location"));
               field "filing" (Option (Variant "chat_filing"));
-              field "origin" (Option (Variant "chat_origin")) ];
+              field "origin" (Option (Variant "chat_origin")); field "touched" (Option Float) ];
         };
         { name = "workspace_choice"; fields = [ field "path" String; field "label" String ] };
         { name = "checkout"; fields = [ field "path" String; field "head" (Variant "checkout_head"); field "kind" (Variant "checkout_kind"); field "owner" (Variant "checkout_owner") ] };
@@ -711,6 +711,8 @@ let protocol =
               case "signed_out" [ field "runtime" (Variant "brought_runtime") ];
               (* The program that runs the person's own Claude Code or Codex: not on the machine, or it ended before it answered. *)
               case "runtime_missing" [ field "runtime" (Variant "brought_runtime") ];
+              (* The installed program is older than the chosen model asks for. *)
+              case "runtime_outdated" [ field "runtime" (Variant "brought_runtime"); field "version" String; field "needed" String ];
               case "runtime_closed" [ field "runtime" (Variant "brought_runtime"); field "version" (Option String); field "code" (Option Int); field "said" (List String) ];
               case "overloaded" [];
               case "provider_failed" [ field "message" (Option String) ];

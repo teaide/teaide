@@ -51,7 +51,7 @@ view :
         , below : List (Html msg)
         , modelChip : String -> Html msg
         , host : Maybe String
-        , commandsKey : String
+        , searchKey : String
         , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
         , chats : List (Html msg)
         , extras : List (Ui.Os.Barred msg)
@@ -1092,6 +1092,7 @@ view config drawn =
                 { place = drawn.place
                 , extras = extrasOpen session.extra
                 , mode = mode
+                , search = { keys = drawn.searchKey, onPress = event Start.Search }
                 , onEdit =
                     event
                         (Start.Edited
@@ -1155,7 +1156,7 @@ view config drawn =
                                 )
                                 entries
                         , chosen = max 0 (modBy (max 1 (List.length entries + 1)) at - 1)
-                        , onCommands = event Start.Commands
+                        , onSearch = event Start.Search
                         , home = { key = "home", note = "⌘Esc", name = "Home", onPick = event (Start.SwitchedTo "start") }
                         }
                     ]
@@ -1182,7 +1183,7 @@ view config drawn =
                 , bar =
                     Maybe.withDefault
                         (if app.key == "tab:doc:store" then
-                            Ui.Os.HomeOnly { onHome = event Start.WentHome, extras = extrasOpen session.extra }
+                            Ui.Os.HomeOnly { search = { keys = drawn.searchKey, onPress = event Start.Search }, onHome = event Start.WentHome, extras = extrasOpen session.extra }
 
                          else
                             Ui.Os.Owned
@@ -1190,8 +1191,7 @@ view config drawn =
                                 , extras = extrasOpen session.extra
                                 , onBack = Maybe.map event app.back
                                 , switchKey = drawn.switchKey
-                                , commandsKey = drawn.commandsKey
-                                , onCommands = event Start.Commands
+                                , search = { keys = drawn.searchKey, onPress = event Start.Search }
                                 , working =
                                     case steered of
                                         [] ->

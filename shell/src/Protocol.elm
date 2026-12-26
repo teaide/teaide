@@ -550,12 +550,12 @@ homeEditsDecoder =
         (Decode.field "added" (Decode.list startTileDecoder))
 
 type alias ChatRow =
-    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String, place : Maybe ChatLocation, filing : Maybe ChatFiling, origin : Maybe ChatOrigin }
+    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String, place : Maybe ChatLocation, filing : Maybe ChatFiling, origin : Maybe ChatOrigin, touched : Maybe Float }
 
 chatRowDecoder : Decode.Decoder ChatRow
 chatRowDecoder =
-    Decode.map7
-        (\session title state lastModel place filing origin ->  { session = session, title = title, state = state, lastModel = lastModel, place = place, filing = filing, origin = origin })
+    Decode.map8
+        (\session title state lastModel place filing origin touched ->  { session = session, title = title, state = state, lastModel = lastModel, place = place, filing = filing, origin = origin, touched = touched })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "title" Decode.string)
         (Decode.field "state" chatStateDecoder)
@@ -563,6 +563,7 @@ chatRowDecoder =
         (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "origin" (Decode.nullable chatOriginDecoder), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "touched" (Decode.nullable Decode.float), Decode.succeed Nothing ])
 
 type alias WorkspaceChoice =
     { path : String, label : String }
@@ -2804,6 +2805,7 @@ type ModelFault
     | UsageLimit { runtime : BroughtRuntime, resets : Maybe String }
     | SignedOut { runtime : BroughtRuntime }
     | RuntimeMissing { runtime : BroughtRuntime }
+    | RuntimeOutdated { runtime : BroughtRuntime, version : String, needed : String }
     | RuntimeClosed { runtime : BroughtRuntime, version : Maybe String, code : Maybe Int, said : List String }
     | Overloaded
     | ProviderFailed { message : Maybe String }
@@ -2884,6 +2886,15 @@ modelFaultDecoder =
                             (Decode.map
                                 (\runtime -> RuntimeMissing { runtime = runtime })
                                 (Decode.field "runtime" broughtRuntimeDecoder)
+                            )
+
+                    "runtime_outdated" ->
+                        Decode.index 1
+                            (Decode.map3
+                                (\runtime version needed -> RuntimeOutdated { runtime = runtime, version = version, needed = needed })
+                                (Decode.field "runtime" broughtRuntimeDecoder)
+                                (Decode.field "version" Decode.string)
+                                (Decode.field "needed" Decode.string)
                             )
 
                     "runtime_closed" ->

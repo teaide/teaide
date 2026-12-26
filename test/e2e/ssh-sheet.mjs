@@ -216,11 +216,11 @@ try {
   await page.locator("#hs-ask-top").fill("");
   await page.locator("#hs-ask-top").blur();
   await page.keyboard.press("Meta+k");
-  const command = page.locator("#file-search input");
-  await command.fill(">Connect to a machine over SSH");
-  await page.locator("#finder").getByText("Connect to a machine over SSH").waitFor({ timeout: 10000 }).catch(() => {});
+  const command = page.locator("#file-search");
+  await command.fill("Connect to a server");
+  await page.locator("#finder").getByText("Connect to a server over SSH").waitFor({ timeout: 10000 }).catch(() => {});
   await command.press("Enter");
-  check("⌘K's Connect to a machine over SSH opens the same sheet", await page.waitForSelector(".cs-sheet .cs-row", { timeout: 15000 }).then(() => true, () => false));
+  check("⌘K's Connect to a server over SSH opens the same sheet", await page.waitForSelector(".cs-sheet .cs-row", { timeout: 15000 }).then(() => true, () => false));
 
   const small = await opened(1280, 720);
   await asked(small, "connect ssh");

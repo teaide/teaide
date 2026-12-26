@@ -583,7 +583,9 @@ let thread_standing t (c : Chat.Conversation.t) =
 
 let rows t =
   let goal_model (g : goal) = Option.map (fun (_, at, name) -> (at, name)) (List.nth_opt g.models 0) in
-  List.map snd
+  let whole_minute at = Float.of_int (int_of_float at / 60 * 60) in
+  List.map
+    (fun (at, (row : Protocol.chat_row)) -> { row with touched = Some (whole_minute at) })
     (List.stable_sort
        (fun (one, _) (other, _) -> Float.compare other one)
        (List.map
@@ -604,13 +606,13 @@ let rows t =
                 None (List.filter_map goal_model (owned t c) @ answered)
               |> Option.map snd
             in
-            (Float.max at (seconds c.updated), ({ session = Thread_session { conversation = conversation c }; title = c.title; state; last_model; place = None; filing = None; origin = None } : Protocol.chat_row)))
+            (Float.max at (seconds c.updated), ({ session = Thread_session { conversation = conversation c }; title = c.title; state; last_model; place = None; filing = None; origin = None; touched = None } : Protocol.chat_row)))
           t.threads
        @ List.map
            (fun (g : goal) ->
              let { state; at } = goal_part t g in
              let last_model = Option.map snd (goal_model g) in
-             (Float.max at g.touched, ({ session = Goal_session { goal = g.id }; title = g.text; state; last_model; place = None; filing = None; origin = None } : Protocol.chat_row)))
+             (Float.max at g.touched, ({ session = Goal_session { goal = g.id }; title = g.text; state; last_model; place = None; filing = None; origin = None; touched = None } : Protocol.chat_row)))
            (own t)))
 
 let rounds steps =

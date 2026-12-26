@@ -54,6 +54,7 @@ run rich-answers
 run room
 run own-servers
 run runtime-closed
+run search
 run secret-gate
 run security
 run share-fast

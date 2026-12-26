@@ -68,6 +68,7 @@ import Ui.Callout
 import Ui.Chat
 import Ui.Content
 import Ui.Editor
+import Ui.Find
 import Ui.Notification
 import Ui.ModelSettings
 import Ui.Os
@@ -492,6 +493,7 @@ type alias Model =
     , homeTurn : Int
     , folder : Maybe Folder.Model
     , ssh : Ssh.Model
+    , servers : Ssh.Roster
     , firstRun : FirstRun.Facts
     , askedLayout : String
     , fileVisits : Visits { path : String, line : Int }
@@ -570,6 +572,11 @@ type Msg
     | FromBrowser Browsing.Msg
     | FromModels Ui.ModelSettings.Event
     | QuickModel
+    | NewChat
+    | FolderSought
+    | ChatFound Chats.Chat
+    | ProjectFound String
+    | WordsAsked String
     | RunProviderAction Protocol.ProviderAction
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
@@ -1149,6 +1156,7 @@ main =
                   , homeTurn = 0
                   , folder = Nothing
                   , ssh = Ssh.closed
+                  , servers = Ssh.nowhere
                   , firstRun = FirstRun.unread
                   , askedLayout = flag "layout" ""
                   , fileVisits = Visits.none
@@ -1224,6 +1232,28 @@ update msg model =
             ( { next | chats = Chats.actionStarted title next.chats }
             , Cmd.batch [ openChats, send (Protocol.ChatAction { action = action }) ]
             )
+
+        NewChat ->
+            chatsShown (FromChats Chats.Started) model
+
+        ChatFound chat ->
+            chatsShown (FromChats (Chats.Picked chat)) model
+
+        WordsAsked words ->
+            storeAnswered ( model.store, [], Just (Store.AskAgent words) ) model
+
+        ProjectFound folder ->
+            ( model, send (Protocol.ToolCall { call = "find:open:" ++ folder, integration = "node", tool = "open", arguments = Encode.object [ ( "folder", Encode.string folder ) ] }) )
+
+        FolderSought ->
+            let
+                ( home, went ) =
+                    startEvent Start.WentHome { model | overlay = Bare }
+
+                ( sheet, orders ) =
+                    Folder.opened (Home.known home.home) "~/"
+            in
+            ( { home | folder = Just sheet }, Cmd.batch [ went, folderOrders orders ] )
 
         QuickModel ->
             case model.room of
@@ -1748,7 +1778,7 @@ update msg model =
             ( notice News ("Saved the layout " ++ layout.name ++ " as code in " ++ layout.path ++ ". Edit it like any Elm; it replaces the pack's " ++ layout.name ++ " for you.") model, Cmd.none )
 
         FromSocket (Received (Replied (SourceChanged changed))) ->
-            if List.member changed.source (Chats.sources model.chats) then
+            if List.member changed.source (Chats.listed ++ Chats.sources model.chats) then
                 let
                     ( chats, workspace ) =
                         Chats.takeWorkspace (Maybe.withDefault model.chats (Chats.changed changed model.chats))
@@ -2455,6 +2485,17 @@ update msg model =
             else if String.startsWith "hosts:" answered.call then
                 hostsDid (Hosts.answered answered.call (Ok answered.result) model.hosts) model
 
+            else if String.startsWith "find:open:" answered.call then
+                ( model
+                , Maybe.withDefault Cmd.none
+                    (Maybe.map (\url -> browser (Encode.object [ ( "action", Encode.string "go" ), ( "url", Encode.string url ) ]))
+                        (Result.toMaybe (Decode.decodeValue (Decode.oneOf [ Decode.field "url" Decode.string, Decode.at [ "project", "url" ] Decode.string ]) answered.result))
+                    )
+                )
+
+            else if String.startsWith "find:" answered.call then
+                ( { model | servers = Ssh.heard answered.call answered.result model.servers }, Cmd.none )
+
             else if String.startsWith "ssh:" answered.call then
                 sshDid (Ssh.answered answered.call (Ok answered.result) model.ssh) model
 
@@ -2814,6 +2855,12 @@ update msg model =
 
             else if String.startsWith "hosts:" refused.call then
                 hostsDid (Hosts.answered refused.call (Err (problemText (ownerName model) refused.problem)) model.hosts) model
+
+            else if String.startsWith "find:open:" refused.call then
+                ( notice Fault (problemText (ownerName model) refused.problem) model, Cmd.none )
+
+            else if String.startsWith "find:" refused.call then
+                ( model, Cmd.none )
 
             else if String.startsWith "ssh:" refused.call then
                 sshDid (Ssh.answered refused.call (Err (problemText (ownerName model) refused.problem)) model.ssh) model
@@ -4690,8 +4737,8 @@ startEvent event model =
                             _ ->
                                 ( model, Cmd.none )
 
-                    Start.Commands ->
-                        summoned ">" (with calm)
+                    Start.Search ->
+                        summoned "" (with calm)
 
                     Start.WentHome ->
                         let
@@ -6490,7 +6537,7 @@ packView model toasting =
                                             , below = Maybe.withDefault [] (Maybe.map (\sheet -> List.map (Html.map FromFolder) (Folder.view sheet)) model.folder) ++ Ssh.view FromSsh model.ssh
                                             , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome model.host Nothing model.models
                                             , host = model.host
-                                            , commandsKey = CommandKeys.keys model.keyboard "⌘K"
+                                            , searchKey = CommandKeys.keys model.keyboard "⌘K"
                                             , app =
                                                 case showing of
                                                     Start.Home ->
@@ -7214,6 +7261,9 @@ sources model =
         ++ (if homeShown model == Just (Start.Showing "view:threads") then
                 Chats.sources model.chats
 
+            else if searching model /= Nothing then
+                Chats.listed
+
             else
                 []
            )
@@ -7472,7 +7522,7 @@ summoned prefix model =
             Palette.start prefix
     in
     ( { model | overlay = Searching palette, tools = Palette.catalog model.catalog, focusing = Just { id = "file-search", frames = 6 } }
-    , Cmd.batch (browser (Encode.object [ ( "action", Encode.string "remember-command-origin" ) ]) :: focus "file-search" :: browser (Encode.object [ ( "action", Encode.string "caret-end" ), ( "id", Encode.string "file-search" ), ( "value", Encode.string prefix ) ]) :: List.map send commands)
+    , Cmd.batch (ownersOnly model (Cmd.batch (List.map send Ssh.sought)) :: browser (Encode.object [ ( "action", Encode.string "remember-command-origin" ) ]) :: focus "file-search" :: browser (Encode.object [ ( "action", Encode.string "caret-end" ), ( "id", Encode.string "file-search" ), ( "value", Encode.string prefix ) ]) :: List.map send commands)
     )
 
 
@@ -7489,9 +7539,6 @@ paletted outcome model =
     case outcome of
         Palette.Stay commands ->
             ( model, Cmd.batch (List.map send commands) )
-
-        Palette.Dismiss ->
-            ( { model | overlay = Bare }, browser (Encode.object [ ( "action", Encode.string "return-to-command-origin" ) ]) )
 
         Palette.Act act ->
             perform act.action { remembered | overlay = Bare }
@@ -7622,7 +7669,18 @@ paletteContext : Model -> Palette.Context Action
 paletteContext model =
     let
         command id name keys action =
-            { id = id, name = name, keys = CommandKeys.keys model.keyboard keys, action = action }
+            iconed "keyboard" id name keys action
+
+        iconed icon id name keys action =
+            { id = id, name = name, keys = CommandKeys.keys model.keyboard keys, icon = icon, action = action }
+
+        owned found =
+            case model.admission of
+                Invited _ _ ->
+                    []
+
+                _ ->
+                    found
 
         layoutCommands current =
             [ command "layout-reset" ("Reset the layout " ++ current.name) "" ResetLayout
@@ -7638,7 +7696,53 @@ paletteContext model =
             , command "debug-stop" "Debug: Stop" "⇧F5" (Debug Debugging.Stop)
             ]
     in
-    { commands =
+    { starters =
+        owned
+            [ iconed "edit" "new-chat" "New chat" "⌘N" (Running NewChat)
+            , iconed "folder" "open-folder" "Open a folder" "⌘O" (Running FolderSought)
+            , iconed "virtual-machine" "machine-connect" "Connect to a server over SSH" "⇧⌘S" (Running (SshAsked ""))
+            , iconed "settings" "model-settings" "Model settings" "⌘," (Running (FromModels (Ui.ModelSettings.Open Ui.ModelSettings.FromCommands)))
+            ]
+    , chats =
+        List.map
+            (\one -> { key = "chat:" ++ Chats.chatKey one.chat, icon = "chat", title = one.title, detail = one.project, aside = one.aside, action = Running (ChatFound one.chat) })
+            (Chats.findable model.chats)
+    , servers =
+        owned
+            (List.map
+                (\one ->
+                    { key = "server:" ++ one.called
+                    , icon = "virtual-machine"
+                    , title = one.called
+                    , detail = one.at
+                    , aside =
+                        case one.link of
+                            Ssh.Connected ->
+                                Ui.Find.Good "Connected"
+
+                            Ssh.Apart ->
+                                Ui.Find.Quiet
+                    , action = Running (SshAsked one.called)
+                    }
+                )
+                (Ssh.servers model.servers)
+            )
+    , projects =
+        case model.session of
+            Phone.Paired _ ->
+                []
+
+            _ ->
+                owned (List.map (\one -> { key = "project:" ++ one.folder, icon = "branch", title = one.name, detail = one.at, aside = Ui.Find.Said "Project", action = Running (ProjectFound one.folder) }) (Chats.elsewhere model.chats))
+    , ask = Running << WordsAsked
+    , hint =
+        case deviceOf model of
+            Surface.Phone ->
+                "Search everything"
+
+            Surface.Desk ->
+                "Search chats, files, servers and actions"
+    , commands =
         [ command "files" "Go to file" "Space · ⌘P" (Prefix "")
         , command "outline" "Go to symbol in the file" "@" (Prefix "@")
         , command "symbols" "Go to symbol in the workspace" "⌘T · #" (Prefix "#")
@@ -7684,7 +7788,6 @@ paletteContext model =
         , command "agents" "Show Agents" "" (Running (Acted (Widget.OpenRef Widget.BoardRef)))
         , command "widgets" "Show Widgets" "" (Running (Acted (Widget.OpenRef Widget.GalleryRef)))
         , command "projects" "Show Projects" "" (Running (Acted (Widget.OpenRef Widget.ProjectsRef)))
-        , command "machine-connect" "Connect to a machine over SSH" "" (Running (SshAsked ""))
         , command "store" "Open the Store" "" (Running (ShowStore Store.Browse))
         , command "store-installed" "Store: installed apps and updates" "" (Running (ShowStore Store.Owned))
         , command "toolchain" "Which toolchain does this project use?" "" (Saying "which toolchain")
@@ -7692,7 +7795,6 @@ paletteContext model =
         , command "evidence-this-month" "Export evidence for this month" "" (Exporting Protocol.EvidenceThisMonth)
         , command "evidence-last-month" "Export evidence for last month" "" (Exporting Protocol.EvidenceLastMonth)
         , command "goal" "Give the agents a goal" "⌘I" (Running FocusComposer)
-        , command "model-setup" "Set up a model" "" (Running SetUpTheModel)
         ]
             ++ (case model.room of
                     InProject ->
@@ -7731,6 +7833,15 @@ paletteContext model =
     , active = Code.activePath model.code
     , recent = model.recent
     }
+
+
+chatsShown : Msg -> Model -> ( Model, Cmd Msg )
+chatsShown next model =
+    let
+        ( opened, opening ) =
+            startEvent (Start.Opened "view:threads") { model | overlay = Bare }
+    in
+    Tuple.mapSecond (\asked -> Cmd.batch [ opening, asked ]) (update next opened)
 
 
 storeShown : ( Store.Model, List Protocol.Command ) -> Model -> ( Model, Cmd Msg )
@@ -9094,7 +9205,7 @@ hotkey keyboard overlay bound =
                         Decode.succeed (Bound FocusComposer)
 
                     ( Bare, "n", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Bound (Ruled Widget.NewGoal))
+                        Decode.succeed (Bound NewChat)
 
                     ( Bare, "l", ( Command, Shifted ) ) ->
                         case press.target of
@@ -9126,7 +9237,16 @@ hotkey keyboard overlay bound =
                         boundOr (Invoke (Arranged (Code.FocusGroup 3)))
 
                     ( Bare, "k", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Summon ">")
+                        Decode.succeed (Summon "")
+
+                    ( Bare, "o", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Bound FolderSought)
+
+                    ( Bare, "s", ( Command, Shifted ) ) ->
+                        Decode.succeed (Bound (SshAsked ""))
+
+                    ( Bare, ",", ( Command, Unshifted ) ) ->
+                        Decode.succeed (Bound (FromModels (Ui.ModelSettings.Open Ui.ModelSettings.FromCommands)))
 
                     ( Searching _, "k", ( Command, Unshifted ) ) ->
                         Decode.succeed Leave
@@ -9572,9 +9692,9 @@ workbench model =
                             )
 
                     Searching palette ->
-                        [ Html.Split.view (Palette.skeleton { close = Pressing Leave, placement = Palette.Dropped })
-                            (\( context, placed, shown ) -> Palette.view context { close = Pressing Leave, wrap = Paletted, placement = placed } shown)
-                            ( paletteContext model, Palette.Dropped, palette )
+                        [ Html.Split.view (Palette.skeleton (Pressing Leave))
+                            (\( context, shown ) -> Palette.view context { close = Pressing Leave, wrap = Paletted } shown)
+                            ( paletteContext model, palette )
                         ]
 
                     Viewing portal ->

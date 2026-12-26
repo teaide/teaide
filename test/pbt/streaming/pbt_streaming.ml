@@ -297,6 +297,21 @@ let () =
               && (not (within (Yojson.Basic.to_string (Protocol.model_fault_to_json fault)) subtype) || Test.fail_report "the fault keeps the subtype")
               && ((not (String.starts_with ~prefix:"You've hit your" words)) || (match fault with Usage_limit { resets = Some _; _ } -> true | _ -> false) || Test.fail_reportf "%S is not read as a limit with its reset" words)
           | Coming | Answered | Refused _ -> Test.fail_report "the reply did not fail");
+      Test.make ~name:"a Claude Code too old for its model says both versions, whichever way it prints the refusal, and only once" ~count:(Pbt.count 100)
+        Gen.(pair bool (pair (triple (int_range 0 9) (int_range 0 9) (int_range 0 400)) (triple (int_range 0 9) (int_range 0 9) (int_range 0 400))))
+        (fun (whole, (mine, needed)) ->
+          let number (major, minor, patch) = Printf.sprintf "%d.%d.%d" major minor patch in
+          let refusal = Printf.sprintf "Claude Code %s does not support this model; version %s or newer is required" (number mine) (number needed) in
+          let words =
+            "API Error: 400 " ^ match whole with false -> refusal | true -> Printf.sprintf {|{"type":"error","error":{"type":"invalid_request_error","message":"%s"}}|} refusal
+          in
+          let repeated = Printf.sprintf {|{"type":"assistant","uuid":"a","message":{"model":"<synthetic>","content":[{"type":"text","text":"%s"}]}}|} (String.escaped words) in
+          let reply = assembled (List.concat_map Streaming.Claude_code.parsed [ repeated; failed_result ~subtype:"success" words ]) in
+          (Streaming.Reply.text reply = "" || Test.fail_report "the refusal is also the reply")
+          && Streaming.Reply.ending reply = Failed (Outdated { runtime = Claude_code; version = number mine; needed = number needed }));
+      Test.make ~name:"an API error Claude Code prints as JSON is told in its message alone" ~count:1 Gen.unit (fun () ->
+          Streaming.Failure.of_claude_code {|API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"The prompt is too long"}}|}
+          = Unknown (Some "The prompt is too long"));
       Test.make ~name:"the Messages API's overloaded error reads as overloaded" ~count:1 Gen.unit (fun () ->
           let line = "data: " ^ Yojson.Safe.to_string (`Assoc [ ("type", `String "error"); ("error", `Assoc [ ("type", `String "overloaded_error"); ("message", `String "Overloaded") ]) ]) in
           match Streaming.Reply.ending (assembled (Streaming.Messages.parsed line)) with Failed Overloaded -> true | _ -> Test.fail_report "not read as overloaded");

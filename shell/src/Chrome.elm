@@ -142,7 +142,7 @@ type alias HomeParts msg =
     , below : List (Html msg)
     , modelChip : String -> Html msg
     , host : Maybe String
-    , commandsKey : String
+    , searchKey : String
     , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
     , chats : List (Html msg)
     , extras : List (Ui.Os.Barred msg)
@@ -1056,7 +1056,7 @@ view handlers parts arrangement layout desktop =
                         , below = found.below
                         , modelChip = found.modelChip
                         , host = found.host
-                        , commandsKey = found.commandsKey
+                        , searchKey = found.searchKey
                         , app = found.app
                         , chats = found.chats
                         , extras = found.extras

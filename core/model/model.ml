@@ -459,6 +459,7 @@ let failed : Streaming.Failure.t -> Protocol.model_fault =
   function
   | Usage_limit { runtime; resets } -> Usage_limit { runtime = runtime_of runtime; resets = Option.map Streaming.Failure.Reset.said resets }
   | Signed_out runtime -> Signed_out { runtime = runtime_of runtime }
+  | Outdated { runtime; version; needed } -> Runtime_outdated { runtime = runtime_of runtime; version; needed }
   | Overloaded -> Overloaded
   | Unknown message -> Provider_failed { message }
 

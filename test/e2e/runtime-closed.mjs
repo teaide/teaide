@@ -86,6 +86,21 @@ try {
   const missing = await notice.innerText();
   check("a Claude Code that is not there is told as not installed", missing.includes("Claude Code is not installed"), missing);
   await shot("missing");
+  const refusal = "API Error: 400 " + JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Claude Code 2.1.59 does not support this model; version 2.1.280 or newer is required" } });
+  written(`
+const say = (line) => console.log(JSON.stringify({ session_id: process.argv[process.argv.indexOf("--session-id") + 1], ...line }));
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  say({ ...JSON.parse(line), isReplay: true });
+  say({ type: "assistant", uuid: "19179bd2-a995-42e9-8b56-bc450953ec07", parent_tool_use_id: null, message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: ${JSON.stringify(refusal)} }] } });
+  say({ type: "result", subtype: "success", is_error: true, result: ${JSON.stringify(refusal)}, usage: { input_tokens: 0, output_tokens: 0 }, total_cost_usd: 0 });
+});`);
+  await say("is it too old?");
+  await page.locator(".ch-blocked", { hasText: "is too old for this model" }).waitFor().catch(() => {});
+  const old = await notice.innerText();
+  check("a Claude Code too old for the model says both versions", old.includes("Claude Code 2.1.59 is too old for this model") && old.includes("2.1.280 or newer"), old);
+  const raw = await page.locator(".ch-main").innerText();
+  check("the raw error is nowhere in the chat", !raw.includes("API Error") && !raw.includes("invalid_request_error"), raw);
+  await shot("outdated");
   written(answering);
   await say("try again");
   await page.getByText("Alive and well.").first().waitFor().catch(() => {});

@@ -248,7 +248,7 @@ app.ports.browser.subscribe(async (order) => {
     }
   } else if (order.action === "remember-command-origin") {
     const target = document.activeElement;
-    if (target instanceof HTMLElement && target !== document.body && !target.closest(".wb-palette, .ms-quick-layer")) commandOrigin = target;
+    if (target instanceof HTMLElement && target !== document.body && !target.closest(".fd-layer, .ms-quick-layer")) commandOrigin = target;
   } else if (order.action === "return-to-command-origin") {
     const target = commandOrigin;
     commandOrigin = null;
@@ -388,12 +388,12 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     rows[next].focus();
   }
-  if (globalThis.TeaideKeyboard.primary(event) && !event.altKey && (key === "p" || (key === "k" && !event.shiftKey) || (launcher && key === "o"))) event.preventDefault();
+  if (globalThis.TeaideKeyboard.primary(event) && !event.altKey && (["p", "n", "o", ","].includes(key) || (key === "k" && !event.shiftKey) || (key === "s" && event.shiftKey))) event.preventDefault();
 });
-// The start prompt's pointed completion stays in view while the arrows walk a long list.
+// The pointed row of the start prompt and of the search stays in view while the arrows walk a long list.
 new MutationObserver((records) => {
   for (const record of records)
-    if (record.target.id === "start-prompt") document.getElementById(record.target.getAttribute("aria-activedescendant") ?? "")?.scrollIntoView({ block: "nearest" });
+    if (["start-prompt", "file-search"].includes(record.target.id)) document.getElementById(record.target.getAttribute("aria-activedescendant") ?? "")?.scrollIntoView({ block: "nearest" });
 }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-activedescendant"] });
 tell("ready");
 TeaidePhone.start();
