@@ -427,7 +427,7 @@ try {
 
   await ask("actions");
   const steps = answered(page).getByRole("group", { name: "Next steps" });
-  check("next steps are three buttons from the fixed set, one primary", (await steps.locator("button").allInnerTexts()).map((words) => words.trim()).join() === "Apply fix,Run tests,Open in Editor" && (await steps.locator(".hs-primary").allInnerTexts()).join() === "Apply fix");
+  check("next steps are three buttons from the fixed set, one primary", (await steps.locator("button").allInnerTexts()).map((words) => words.trim()).join() === "Make this change,Run tests,Open in Editor" && (await steps.locator(".hs-primary").allInnerTexts()).join() === "Make this change");
   check("an answer with its own Apply has no Do it beside it", (await page.locator(".ch-main").getByRole("button", { name: "Do it", exact: true }).count()) === 0);
   await shoot(page, "actions-1440");
   await steps.getByRole("button", { name: "Open in Editor" }).click();

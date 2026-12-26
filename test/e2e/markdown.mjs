@@ -154,9 +154,9 @@ await holds("metrics stand three to a row, with their value, change and note", f
 const wish = fc.constantFrom("apply", "run tests", "open src/a.ml:3", "open src/a.ml", "open ../../etc/passwd:3", "open /etc/passwd", "run rm -rf /", "delete everything", "apply all", "tests", "");
 const wishes = fc.array(fc.array(wish, { maxLength: 6 }), { minLength: 1, maxLength: 3 }).map((fences) => fences.map((lines) => "```actions\n" + lines.join("\n") + "\n```"));
 await holds("next steps come from the fixed set, once each, at most three, with one primary button", fc.tuple(wishes, fc.boolean()).map(([fences, fix]) => ({ fences, fix, text: [...(fix ? ["```suggestion src/a.ml\n-w100x\n+w200x\n```"] : []), ...fences].join("\n\n") })), ({ fences, fix }, said) => {
-  const lines = (fences.map((fence) => fence.split("\n").slice(1, -1)).find((all) => all.some((line) => ["apply", "run tests"].includes(line) || line.startsWith("open src/"))) ?? []).map((line) => (line === "apply" ? "Apply fix" : line === "run tests" ? "Run tests" : line.startsWith("open src/") ? "Open in Editor" : ""));
+  const lines = (fences.map((fence) => fence.split("\n").slice(1, -1)).find((all) => all.some((line) => ["apply", "run tests"].includes(line) || line.startsWith("open src/"))) ?? []).map((line) => (line === "apply" ? "Make this change" : line === "run tests" ? "Run tests" : line.startsWith("open src/") ? "Open in Editor" : ""));
   const wanted = [...new Set(lines.filter(Boolean))];
-  return said.steps.map((step) => step.words).join() === wanted.join() && said.groups === (wanted.length > 0 ? 1 : 0) && said.steps.every((step) => step.file === "" || step.file === "src/a.ml") && said.primaries === (fix || wanted.includes("Apply fix") || wanted.includes("Run tests") ? 1 : 0);
+  return said.steps.map((step) => step.words).join() === wanted.join() && said.groups === (wanted.length > 0 ? 1 : 0) && said.steps.every((step) => step.file === "" || step.file === "src/a.ml") && said.primaries === (fix || wanted.includes("Make this change") || wanted.includes("Run tests") ? 1 : 0);
 });
 await holds("a next step is offered only once its fence is whole", fc.tuple(wishes, fc.nat(200)).map(([[fence], at]) => fence.slice(0, Math.min(at, fence.length - 4))), (_, said) => said.steps.length === 0);
 check("no page errors", errors.length === 0, errors.slice(0, 3).join("\n"));

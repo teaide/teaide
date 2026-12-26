@@ -4586,7 +4586,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              Draw real numbers you have, never invented ones: values over time in a fence opened with ```chart Title · unit, period, holding comma-separated rows, \
              a header such as time, p95, p50 first, and limit NAME VALUE for a threshold, with no table of the same numbers beside it; two or three numbers that matter now in a fence opened with ```metrics From where, \
              a line each: label | 760 ms | +18% worse vs last hour. When there is something for the person to do next, end with a fence opened with ```actions \
-             holding, one a line, only those that fit: apply (you do the fix you described), run tests, open path/from/its/root:line. Short answers stay plain sentences. Projects live anywhere on this computer, never \
+             holding, one a line, only those that fit: apply (you make the change you proposed in this answer; never when you made it already or proposed none), run tests, open path/from/its/root:line. Short answers stay plain sentences. Projects live anywhere on this computer, never \
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
              the one this chat is in: when they give its folder, call Node.moveChat with that folder at once, with no search first; \

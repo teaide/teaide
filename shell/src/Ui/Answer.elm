@@ -561,7 +561,7 @@ next rank steps =
             in
             case step.kind of
                 Applying ->
-                    drawn (ranked step.kind) [] [ Html.text "Apply fix" ]
+                    drawn (ranked step.kind) [] [ Html.text "Make this change" ]
 
                 Testing ->
                     drawn (ranked step.kind) [] [ Ui.Os.glyph "chemistry", Html.text "Run tests" ]

@@ -59,7 +59,7 @@ request : Choice -> Maybe String
 request step =
     case step of
         Apply ->
-            Just "Apply the fix."
+            Just "Make the change you described."
 
         RunTests ->
             Just "Run the tests."
