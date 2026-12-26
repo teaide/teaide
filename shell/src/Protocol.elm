@@ -4558,6 +4558,7 @@ type TurnCapability
     = CapabilityWeb
     | CapabilityBrowser { origin : String }
     | CapabilityProjects { folder : String }
+    | CapabilityServer { server : String, tool : String }
     | CapabilityReading { reading : PrivateReading }
     | CapabilityCalls { used : Int, next : Int }
 
@@ -4582,6 +4583,14 @@ turnCapabilityDecoder =
                             (Decode.map
                                 (\folder -> CapabilityProjects { folder = folder })
                                 (Decode.field "folder" Decode.string)
+                            )
+
+                    "server" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\server tool -> CapabilityServer { server = server, tool = tool })
+                                (Decode.field "server" Decode.string)
+                                (Decode.field "tool" Decode.string)
                             )
 
                     "reading" ->

@@ -71,6 +71,7 @@ type chat = {
   next : Native_session.next;
   tools : unit -> (tools * (unit -> unit Lwt.t), string) result Lwt.t;
   settled : Native_session.place -> unit;
+  servers : Runtimes.Own_server.reach;  (** The MCP servers the person set up for the runtime itself. *)
 }
 
 (** How a chat's turn reaches TeaIDE's tools: as MCP calls of a runtime that runs natively with its own sessions

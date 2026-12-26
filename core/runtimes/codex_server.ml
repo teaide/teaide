@@ -14,7 +14,7 @@ type turned = { reply : Streaming.Reply.t; thread : string; turn : string }
 type about = { name : string; title : string; version : string } [@@deriving to_json]
 type initialize = { about : about [@key "clientInfo"] } [@@deriving to_json]
 type located = { cwd : string } [@@deriving to_json]
-type approval = Never [@name "never"] | Approve [@name "approve"] [@@deriving to_json] [@@compact_variants]
+type approval = Never [@name "never"] | On_request [@name "on-request"] | Approve [@name "approve"] [@@deriving to_json] [@@compact_variants]
 type sandbox = Read_only [@name "read-only"] [@@deriving to_json] [@@compact_variants]
 type search = Disabled [@name "disabled"] [@@deriving to_json] [@@compact_variants]
 
@@ -64,6 +64,18 @@ type changes = Uncommitted [@name "uncommittedChanges"] [@@deriving to_json] [@@
 type target = { type_ : changes [@key "type"] } [@@deriving to_json]
 type review = { thread : string; [@key "threadId"] delivery : delivery; target : target } [@@deriving to_json]
 
+(** Codex's question before a call of an MCP server that may change something; a server's own form reads as none. *)
+
+type approving = Mcp_tool_call [@name "mcp_tool_call"] [@@deriving of_json] [@@compact_variants]
+type about_call = { kind : approving; [@key "codex_approval_kind"] tool_name : string; tool_params : Derived.Foreign.t option [@option] } [@@deriving of_json]
+type elicited = { server : string; [@key "serverName"] about : about_call [@key "_meta"] } [@@deriving of_json]
+
+(** The requests of the app server TeaIDE answers; it refuses any other. *)
+type wanted = Elicitation [@name "mcpServer/elicitation/request"] [@@deriving of_json] [@@compact_variants]
+
+type action = Accept [@name "accept"] | Decline [@name "decline"] [@@deriving to_json] [@@compact_variants]
+type ruled = { action : action; content : Derived.Empty.t option [@option] } [@@deriving to_json]
+
 (** What it answers and tells. *)
 
 type configured = { mcp_servers : Derived.Foreign.t Derived.Keyed.t option [@option] } [@@deriving of_json]
@@ -91,12 +103,18 @@ type item_kind =
   | Web_search [@name "webSearch"]
 [@@deriving of_json] [@@compact_variants]
 
+(** What a tool of an MCP server answered. *)
+type answered = { content : Derived.Foreign.t option [@option] } [@@deriving of_json]
+
 type item = {
   type_ : item_kind; [@key "type"]
   id : string option; [@option]
   text : string option; [@option]
   review : string option; [@option]
   tool : string option; [@option]
+  server : string option; [@option]
+  result : answered option; [@option]
+  error : problem option; [@option]
 }
 [@@deriving of_json]
 
@@ -141,6 +159,7 @@ type t = {
   mutable next : int;
   loaded : (string, unit) Hashtbl.t;
   mutable listener : heard -> notice -> unit;  (** The running turn's ear for notifications. *)
+  mutable asked : Own_server.t -> Own_server.answer Lwt.t;  (** Who answers for the running turn's calls of the person's own servers. *)
   mutable closing : Problem.t -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
   gone : Problem.t Lwt.t;  (** Resolves once the wire closed. *)
@@ -168,7 +187,7 @@ let request t method_ params =
 let opened wire =
   let gone, go = Lwt.wait () in
   let t =
-    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; listener = (fun _ _ -> ()); closing = ignore; standing = Open; gone }
+    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; listener = (fun _ _ -> ()); asked = (fun _ -> Lwt.return Own_server.Declined); closing = ignore; standing = Open; gone }
   in
   let rec read () =
     let* line = Wire.receive wire in
@@ -202,6 +221,23 @@ let opened wire =
               Option.iter
                 (fun heard -> Option.iter (t.listener heard) (Option.bind params (told notice_of_json)))
                 (Derived.Word.read heard_of_json method_);
+              Lwt.return_unit
+          | Some (Request { id; method_; params }) when Option.is_some (Derived.Word.read wanted_of_json method_) ->
+              let ruled action content = Wire.send wire (Json_rpc.to_json Bare (Json_rpc.answer ~id (ruled_to_json { action; content }))) in
+              Lwt.async (fun () ->
+                  Lwt.catch
+                    (fun () ->
+                      match Option.bind params (told elicited_of_json) with
+                      | None -> ruled Decline None
+                      | Some { server; about = { tool_name; tool_params; kind = Mcp_tool_call } } ->
+                          Lwt.bind
+                            (Lwt.pick
+                               [
+                                 t.asked { server; tool = tool_name; arguments = tool_params };
+                                 Lwt.map (fun _ -> Own_server.Declined) (Lwt.protected t.gone);
+                               ])
+                            (function Own_server.Allowed -> ruled Accept (Some Empty) | Declined -> ruled Decline None))
+                    (fun _ -> Lwt.return_unit));
               Lwt.return_unit
           | Some (Request { id; _ }) ->
               Lwt.catch
@@ -250,7 +286,7 @@ let models t =
            (List.map (fun ({ model; display; _ } : offer) -> { Offered.model; name = Option.value ~default:model display; age = Current }) (first @ others))))
     (from [] None)
 
-let turn t (settings : settings) ~thread ~operation ~heard ~control =
+let turn ?(servers = Own_server.Kept_off) t (settings : settings) ~thread ~operation ~heard ~control =
   let ( let*? ) promise run = Lwt.bind promise (function Ok value -> run value | Error _ as error -> Lwt.return error) in
   let input ?(images = []) text =
     Input.Words { type_ = Text; text } :: List.map (fun path -> Input.Image { type_ = Local_image; path }) images
@@ -261,7 +297,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
       through = None;
       cwd = settings.cwd;
       model = settings.model;
-      approval = Never;
+      approval = (match servers with Kept_off -> Never | Theirs _ -> On_request);
       sandbox = Read_only;
       config =
         {
@@ -275,7 +311,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
             Keyed
               (Option.fold ~none:[]
                  ~some:(fun (command, args) ->
-                   [ ("teaide", Server.Ours { command; args; startup_timeout_sec = 30; tool_timeout_sec = 3600; default_tools_approval_mode = Approve }) ])
+                   [ (Own_server.ours, Server.Ours { command; args; startup_timeout_sec = 30; tool_timeout_sec = 3600; default_tools_approval_mode = Approve }) ])
                  settings.tools
               @ List.map (fun name -> (name, Server.Theirs { enabled = false })) theirs);
         };
@@ -284,11 +320,14 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
     }
   in
   let theirs () =
+    match servers with
+    | Theirs _ -> Lwt.return_ok []
+    | Kept_off ->
     Lwt.map
       (function
         | Ok result ->
             let servers = Option.bind (Option.bind (told shown_of_json result) (fun shown -> shown.config)) (fun config -> config.mcp_servers) in
-            Ok (Option.fold ~none:[] ~some:(fun (Derived.Keyed.Keyed servers) -> List.filter (fun name -> name <> "teaide") (List.map fst servers)) servers)
+            Ok (Option.fold ~none:[] ~some:(fun (Derived.Keyed.Keyed servers) -> List.filter (fun name -> name <> Own_server.ours) (List.map fst servers)) servers)
         | Error (Problem.Told report) -> Error (Problem.Told ("Codex did not show its configuration, so its own MCP servers could not be kept off: " ^ report))
         | Error (Ended _) as error -> error)
       (request t "config/read" (located_to_json { cwd = settings.cwd }))
@@ -343,6 +382,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
   in
   let itemed (notice : notice) hear = Option.iter (fun item -> Option.iter (hear item) (told item_of_json item)) notice.item in
   t.closing <- (fun reason -> settle (Error reason));
+  t.asked <- (match servers with Kept_off -> fun _ -> Lwt.return Own_server.Declined | Theirs { asked; _ } -> asked);
   t.listener <-
     (fun method_ notice ->
       match method_ with
@@ -370,7 +410,21 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
                           busy ())
                         (List.assoc_opt id !activity))
                     item.id;
-                  (match item.type_ with Command_execution -> emit (Other whole) | _ -> ()))
+                  (match (item.type_, item.server, item.tool) with
+                  | Command_execution, _, _ -> emit (Other whole)
+                  | Mcp_tool_call, Some server, Some tool when not (String.equal server Own_server.ours) ->
+                      emit
+                        (Own_server
+                           {
+                             server;
+                             tool;
+                             outcome =
+                               Option.fold
+                                 ~none:(Ok (Option.fold ~none:"" ~some:Own_server.said (Option.bind item.result (fun result -> result.content))))
+                                 ~some:(fun (problem : problem) -> Error (Option.value ~default:"" problem.message))
+                                 item.error;
+                           })
+                  | (Mcp_tool_call | Web_search | Agent_message | Exited_review_mode), _, _ -> ()))
       | Item_started when in_turn notice ->
           itemed notice (fun _ item ->
               let began work =

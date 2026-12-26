@@ -27,13 +27,12 @@ module Origin = struct
   let to_string t = t
 end
 
-type t = Web | Browser of Origin.t | Projects of string
+type t = Web | Browser of Origin.t | Projects of string | Server of { server : string; tool : string }
 
-let name = function Web -> "web" | Browser _ -> "browser" | Projects _ -> "projects"
-let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin | Projects folder -> "projects under " ^ folder
+let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin | Projects folder -> "projects under " ^ folder | Server { server; tool } -> tool ^ " of the MCP server " ^ server
 
 let to_protocol : t -> Protocol.turn_capability = function
-  | Web -> Capability_web | Browser origin -> Capability_browser { origin } | Projects folder -> Capability_projects { folder }
+  | Web -> Capability_web | Browser origin -> Capability_browser { origin } | Projects folder -> Capability_projects { folder } | Server { server; tool } -> Capability_server { server; tool }
 
 module Url = struct
   type t = { text : string; rest : string }
@@ -155,7 +154,7 @@ let reach standing tool =
   | Browse { origin = None; _ } ->
       Option.fold ~none:(Error (Not_any_page)) ~some:(fun _ -> Ok (Allowed tool))
         (List.find_opt
-           (function Browser _, (Once | Always_here) -> true | Browser _, Refused | (Web | Projects _), _ -> false)
+           (function Browser _, (Once | Always_here) -> true | Browser _, Refused | (Web | Projects _ | Server _), _ -> false)
            (List.map (fun capability -> (capability, Once)) standing.remembered @ standing.answers))
 
 let allowed (Allowed tool) = tool
@@ -171,6 +170,8 @@ let explained = function
   | Put_off (Browser origin) -> "the person did not allow the browser on " ^ origin ^ " now: answer without it, and say plainly that you did not look"
   | Not_requested (Projects folder) -> "TeaIDE needs permission to find projects under " ^ folder
   | Put_off (Projects folder) -> "the person did not allow project search under " ^ folder
+  | Not_requested (Server _ as tool) -> "the person is asked before " ^ shown tool ^ " runs"
+  | Put_off (Server _ as tool) -> "the person did not allow " ^ shown tool ^ " now"
   | Not_any_page ->
       "this turn has no page to act on: call Capabilities.request with the capability browser and why = <the page's origin, such as \"127.0.0.1:3000\">, then BrowserTools.open { url = ... }"
 
@@ -183,7 +184,8 @@ module Remembered = struct
     open Jsonkit.Primitives
     open Derived.Lenient
 
-    type place = { place : string option; [@option] capabilities : string list option [@option] } [@@deriving json]
+    type tool = { server : string; tool : string } [@@deriving json]
+    type place = { place : string option; [@option] capabilities : string list option; [@option] servers : tool list option [@option] [@drop_default] } [@@deriving json]
     type t = { places : place list option [@option] } [@@deriving json]
   end
 
@@ -205,7 +207,8 @@ module Remembered = struct
                             | name when String.starts_with ~prefix:"browser:" name ->
                                 Option.map (fun origin -> Browser origin) (Origin.of_string (String.sub name 8 (String.length name - 8)))
                             | _ -> None)
-                          named )
+                          named
+                        @ List.map (fun ({ server; tool } : Wire.tool) -> Server { server; tool }) (Option.value ~default:[] entry.servers) )
                 | _ -> None)
               entries
         | Ok _ | Error _ -> [])
@@ -237,7 +240,14 @@ module Remembered = struct
     let stored =
       List.map
         (fun (place, kept) : Wire.place ->
-          { place = Some place; capabilities = Some (List.filter_map (function Web -> Some "web" | Browser origin -> Some ("browser:" ^ origin) | Projects _ -> None) kept) })
+          {
+            place = Some place;
+            capabilities = Some (List.filter_map (function Web -> Some "web" | Browser origin -> Some ("browser:" ^ origin) | Projects _ | Server _ -> None) kept);
+            servers =
+              (match List.filter_map (function Server { server; tool } -> Some ({ server; tool } : Wire.tool) | Web | Browser _ | Projects _ -> None) kept with
+              | [] -> None
+              | _ :: _ as tools -> Some tools);
+          })
         places
     in
     written (file ()) (Wire.to_json { places = Some stored })

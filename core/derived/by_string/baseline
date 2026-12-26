@@ -30,7 +30,7 @@ core/browse/cdp.ml 1 1 0
 core/browse/page.ml 22 6 5
 core/browse/selector.ml 2 4 0
 core/browse/tools.ml 0 1 0
-core/capability/capability.ml 18 2 3
+core/capability/capability.ml 18 2 0
 core/chat/event.ml 1 1 0
 core/chat/home.ml 0 4 0
 core/chat/index.ml 0 1 0
@@ -178,8 +178,6 @@ core/relay/relay.ml 4 2 0
 core/rooms/rooms.ml 5 0 1
 core/roster/roster.ml 13 4 0
 core/route/route.ml 2 2 0
-core/runtimes/claude_live.ml 3 0 0
-core/runtimes/codex_server.ml 0 1 0
 core/runtimes/wire.ml 1 1 0
 core/self/accepted.ml 4 3 0
 core/self/catalogue.ml 2 5 16

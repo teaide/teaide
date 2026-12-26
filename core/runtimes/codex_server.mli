@@ -31,8 +31,10 @@ val opened : Wire.t -> (t, Problem.t) result Lwt.t
 (** The models this Codex offers the person, its default first. *)
 val models : t -> (Offered.t list, Problem.t) result Lwt.t
 
-(** One turn, one at a time per server. Cancelling it interrupts the turn and keeps the server. *)
+(** One turn, one at a time per server. Cancelling it interrupts the turn and keeps the server. A call
+    of the person's own servers that Codex holds, as one that may change something, waits for the answer. *)
 val turn :
+  ?servers:Own_server.reach ->
   t ->
   settings ->
   thread:thread ->

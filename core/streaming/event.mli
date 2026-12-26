@@ -9,6 +9,8 @@ type t =
   | Message of { item : string option; text : string }  (** The text received so far for a visible assistant message. *)
   | Composing of string  (** The model began to write a call of this tool. *)
   | Tool of { name : string; input : Derived.Foreign.t }  (** A tool the model called, its input whole. *)
+  | Own_server of { server : string; tool : string; outcome : (string, string) result }
+      (** A finished call of an MCP server the person set up for the runtime itself, and what it said. *)
   | Native_activity of native_activity option
   | Usage of Llm.usage  (** The tokens one model call took so far, as the provider counts them. *)
   | Stopped of string  (** Why the model stopped: [end_turn], [max_tokens] and so on. *)

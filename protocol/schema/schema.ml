@@ -1043,6 +1043,7 @@ let protocol =
               named "web" "capability_web" [];
               named "browser" "capability_browser" [ field "origin" String ];
               named "projects" "capability_projects" [ field "folder" String ];
+              named "server" "capability_server" [ field "server" String; field "tool" String ];
               named "reading" "capability_reading" [ field "reading" (Variant "private_reading") ];
               named "calls" "capability_calls" [ field "used" Int; field "next" Int ];
             ];

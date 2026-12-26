@@ -103,6 +103,7 @@ let gate =
       walk (Capability.standing ~remembered) None steps)
 
 let remembered =
+  let notes = Capability.Server { server = "notes"; tool = "send" } in
   let fresh =
     let count = ref 0 in
     fun () ->
@@ -120,9 +121,9 @@ let remembered =
       Fun.protect
         ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote config)))
         (fun () ->
-          List.for_all (fun place -> Capability.Remembered.keep ~place Web = Ok ()) kept
+          List.for_all (fun place -> Capability.Remembered.keep ~place Web = Ok () && Capability.Remembered.keep ~place notes = Ok ()) kept
           && List.for_all
-               (fun place -> Capability.Remembered.read ~place = match List.mem place kept with true -> [ Capability.Web ] | false -> [])
+               (fun place -> Capability.Remembered.read ~place = match List.mem place kept with true -> [ Capability.Web; notes ] | false -> [])
                [ "/w/sqlgg/.git"; "/home/t/launcher"; "/w/puppetx/.git"; "/elsewhere" ]
           && (kept = [] || (Unix.stat (Filename.concat config "capabilities.json")).st_perm = 0o600)))
 

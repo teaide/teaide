@@ -33,7 +33,7 @@ const written = (body) => {
 const why = "error: the settings file is damaged at line 3";
 const failing = `console.error(${JSON.stringify(why)}); process.exit(1);`;
 const answering = `
-const known = "-p --setting-sources --settings --strict-mcp-config --tools --mcp-config --allowedTools --model --fallback-model --effort --system-prompt-file --input-format --replay-user-messages --output-format --include-partial-messages --verbose --session-id --resume --fork-session --resume-session-at".split(" ");
+const known = "-p --setting-sources --settings --strict-mcp-config --permission-prompt-tool --tools --mcp-config --allowedTools --model --fallback-model --effort --system-prompt-file --input-format --replay-user-messages --output-format --include-partial-messages --verbose --session-id --resume --fork-session --resume-session-at".split(" ");
 const unknown = process.argv.slice(2).find((word) => word.startsWith("--") && !known.includes(word));
 if (unknown) { console.error("error: unknown option '" + unknown + "'"); process.exit(1); }
 const session = process.argv[process.argv.indexOf("--session-id") + 1];

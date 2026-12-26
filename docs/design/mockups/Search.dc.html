@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeaIDE OS · one search for everything</title>
+<link rel="stylesheet" href="./icons.css">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.cmd-ic--virtual-machine{--chat-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M20%2C13H12a2.0025%2C2.0025%2C0%2C0%2C0-2%2C2V28a2.0025%2C2.0025%2C0%2C0%2C0%2C2%2C2h8a2.0025%2C2.0025%2C0%2C0%2C0%2C2-2V15A2.0025%2C2.0025%2C0%2C0%2C0%2C20%2C13Zm0%2C2%2C0%2C3H12V15Zm0%2C5%2C0%2C3H12V20Zm-8%2C8V25h8v3Z%22%2F%3E%3Cpath%20d%3D%22M25.91%2C10.13a.121.121%2C0%2C0%2C1-.0967-.0952A10.0061%2C10.0061%2C0%2C0%2C0%2C17.89%2C2.1816%2C10.0025%2C10.0025%2C0%2C0%2C0%2C6.1858%2C10.0347a.1212.1212%2C0%2C0%2C1-.0964.0957A7.5019%2C7.5019%2C0%2C0%2C0%2C7.4912%2C25H8V23H7.4954a5.5108%2C5.5108%2C0%2C0%2C1-5.4387-6.3%2C5.6992%2C5.6992%2C0%2C0%2C1%2C4.7138-4.6606l1.0166-.1836a.1306.1306%2C0%2C0%2C0%2C.1045-.1035l.18-.9351a8.28%2C8.28%2C0%2C0%2C1%2C6.8469-6.7427%2C7.957%2C7.957%2C0%2C0%2C1%2C2.8471.1245%2C8.22%2C8.22%2C0%2C0%2C1%2C6.1475%2C6.545l.1941%2C1.0083a.13.13%2C0%2C0%2C0%2C.1045.1035l1.0576.1914a5.7819%2C5.7819%2C0%2C0%2C1%2C3.1011%2C1.539A5.5052%2C5.5052%2C0%2C0%2C1%2C24.5076%2C23H24v2h.5076A7.5019%2C7.5019%2C0%2C0%2C0%2C25.91%2C10.13Z%22%2F%3E%3C%2Fsvg%3E")}
+body{margin:0;background:#161616}
+.sb{position:relative;width:100%;height:100dvh;min-height:640px;background:#161616;color:#f4f4f4;font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:20px;overflow:hidden}
+.sb *{box-sizing:border-box}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.top{position:absolute;top:16px;left:28px;right:20px;display:flex;align-items:center;gap:8px;font-size:13px;color:#8d8d8d}
+.top span:first-child{flex:1}
+.bar{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:1px solid #525252;border-radius:8px;color:#f4f4f4;font-size:13px;line-height:18px}
+.bar:hover{background:#262626}
+.bar small{font-size:12px;color:#a8a8a8}
+.ask{position:absolute;top:80px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 48px));height:48px;display:flex;align-items:center;padding:0 16px;background:#262626;border-bottom:1px solid #6f6f6f;color:#8d8d8d;font-size:16px}
+.dock{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:12px;padding:10px 16px 8px;background:#1c1c1c;border:1px solid #393939;border-radius:20px}
+.dk{display:flex;flex-direction:column;align-items:center;gap:6px;width:72px}
+.dk-sq{width:48px;height:48px;border-radius:14px;background:#262626;border:1px solid #393939;display:grid;place-items:center}
+.dk-sq .chat-icon{width:22px;height:22px}
+.dk small{font-size:11px;color:#c6c6c6}
+.scrim{position:absolute;inset:0;background:rgba(22,22,22,.7)}
+.find{position:absolute;top:72px;left:50%;transform:translateX(-50%);width:min(640px,calc(100% - 32px));max-height:calc(100% - 144px);display:flex;flex-direction:column;background:#262626;border:1px solid #393939;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.5);overflow:hidden}
+.find-h{flex:none;display:flex;align-items:center;gap:8px;padding:0 16px 0 24px;height:64px;border-bottom:1px solid #393939}
+.find-h input{all:unset;flex:1;min-width:0;height:100%;font-size:18px;line-height:24px;color:#f4f4f4}
+.find-h input::placeholder{color:#8d8d8d}
+.kbd{font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:16px;color:#c6c6c6;padding:1px 6px;border:1px solid #525252;border-radius:4px}
+.cancel{all:unset;cursor:pointer;display:none;height:48px;align-items:center;padding:0 8px;color:#78a9ff}
+.list{flex:0 1 auto;min-height:0;overflow:auto;padding:8px}
+.grp h3{margin:0;padding:12px 16px 4px;font-size:12px;line-height:16px;font-weight:400;color:#a8a8a8}
+.row{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-radius:8px;color:#f4f4f4;text-decoration:none}
+.row:hover{background:#333}
+.row.on{background:#393939}
+.row:focus-visible,.bar:focus-visible,.cancel:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.row .chat-icon{flex:none;color:#c6c6c6}
+.row-t{flex:1;min-width:0;display:flex;align-items:baseline;gap:12px}
+.row-t b{flex:0 1 auto;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-t small{flex:1 1 0;min-width:0;font-size:12px;color:#a8a8a8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-x{flex:none;font-size:12px;color:#a8a8a8}
+.row-x.need{color:#ff7eb6}
+.row-x.ok{color:#42be65}
+.foot{flex:none;display:flex;gap:24px;padding:12px 24px;border-top:1px solid #393939;font-size:12px;line-height:16px;color:#a8a8a8}
+.none{margin:0;padding:16px 16px 8px;color:#c6c6c6}
+.ov{max-width:880px;margin:0 auto;padding:48px 24px}
+.ov h1{margin:0 0 8px;font-size:28px;font-weight:400;line-height:36px}
+.ov p{max-width:72ch;color:#c6c6c6}
+.ov a{color:#78a9ff}
+.ov li{margin:8px 0;color:#c6c6c6}
+@media (max-width:671px){
+  .top{left:16px;right:16px}
+  .bar small{display:none}
+  .bar{height:40px}
+  .ask{top:72px;width:calc(100% - 32px)}
+  .dock{gap:0;padding:10px 8px 8px}
+  .find{inset:0;transform:none;width:100%;max-height:none;border:0;border-radius:0;box-shadow:none}
+  .find-h{padding:0 8px 0 16px}
+  .find-h .kbd,.foot{display:none}
+  .row-x.keys{display:none}
+  .cancel{display:inline-flex}
+  .row{min-height:48px}
+  .two .row-t{flex-direction:column;gap:0;padding:8px 0}
+  .two .row-t b,.two .row-t small{flex:none;max-width:100%}
+}
+@media (prefers-reduced-motion:no-preference){.find{animation:rise .15s cubic-bezier(0,0,.38,.9)}@keyframes rise{from{opacity:0}}}
+</style>
+</helmet>
+<div class="sb">
+<sc-if value="{{ overview }}">
+<main class="ov">
+<h1>One search for everything</h1>
+<p>One window finds what TeaIDE can do and what you have: actions, chats, projects, servers and files. It opens with ⌘K (Ctrl+K on Windows and Linux) or with the Search button, which Home, every app and the phone have.</p>
+<ul><sc-for list="{{ states }}" as="s"><li><a href="{{ s.href }}">{{ s.name }}</a> (<a href="{{ s.phone }}">390</a>) · {{ s.what }}</li></sc-for></ul>
+</main>
+</sc-if>
+<sc-if value="{{ home }}">
+<div class="top"><span>api · main</span><a class="bar" href="{{ opens }}">Search <small>⌘K</small></a><a class="bar" href="Home.dc.html">Edit home</a></div>
+<div class="ask">Tell an agent what to do…</div>
+<div class="dock"><sc-for list="{{ dock }}" as="d"><div class="dk"><span class="dk-sq"><span class="chat-icon chat-icon--{{ d.glyph }}" aria-hidden="true"></span></span><small>{{ d.label }}</small></div></sc-for></div>
+</sc-if>
+<sc-if value="{{ searching }}">
+<div class="scrim"></div>
+<section class="find" role="dialog" aria-label="Search">
+<div class="find-h"><label class="sr" for="q">Search</label><input id="q" value="{{ words }}" placeholder="{{ hint }}" autocomplete="off" autocorrect="off" spellcheck="false"><span class="kbd">Esc</span><a class="cancel" href="{{ closes }}">Cancel</a></div>
+<div class="list two" role="listbox" aria-label="Results">
+<sc-if value="{{ nothing }}"><p class="none">Nothing here has this name.</p></sc-if>
+<sc-for list="{{ groups }}" as="g"><div class="grp"><h3>{{ g.title }}</h3>
+<sc-for list="{{ g.rows }}" as="r"><a class="row {{ r.cls }}" href="#"><span class="chat-icon {{ r.icon }}" aria-hidden="true"></span><span class="row-t"><b>{{ r.title }}</b><small>{{ r.detail }}</small></span><span class="row-x {{ r.asideCls }}">{{ r.aside }}</span></a></sc-for>
+</div></sc-for>
+</div>
+<div class="foot"><span>↑↓ choose</span><span>↵ open</span><span>⇥ next group</span></div>
+</section>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const params = new URLSearchParams(location.search);
+    const device = params.get('device') === 'phone' ? '&device=phone' : '';
+    const at = id => 'Search.dc.html?s=' + id;
+    const row = (icon, title, detail = '', aside = '', asideCls = '', cls = '') => ({ icon, title, detail, aside, asideCls, cls });
+    const chat = 'chat-icon--chat', file = 'chat-icon--editor', repo = 'chat-icon--worktree', act = 'chat-icon--command', machine = 'cmd-ic--virtual-machine';
+    const ask = words => ({ title: 'Ask an agent', rows: [row('chat-icon--send', '“' + words + '”', 'in a new chat')] });
+    const S = {
+      home: { name: 'The button', what: 'Search stands beside Edit home; every app has it in the same place' },
+      open: { name: 'Just opened', what: 'what waits for you first, then where you were, then the common actions', words: '', groups: [
+        { title: 'Recent', rows: [row(chat, 'Refund rounding', 'api', 'Needs you', 'need', 'on'), row(file, 'refund.ml', 'src/billing', ''), row(chat, 'Slow orders query', 'api', '2 h ago'), row(repo, 'website', '~/dev/website', 'Project')] },
+        { title: 'Actions', rows: [row('chat-icon--new', 'New chat', '', '⌘N', 'keys'), row('chat-icon--folder', 'Open a folder', '', '⌘O', 'keys'), row(machine, 'Connect to a server over SSH', '', '⇧⌘S', 'keys'), row('chat-icon--settings', 'Settings', '', '⌘,', 'keys')] }] },
+      typed: { name: 'Typed', what: 'the best match first and chosen, the rest by kind, and the words can always go to an agent', words: 'ref', groups: [
+        { title: 'Chats', rows: [row(chat, 'Refund rounding', 'api', 'Needs you', 'need', 'on'), row(chat, 'Refactor the session store', 'website', 'Yesterday')] },
+        { title: 'Files', rows: [row(file, 'refund.ml', 'src/billing'), row(file, 'refund_test.ml', 'test/billing'), row(file, 'refresh.ml', 'src/session')] },
+        { title: 'Actions', rows: [row(act, 'Refresh the model list')] },
+        ask('ref')] },
+      server: { name: 'A server', what: 'your servers from ~/.ssh/config are found by name', words: 'dev', groups: [
+        { title: 'Servers', rows: [row(machine, 'devbox', 'dev@devbox.lan', 'Connected', 'ok', 'on'), row(machine, 'dev-arm', 'ci@dev-arm.lan')] },
+        { title: 'Projects', rows: [row(repo, 'api', '~/dev/api'), row(repo, 'website', '~/dev/website')] },
+        ask('dev')] },
+      nothing: { name: 'Nothing found', what: 'says so in one line and offers the agent', words: 'quarterly invoice export', nothing: true, groups: [ask('quarterly invoice export')] }
+    };
+    const none = { overview: false, home: false, searching: false, nothing: false, words: '', hint: '', groups: [], states: [], dock: [], opens: '', closes: '' };
+    const id = params.get('s'), st = S[id];
+    if (!st) return Object.assign(none, { overview: true, states: Object.keys(S).map(id => ({ name: S[id].name, what: S[id].what, href: at(id), phone: at(id) + '&device=phone' })) });
+    const dock = [['Chats', 'chat'], ['Code', 'editor'], ['Terminal', 'terminal'], ['Store', 'store']].map(([label, glyph]) => ({ label, glyph }));
+    return Object.assign(none, { home: true, dock, opens: at('open') + device, closes: at('home') + device, searching: id !== 'home', nothing: !!st.nothing, words: st.words || '', hint: innerWidth < 672 || device ? 'Search everything' : 'Search chats, files, servers and actions', groups: (st.groups || []) });
+  }
+}
+</script>
+</body>
+</html>

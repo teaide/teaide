@@ -150,7 +150,8 @@ let runs project =
     else None
   in
   let python = if Sys.file_exists (Filename.concat project ".venv") then Some "the Python in .venv, for the debugger" else None in
-  programs @ Option.to_list model @ Option.to_list allowed @ Option.to_list toolchain @ Option.to_list python
+  let servers = List.map (fun (name, line) -> Printf.sprintf "the MCP server %s of its .mcp.json: %s" name line) (Claude.Repository.servers project) in
+  programs @ servers @ Option.to_list model @ Option.to_list allowed @ Option.to_list toolchain @ Option.to_list python
   @ [ "builds, tests, the debugger and language servers on the folder's code" ]
 
 let fingerprint project =

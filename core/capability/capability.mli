@@ -17,8 +17,8 @@ type t =
   | Web  (** Searching the web and reading its pages. *)
   | Browser of Origin.t  (** The shared browser, on pages of one origin, signed in as the person. *)
   | Projects of string  (** Finding and opening projects under a folder approved for this session. *)
+  | Server of { server : string; tool : string }  (** One tool of an MCP server the person set up for the runtime itself. *)
 
-val name : t -> string
 val shown : t -> string
 val to_protocol : t -> Protocol.turn_capability
 

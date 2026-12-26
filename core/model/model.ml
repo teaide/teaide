@@ -88,6 +88,7 @@ type chat = {
   next : Native_session.next;
   tools : unit -> (tools * (unit -> unit Lwt.t), string) result Lwt.t;
   settled : Native_session.place -> unit;
+  servers : Runtimes.Own_server.reach;
 }
 
 type cue =
@@ -733,6 +734,11 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
           (Runtimes.Problem.Told "it did not start: the machine this chat runs on allows no more processes. Close projects you do not use there, or raise its limit, then send again.")
     | problem -> broken runtime ~named ~program:"" (Told (Printexc.to_string problem))
   in
+  let served : Runtimes.Own_server.reach -> string = function
+    | Kept_off -> "ours only"
+    | Theirs { folder = Trusted; _ } -> "their servers"
+    | Theirs { folder = Untrusted; _ } -> "their servers, not the folder's"
+  in
   let codex ~model ~effort ~off way =
       let cwd = Option.value ~default:(Sys.getcwd ()) t.cwd in
           let next = match way with `Chat (chat : chat) -> Native_session.towards Codex chat.next | `Helper _ -> Native_session.Opening in
@@ -796,7 +802,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                 Runtimes.Live.using chat.live ~chat:chat.conversation
                   {
                     runtime = Codex;
-                    started_with = String.concat " " ([ "codex"; Option.value ~default:"" model; effort; cwd ] @ off);
+                    started_with = String.concat " " ([ "codex"; Option.value ~default:"" model; effort; cwd; served chat.servers ] @ off);
                     session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
                   }
                   ~start:(fun () ->
@@ -818,7 +824,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                                     chat.settled { runtime = Codex; session; mark = turned.turn };
                                     (turned.reply, session))
                                   (Option.to_result ~none:(Runtimes.Problem.Told "Codex named no thread.") (Native_session.Id.of_string turned.thread))))
-                          (Runtimes.Codex_server.turn server (settings !relay) ~thread ~operation ~heard ~control:(Option.value ~default:ignore control)))
+                          (Runtimes.Codex_server.turn ~servers:chat.servers server (settings !relay) ~thread ~operation ~heard ~control:(Option.value ~default:ignore control)))
           in
           Lwt.catch
             (fun () -> Lwt.bind ran (function Ok reply -> Lwt.return (streamed reply) | Error problem -> broken Runtime_codex ~named:"Codex" ~program:"codex" problem))
@@ -863,7 +869,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
             Runtimes.Live.using chat.live ~chat:chat.conversation
               {
                 runtime = Claude_code;
-                started_with = String.concat " " (Claude.shown claude @ [ Option.value ~default:"" t.cwd ] @ Claude.off claude);
+                started_with = String.concat " " (Claude.shown claude @ [ Option.value ~default:"" t.cwd; served chat.servers ] @ Claude.off claude);
                 session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
               }
               ~start:(fun () ->
@@ -876,7 +882,13 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                         | Continuing place -> Resuming place.session
                         | Branching place -> Forking { parent = place.session; at = place.mark; session = Native_session.fresh_fork ~parent:place }
                       in
-                      let live = Claude.live claude ~folder ~environment:(Unix.environment ()) ~system:prompt ~tools:(tools.command, tools.args) session in
+                      let servers =
+                        match chat.servers with
+                        | Kept_off -> Claude.Ours_only
+                        | Theirs { folder = Trusted; _ } -> Theirs
+                        | Theirs { folder = Untrusted; _ } -> Theirs_barring (List.map fst (Claude.Repository.servers (Option.value ~default:(Sys.getcwd ()) t.cwd)))
+                      in
+                      let live = Claude.live claude ~folder ~environment:(Unix.environment ()) ~system:prompt ~servers ~tools:(tools.command, tools.args) session in
                       written live.prefix;
                       let wire = Runtimes.Wire.spawned ?cwd:t.cwd ~environment:live.environment ~name:"claude" (Claude.program claude) (List.tl live.argv) in
                       Lwt.return_ok (Runtimes.Live.Claude (Runtimes.Claude_live.opened wire), closing)))
@@ -892,7 +904,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                                 (match turned.mark with "" -> () | mark -> chat.settled { runtime = Claude_code; session; mark });
                                 (turned.reply, session))
                               (Option.to_result ~none:(Runtimes.Problem.Told "Claude Code named no session.") (Native_session.Id.of_string turned.session))))
-                      (Runtimes.Claude_live.turn process
+                      (Runtimes.Claude_live.turn ~servers:chat.servers process
                          (List.filter (fun (message : Llm.message) -> message.parts <> [ Text "" ]) ({ Llm.role = User; parts = [ Text lead ] } :: history))
                          ~heard ~control:(Option.value ~default:ignore control)))
           in

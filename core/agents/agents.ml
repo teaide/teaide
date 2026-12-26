@@ -746,7 +746,7 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
   | Error No_origin -> Some (refused "the call needs the page's origin as its why, such as 127.0.0.1:3000")
   | Error (Not_a_url url) -> Some (refused (url ^ " is not an http or https address"))
   | Ok (Request { capability; why }) ->
-      let granted = Lwt.return_ok (Value.V_string ("the person allowed " ^ Capability.name capability ^ " for this turn: its tools work now")) in
+      let granted = Lwt.return_ok (Value.V_string ("the person allowed " ^ Capability.shown capability ^ " for this turn: its tools work now")) in
       Some
         (match Capability.requested !standing capability with
         | Granted_already -> granted
@@ -767,7 +767,7 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
                     Lwt.return_ok
                       (Value.V_string
                          (Printf.sprintf "the person allowed %s for this turn: its tools work now (TeaIDE could not remember it in %s: %s)"
-                            (Capability.name capability) path report)))
+                            (Capability.shown capability) path report)))
                   (Capability.Remembered.keep ~place:(capability_place t) capability)
             | Refused -> refused (Capability.explained (Put_off capability))))
   | Ok (Use tool) ->
@@ -2277,6 +2277,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
               conversation = (match agent with Protocol.Agent_id key -> key);
               next = Native_session.Opening;
               settled = ignore;
+              servers = Kept_off;
               tools =
                 (fun () ->
                   Lwt.map
@@ -4041,6 +4042,14 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                   (fun (step : Session_tools.Widget.step) ->
                     match step with Building -> progressed "Writing the widget" | Looking | Testing | Reading -> progressed (awaiting_model ()))
                   (Session_tools.Widget.step_of name)
+            | Streamed (Own_server { server; tool; outcome }) ->
+                append t
+                  (Question_acted
+                     {
+                       question;
+                       action =
+                         Acted.called (server ^ "." ^ tool) (Result.fold ~ok:(fun said -> Ok (Value.V_string said)) ~error:(fun said -> Error (Value.V_string said)) outcome);
+                     })
             | Streamed (Other item) -> Option.iter (fun action -> append t (Question_acted { question; action })) (Acted.of_codex item)
             | Began | Over | Streamed _ -> ())
       in
@@ -4799,6 +4808,34 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                           | Ok () -> called ()
                           | Error reason -> Lwt.return_error (Device.refused ~name:entry.call ("your edits so far were not written: " ^ reason)))
               in
+              let one_server_call = Lwt_mutex.create () in
+              let answering_server ({ server; tool; arguments = _ } as call : Runtimes.Own_server.t) =
+                Lwt_mutex.with_lock one_server_call @@ fun () ->
+                let capability = Capability.Server { server; tool } in
+                match Capability.requested !reach capability with
+                | Granted_already -> Lwt.return Runtimes.Own_server.Allowed
+                | Refused_already | Ask -> (
+                    let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
+                    append t
+                      (Capability_asked
+                         {
+                           ask;
+                           asker = Asked_by_question { question };
+                           capability = Capability.to_protocol capability;
+                           why = Printf.sprintf "Let the agent call %s of your MCP server %s?" tool server;
+                           command = Option.map (fun given -> Integration.Hub.clipped given 400) (Runtimes.Own_server.given call);
+                         });
+                    let+ answer = Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None) in
+                    match Capability.reply_of_protocol answer with
+                    | Once -> Runtimes.Own_server.Allowed
+                    | Always_here ->
+                        reach := Capability.answered !reach capability Always_here;
+                        Result.iter_error
+                          (fun (`Capability (Capability.Remembered.Unwritable { path; report })) -> Printf.eprintf "teaide: could not remember the answer in %s: %s\n%!" path report)
+                          (Capability.Remembered.keep ~place:(capability_place t) capability);
+                        Allowed
+                    | Refused -> Declined)
+              in
               let chat =
                 Option.map
                   (fun (thread : thread) ->
@@ -4811,6 +4848,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                         conversation = key;
                         next = thread.native;
                         settled = (fun place -> settled := Some place);
+                        servers = Theirs { folder = (match Trust.standing ~project:t.project with Trusted -> Trusted | Untrusted _ -> Untrusted); asked = answering_server };
                         tools =
                           (fun () ->
                             Lwt.map
@@ -4979,6 +5017,7 @@ let think t (thinking : thinking) prompt =
         conversation = thinking.seat;
         next = thinking.next;
         settled = thinking.settled;
+        servers = Kept_off;
         tools =
           (fun () ->
             Lwt.map
@@ -5316,6 +5355,7 @@ let lane t (lane : lane) =
         conversation = lane.chat;
         next = lane.next;
         settled = lane.settled;
+        servers = Kept_off;
         tools =
           (fun () ->
             Lwt.map

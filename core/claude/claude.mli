@@ -1,6 +1,6 @@
 (** [claude -p] as TeaIDE runs it, with TeaIDE's prompt: a single turn for a model TeaIDE's loop drives, with nothing of
     the person's Claude Code setup, or a chat's live process with its own session, the person's CLAUDE.md files and
-    skills, and none of their hooks, MCP servers or built-in tools. *)
+    skills, their MCP servers where a chat takes them, and none of their hooks or built-in tools. *)
 
 type t
 
@@ -45,15 +45,26 @@ type session =
   | Resuming of Native_session.Id.t
   | Forking of { parent : Native_session.Id.t; at : string; session : Native_session.Id.t }
 
+(** What a repository's own files ask Claude Code to start. *)
+module Repository : sig
+  (** The MCP servers of the [.mcp.json] files from this folder up to its git root, each with the line it runs. *)
+  val servers : string -> (string * string) list
+end
+
+(** The MCP servers a live process starts: TeaIDE's alone, the person's and the folder's too, or the person's without
+    these of a folder they do not trust, whose settings then allow no call either. *)
+type servers = Ours_only | Theirs | Theirs_barring of string list
+
 (** A chat's live process: [claude -p] reading stream-json user messages on stdin until stdin closes, writing
     stream-json with each message it takes echoed, its session kept by Claude Code. It loads the person's user, project
     and local settings, so their CLAUDE.md files and skills apply, minus the skills [off] names; their hooks, the shell
-    lines in skills and every MCP server of theirs stay off. Its tools are [Skill], which only loads a skill's text, and
+    lines in skills and, unless [servers] says otherwise, every MCP server of theirs stay off. With their servers it
+    asks on stdout before a call their rules don't allow, and may read the environment they rely on. Its tools are [Skill], which only loads a skill's text, and
     TeaIDE's MCP server, the program and arguments [tools], allowed without a prompt. The environment is [run]'s
     without the switch that keeps CLAUDE.md out, and with the one that drops the skills Claude Code bundles. *)
 type live = { argv : string list; environment : string array; prefix : prefix }
 
-val live : t -> folder:string -> environment:string array -> system:string -> tools:string * string list -> session -> live
+val live : t -> folder:string -> environment:string array -> system:string -> servers:servers -> tools:string * string list -> session -> live
 
 (** The name TeaIDE lists a tool under, of the name Claude Code gives it. *)
 val own_tool : string -> string

@@ -1,4 +1,5 @@
 open Jsonkit.Primitives
+open Derived.Lenient
 
 type t = { program : string; model : string option; fallback : string option; effort : string option; off : string list }
 type prefix = { file : string; text : string }
@@ -72,7 +73,10 @@ let prefix_of ~folder text =
   let text = match text with "" -> "You answer TeaIDE's harness." | text -> text in
   { file = Filename.concat folder (Digest.to_hex (Digest.string text) ^ ".md"); text }
 
-let filtered ~switched environment =
+(** Which of the environment a process gets: what Claude Code itself needs, or also what the person's MCP servers may read. *)
+type passing = Needed | With_servers
+
+let filtered ?(passing = Needed) ~switched environment =
   let passed =
     [
       "PATH"; "HOME"; "USER"; "LOGNAME"; "TMPDIR"; "LANG"; "LANGUAGE"; "TZ";
@@ -85,7 +89,11 @@ let filtered ~switched environment =
     (List.filter
        (fun binding ->
          let name = Option.fold ~none:binding ~some:(fun at -> String.sub binding 0 at) (String.index_opt binding '=') in
-         String.starts_with ~prefix:"LC_" name || List.mem name passed)
+         String.starts_with ~prefix:"LC_" name || List.mem name passed
+         ||
+         match passing with
+         | Needed -> false
+         | With_servers -> not (List.exists (fun prefix -> String.starts_with ~prefix name) [ "ANTHROPIC_"; "CLAUDE"; "TEAIDE_" ]))
        (Array.to_list environment)
     @ List.map (fun name -> name ^ "=1") switched)
 
@@ -124,25 +132,59 @@ type session =
 
 type off = Off [@name "off"] [@@deriving to_json] [@@compact_variants]
 
+module Repository = struct
+  type server = { command : string option; [@option] args : string list option; [@option] url : string option [@option] } [@@deriving of_json]
+  type file = { servers : server Derived.Keyed.t option [@key "mcpServers"] [@option] } [@@deriving of_json]
+
+  let servers folder =
+    let rec folders at =
+      match (Sys.file_exists (Filename.concat at ".git"), Filename.dirname at) with
+      | true, _ -> [ at ]
+      | false, parent when String.equal parent at -> [ at ]
+      | false, parent -> at :: folders parent
+    in
+    let named at =
+      match Yojson.Safe.from_file (Filename.concat at ".mcp.json") with
+      | exception (Sys_error _ | Yojson.Json_error _) -> []
+      | json -> (
+          match Derived.read file_of_json json with
+          | Ok { servers = Some (Keyed servers) } ->
+              List.map
+                (fun (name, { command; args; url }) ->
+                  (name, String.concat " " (Option.to_list command @ Option.value ~default:[] args @ Option.to_list url)))
+                servers
+          | Ok { servers = None } | Error _ -> [])
+    in
+    let within = folders folder in
+    List.concat_map named (match Sys.file_exists (Filename.concat (List.hd (List.rev within)) ".git") with true -> within | false -> [ folder ])
+end
+
+type servers = Ours_only | Theirs | Theirs_barring of string list
+
+(** Rules of Claude Code's own on what a call needs. *)
+type rules = { ask : string list } [@@deriving to_json]
+
 type settings = {
   hooks_off : bool; [@key "disableAllHooks"]
   skill_shells_off : bool; [@key "disableSkillShellExecution"]
   skills : off Derived.Keyed.t option; [@key "skillOverrides"] [@option] [@drop_default]
+  barred : string list option; [@key "disabledMcpjsonServers"] [@option] [@drop_default]
+  permissions : rules option; [@option] [@drop_default]
 }
 [@@deriving to_json]
 
 let telling ~environment =
   ( [ "-p"; "--input-format"; "stream-json"; "--output-format"; "stream-json"; "--verbose"; "--setting-sources"; ""; "--strict-mcp-config"; "--tools"; "" ]
-    @ [ "--no-session-persistence"; "--settings"; Yojson.Basic.to_string (settings_to_json { hooks_off = true; skill_shells_off = true; skills = None }) ],
+    @ [ "--no-session-persistence"; "--settings"; Yojson.Basic.to_string (settings_to_json { hooks_off = true; skill_shells_off = true; skills = None; barred = None; permissions = None }) ],
     filtered ~switched:[ "CLAUDE_CODE_DISABLE_CLAUDE_MDS"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY" ] environment )
 
 type stdio = Stdio [@name "stdio"] [@@deriving to_json] [@@compact_variants]
 type server = { type_ : stdio; [@key "type"] command : string; args : string list } [@@deriving to_json]
-type servers = { teaide : server } [@@deriving to_json]
-type mcp = { servers : servers [@key "mcpServers"] } [@@deriving to_json]
+type hosted = { teaide : server } [@@deriving to_json]
+type mcp = { servers : hosted [@key "mcpServers"] } [@@deriving to_json]
 type live = { argv : string list; environment : string array; prefix : prefix }
 
-let live t ~folder ~environment ~system ~tools:(command, args) session =
+let live t ~folder ~environment ~system ~servers ~tools:(command, args) session =
   let prefix = prefix_of ~folder system in
   let id = Native_session.Id.to_string in
   {
@@ -159,8 +201,9 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
                  hooks_off = true;
                  skill_shells_off = true;
                  skills = (match t.off with [] -> None | names -> Some (Keyed (List.map (fun name -> (name, Off)) names)));
+                 barred = (match servers with Ours_only | Theirs -> None | Theirs_barring names -> Some names);
+                 permissions = (match servers with Ours_only | Theirs -> None | Theirs_barring _ -> Some { ask = [ "mcp__*" ] });
                });
-          "--strict-mcp-config";
           "--tools";
           "Skill";
           "--mcp-config";
@@ -168,6 +211,7 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
           "--allowedTools";
           "mcp__teaide";
         ])
+    @ (match servers with Ours_only -> [ "--strict-mcp-config" ] | Theirs | Theirs_barring _ -> [ "--permission-prompt-tool"; "stdio" ])
     @ choices t
     @ [ "--system-prompt-file"; prefix.file; "--input-format"; "stream-json"; "--replay-user-messages" ]
     @ Streaming.Claude_code.flags
@@ -175,7 +219,10 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
       | Opening session -> [ "--session-id"; id session ]
       | Resuming session -> [ "--resume"; id session ]
       | Forking { parent; at; session } -> [ "--resume"; id parent; "--fork-session"; "--session-id"; id session; "--resume-session-at"; at ]);
-    environment = filtered ~switched:[ "CLAUDE_CODE_DISABLE_AUTO_MEMORY"; "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS" ] environment;
+    environment =
+      filtered
+        ~passing:(match servers with Ours_only -> Needed | Theirs | Theirs_barring _ -> With_servers)
+        ~switched:[ "CLAUDE_CODE_DISABLE_AUTO_MEMORY"; "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS" ] environment;
     prefix;
   }
 

@@ -265,14 +265,14 @@ Built 2026-12-14. People expect their CLAUDE.md, AGENTS.md and skills to apply w
 | Claude: skills (`.claude/skills`, `CLAUDE_CONFIG_DIR/skills`) | Off: `--disable-slash-commands`, `--tools ""` | **On**: `--tools Skill`. `Skill` loads a skill's text into the turn, nothing else. Her term Off sets `skillOverrides` to `off` for each of her skills |
 | Claude: shell lines in skills (`` !`cmd` ``) | Off (no skills) | **Off**: `--settings {"disableSkillShellExecution": true}`; the probe saw "[shell command execution disabled by policy]" |
 | Claude: hooks | Off (no settings) | **Off**: `--settings {"disableAllHooks": true}`; a `SessionStart` hook in the probe did not run |
-| Claude: the person's MCP servers (`.claude.json`, `.mcp.json`) | Off: `--strict-mcp-config` | **Off**, unchanged |
+| Claude: the person's MCP servers (`.claude.json`, `.mcp.json`) | Off: `--strict-mcp-config` | **On in the owner's own chats** since 2026-12-26, a changing call behind a card (below). Off for lane, goal and brought agents |
 | Claude: auto memory | Off: `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | Off, unchanged: it is kept per folder and written with file tools the runtime does not have |
 | Claude: skills bundled with Claude Code | Off | Off: `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`. Most need Bash or Read |
 | Claude: one-shot `Claude.run` (planner and turns outside a chat) | Everything off, `--safe-mode` | Unchanged: TeaIDE's loop drives it as a text model |
 | Codex: AGENTS.md (`CODEX_HOME`, git root down to cwd) | On | On, pinned by tests |
 | Codex: skills (`CODEX_HOME/skills`, `.agents/skills`, `.codex/skills`) | Listed by name and path | Unchanged: listed by name and path; 0.177.4 omits descriptions by default (`omit_skill_descriptions`). Codex has no tool that opens a skill without a shell, so the model reads a skill's text only through TeaIDE's `lane__read`, which takes paths inside the lane: a skill the repository carries, yes; a user-level one or one on a guest's device, no (open question below) |
 | Codex: hooks | Off: `features.hooks = false` | Off, unchanged |
-| Codex: the person's MCP servers (`config.toml`, a trusted project's `.codex/config.toml`) | **On, a leak**: the thread's `mcp_servers` merges with theirs, and the model saw `mcp__personal` as a deferred namespace | **Off**: before each `thread/start`, `thread/resume` and `thread/fork`, TeaIDE sends `config/read {cwd}` and starts the thread with every other server `enabled = false`. A Codex that does not answer `config/read` runs no turn |
+| Codex: the person's MCP servers (`config.toml`, a trusted project's `.codex/config.toml`) | **On, a leak**: the thread's `mcp_servers` merges with theirs, and the model saw `mcp__personal` as a deferred namespace | **Off**: before each `thread/start`, `thread/resume` and `thread/fork`, TeaIDE sends `config/read {cwd}` and starts the thread with every other server `enabled = false`. A Codex that does not answer `config/read` runs no turn. **On in the owner's own chats** since 2026-12-26 (below) |
 | Brought agent's folder | `<project>/.teaide/brought` | `<project>` |
 
 **Lanes.** A lane is a git worktree under `.teaide/worktrees/`, a checkout of the repository, so its AGENTS.md, CLAUDE.md and skills are there. Probed in a lane whose files differ from the main checkout's: both runtimes read the lane's own files and the user-level ones, and neither read the main checkout's.
@@ -283,11 +283,18 @@ Built 2026-12-14. People expect their CLAUDE.md, AGENTS.md and skills to apply w
 - Codex, TeaIDE's thread config, in the project: the first request carried `MARKER-PROJECT-AGENTS-MD` and `MARKER-USER-AGENTS-MD` in its "AGENTS.md instructions" message, and the skills list named the project's and the user's test skills. Before the fix it also listed `mcp__personal`; with `personal.enabled = false` only `mcp__teaide` was left, and TeaIDE's tool still ran.
 - Codex in a folder that is not a repository, from `.teaide/brought`: only `MARKER-USER-AGENTS-MD`. From the folder itself: both.
 
-**Tests.** `pbt_runtimes`: the Claude tape above plays through `Claude_live` (the `Skill` call is heard); the live flags must match the run that loaded the setup; hooks, skill shell lines and the person's MCP stay off; Off writes `skillOverrides`; the one-shot run keeps `--safe-mode`. The Codex tapes carry `config/read` and pin `personal.enabled = false` on start, resume and fork. e2e `brought.mjs`: the fake Codex reads AGENTS.md as Codex does; her Codex's recorded prompt carries her project's AGENTS.md, and her `config.toml` server starts disabled.
+**The person's own MCP servers in their chats** (built 2026-12-26). A chat the owner asks in starts the servers of their own Claude Code or Codex, whichever the chat's model runs on. Both behave the same:
+- A tool its server marks as read-only (`readOnlyHint`) runs at once. Any other call waits on a card with the server, the tool and its arguments: Allow once, Always allow in this project, Not now. "Always" is kept per place, server and tool in `capabilities.json`.
+- Claude Code runs without `--strict-mcp-config` and with `--permission-prompt-tool stdio`; `Claude_live` answers its `can_use_tool` requests and learns the read-only tools from `mcp_status`. Codex runs under `approvalPolicy: "on-request"` and asks by `mcpServer/elicitation/request`; every other request of its own (a file change, a command) is still refused.
+- Claude Code starts the servers of a repository's `.mcp.json` under `-p` without asking. So the trust card names them, a changed `.mcp.json` asks again, and until the folder is trusted they are listed in `disabledMcpjsonServers` and its allow rules are overruled by `ask: ["mcp__*"]`.
+- These servers run beside TeaIDE, not in its sandbox: what they do is outside the lane and the journal, which keeps only the call. A server that starts slowly delays the chat's first answer.
+- Lane, goal and brought agents still have none of them.
+
+**Tests.** e2e `own-servers.mjs` walks the cards on both runtimes; `TEAIDE_REAL_RUNTIMES=yes` runs it on the installed programs against a fake endpoint. The tapes `claude-servers.jsonl` and `codex-servers.jsonl` were recorded that way. `pbt_runtimes`: the Claude tape above plays through `Claude_live` (the `Skill` call is heard); the live flags must match the run that loaded the setup; hooks, skill shell lines and the person's MCP stay off; Off writes `skillOverrides`; the one-shot run keeps `--safe-mode`. The Codex tapes carry `config/read` and pin `personal.enabled = false` on start, resume and fork. e2e `brought.mjs`: the fake Codex reads AGENTS.md as Codex does; her Codex's recorded prompt carries her project's AGENTS.md, and her `config.toml` server starts disabled.
 
 **Open questions for the maintainer.**
 - Codex skills that live outside the lane (`CODEX_HOME/skills`, a guest's device) are listed but cannot be opened. Should TeaIDE's MCP serve the text of the runtime's own skills from the device it runs on?
-- The person's own MCP servers stay off, because a server's tools would act outside TeaIDE's consent, journal and lane. Should TeaIDE proxy the person's MCP servers through TeaIDE's MCP with consent cards? Not built.
+- Lane agents and goals have none of the person's own MCP servers. Should they, and who answers a card when nobody is watching?
 
 ## 11. Lane agents: the shared browser, the network, dev servers
 

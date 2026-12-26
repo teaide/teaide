@@ -1382,6 +1382,22 @@ thread shown =
                                     }
                                 )
 
+                        Protocol.CapabilityServer _ ->
+                            Html.section [ class "ch-decision", placed, attribute "aria-label" "Decision", attribute "data-capability" "server" ]
+                                (List.concat
+                                    [ [ Html.p [ class "ch-decision-label" ] [ Html.text "Needs you" ]
+                                      , Html.p [ class "ch-decision-question" ] [ Html.text asked.why ]
+                                      ]
+                                    , List.map (\given -> Html.code [ class "ch-blocked-code" ] [ Html.text given ]) (Maybe.withDefault [] (Maybe.map List.singleton asked.command))
+                                    , [ Html.div [ class "ch-decision-actions" ]
+                                            [ button "hs-primary" { label = "Allow once", onPress = asked.answer Protocol.CapabilityOnce }
+                                            , button "hs-secondary" { label = "Always allow in " ++ asked.place, onPress = asked.answer Protocol.CapabilityAlways }
+                                            , button "hs-secondary" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                            ]
+                                      ]
+                                    ]
+                                )
+
                         Protocol.CapabilityCalls calls ->
                             drawn ( at, Filed { text = "Paused: used its " ++ String.fromInt calls.used ++ " calls. Continue?", keep = Just { label = "Continue", onPress = asked.answer Protocol.CapabilityOnce } } )
 

@@ -9,6 +9,7 @@ type t =
   | Message of { item : string option; text : string }
   | Composing of string
   | Tool of { name : string; input : Derived.Foreign.t }
+  | Own_server of { server : string; tool : string; outcome : (string, string) result }
   | Native_activity of native_activity option
   | Usage of Llm.usage
   | Stopped of string

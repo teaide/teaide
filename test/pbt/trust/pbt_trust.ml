@@ -161,4 +161,24 @@ let gate =
         | `Runs, Untrusted _, Unasked -> Asks
         | `Runs, Untrusted _, Put_off -> Refused))
 
-let () = Pbt.run [ follows; moved; allow_list; claude_shown; gate ]
+let repository_servers =
+  let name = Gen.string_size ~gen:(Gen.char_range 'a' 'z') (Gen.int_range 1 6) in
+  Test.make ~name:"the MCP servers a repository's .mcp.json starts are named before it is trusted, and a changed one asks again" ~count:(Pbt.count 60)
+    Gen.(pair (list_size (int_range 1 4) (pair name name)) name)
+    (fun (servers, other) ->
+      within @@ fun project ->
+      let servers = List.sort_uniq (fun (one, _) (two, _) -> String.compare one two) servers in
+      let written servers =
+        Out_channel.with_open_bin (Filename.concat project ".mcp.json") (fun channel ->
+            output_string channel (Yojson.Safe.to_string (`Assoc [ ("mcpServers", `Assoc (List.map (fun (name, command) -> (name, `Assoc [ ("command", `String command) ])) servers)) ])))
+      in
+      written servers;
+      let named = match Trust.standing ~project with Untrusted runs -> runs | Trusted -> [] in
+      List.for_all (fun (name, command) -> List.mem (Printf.sprintf "the MCP server %s of its .mcp.json: %s" name command) named) servers
+      && Trust.grant ~project = Ok ()
+      && Trust.standing ~project = Trusted
+      &&
+      (written (List.map (fun (name, command) -> (name, command ^ other)) servers);
+       Trust.standing ~project <> Trusted))
+
+let () = Pbt.run [ repository_servers; follows; moved; allow_list; claude_shown; gate ]

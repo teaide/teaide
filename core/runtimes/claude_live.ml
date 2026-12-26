@@ -9,6 +9,15 @@ type standing = Open | Gone of Problem.t
 
 type spent = { dollars : float option [@key "costUSD"] [@option] } [@@deriving of_json]
 
+(** The lines a turn reads or writes itself; the rest are only heard. *)
+type kind =
+  | Control_request [@name "control_request"]
+  | Control_response [@name "control_response"]
+  | User [@name "user"]
+  | Assistant [@name "assistant"]
+  | Result [@name "result"]
+[@@deriving json] [@@compact_variants]
+
 (** What a turn needs of a line, besides the events it carries. *)
 type line = {
   type_ : string option; [@key "type"] [@option]
@@ -21,8 +30,55 @@ type line = {
 }
 [@@deriving of_json]
 
+(** What Claude Code and TeaIDE ask each other of the process itself. *)
+
+type subtype = Can_use_tool [@name "can_use_tool"] | Mcp_status [@name "mcp_status"] [@@deriving json] [@@compact_variants]
+type question = { subtype : subtype; tool_name : string option; [@option] input : Derived.Foreign.t option [@option] } [@@deriving of_json]
+type asked = { request_id : string; request : question } [@@deriving of_json]
+type facts = { read_only : bool option [@key "readOnly"] [@option] } [@@deriving of_json]
+type offered = { name : string; annotations : facts option [@option] } [@@deriving of_json]
+type connected = { name : string; tools : offered list option [@option] } [@@deriving of_json]
+type status = { servers : connected list option [@key "mcpServers"] [@option] } [@@deriving of_json]
+type responded = { response : status option [@option] } [@@deriving of_json]
+type told = { response : responded } [@@deriving of_json]
+type wanted = { subtype : subtype } [@@deriving to_json]
+type want = { type_ : kind; [@key "type"] request_id : string; request : wanted } [@@deriving to_json]
+type behavior = Allow [@name "allow"] | Deny [@name "deny"] [@@deriving to_json] [@@compact_variants]
+
+type ruling = {
+  behavior : behavior;
+  input : Derived.Foreign.t option; [@key "updatedInput"] [@option] [@drop_default]
+  message : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type success = Success [@name "success"] [@@deriving to_json] [@@compact_variants]
+type ruled = { subtype : success; request_id : string; response : ruling } [@@deriving to_json]
+type reply = { type_ : kind; [@key "type"] response : ruled } [@@deriving to_json]
+
+(** A tool call in an assistant's message, or its answer in the message after it. *)
+type piece_kind = Tool_use [@name "tool_use"] | Tool_result [@name "tool_result"] [@@deriving of_json] [@@compact_variants]
+
+type piece = {
+  type_ : piece_kind; [@key "type"]
+  id : string option; [@option]
+  name : string option; [@option]
+  answered : string option; [@key "tool_use_id"] [@option]
+  content : Derived.Foreign.t option; [@option]
+  is_error : bool option; [@option]
+}
+[@@deriving of_json]
+
+type pieces = { content : piece list option [@option] } [@@deriving of_json]
+type carrying = { message : pieces } [@@deriving of_json]
+
+(** What a tool of a server does, as the server says. *)
+type touch = Reads | May_change
+
 type t = {
   wire : Wire.t;
+  touches : (string, touch) Hashtbl.t;  (** The servers' tools by the name Claude Code gives them, as it last listed them. *)
+  listed : unit Lwt_condition.t;  (** Signalled when it listed them. *)
   mutable listener : Derived.Foreign.t -> unit;  (** The running turn's ear for each line. *)
   mutable closing : Problem.t -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
@@ -32,7 +88,7 @@ type t = {
 
 let opened wire =
   let gone, go = Lwt.wait () in
-  let t = { wire; listener = ignore; closing = ignore; standing = Open; gone; total = 0. } in
+  let t = { wire; touches = Hashtbl.create 16; listed = Lwt_condition.create (); listener = ignore; closing = ignore; standing = Open; gone; total = 0. } in
   let rec read () =
     let* line = Wire.receive wire in
     match line with
@@ -49,7 +105,7 @@ let opened wire =
   Lwt.async read;
   t
 
-let turn t history ~heard ~control =
+let turn ?(servers = Own_server.Kept_off) t history ~heard ~control =
   match t.standing with
   | Gone reason -> Lwt.return_error reason
   | Open ->
@@ -74,6 +130,66 @@ let turn t history ~heard ~control =
             let told = Problem.Told (match problem with Failure report -> report | problem -> Printexc.to_string problem) in
             Lwt.map Result.error (Duration.timeout (Duration.of_seconds 4.) ~late:told (Lwt.protected t.gone)))
       in
+      let calls = Hashtbl.create 4 in
+      let ruled ({ request_id; request } : asked) =
+        let answered ruling = Wire.send t.wire (reply_to_json { type_ = Control_response; response = { subtype = Success; request_id; response = ruling } }) in
+        let allowed () = answered { behavior = Allow; input = request.input; message = None } in
+        let refused why = answered { behavior = Deny; input = None; message = Some why } in
+        let name = Option.value ~default:"" request.tool_name in
+        match (request.subtype, Own_server.of_wire_name ~arguments:request.input name, servers) with
+        | Mcp_status, _, _ -> Lwt.return_unit
+        | Can_use_tool, Some { server; _ }, _ when String.equal server Own_server.ours -> allowed ()
+        | Can_use_tool, Some call, Theirs { asked; _ } -> (
+            let known () = Hashtbl.find_opt t.touches name in
+            let* touch =
+              match known () with
+              | Some _ as touch -> Lwt.return touch
+              | None ->
+                  let listed = Lwt_condition.wait t.listed in
+                  let* () = Wire.send t.wire (want_to_json { type_ = Control_request; request_id = "teaide-" ^ request_id; request = { subtype = Mcp_status } }) in
+                  Lwt.map known (Duration.timeout (Duration.of_seconds 3.) ~late:() listed)
+            in
+            match touch with
+            | Some Reads -> allowed ()
+            | Some May_change | None ->
+                Lwt.bind (asked call)
+                  (function
+                    | Own_server.Allowed -> allowed ()
+                    | Declined ->
+                        refused
+                          "The person did not allow this call now. Do not make it again in this turn: say in a sentence what it would have done and what is left for them."))
+        | Can_use_tool, Some _, Kept_off | Can_use_tool, None, _ -> refused "TeaIDE does not give this tool to the chat."
+      in
+      let listed servers =
+        List.iter
+          (fun (server : connected) ->
+            List.iter
+              (fun (tool : offered) ->
+                Hashtbl.replace t.touches
+                  (Own_server.wire_name { server = server.name; tool = tool.name; arguments = None })
+                  (match Option.bind tool.annotations (fun facts -> facts.read_only) with Some true -> Reads | Some false | None -> May_change))
+              (Option.value ~default:[] server.tools))
+          servers;
+        Lwt_condition.broadcast t.listed ()
+      in
+      let traced json =
+        Result.iter
+          (fun ({ message = { content } } : carrying) ->
+            List.iter
+              (fun piece ->
+                match (piece.type_, piece.id, Option.bind piece.name (Own_server.of_wire_name ~arguments:None), piece.answered) with
+                | Tool_use, Some id, Some call, _ when not (String.equal call.server Own_server.ours) -> Hashtbl.replace calls id call
+                | Tool_result, _, _, Some id ->
+                    Option.iter
+                      (fun ({ server; tool; arguments = _ } : Own_server.t) ->
+                        Hashtbl.remove calls id;
+                        let said = Option.fold ~none:"" ~some:Own_server.said piece.content in
+                        heard (Streaming.Event.Own_server { server; tool; outcome = (match piece.is_error with Some true -> Error said | Some false | None -> Ok said) }))
+                      (Hashtbl.find_opt calls id)
+                | (Tool_use | Tool_result), _, _, _ -> ())
+              (Option.value ~default:[] content))
+          (Derived.Foreign.read carrying_of_json json)
+      in
       t.closing <- (fun reason -> settle (Error reason));
       t.listener <-
         (fun json ->
@@ -81,12 +197,19 @@ let turn t history ~heard ~control =
           Result.iter
             (fun line ->
               Option.iter (fun id -> session := id) line.session_id;
-              match line with
-              | { type_ = Some "user"; replayed = Some true; _ } -> pending := max 0 (!pending - 1)
-              | { type_ = Some "assistant"; parent_tool_use_id = None; uuid; _ } ->
+              traced json;
+              match (Option.bind line.type_ (Derived.Word.read kind_of_json), line) with
+              | Some Control_request, _ ->
+                  Result.iter
+                    (fun asked -> Lwt.async (fun () -> Lwt.catch (fun () -> Lwt.pick [ ruled asked; Lwt.map ignore (Lwt.protected t.gone) ]) (fun _ -> Lwt.return_unit)))
+                    (Derived.Foreign.read asked_of_json json)
+              | Some Control_response, _ ->
+                  Result.iter (fun ({ response = { response } } : told) -> Option.iter listed (Option.bind response (fun (status : status) -> status.servers))) (Derived.Foreign.read told_of_json json)
+              | Some User, { replayed = Some true; _ } -> pending := max 0 (!pending - 1)
+              | Some Assistant, { parent_tool_use_id = None; uuid; _ } ->
                   Option.iter (fun id -> mark := id) uuid;
                   List.iter heard said
-              | { type_ = Some "result"; model_usage_since_last_result; total_cost_usd; _ } -> (
+              | Some Result, { model_usage_since_last_result; total_cost_usd; _ } -> (
                   List.iter heard said;
                   List.iter
                     (function
@@ -119,7 +242,7 @@ let turn t history ~heard ~control =
                       in
                       settle (Ok { reply = Streaming.Reply.heard !answer ending; session = !session; mark = !mark; cost = !cost })
                   | _ -> failure := None)
-              | _ ->
+              | (Some (User | Assistant) | None), _ ->
                   List.iter
                     (fun event ->
                       answer := Streaming.Reply.heard !answer event;

@@ -154,7 +154,7 @@ let pairs argv =
   paired argv
 
 let claude = Claude.of_args ~program:"claude" [ "--model"; "claude-opus-5-5" ]
-let live ?(claude = claude) session = Claude.live claude ~folder:"/tmp/prompts" ~environment:[| "PATH=/bin"; "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" |] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session
+let live ?(claude = claude) ?(servers = Claude.Ours_only) session = Claude.live claude ~servers ~folder:"/tmp/prompts" ~environment:[| "PATH=/bin"; "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" |] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session
 let opening = Claude.Opening (Option.get (Native_session.Id.of_string "cccccccc-2222-4333-8444-555555555555"))
 
 let flags_as_recorded () =
@@ -213,6 +213,56 @@ let claude_own_setup () =
   && List.for_all
        (fun flag -> List.mem flag (Claude.run claude ~development:(Pbt.development ()) ~folder:"/tmp/prompts" ~environment:[||] ~system:"s" (said "x")).argv || Test.fail_reportf "a one-shot run lost %s" flag)
        [ "--safe-mode"; "--disable-slash-commands" ]
+
+(** What a turn told of the calls of the person's own servers, and what it asked them, oldest first. *)
+let own_servers turn =
+  let asked = ref [] and ended = ref [] in
+  let heard = function
+    | Streaming.Event.Own_server { server; tool; outcome } -> ended := (server, tool, Result.fold ~ok:(fun said -> `Ran said) ~error:(fun _ -> `Kept_back) outcome) :: !ended
+    | _ -> ()
+  in
+  let servers answer =
+    Runtimes.Own_server.Theirs
+      {
+        folder = Trusted;
+        asked =
+          (fun call ->
+            asked := (call.server, call.tool, Option.value ~default:"" (Runtimes.Own_server.given call)) :: !asked;
+            Lwt.map (fun () -> answer) (Lwt.pause ()));
+      }
+  in
+  Lwt_main.run
+    (Lwt.bind (turn (servers Declined) ~heard "look at note one") (fun one ->
+         Lwt.bind (turn (servers Declined) ~heard "send it to Anna") (fun two ->
+             Lwt.map (fun three -> List.iter (Result.iter_error (fun problem -> Test.fail_reportf "a turn failed: %s" (Runtimes.Problem.words problem))) [ one; two; three ])
+               (turn (servers Allowed) ~heard "send it to Boris"))));
+  (List.rev !asked = [ ("notes", "send", {|{"to":"Anna"}|}); ("notes", "send", {|{"to":"Boris"}|}) ]
+  || Test.fail_reportf "asked about %s" (String.concat ", " (List.rev_map (fun (_, tool, given) -> tool ^ given) !asked)))
+  && (List.rev !ended = [ ("notes", "look", `Ran "Done: look"); ("notes", "send", `Kept_back); ("notes", "send", `Ran "Done: send") ] || Test.fail_report "the calls' outcomes")
+
+let claude_servers () =
+  let process = Runtimes.Claude_live.opened (tape "claude-servers.jsonl") in
+  own_servers (fun servers ~heard text -> Lwt.map (Result.map ignore) (Runtimes.Claude_live.turn ~servers process (said text) ~heard ~control:ignore))
+
+let codex_servers () =
+  let server = Lwt_main.run (Runtimes.Codex_server.opened (tape "codex-servers.jsonl")) in
+  let thread = ref Runtimes.Codex_server.(Fresh Kept) in
+  own_servers (fun servers ~heard text ->
+      match server with
+      | Error problem -> Lwt.return_error problem
+      | Ok server ->
+          Lwt.map
+            (Result.map (fun (turned : Runtimes.Codex_server.turned) -> thread := Resumed turned.thread))
+            (Runtimes.Codex_server.turn ~servers server settings ~thread:!thread ~operation:(Prompt { text; images = [] }) ~heard ~control:ignore))
+
+let folder_servers () =
+  let argv servers = (live ~servers opening).argv in
+  let settings servers = Option.fold ~none:`Null ~some:Yojson.Basic.from_string (List.assoc_opt "--settings" (pairs (argv servers))) in
+  (field "disabledMcpjsonServers" (settings (Theirs_barring [ "db" ])) = `List [ `String "db" ] || Test.fail_report "an untrusted folder's server may start")
+  && (field "ask" (field "permissions" (settings (Theirs_barring []))) = `List [ `String "mcp__*" ] || Test.fail_report "an untrusted folder's settings may allow a call")
+  && (field "permissions" (settings Theirs) = `Null || Test.fail_report "the person's own rules do not hold")
+  && ((not (List.mem "--strict-mcp-config" (argv Theirs))) && List.mem "--permission-prompt-tool" (argv Theirs) || Test.fail_report "their servers are off, or nobody answers for them")
+  && (not (List.mem "--permission-prompt-tool" (argv Ours_only)) || Test.fail_report "a process with TeaIDE's server alone asks")
 
 let idle_server_stops () =
   let started = ref 0 in
@@ -467,6 +517,9 @@ let () =
       once "Claude Code tape: a fork at a message is a new session" claude_fork;
       once "Claude Code's live flags are the ones the installed CLI accepted on tape" flags_as_recorded;
       once "Claude Code tape: the live process loads the person's CLAUDE.md and skills, a skill loads by Skill, no hook or MCP server of theirs" claude_own_setup;
+      once "Claude Code tape: a call of the person's own server that only reads runs unasked, any other waits for their answer, and each is told" claude_servers;
+      once "Codex tape: the same, asked by Codex itself" codex_servers;
+      once "Claude Code starts a folder's own servers and heeds its rules only once the folder is trusted" folder_servers;
       once "a chat's live process is reused between turns and stops once idle" idle_server_stops;
       once "Claude Code's live process starts with nothing Claude Code 2.1.59 does not know" old_claude;
       last_words;

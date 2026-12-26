@@ -1,6 +1,6 @@
 (** Workspace trust: whether this person lets TeaIDE run what a folder brings with it. Until they do, nothing from the
     folder runs: no integration program it names in [.teaide/integrations.json] (only TeaIDE's own file and git
-    servers start), no [command] model from [.teaide/model.json], no toolchain from [_opam] or
+    servers start), no MCP server of its [.mcp.json], no [command] model from [.teaide/model.json], no toolchain from [_opam] or
     [.teaide/toolchain.json], no allow-list from [.teaide/agents.json], no builds, tests, debugger or language servers
     on its code. The decision is the person's ([<config>/trust.json], mode 0600), kept per folder (its real path) and
     root commit, with a fingerprint of what would run (the list the person was shown, the toolchain file, [_opam] and

@@ -1,4 +1,4 @@
 (test
  (name pbt_runtimes)
  (deps (glob_files tapes/*.jsonl))
- (libraries pbt runtimes native_session chat claude streaming teagent.llm lwt lwt.unix unix yojson qcheck-core))
+ (libraries pbt runtimes native_session chat claude streaming derived teagent.llm lwt lwt.unix unix yojson qcheck-core))
