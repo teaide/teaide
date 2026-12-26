@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.17 · 2026-12-26
+
+- **Ask a chat for the diff and get the diff.** A button under the answer opens everything not yet committed in the branch the chat works in, file by file. Before, Changes held only what the chat's own agents had edited, so a chat in a branch you already worked on showed nothing.
+- **A chat in a worktree works in that worktree.** Its git and its commands run there. Before, they ran in the project's main folder and could answer about another branch.
+- **Name a branch to move a chat there.** "Go on in the billing branch" is enough; no need to paste the folder.
+- **The list of Claude and Codex models comes from Claude Code and Codex themselves,** so a new model appears without updating TeaIDE.
+
 ## 0.1.16 · 2026-12-26
 
 - **A chat opens in the worktree you name.** Write its folder in the chat, and the chat moves there and goes on with your request. Before, TeaIDE kept asking for access the project already had, and the chat stayed where it was or landed in the main folder.
