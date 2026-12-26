@@ -120,7 +120,7 @@ const after = (flag) => argv[argv.indexOf(flag) + 1];
 const session = argv.includes("--session-id") ? after("--session-id") : after("--resume");
 const settings = JSON.parse(after("--settings"));
 const tools = after("--tools").split(",");
-const closed = settings.sandbox?.enabled ? settings.sandbox.filesystem.denyRead : [];
+const closed = settings.sandbox?.enabled && settings.sandbox.failIfUnavailable ? settings.sandbox.filesystem.denyRead : [];
 const waiting = new Map();
 const out = (line) => say({ session_id: session, ...line });
 const message = (content) => out({ type: "assistant", uuid: require("node:crypto").randomUUID(), parent_tool_use_id: null, message: { role: "assistant", content } });

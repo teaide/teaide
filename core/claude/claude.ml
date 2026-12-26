@@ -180,7 +180,7 @@ type tool =
 (** Claude Code's own sandbox for the commands of its shell. *)
 
 type closed = { unread : string list; [@key "denyRead"] unwritten : string list [@key "denyWrite"] } [@@deriving to_json]
-type sandbox = { enabled : bool; unasked : bool; [@key "autoAllowBashIfSandboxed"] filesystem : closed } [@@deriving to_json]
+type sandbox = { enabled : bool; required : bool; [@key "failIfUnavailable"] unasked : bool; [@key "autoAllowBashIfSandboxed"] filesystem : closed } [@@deriving to_json]
 
 type settings = {
   hooks_off : bool; [@key "disableAllHooks"]
@@ -231,7 +231,7 @@ let live t ~folder ~environment ~system ~servers ~hands ~tools:(command, args) s
                  sandbox =
                    (match hands with
                    | Skills_only -> None
-                   | Its_own { secret; fixed } -> Some { enabled = true; unasked = true; filesystem = { unread = secret; unwritten = fixed } });
+                   | Its_own { secret; fixed } -> Some { enabled = true; required = true; unasked = true; filesystem = { unread = secret; unwritten = fixed } });
                });
           "--tools";
           String.concat "," (List.map (Derived.Word.said tool_to_json) (match hands with Skills_only -> [ Skill ] | Its_own _ -> all_of_tool));

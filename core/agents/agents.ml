@@ -4066,8 +4066,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                          | Command_ran { line; code; seconds; output } -> Acted.ran ~command:line ~code ~seconds ~output
                          | Page_read { url; output } ->
                              Action_web_read
-                               { url; words = List.length (List.filter_map Derived.Words.of_string (String.split_on_char ' ' output)); output = String.sub output 0 (min (String.length output) 1_200) }
-                         | Web_searched { query; results; output } -> Action_web_searched { query; results; output = String.sub output 0 (min (String.length output) 1_200) });
+                               { url; words = List.length (List.filter_map Derived.Words.of_string (String.split_on_char ' ' output)); output = Integration.Hub.clipped output 1_200 }
+                         | Web_searched { query; results; output } -> Action_web_searched { query; results; output = Integration.Hub.clipped output 1_200 });
                      })
             | Streamed Files_touched -> Lwt.async !noted
             | Began | Over | Streamed _ -> ())
