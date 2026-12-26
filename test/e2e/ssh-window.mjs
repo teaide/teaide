@@ -82,6 +82,9 @@ try {
   await window.setViewportSize({ width: 390, height: 844 });
   if (shots) await window.screenshot({ path: join(shots, "ssh-connected-390.png") });
   await window.setViewportSize({ width: 1440, height: 900 });
+  const askedHere = () => (existsSync(mac.asked) ? readFileSync(mac.asked, "utf8") : "");
+  const before = askedHere();
+  assert.doesNotMatch(before, /\/mac\/api /, "This machine's window asked its own Claude Code for its models at most.");
   const opens = context.waitForEvent("page", { timeout: 60000 });
   await sheet.getByRole("button", { name: "Open in a new window", exact: true }).click();
   const starting = window.getByRole("dialog", { name: "Opening api on devbox", exact: true });
@@ -102,7 +105,7 @@ try {
   assert.equal(await window.locator("[data-host]").count(), 0, "This machine's window names no host.");
   if (shots) await page.screenshot({ path: join(shots, "ssh-window-1440.png") });
   assert.ok(existsSync(host.asked), "The host's Claude Code was started.");
-  assert.equal(existsSync(mac.asked), false, "This machine's Claude Code was never started.");
+  assert.equal(askedHere(), before, "This machine's Claude Code was not started for the host's window.");
   assert.match(readFileSync(join(host.project, ".teaide/log/events.jsonl"), "utf8"), /who answers here/);
   assert.doesNotMatch(readFileSync(join(mac.project, ".teaide/log/events.jsonl"), "utf8"), /who answers here/);
   await page.locator(".ch-group", { hasText: "Without a workspace" }).getByRole("button").first().click();
@@ -110,7 +113,7 @@ try {
   await say.press("Enter");
   await page.waitForTimeout(500);
   await page.locator(".ch-thread").getByText("Claude of host.", { exact: true }).waitFor({ timeout: 40000 });
-  assert.equal(existsSync(mac.asked), false, "Nor for a chat without a workspace.");
+  assert.equal(askedHere(), before, "Nor for a chat without a workspace.");
   console.log("ok    a chat in the host's project is answered by the host's Claude Code and kept on the host");
 } catch (error) {
   if (browser) console.log(await browser.contexts()[0]?.pages().at(-1)?.locator(".ch-thread details").allTextContents().catch(() => []));
