@@ -4296,7 +4296,8 @@ view event drawn =
                         showing
         , thread =
             Ui.Chat.thread
-                { title = waitingOr "Chats" title
+                { key = Maybe.withDefault "" (Maybe.map chatKey showing)
+                , title = waitingOr "Chats" title
                 , viewing = Maybe.withDefault [] (Maybe.map (\shown -> viewersOf (chatKey shown)) showing)
                 , typing = Maybe.withDefault [] (Maybe.map (\shown -> typistsOf (chatKey shown)) showing)
                 , agents = Maybe.withDefault [] (Maybe.map List.singleton (agent drawn.chosen model))

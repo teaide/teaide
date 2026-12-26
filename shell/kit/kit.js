@@ -140,6 +140,7 @@ import "../../_build/default/elements/out/elements/x_chart.mjs";
 import "../../_build/default/elements/out/elements/x_icon.mjs";
 import "../../_build/default/elements/out/elements/x_controlled.mjs";
 import "../../_build/default/elements/out/elements/x_lazy.mjs";
+import "../../_build/default/elements/out/elements/x_end.mjs";
 import "../../_build/default/elements/out/elements/x_paged.mjs";
 import "../../_build/default/elements/out/elements/x_preview.mjs";
 import "../../_build/default/elements/out/elements/x_terminal.mjs";
@@ -150,9 +151,8 @@ import "../../_build/default/elements/out/elements/x_review.mjs";
 import "../../_build/default/elements/out/elements/collab_watchers.mjs";
 import "../../_build/default/elements/out/elements/collab_comments.mjs";
 
-// A tree node's label keeps the pane's inset at its end too (Carbon's xs leaves have none), so a deep label that wraps
-// stays 16 px off its column's edge; and a folder's label, hovered or picked, spans the row like a file's (Carbon gives
-// only the React tree's parents an auto width, so the web component's run short by their depth) (DESIGN.md §4)
+// A tree node's label keeps the pane's inset at its end (Carbon's xs leaves have none), so a deep label that wraps stays
+// 16 px off its column's edge; a folder's label spans the row like a file's (only Carbon's React tree does) (DESIGN.md §4)
 customElements
   .get("cds-tree-node")
   .elementStyles.push(css`.cds--tree-node__label { padding-inline-end: var(--cds-spacing-05, 1rem) !important; inline-size: auto !important; }`);

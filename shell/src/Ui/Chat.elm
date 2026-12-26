@@ -805,7 +805,7 @@ liveWidget shown =
         }
 
 
-thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, adder : Maybe (Ui.Os.Adder msg), onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, removal : Maybe { removal : Removal msg, next : Maybe String }, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { key : String, title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, adder : Maybe (Ui.Os.Adder msg), onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, removal : Maybe { removal : Removal msg, next : Maybe String }, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         adding =
@@ -836,6 +836,19 @@ thread shown =
                                 False
                     )
                     shown.turns
+
+        mine turn =
+            case turn of
+                You { from } ->
+                    case from of
+                        Yours _ ->
+                            True
+
+                        Theirs _ ->
+                            False
+
+                _ ->
+                    False
 
         agent =
             Maybe.withDefault (Ui.Os.Unmarked { name = "Agent", colour = Ui.Os.Gray }) (List.head shown.agents)
@@ -1818,7 +1831,8 @@ thread shown =
 
             ( False, Nothing ) ->
                 Html.text ""
-        , Html.div [ class "ch-scroll" ]
+        , Html.node "x-end"
+            [ class "ch-scroll", property "key" (Json.Encode.string (shown.key ++ "#" ++ String.fromInt (List.length (List.filter mine shown.turns)))) ]
             [ Html.div [ class "ch-thread" ]
                 (labelled
                     (Steps.fold

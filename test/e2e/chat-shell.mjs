@@ -135,6 +135,47 @@ try {
     await thread.locator(".ch-live").waitFor({ state: "detached" });
   }
   console.log("A terminal command that only reads runs unasked, one that writes asks, and Stop kills both.");
+
+  await page.setViewportSize({ width: 1440, height: 420 });
+  const scroller = page.locator(".ch-scroll");
+  const left = () => scroller.evaluate((element) => Math.round(element.scrollHeight - element.scrollTop - element.clientHeight));
+  const settles = async (what, holds) => {
+    for (let tries = 0; tries < 50; tries++) {
+      if (holds(await left())) return;
+      await page.waitForTimeout(100);
+    }
+    await shot("chat-shell-scroll-failed.png");
+    assert.fail(`${what}: ${await left()} px below`);
+  };
+  assert.ok(await scroller.evaluate((element) => element.scrollHeight > element.clientHeight + 300), "the chat is too short to scroll");
+  const answers = thread.getByText("It says:", { exact: false });
+  await settles("a chat follows what is said", (below) => below <= 1);
+  await scroller.evaluate((element) => { element.scrollTop = 0; });
+  await page.waitForTimeout(300);
+  assert.ok((await left()) > 300, "a reader further up was moved");
+  const before = await answers.count();
+  await say(works[0].words);
+  await settles("sending a message shows it", (below) => below <= 1);
+  await answers.nth(before).waitFor();
+  await settles("the answer stays in sight", (below) => below <= 1);
+  await scroller.evaluate((element) => { element.scrollTop = 0; });
+  const ways = [
+    [1440, async () => { await page.keyboard.press("Meta+Escape"); await thread.waitFor({ state: "hidden" }); await page.locator('.hs-dock [data-dock="view:threads"]').click(); }],
+    [390, async () => { await page.locator(".ch-main .ch-thread-back").first().click(); await thread.waitFor({ state: "hidden" }); }],
+  ];
+  for (const [width, leave] of ways) {
+    await page.setViewportSize({ width, height: 420 });
+    await leave();
+    await page.locator(".ch-thread:visible, .ch-list:visible").first().waitFor();
+    if (!(await thread.isVisible())) await page.locator(".ch-row").first().click();
+    await answers.nth(before).waitFor();
+    assert.ok(await scroller.evaluate((element) => element.scrollHeight > element.clientHeight + 300), `the chat at ${width} is too short to scroll`);
+    await settles(`a chat opened again at ${width} shows its end`, (below) => below <= 1);
+    await shot(`chat-shell-opened-again-${width}.png`);
+    await scroller.evaluate((element) => { element.scrollTop = 0; });
+    await page.waitForTimeout(100);
+  }
+  console.log("A chat opens at its end and follows the answer; a reader further up is left there.");
 } finally {
   await browser?.close();
 }
