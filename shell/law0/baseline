@@ -8,7 +8,7 @@ own-class src/Conversation.elm 15
 own-class src/Devices.elm 11
 own-class src/Drawing.elm 2
 own-class src/External.elm 4
-own-class src/Faces.elm 20
+own-class src/Faces.elm 19
 own-class src/FirstRun.elm 43
 own-class src/Home.elm 61
 own-class src/Hosts.elm 10
@@ -34,7 +34,7 @@ div src/Code.elm 11
 div src/Composer.elm 9
 div src/Conversation.elm 11
 div src/Devices.elm 8
-div src/Faces.elm 10
+div src/Faces.elm 9
 div src/FirstRun.elm 6
 div src/Home.elm 8
 div src/Hosts.elm 15

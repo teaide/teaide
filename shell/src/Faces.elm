@@ -232,18 +232,38 @@ face context key size =
                 )
                 (Maybe.andThen (\desk -> Result.toMaybe (Decode.decodeValue (Decode.field "views" (Decode.list (Decode.map2 Tuple.pair (Decode.field "id" Decode.string) (Decode.field "shows" Decode.value)))) desk)) context.desk)
 
+        undrawn shown =
+            case shown of
+                Board.Broken (Protocol.IntegrationHeld _) ->
+                    [ heading "Waiting for your OK", note "Open it to review" ]
+
+                Board.Broken (Protocol.IntegrationOff off) ->
+                    [ heading "Not connected", note off.integration ]
+
+                Board.Broken (Protocol.IntegrationFailed unlinked) ->
+                    [ heading "Not connected", note unlinked.integration ]
+
+                Board.Waiting integration ->
+                    [ heading "Not connected", note integration ]
+
+                Board.Broken _ ->
+                    [ heading "Did not load", note "Open it to see why" ]
+
+                _ ->
+                    [ Html.div [ class "st-skeleton" ] [] ]
+
         widgetFace title icon tone name counted =
             case Dict.get name context.board.hosted of
                 Just hosted ->
                     { title = title
                     , icon = icon
                     , tone = tone
-                    , inner = Maybe.withDefault (inner icon counted [ [ Html.div [ class "st-skeleton" ] [] ] ]) (Maybe.map (\tree -> Html.Lazy.lazy6 treeInner context.hooks context.compositor icon name sizeName tree) (Maybe.map .tree hosted.painted))
+                    , inner = Maybe.withDefault (inner icon counted [ undrawn hosted.shown ]) (Maybe.map (\tree -> Html.Lazy.lazy6 treeInner context.hooks context.compositor icon name sizeName tree) (Maybe.map .tree hosted.painted))
                     , live = [ Widget.surface name ]
                     }
 
                 Nothing ->
-                    { title = title, icon = icon, tone = tone, inner = inner icon counted [ [ Html.div [ class "st-skeleton" ] [] ] ], live = [] }
+                    { title = title, icon = icon, tone = tone, inner = inner icon counted [ undrawn Board.Building ], live = [] }
 
         goals =
             List.reverse context.board.goals
