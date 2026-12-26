@@ -1,13 +1,27 @@
 open Jsonkit.Primitives
 
+type cause = Stopped of string | Damaged | Unfetched of string
+
 type t =
   | Unreachable of { host : string; report : string }
   | Key_unknown of { host : string }
   | Key_changed of { host : string }
   | No_build of { remote : string option; fix : string }
+  | Not_installed of { host : string; cause : cause }
   | No_key of { host : string }
   | No_daemon
   | Refused of { code : string; report : string }
+
+(** The word a caller knows a failure by; one the daemon answered in its own words keeps the daemon's. *)
+type kind =
+  | Not_reached [@name "unreachable"]
+  | New_key [@name "host_key_unknown"]
+  | Other_key [@name "host_key_changed"]
+  | Unbuilt [@name "no_build"]
+  | Uninstalled [@name "not_installed"]
+  | Keyless [@name "no_key"]
+  | Daemonless [@name "no_daemon"]
+[@@deriving to_json] [@@compact_variants]
 
 (** A failure as a caller reads it. *)
 type told = { code : string; exit : int; why : string } [@@deriving to_json]
@@ -22,14 +36,9 @@ let of_json ~host json =
   | Some Binary_mismatch ->
       No_build
         { remote = Option.join fault.remote; fix = Option.value ~default:"build TeaIDE on a machine like it, run `teaide bundle FILE` there, and put the file in ~/.teaide/bundles" fault.fix }
-  | Some (Install_failed | Checksum_mismatch | Build_incomplete) ->
-      No_build { remote = None; fix = "installing TeaIDE there failed (" ^ fault.code ^ (match report with "" -> "" | report -> ": " ^ report) ^ "); connect again, or install it there with `teaide bundle`" }
-  | Some Download_failed ->
-      No_build
-        {
-          remote = None;
-          fix = "neither this machine nor the host could download the release (" ^ report ^ "); connect again once one of them reaches the internet, or put a bundle in ~/.teaide/bundles";
-        }
+  | Some Install_failed -> Not_installed { host; cause = Stopped report }
+  | Some (Checksum_mismatch | Build_incomplete) -> Not_installed { host; cause = Damaged }
+  | Some Download_failed -> Not_installed { host; cause = Unfetched report }
   | Some Auth_failed -> No_key { host }
   | Some (No_daemon | Daemon_unreachable) -> No_daemon
   | Some
@@ -42,32 +51,41 @@ let of_json ~host json =
   | None ->
       Refused { code = fault.code; report = match report with "" -> Yojson.Safe.to_string json | report -> report }
 
-let explained = function
+let explained =
+  let told ~before ~after = function "" -> "" | report -> before ^ report ^ after in
+  function
   | Unreachable { host; report } ->
-      "ssh could not reach " ^ host ^ (match report with "" -> "" | report -> " (" ^ report ^ ")") ^ ". Check the name, the network or the VPN, and that sshd runs there."
+      "ssh could not reach " ^ host ^ told ~before:" (" ~after:")" report ^ ". Check the name, the network or the VPN, and that sshd runs there."
   | Key_unknown { host } ->
       host ^ "'s host key is not in your known_hosts yet. Check its fingerprint with `ssh " ^ host ^ "`, or let TeaIDE trust this new key once (ssh's accept-new)."
   | Key_changed { host } ->
       host ^ "'s host key changed since you last connected, so ssh refused it; someone may be in the middle. If you know why it changed, remove the old key with `ssh-keygen -R "
       ^ host ^ "` and connect again. TeaIDE never trusts a changed key."
   | No_build { remote; fix } -> "There is no TeaIDE build for " ^ Option.value ~default:"that machine's OS and processor" remote ^ ": " ^ fix ^ "."
+  | Not_installed { host; cause = Stopped report } ->
+      "TeaIDE did not install on " ^ host ^ told ~before:". That machine said: " ~after:"" report ^ ". Check the free space and your rights in its home folder there, then connect again."
+  | Not_installed { host; cause = Damaged } -> "What arrived on " ^ host ^ " is not the whole of TeaIDE, so it was not started. Connect again to copy it afresh."
+  | Not_installed { host; cause = Unfetched why } ->
+      "Neither this computer nor " ^ host ^ " could download TeaIDE" ^ told ~before:" (" ~after:")" why ^ ". Connect again once one of them reaches the internet."
   | No_key { host } -> "ssh could not sign in to " ^ host ^ ": no key in your ssh agent is accepted there. Add one with `ssh-add`; TeaIDE never asks for a password."
   | No_daemon -> "This project does not run under TeaIDE's daemon, so it reaches no other machine. Open it with `teaide open`."
   | Refused { code; report } -> code ^ ": " ^ report
 
-let exit_code = function Unreachable _ -> 10 | Key_unknown _ | Key_changed _ -> 11 | No_build _ -> 12 | No_key _ -> 13 | No_daemon -> 3 | Refused _ -> 1
+let exit_code = function Unreachable _ -> 10 | Key_unknown _ | Key_changed _ -> 11 | No_build _ | Not_installed _ -> 12 | No_key _ -> 13 | No_daemon -> 3 | Refused _ -> 1
 
 let to_json failure =
   told_to_json
     {
       code =
-        (match failure with
-        | Unreachable _ -> "unreachable"
-        | Key_unknown _ -> "host_key_unknown"
-        | Key_changed _ -> "host_key_changed"
-        | No_build _ -> "no_build"
-        | No_key _ -> "no_key"
-        | No_daemon -> "no_daemon"
+        (let ours kind = Derived.Word.said kind_to_json kind in
+        match failure with
+        | Unreachable _ -> ours Not_reached
+        | Key_unknown _ -> ours New_key
+        | Key_changed _ -> ours Other_key
+        | No_build _ -> ours Unbuilt
+        | Not_installed _ -> ours Uninstalled
+        | No_key _ -> ours Keyless
+        | No_daemon -> ours Daemonless
         | Refused { code; _ } -> code);
       exit = exit_code failure;
       why = explained failure;

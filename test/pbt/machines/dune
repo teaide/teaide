@@ -1,7 +1,7 @@
 (test
  (name pbt_machines)
  (modules pbt_machines)
- (libraries pbt machines yojson qcheck-core))
+ (libraries pbt machines node derived re yojson qcheck-core))
 
 (test
  (name pbt_ranking)

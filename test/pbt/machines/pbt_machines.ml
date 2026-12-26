@@ -146,4 +146,16 @@ let () =
           host.alias = "box" && host.user = Some user && host.address = Some address && host.through = jump
           && host.key = List.nth_opt here 0
           && (match host.port with Ssh_default -> port = 22 | Port given -> given = port && port <> 22));
+      Test.make ~name:"only a machine no build runs on is told there is none; an install that failed says so, names the machine and what it said, and no code of ours"
+        ~count:(Pbt.count 200)
+        Gen.(triple lower lower (oneof_list Node.Fault.Code.[ Binary_mismatch; Install_failed; Checksum_mismatch; Build_incomplete; Download_failed ]))
+        (fun (host, said, code) ->
+          let fault = Node.Fault.json { (Node.Fault.coded code) with report = Some said } in
+          let why = Machines.Failure.explained (Machines.Failure.of_json ~host fault) in
+          let holds words = Re.execp (Re.compile (Re.str words)) why in
+          let leaked = holds (Derived.Word.said Node.Fault.Code.to_json code) in
+          match code with
+          | Binary_mismatch -> holds "There is no TeaIDE build"
+          | Install_failed | Download_failed -> holds host && holds said && (not leaked) && not (holds "There is no TeaIDE build")
+          | _ -> holds host && (not leaked) && not (holds "There is no TeaIDE build"));
     ]
