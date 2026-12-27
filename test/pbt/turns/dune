@@ -1,0 +1,5 @@
+(test
+ (name pbt_turns)
+ (libraries pbt converse chat chats lanes trust agents servers studio skills toolchain widgets machines integration log protocol duration yojson lwt lwt.unix unix qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))

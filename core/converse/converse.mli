@@ -106,6 +106,35 @@ val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 (** Queues words behind the chat's turn under way. *)
 val waits : t -> Protocol.session_ref -> Projects.Places.queued -> unit
 
+(** What became of words sent to a chat: its turn under way took them, now or queued behind it, or they began a turn. *)
+type sent = Taken | Began of posted
+
+val sent :
+  t ->
+  author:Chat.Author.t ->
+  by:Protocol.steerer ->
+  attachments:Protocol.chat_attachment list ->
+  context:Yojson.Safe.t ->
+  delivery:Protocol.chat_delivery option ->
+  Protocol.conversation_id ->
+  string ->
+  (sent, Protocol.problem) result Lwt.t
+
+(** The words queued behind the turns of the chats: each goes to its chat once the chat works no more. *)
+module Deliveries : sig
+  type t
+
+  val create :
+    Log.t ->
+    session:Protocol.session_id ->
+    state:(Protocol.session_ref -> Protocol.chat_state option) ->
+    send:(Chats.Delivery.message -> Protocol.chat_delivery -> Protocol.reply Lwt.t) ->
+    t
+
+  val sent : t -> Chats.Delivery.message -> Protocol.chat_delivery -> Protocol.reply Lwt.t
+  val run : t -> unit Lwt.t
+end
+
 (** Words sent to a chat that has moved on from this project: queued for the core it moved to, after its turn, or
     [None] while the chat is still here. *)
 val forwarded : t -> Protocol.session_ref -> Projects.Places.queued -> (unit, Protocol.problem) result option

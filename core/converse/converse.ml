@@ -35,6 +35,7 @@ type t = {
   grooming : Grooming.t;
   called : (string, Agents.grooming * Chat.Author.t) Hashtbl.t;  (** Grooms a running turn asked for, by its turn, with the owner of the models: each begins once the turn has answered. *)
   mutable releasing : Protocol.session_ref list;  (** Held first messages being sent now. *)
+  turns : (Protocol.conversation_id, Lwt_mutex.t) Hashtbl.t;  (** Held while a chat's turn begins: a chat has one turn at a time. *)
 }
 
 (** Where a posted turn goes: the first turn of a new conversation, or a follow-up in one with its earlier turns. *)
@@ -48,6 +49,9 @@ and handed = { message : Projects.Places.message; taken : Chat.Ulid.t option }
 
 (** The words a turn answers: said with the turn, or a turn of the thread already, said before the chat moved. *)
 type words = Saying | Said_before of Chat.Ulid.t
+
+(** Why a turn did not begin: the chat's last one has not ended yet, or a problem to tell. *)
+type unbegun = Under_way | Refused of Protocol.problem
 
 let now () = Instant.to_ms (Instant.now ())
 
@@ -78,6 +82,7 @@ let create log ~session ~project ~machine ~agents ~hub =
             grooming = Grooming.create log ~session ~project ~agents;
             called = Hashtbl.create 4;
             releasing = [];
+            turns = Hashtbl.create 4;
           })
         (Chat.Store.open_ ~home)))
 
@@ -93,17 +98,18 @@ let migrate t ~asker =
 let event t ~author conversation change : Chat.Event.t =
   { id = Chat.Ulid.fresh ~time:(now ()); conversation; stamp = Chat.Store.stamp t.store; author; change }
 
+let open_questions t =
+  List.fold_left
+    (fun open_ (event : Protocol.event) ->
+      match event.body with
+      | Question_asked { question; conversation; turn; _ } -> (question, Option.bind conversation (fun conversation -> Option.map (fun turn -> (conversation, turn)) turn)) :: open_
+      | Question_answered { question; _ } | Question_failed { question; _ } -> List.remove_assoc question open_
+      | _ -> open_)
+    [] (Log.since t.log 0)
+
 let cut_off t =
   let fault = Protocol.Ask_stopped { cause = Core_restarted } in
-  let open_ =
-    List.fold_left
-      (fun open_ (event : Protocol.event) ->
-        match event.body with
-        | Question_asked { question; conversation; turn; _ } -> (question, Option.bind conversation (fun conversation -> Option.map (fun turn -> (conversation, turn)) turn)) :: open_
-        | Question_answered { question; _ } | Question_failed { question; _ } -> List.remove_assoc question open_
-        | _ -> open_)
-      [] (Log.since t.log 0)
-  in
+  let open_ = open_questions t in
   let unanswered (Protocol.Conversation_id key, turn) =
     Option.bind
       (Option.bind (Result.to_option (Chat.Ulid.of_string key)) (Chat.Ledger.conversation (Chat.Store.ledger t.store)))
@@ -331,79 +337,98 @@ let given t conversation ~context =
     (where t (Thread_session { conversation }))
 
 let posted t ~author ~context ?action ?told ~words destination text =
-  let id, recalled = match destination with Opening id -> (id, "") | Following conversation -> (conversation.id, Chat.Recall.prompt conversation) in
-  match String.trim text with
-  | "" -> Lwt.return_error Protocol.Turn_empty
-  | text when String.length text > 16_384 -> Lwt.return_error (Protocol.Turn_too_long { length = String.length text })
-  | text -> (
-      let* context = resolved t context in
-      match context with
-      | Error problem -> Lwt.return_error problem
-      | Ok context -> (
-          let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
-          let said, saying =
-            match words with
-            | Saying ->
-                let said = event t ~author id (Turn { turn = Said { text; context = List.map Assist.Context.to_protocol context }; quoted = None }) in
-                (said.id, [ said ])
-            | Said_before turn -> (turn, [])
-          in
-          let* where = match destination with Opening _ -> Lwt.return Agents.Core_folder | Following _ -> where t (Thread_session { conversation }) in
-          let native = match destination with Opening _ -> Native_session.Opening | Following conversation -> conversation.native in
-          match Agents.ask t.agents ~where ~thread:(Some { conversation; turn = Chat.Ulid.to_string said; native }) ~recalled ~context ?action
-                  (Option.value ~default:text
-                     (Option.fold ~none:(Option.map (fun known -> known ^ "\n\nThe person now says:\n" ^ text) (Grooming.pending t.grooming conversation)) ~some:Option.some told))
-          with
-          | Error problem -> Lwt.return_error problem
-          | Ok (_, outcome) -> (
-              let* kept_said = kept t id ((match destination with Opening _ -> placed t ~author id | Following _ -> []) @ saying) in
-              match kept_said with
-              | Error problem -> Lwt.return_error problem
-              | Ok () ->
-                  let answer =
-                    let* outcome = outcome in
-                    let turn : Chat.Event.turn =
-                      match outcome with
-                      | Ok (answered : Agents.answered) -> Answered { reply_to = said; text = answered.answer; sources = answered.sources; tokens = answered.tokens }
-                      | Error fault -> Unanswered { reply_to = said; fault }
+  let began destination =
+    let id, recalled = match destination with Opening id -> (id, "") | Following conversation -> (conversation.id, Chat.Recall.prompt conversation) in
+    match String.trim text with
+    | "" -> Lwt.return_error Protocol.Turn_empty
+    | text when String.length text > 16_384 -> Lwt.return_error (Protocol.Turn_too_long { length = String.length text })
+    | text -> (
+        let* context = resolved t context in
+        match context with
+        | Error problem -> Lwt.return_error problem
+        | Ok context -> (
+            let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
+            let said, saying =
+              match words with
+              | Saying ->
+                  let said = event t ~author id (Turn { turn = Said { text; context = List.map Assist.Context.to_protocol context }; quoted = None }) in
+                  (said.id, [ said ])
+              | Said_before turn -> (turn, [])
+            in
+            let* where = match destination with Opening _ -> Lwt.return Agents.Core_folder | Following _ -> where t (Thread_session { conversation }) in
+            let native = match destination with Opening _ -> Native_session.Opening | Following conversation -> conversation.native in
+            match Agents.ask t.agents ~where ~thread:(Some { conversation; turn = Chat.Ulid.to_string said; native }) ~recalled ~context ?action
+                    (Option.value ~default:text
+                       (Option.fold ~none:(Option.map (fun known -> known ^ "\n\nThe person now says:\n" ^ text) (Grooming.pending t.grooming conversation)) ~some:Option.some told))
+            with
+            | Error problem -> Lwt.return_error problem
+            | Ok (_, outcome) -> (
+                let* kept_said = kept t id ((match destination with Opening _ -> placed t ~author id | Following _ -> []) @ saying) in
+                match kept_said with
+                | Error problem -> Lwt.return_error problem
+                | Ok () ->
+                    let answer =
+                      let* outcome = outcome in
+                      let turn : Chat.Event.turn =
+                        match outcome with
+                        | Ok (answered : Agents.answered) -> Answered { reply_to = said; text = answered.answer; sources = answered.sources; tokens = answered.tokens }
+                        | Error fault -> Unanswered { reply_to = said; fault }
+                      in
+                      let model = match outcome with Ok answered -> answered.model | Error _ -> "Ask" in
+                      let reply = event t ~author:(Chat.Author.assistant ~model) id (Turn { turn; quoted = None }) in
+                      let bound =
+                        Option.fold ~none:[]
+                          ~some:(fun place -> [ event t ~author:(Chat.Author.assistant ~model) id (Bound (Answered_in { place; reply = reply.id })) ])
+                          (Result.fold ~ok:(fun (answered : Agents.answered) -> answered.native) ~error:(fun _ -> None) outcome)
+                      in
+                      let* _ = kept t id (reply :: bound) in
+                      let turn = Chat.Ulid.to_string said in
+                      let+ () =
+                        Option.fold ~none:Lwt.return_unit
+                          ~some:(fun (({ wish; asked; _ } : Agents.grooming), owner) ->
+                            Hashtbl.remove t.called turn;
+                            match (outcome, Grooming.partner t.grooming (Thread_session { conversation }) wish.partner) with
+                            | Error _, _ | _, Error _ -> Lwt.return_unit
+                            | Ok _, Ok table -> (
+                                let begin_ () = Lwt.map (fun given -> Grooming.begun t.grooming table given ~conversation ~turn asked) (given t conversation ~context) in
+                                match (wish.called_for, Model.backing table.second.model) with
+                                | Person, Key _ -> begin_ ()
+                                | Person, Plan _ when String.equal (Chat.Author.key author) (Chat.Author.key owner) -> begin_ ()
+                                | (Person | Agent), (Plan _ | Key _) -> Lwt.return (Grooming.offered t.grooming table ~conversation ~turn asked)))
+                          (Hashtbl.find_opt t.called turn)
+                      in
+                      outcome
                     in
-                    let model = match outcome with Ok answered -> answered.model | Error _ -> "Ask" in
-                    let reply = event t ~author:(Chat.Author.assistant ~model) id (Turn { turn; quoted = None }) in
-                    let bound =
-                      Option.fold ~none:[]
-                        ~some:(fun place -> [ event t ~author:(Chat.Author.assistant ~model) id (Bound (Answered_in { place; reply = reply.id })) ])
-                        (Result.fold ~ok:(fun (answered : Agents.answered) -> answered.native) ~error:(fun _ -> None) outcome)
-                    in
-                    let* _ = kept t id (reply :: bound) in
-                    let turn = Chat.Ulid.to_string said in
-                    let+ () =
-                      Option.fold ~none:Lwt.return_unit
-                        ~some:(fun (({ wish; asked; _ } : Agents.grooming), owner) ->
-                          Hashtbl.remove t.called turn;
-                          match (outcome, Grooming.partner t.grooming (Thread_session { conversation }) wish.partner) with
-                          | Error _, _ | _, Error _ -> Lwt.return_unit
-                          | Ok _, Ok table -> (
-                              let begin_ () = Lwt.map (fun given -> Grooming.begun t.grooming table given ~conversation ~turn asked) (given t conversation ~context) in
-                              match (wish.called_for, Model.backing table.second.model) with
-                              | Person, Key _ -> begin_ ()
-                              | Person, Plan _ when String.equal (Chat.Author.key author) (Chat.Author.key owner) -> begin_ ()
-                              | (Person | Agent), (Plan _ | Key _) -> Lwt.return (Grooming.offered t.grooming table ~conversation ~turn asked)))
-                        (Hashtbl.find_opt t.called turn)
-                    in
-                    outcome
-                  in
-                  Lwt.return_ok { conversation; turn = Chat.Ulid.to_string said; answer })))
+                    Lwt.return_ok { conversation; turn = Chat.Ulid.to_string said; answer })))
+  in
+  match destination with
+  | Opening _ -> Lwt.map (Result.map_error (fun problem -> Refused problem)) (began destination)
+  | Following conversation ->
+      let conversation = Protocol.Conversation_id (Chat.Ulid.to_string conversation.id) in
+      if not (Hashtbl.mem t.turns conversation) then Hashtbl.replace t.turns conversation (Lwt_mutex.create ());
+      Lwt_mutex.with_lock (Hashtbl.find t.turns conversation) (fun () ->
+          match (found t conversation, List.exists (fun (_, turn) -> Option.map fst turn = Some conversation) (open_questions t)) with
+          | Error problem, _ -> Lwt.return_error (Refused problem)
+          | Ok _, true -> Lwt.return_error Under_way
+          | Ok current, false -> Lwt.map (Result.map_error (fun problem -> Refused problem)) (began (Following current)))
 
-let ask t ~author ~context text = posted t ~author ~context ~words:Saying (Opening (Chat.Ulid.fresh ~time:(now ()))) text
+let told_plainly begun =
+  Lwt.map
+    (Result.map_error (function
+      | Refused problem -> problem
+      | Under_way -> Protocol.Correction_refused { report = "This chat is still working. Send this once it is done." }))
+    begun
+
+let ask t ~author ~context text = told_plainly (posted t ~author ~context ~words:Saying (Opening (Chat.Ulid.fresh ~time:(now ()))) text)
 
 let action t ~author (action : Protocol.provider_action) =
   let title = match action with Review_working_tree -> "Review uncommitted changes" in
-  posted t ~author ~context:(attached [] []) ~action ~words:Saying (Opening (Chat.Ulid.fresh ~time:(now ()))) title
+  told_plainly (posted t ~author ~context:(attached [] []) ~action ~words:Saying (Opening (Chat.Ulid.fresh ~time:(now ()))) title)
 
 let reply t ~author ~context conversation text =
   match found t conversation with
   | Error problem -> Lwt.return_error problem
-  | Ok found -> posted t ~author ~context ~words:Saying (Following found) text
+  | Ok found -> told_plainly (posted t ~author ~context ~words:Saying (Following found) text)
 
 let groomed t ~author ~attachments conversation partner text =
   let session = Protocol.Thread_session { conversation } in
@@ -468,7 +493,7 @@ let groom_stepped t ~author conversation groom step =
                       (Result.to_option (Chat.Ulid.of_string groom.turn)))
                   written
               in
-              let* posted = posted t ~author ~context ~told ~words:Saying (Following found) said in
+              let* posted = told_plainly (posted t ~author ~context ~told ~words:Saying (Following found) said) in
               match posted with
               | Error problem -> Lwt.return_error problem
               | Ok posted ->
@@ -901,7 +926,7 @@ let started t ~by ~attachments (Protocol.Conversation_id key as conversation) te
 
 let resumed t ~author conversation (held : Projects.Places.held) said =
   Result.fold ~error:Lwt.return_error
-    ~ok:(fun found -> posted t ~author ~context:(attached [] held.message.attachments) ~words:(Said_before said) (Following found) held.message.text)
+    ~ok:(fun found -> told_plainly (posted t ~author ~context:(attached [] held.message.attachments) ~words:(Said_before said) (Following found) held.message.text))
     (found t conversation)
 
 let stalled t conversation =
@@ -1357,6 +1382,114 @@ let waits t session (queued : Projects.Places.queued) =
             attachments = (match queued.message.attachments with [] -> None | attachments -> Some attachments);
             before = None;
           }))
+
+type sent = Taken | Began of posted
+
+let sent t ~author ~by ~attachments ~context ~(delivery : Protocol.chat_delivery option) conversation text =
+  let session = Protocol.Thread_session { conversation } in
+  let steered () =
+    Option.map
+      (Lwt.map (Result.map (fun () -> Taken)))
+      (match delivery with None | Some Send_now -> steer t ~author conversation text | Some (After_turn | Send_queued _ | Raise_queued _ | Remove_queued _) -> None)
+  in
+  let first_in_line () =
+    let first =
+      List.find_map
+        (fun (item : Chats.Delivery.message) -> match item.phase with Pending when item.chat = session -> Some item.number | Pending | Dispatching | Failed _ -> None)
+        (Chats.Delivery.of_events (Log.since t.log 0))
+    in
+    ignore
+      (Log.append t.log ~session:t.session
+         (Chat_queued { chat = session; by; text; attachments = (match attachments with [] -> None | _ :: _ -> Some attachments); before = first }));
+    Lwt.return_ok Taken
+  in
+  let last_in_line () =
+    waits t session { by; message = { text; attachments } };
+    Lwt.return_ok Taken
+  in
+  match (steered (), delivery, chat_state t session) with
+  | Some steered, _, _ -> steered
+  | None, None, Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _) -> last_in_line ()
+  | None, _, _ -> (
+      let* began =
+        Result.fold
+          ~error:(fun problem -> Lwt.return_error (Refused problem))
+          ~ok:(fun found -> posted t ~author ~context ~words:Saying (Following found) text)
+          (found t conversation)
+      in
+      match began with
+      | Ok posted -> Lwt.return_ok (Began posted)
+      | Error (Refused problem) -> Lwt.return_error problem
+      | Error Under_way ->
+          (match (steered (), delivery) with
+          | Some steered, _ -> steered
+          | None, None -> last_in_line ()
+          | None, Some _ -> first_in_line ()))
+
+module Deliveries = struct
+  type t = {
+    log : Log.t;
+    session : Protocol.session_id;
+    state : Protocol.session_ref -> Protocol.chat_state option;
+    send : Chats.Delivery.message -> Protocol.chat_delivery -> Protocol.reply Lwt.t;
+  }
+
+  let create log ~session ~state ~send = { log; session; state; send }
+  let finished t number failure = ignore (Log.append t.log ~session:t.session (Chat_queue_finished { number; failure; withdrawn = None }))
+
+  let sent t (item : Chats.Delivery.message) delivery =
+    ignore (Log.append t.log ~session:t.session (Chat_queue_started { number = item.number }));
+    let could_not = "The core could not send this queued message." in
+    let+ answered = Lwt.catch (fun () -> t.send item delivery) (fun _ -> Lwt.return (Protocol.Problem { problem = Correction_refused { report = could_not } })) in
+    finished t item.number
+      (match answered with
+      | Chat_opened _ | Problem { problem = Heard_unanswered _ } -> None
+      | Problem { problem = Model_not_configured { setup = Helpers_need_key } } -> Some Model.helpers_need_key
+      | Problem { problem = Model_not_configured _ } -> Some "Choose a model before sending this message."
+      | Problem { problem = Correction_refused { report } } -> Some report
+      | _ -> Some could_not);
+    answered
+
+  let run t =
+    let queued () = Chats.Delivery.of_events (Log.since t.log 0) in
+    List.iter
+      (fun (item : Chats.Delivery.message) ->
+        match item.phase with
+        | Dispatching -> finished t item.number (Some "The core restarted while sending this queued message.")
+        | Pending | Failed _ -> ())
+      (queued ());
+    let rec drain () =
+      let seen = Log.last t.log in
+      let pending = List.filter (fun (item : Chats.Delivery.message) -> item.phase = Pending) (queued ()) in
+      let ready =
+        List.find_map
+          (fun (item : Chats.Delivery.message) ->
+            match t.state item.chat with
+            | Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _) -> None
+            | Some (Chat_done | Chat_failed | Chat_idle) -> Some (`Send item)
+            | None -> Some (`Gone item.number))
+          pending
+      in
+      match ready with
+      | None ->
+          let wake = function
+            | Protocol.Chat_queued _ -> Some ()
+            | (Goal_ended _ | Decision_answered _ | Question_answered _ | Question_failed _ | Groom_changed _ | Room_turn_ended _) when pending <> [] -> Some ()
+            | _ -> None
+          in
+          let* () = Log.awaited t.log ~from:seen wake in
+          let* () = Lwt.pause () in
+          drain ()
+      | Some (`Gone number) ->
+          finished t number (Some "This chat is no longer available.");
+          drain ()
+      | Some (`Send item) ->
+          let* (_ : Protocol.reply) = sent t item After_turn in
+          let* () = Lwt.pause () in
+          drain ()
+    in
+    drain ()
+end
 
 let forwarded t session (queued : Projects.Places.queued) =
   let here = chat_of t session in

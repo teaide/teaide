@@ -719,11 +719,6 @@ let () =
                     heard (Printf.sprintf "%s hasn’t let agents run in this project yet. %s sees your message." owner owner)
                 | Ok _, `Someone_else, Error (`Model _) -> heard (Printf.sprintf "%s hasn’t set up a model here yet. %s sees your message." owner owner)
                 | Ok (_ : Backing.answering), (`Owner | `Someone_else), (Ok _ | Error _) ->
-                let steering () =
-                  match delivery with
-                  | None | Some Protocol.Send_now -> Converse.steer converse ~author:writer conversation text
-                  | Some (After_turn | Send_queued _ | Raise_queued _ | Remove_queued _) -> None
-                in
                 match Converse.destination converse conversation with
                 | Steer goal -> (
                     match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
@@ -733,12 +728,10 @@ let () =
                   match Converse.groom_answered converse ~author:writer conversation text with
                   | Some taken -> Lwt.bind taken (function Ok () -> opened session | Error problem -> refused problem)
                   | None ->
-                  match (steering (), delivery, Converse.chat_state converse session) with
-                  | Some sent, _, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                  | None, None, Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _) ->
-                      Converse.waits converse session { by; message = { text; attachments } };
-                      opened session
-                  | None, _, _ -> answered (Converse.reply converse ~author:writer ~context conversation text)))
+                  Lwt.bind (Converse.sent converse ~author:writer ~by ~attachments ~context ~delivery conversation text) (function
+                    | Error problem -> refused problem
+                    | Ok Taken -> opened session
+                    | Ok (Began posted) -> answered (Lwt.return_ok posted))))
             | Some (Goal_session { goal } as session), _ ->
                 owned @@ fun () -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
@@ -748,57 +741,13 @@ let () =
           in
           let delivery_log body = ignore (Log.append log ~session body) in
           let queued () = Chats.Delivery.of_events (Log.since log 0) in
-          let queue_finished number failure = delivery_log (Chat_queue_finished { number; failure; withdrawn = None }) in
-          let dispatch (item : Chats.Delivery.message) ~delivery ~reply =
-            delivery_log (Chat_queue_started { number = item.number });
-            let answered = ref (Protocol.Problem { problem = Correction_refused { report = "The core could not send this queued message." } }) in
-            let send () =
-              send_chat ~by:item.by ~text:item.text ~attachments:item.attachments ~session:(Some item.chat) ~delivery ~addressed:None
-                ~reply:(fun response -> answered := response; Lwt.return_unit)
-            in
-            Lwt.bind (Lwt.catch send (fun _ -> Lwt.return_unit)) (fun () ->
-                queue_finished item.number
-                  (match !answered with
-                  | Protocol.Chat_opened _ | Problem { problem = Heard_unanswered _ } -> None
-                  | Problem { problem = Model_not_configured { setup = Helpers_need_key } } -> Some Model.helpers_need_key
-                  | Problem { problem = Model_not_configured _ } -> Some "Choose a model before sending this message."
-                  | Problem { problem = Correction_refused { report } } -> Some report
-                  | _ -> Some "The core could not send this queued message.");
-                reply !answered)
-          in
-          let run_delivery () =
-            List.iter
-              (fun (item : Chats.Delivery.message) ->
-                match item.phase with
-                | Dispatching -> queue_finished item.number (Some "The core restarted while sending this queued message.")
-                | Pending | Failed _ -> ())
-              (queued ());
-            let rec drain () =
-              let seen = Log.last log in
-              let pending = List.filter (fun (item : Chats.Delivery.message) -> item.phase = Pending) (queued ()) in
-              let ready =
-                List.find_map (fun (item : Chats.Delivery.message) ->
-                    match Converse.chat_state converse item.chat with
-                    | Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_needs_consent _) -> None
-                    | Some (Chat_done | Chat_failed | Chat_idle) -> Some (`Send item)
-                    | None -> Some (`Gone item.number)) pending
-              in
-              match ready with
-              | None ->
-                  let wake = function
-                    | Protocol.Chat_queued _ -> Some ()
-                    | (Goal_ended _ | Decision_answered _ | Question_answered _ | Question_failed _ | Groom_changed _ | Room_turn_ended _) when pending <> [] -> Some ()
-                    | _ -> None
-                  in
-                  Lwt.bind (Log.awaited log ~from:seen wake) (fun () -> Lwt.bind (Lwt.pause ()) drain)
-              | Some (`Gone number) ->
-                  queue_finished number (Some "This chat is no longer available.");
-                  drain ()
-              | Some (`Send item) ->
-                  Lwt.bind (dispatch item ~delivery:(Some Protocol.After_turn) ~reply:(fun _ -> Lwt.return_unit))
-                    (fun () -> Lwt.bind (Lwt.pause ()) drain)
-            in
-            drain ()
+          let deliveries =
+            Converse.Deliveries.create log ~session ~state:(Converse.chat_state converse) ~send:(fun (item : Chats.Delivery.message) delivery ->
+                let answered = ref (Protocol.Problem { problem = Correction_refused { report = "The core could not send this queued message." } }) in
+                Lwt.map
+                  (fun () -> !answered)
+                  (send_chat ~by:item.by ~text:item.text ~attachments:item.attachments ~session:(Some item.chat) ~delivery:(Some delivery) ~addressed:None
+                     ~reply:(fun response -> answered := response; Lwt.return_unit)))
           in
           let uploaded uploads =
             let folder = Attachments.folder ~project:root_dir in
@@ -849,7 +798,7 @@ let () =
                        && Option.fold ~none:(item.by = by) ~some:(fun number -> item.number = number) number)
                      (queued ())
                  with
-                | Some item -> dispatch item ~delivery:(Some Protocol.Send_now) ~reply
+                | Some item -> Lwt.bind (Converse.Deliveries.sent deliveries item Send_now) reply
                 | None -> reply (Protocol.Chat_opened { session = chat }))
             | Some (Protocol.Raise_queued { number }), Some chat -> requeued chat (Chats.Delivery.raising ~by number (waiting chat))
             | Some (Protocol.Remove_queued { number }), Some chat -> requeued chat (Chats.Delivery.removing ~by number (waiting chat))
@@ -1298,7 +1247,7 @@ let () =
                  Lwt.async (fun () -> Cloud.Account.watch account ~every:20.);
                  Lwt.wakeup_later located started.url;
                  Lwt.async (fun () -> Widgets.Host.run host);
-                 Lwt.async run_delivery;
+                 Lwt.async (fun () -> Converse.Deliveries.run deliveries);
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
                  Lwt.async (fun () ->
                      Waiting.Service.run waiting
