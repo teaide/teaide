@@ -2,4 +2,4 @@
  (name trust)
  (public_name teaide.trust)
  (libraries child_output git_program derived jsonkit protocol model_file unix yojson digestif claude tuning shell_reach)
- (preprocess (pps jsonkit.ppx)))
+ (preprocess (pps jsonkit.ppx ppx_deriving.eq)))

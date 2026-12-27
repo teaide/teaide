@@ -181,4 +181,30 @@ let repository_servers =
       (written (List.map (fun (name, command) -> (name, command ^ other)) servers);
        Trust.standing ~project <> Trusted))
 
-let () = Pbt.run [ repository_servers; follows; moved; allow_list; claude_shown; gate ]
+let history =
+  Test.make ~name:"a long history is walked once however often trust is asked, and another repository in its place is not trusted" ~count:(Pbt.count 5)
+    ~print:Print.(pair int (list string)) Gen.(pair (int_range 1 20) (list_size (int_range 0 3) (oneof_list [ "commit"; "configure"; "branch" ])))
+    (fun (asked, between) ->
+      within @@ fun project ->
+      let bin = fresh "bin" and path = Sys.getenv "PATH" in
+      let walks = Filename.concat bin "walks" in
+      let git = Option.get (Result.to_option (Git_program.located (Some path))) in
+      Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_excl ] 0o755 (Filename.concat bin "git") (fun channel ->
+          Printf.fprintf channel "#!/bin/sh\ncase \"$*\" in *--max-parents=0*) echo walked >> %s;; esac\nexec %s \"$@\"\n" (Filename.quote walks) (Filename.quote git));
+      let run line = Sys.command (Printf.sprintf "cd %s && %s -c user.name=t -c user.email=t@example.invalid %s >/dev/null 2>&1" (Filename.quote project) (Filename.quote git) line) = 0 in
+      let commit words = run (Printf.sprintf "commit --allow-empty -m %s" words) in
+      Unix.putenv "PATH" (bin ^ ":" ^ path);
+      Fun.protect
+        ~finally:(fun () ->
+          Unix.putenv "PATH" path;
+          removed bin)
+        (fun () ->
+          let made = run "init" && commit "one" && Trust.grant ~project = Ok () in
+          let steps = List.for_all (function "commit" -> commit "more" | "configure" -> run "config teaide.test yes" | _ -> run "checkout -B other") between in
+          let trusted = List.for_all (fun _ -> Trust.standing ~project = Trusted) (List.init asked Fun.id) in
+          let walked = List.length (In_channel.with_open_bin walks In_channel.input_lines) in
+          removed (Filename.concat project ".git");
+          let another = run "init" && commit "another" && Trust.standing ~project <> Trusted in
+          (made && steps && trusted && another && walked = 1) || Test.fail_reportf "made %b, steps %b, trusted %b, another refused %b, walks %d" made steps trusted another walked))
+
+let () = Pbt.run [ history; repository_servers; follows; moved; allow_list; claude_shown; gate ]

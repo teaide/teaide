@@ -1,3 +1,3 @@
 (test
  (name pbt_trust)
- (libraries pbt trust claude sessions unix yojson qcheck-core))
+ (libraries git_program pbt trust claude sessions unix yojson qcheck-core))

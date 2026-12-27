@@ -57,11 +57,39 @@ let read file = match In_channel.with_open_bin file In_channel.input_all with te
 
 let real project = match Unix.realpath project with real -> real | exception Unix.Unix_error _ -> project
 
-let root project =
-  match Git_program.read ~input:Empty ~errors:Quiet [ "-C"; project; "rev-list"; "--max-parents=0"; "HEAD" ] In_channel.input_lines with
-  | exception Unix.Unix_error _ -> ""
-  | Error (`Git_program Git_program.Not_installed) -> ""
-  | Ok (_, lines) -> Option.value ~default:"" (List.nth_opt (List.sort compare (List.filter (fun line -> line <> "") lines)) 0)
+(** A repository as its files stand: the same one while its settings are the same file, unwritten since. *)
+type repository = { device : int; file : int; written : float } [@@deriving eq]
+
+let root =
+  let known : (string, repository * string) Hashtbl.t = Hashtbl.create 4 in
+  let rec repository folder =
+    let at path = match Unix.stat path with found -> Some found | exception Unix.Unix_error _ -> None in
+    let told ({ st_dev; st_ino; st_mtime; _ } : Unix.stats) = { device = st_dev; file = st_ino; written = st_mtime } in
+    let git = Filename.concat folder ".git" in
+    match at git with
+    | Some { st_kind = S_DIR; _ } -> Option.map told (at (Filename.concat git "config"))
+    | Some link -> Some (told link)
+    | None -> ( match Filename.dirname folder with above when String.equal above folder -> None | above -> repository above)
+  in
+  fun project ->
+    let git arguments =
+      match Git_program.read ~input:Empty ~errors:Quiet ("-C" :: project :: arguments) In_channel.input_lines with
+      | exception Unix.Unix_error _ -> None
+      | Ok (Unix.WEXITED 0, lines) -> Some lines
+      | Ok _ | Error (`Git_program Git_program.Not_installed) -> None
+    in
+    let walked () = Option.bind (git [ "rev-list"; "--max-parents=0"; "HEAD" ]) (fun lines -> List.nth_opt (List.sort compare (List.filter (fun line -> line <> "") lines)) 0) in
+    let kept repository root =
+      Hashtbl.replace known project (repository, root);
+      root
+    in
+    let found repository =
+      match Hashtbl.find_opt known project with
+      | Some (before, root) when equal_repository before repository -> Some root
+      | Some (_, root) when Option.is_some (git [ "cat-file"; "-e"; root ]) -> Some (kept repository root)
+      | Some _ | None -> Option.map (kept repository) (walked ())
+    in
+    Option.value ~default:"" (Option.bind (repository project) found)
 
 let entries () =
   match Yojson.Safe.from_file (record ()) with

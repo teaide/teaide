@@ -1,10 +1,15 @@
+(** The files the working tree had changed when it was last read, and when it is due to be read again. *)
+type changed = { files : string list; next : next }
+
+and next = Being_read | Due of float
+
 type t = {
   project : string;
   config : string;
   packs : string list;
   present : Self.Catalogue.presence list ref;
   focus : Self.Ref.t option ref;
-  changed : (float * string list) ref;  (** When the working tree was last read, and the files it had changed. *)
+  changed : changed ref;
   terminals : Self.Catalogue.terminal list ref;  (** The terminal sessions as [pty_list] last answered. *)
 }
 
@@ -27,7 +32,7 @@ module Wire = struct
   type sessions = { sessions : terminal list option [@option] } [@@deriving of_json]
 end
 
-let create ~project ~config ~packs = { project; config; packs; present = ref []; focus = ref None; changed = ref (neg_infinity, []); terminals = ref [] }
+let create ~project ~config ~packs = { project; config; packs; present = ref []; focus = ref None; changed = ref { files = []; next = Due neg_infinity }; terminals = ref [] }
 
 let watch t hub =
   let rec asked () =
@@ -82,30 +87,38 @@ let focused_ref t uri = t.focus := Option.bind uri (fun uri -> Result.to_option 
 let read t ~host ~hub ~machines ~store ~sheets =
   let now = Unix.gettimeofday () in
   let shown = Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name) in
-  let files =
-    match now -. fst !(t.changed) < 2. with
-    | true -> snd !(t.changed)
-    | false ->
-        let read =
-          match Git_program.read ~input:Inherit ~errors:Visible [ "-C"; t.project; "status"; "--porcelain"; "--untracked-files=normal" ] In_channel.input_lines with
-          | exception Unix.Unix_error _ -> []
-          | Error (`Git_program Git_program.Not_installed) -> []
-          | Ok (_, lines) ->
-              List.filter_map
-                (fun line ->
-                  match String.length line > 3 with
-                  | false -> None
-                  | true ->
-                      let path = String.sub line 3 (String.length line - 3) in
-                      Some
-                        (Option.fold ~none:path
-                           ~some:(fun arrow -> String.sub path (arrow + 4) (String.length path - arrow - 4))
-                           (List.find_opt (fun at -> at + 4 <= String.length path && String.sub path at 4 = " -> ") (List.init (String.length path) Fun.id))))
-                lines
-        in
-        t.changed := (now, read);
-        read
+  let listed out =
+    List.filter_map
+      (fun line ->
+        match String.length line > 3 with
+        | false -> None
+        | true ->
+            let path = String.sub line 3 (String.length line - 3) in
+            Some
+              (Option.fold ~none:path
+                 ~some:(fun arrow -> String.sub path (arrow + 4) (String.length path - arrow - 4))
+                 (List.find_opt (fun at -> at + 4 <= String.length path && String.sub path at 4 = " -> ") (List.init (String.length path) Fun.id))))
+      (String.split_on_char '\n' out)
   in
+  let looked () =
+    Lwt.map
+      (fun ran ->
+        let ended = Unix.gettimeofday () in
+        t.changed :=
+          {
+            files = (match ran with Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> listed out | Ok _ | Error (`Git_program Git_program.Not_installed) -> !(t.changed).files);
+            next = Due (ended +. Float.max 2. (9. *. (ended -. now)));
+          })
+      (Lwt.catch
+         (fun () -> Git_program.run ~env:[ ("GIT_OPTIONAL_LOCKS", "0") ] [ "-C"; t.project; "status"; "--porcelain"; "--untracked-files=normal" ])
+         (fun _ -> Lwt.return_error (`Git_program Git_program.Not_installed)))
+  in
+  (match !(t.changed).next with
+  | Due at when at <= now ->
+      t.changed := { !(t.changed) with next = Being_read };
+      Lwt.async looked
+  | Due _ | Being_read -> ());
+  let files = !(t.changed).files in
   let desktop = Widgets.Host.desktop host in
   {
     Self.Catalogue.views =

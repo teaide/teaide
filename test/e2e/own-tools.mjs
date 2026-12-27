@@ -21,7 +21,11 @@ const bin = join(scratch, "bin");
 mkdirSync(bin);
 const which = (name) => realpathSync(execFileSync("/usr/bin/which", [name], { encoding: "utf8" }).trim());
 symlinkSync(process.execPath, join(bin, "node"));
-symlinkSync(which("git"), join(bin, "git"));
+// git answers here as it does in a repository with a very long history.
+writeFileSync(join(bin, "git"), `#!/bin/sh
+case "$*" in *--max-parents=0*|*"status --porcelain"*) sleep 1.5;; esac
+exec ${which("git")} "$@"
+`, { mode: 0o755 });
 
 let failures = 0;
 const check = (name, holds, detail = "") => {
@@ -240,6 +244,20 @@ const runtime = async (name, model) => {
   const file = (path) => { try { return readFileSync(join(project, path), "utf8"); } catch { return undefined; } };
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(15000);
+  // The way to the core, which can be held as a slow line holds it.
+  let line = { held: undefined };
+  await page.routeWebSocket(/.*/, (socket) => {
+    const far = socket.connectToServer();
+    socket.onMessage((message) => (line.held ? line.held.push(() => far.send(message)) : far.send(message)));
+  });
+  const slowly = async (act) => {
+    line.held = [];
+    const seen = await act();
+    const late = line.held;
+    line.held = undefined;
+    for (const send of late) send();
+    return seen;
+  };
   await page.goto(url);
   await page.locator('.hs-dock [data-dock="view:threads"]').click();
   await page.getByRole("button", { name: "New chat in demo", exact: true }).click();
@@ -297,7 +315,11 @@ const runtime = async (name, model) => {
   await card.last().getByRole("button", { name: "Not now" }).click();
   check(`${name}: Not now keeps it from running and the turn goes on`, (await answered("Anna has it, or not.")) && !existsSync(outside("anna.txt")), await talk());
   await say("write to Boris");
-  await card.last().getByRole("button", { name: "Run it" }).click();
+  const pressed = await slowly(async () => {
+    await card.last().getByRole("button", { name: "Run it" }).click();
+    return page.locator(".ch-main").getByText("Sending your answer").first().waitFor({ timeout: 1000 }).then(() => card.count(), () => "nothing moved");
+  });
+  check(`${name}: on a slow line one press is seen at once and cannot be pressed again`, pressed === 0, String(pressed));
   check(`${name}: Run it runs it`, (await answered("Boris has it, or not.")) && existsSync(outside("boris.txt")), await talk());
   await shown("end");
   execFileSync("/bin/rm", ["-f", outside("boris.txt")]);

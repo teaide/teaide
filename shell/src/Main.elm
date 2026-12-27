@@ -1179,6 +1179,19 @@ main =
         }
 
 
+permitting : Protocol.DecisionId -> Protocol.Command -> Model -> ( Model, Cmd Msg )
+permitting ask answer model =
+    case model.connection of
+        Live ->
+            ( { model | chats = Chats.permitted ask model.chats }, send (Chats.routed model.chats answer) )
+
+        Connecting ->
+            ( notice Fault "Not sent yet: the core is still connecting. Press again once it is back." model, Cmd.none )
+
+        Lost ->
+            ( notice Fault "Not sent: the core is not connected. Press again once it is back." model, Cmd.none )
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
@@ -1186,7 +1199,7 @@ update msg model =
             ( model, browser (Phone.connect (Phone.Launch model.session)) )
 
         FromSocket Opened ->
-            ( { model | connection = Live, browsing = Tuple.first (Browsing.resumed model.browsing) }
+            ( { model | connection = Live, chats = Chats.reconnected model.chats, browsing = Tuple.first (Browsing.resumed model.browsing) }
             , Cmd.batch
                 ((case model.room of
                     InLauncher ->
@@ -1515,10 +1528,10 @@ update msg model =
                     ( { model | chats = chats }, Cmd.batch [ focus "ch-say", ownersOnly model (send (Chats.routedModel chats (Protocol.ModelSettings { session = Nothing }))) ] )
 
                 Chats.RunAnswered ask answer ->
-                    ( model, send (Chats.routed model.chats (Protocol.RunAnswer { ask = ask, answer = answer })) )
+                    permitting ask (Protocol.RunAnswer { ask = ask, answer = answer }) model
 
                 Chats.CapabilityAnswered ask answer ->
-                    ( model, send (Chats.routed model.chats (Protocol.CapabilityAnswer { ask = ask, answer = answer })) )
+                    permitting ask (Protocol.CapabilityAnswer { ask = ask, answer = answer }) model
 
                 Chats.ReviewConsent route consent ->
                     case route of
