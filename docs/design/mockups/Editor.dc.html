@@ -475,6 +475,32 @@ body.cmd .sym { text-decoration: underline; cursor: pointer; }
 .cf-group { padding: 12px 16px 4px; color: var(--help); font-size: 12px; line-height: 16px; }
 .rbar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 12px; line-height: 16px; }
 .rbar .txt { flex: 1; min-width: 0; color: var(--text); }
+.pull { display: grid; gap: 4px; padding: 12px 16px; background: var(--l1); border-radius: 12px; }
+.pull b { font-size: 15px; line-height: 22px; font-weight: 600; }
+.pull .meta { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--sec); font-size: 13px; line-height: 20px; }
+.pull .meta .minus { color: var(--err); } .pull .meta .plus { color: var(--ok); }
+.pull .go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.rnote { display: grid; gap: 4px; padding: 10px 16px 10px 107px; background: var(--l2); font: 14px/20px 'IBM Plex Sans', sans-serif; white-space: normal; }
+.rnote .by { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--sec); font-size: 12px; line-height: 16px; }
+.rnote .by .grow { flex: 1; }
+.rnote p { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.cf .rcount { display: inline-flex; align-items: center; gap: 4px; color: var(--sec); }
+.rsend-wrap { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .6); }
+.rsend { display: grid; gap: 16px; width: min(520px, 100%); max-height: 100%; overflow: auto; padding: 24px; background: var(--l1); }
+.rsend h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 400; }
+.rsend p { margin: 0; color: var(--sec); font-size: 14px; line-height: 20px; }
+.rsend fieldset { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.rsend label { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: 14px; line-height: 20px; }
+.rsend input[type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--text); }
+.rsend textarea { min-height: 72px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--strong); background: var(--l2); color: var(--text); font: 14px/20px 'IBM Plex Sans', sans-serif; resize: vertical; }
+.rsend .go { display: flex; justify-content: flex-end; gap: 8px; }
+.frame.phone .rnote { padding-left: 16px; }
+.frame.phone .rnote .lnk { min-height: 44px; }
+.frame.phone .rsend-wrap { place-items: end stretch; padding: 0; }
+.frame.phone .rsend { padding: 16px; border-radius: 16px 16px 0 0; }
+.frame.phone .rsend label { min-height: 44px; }
+.frame.phone .rsend .go > * { flex: 1; min-height: 48px; }
+body.bare .strip { display: none; }
 .trust { display: grid; gap: 8px; margin: 0 8px 8px; padding: 12px; background: var(--l1); border-left: 3px solid var(--info); font-size: 12px; line-height: 16px; color: var(--sec); }
 .trust b { color: var(--text); font-weight: 600; }
 .trust-acts { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -534,6 +560,9 @@ const SVG = {
 const model = (id) => `<svg class="model" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-${id}"/></svg>`;
 const MODELS = { claude: 'Claude', openai: 'GPT-6.2 Astra' };
 
+/* Reviewing a pull request, draft 2026-12-27: ?start=pull, pull-chat, pull-comment, pull-send, pull-sent; bare=1 leaves out the board's own strip. */
+const PULL = (q.get('start') || '').startsWith('pull') ? { number: 212, title: 'Check both branches of a UNION', author: 'mira', from: 'cte-union', into: 'master' } : null;
+if (q.get('bare')) document.body.classList.add('bare');
 const PROJECTS = {
   teaide: { ink: 'teal', path: '~/Home/teaide', checkouts: {
     main: { branch: 'main', kind: 'folder', path: '~/Home/teaide' },
@@ -541,6 +570,7 @@ const PROJECTS = {
   sqlgg: { ink: 'purple', path: '~/Work/sqlgg', checkouts: {
     master: { branch: 'master', kind: 'folder', path: '~/Work/sqlgg' },
     'fix-cte': { branch: 'fix-cte', kind: 'worktree', path: '~/.teaide/worktrees/sqlgg/fix-cte' },
+    ...(PULL ? { pull: { branch: 'pull 212', kind: 'worktree', path: '~/.teaide/worktrees/sqlgg/pull-212' } } : {}),
     'ts-gen': { branch: 'ts-gen', kind: 'worktree', path: '~/Work/sqlgg-ts' } } },
   puppetx: { ink: 'amber', path: '~/Work/puppetx', checkouts: {
     main: { branch: 'main', kind: 'folder', path: '~/Work/puppetx' },
@@ -714,6 +744,10 @@ const OVER = {
     'lib/syntax.ml': [FILES.sqlgg['lib/syntax.ml'].text, SYN1, SYN2],
     'test/cte.sql': [FILES.sqlgg['test/cte.sql'].text, CTE1],
     'test/cte_all.sql': [null, null, CTE_ALL] } },
+  ...(PULL ? { 'sqlgg/pull': { chat: 'pull', files: {
+    'lib/schema.ml': [FILES.sqlgg['lib/schema.ml'].text, SCHEMA1],
+    'lib/syntax.ml': [FILES.sqlgg['lib/syntax.ml'].text, SYN1],
+    'test/cte.sql': [FILES.sqlgg['test/cte.sql'].text, CTE1] } } } : {}),
   'puppetx/pin-node': { chat: 'node', files: { 'manifests/teaide.pp': [FILES.puppetx['manifests/teaide.pp'].text, FILES.puppetx['manifests/teaide.pp'].text.replace("  package { 'opam': ensure => installed }",
 `  package { 'opam': ensure => installed }
   # The shell's build expects Node 22.
@@ -743,6 +777,11 @@ const CHATS = [
     { act: 'Read', path: 'lib/syntax.ml' },
     { act: 'Read', path: 'test/cte.sql' },
     { turn: 1 }] },
+  ...(PULL ? [{ id: 'pull', p: 'sqlgg', c: 'pull', base: 'master', title: 'Review pull request 212', model: 'claude', feed: [
+    { you: 'Review github.com/acme/sqlgg/pull/212' },
+    { pull: true },
+    { say: 'It does what it says, and dune test passes here. One thing to fix: a wrong query now ends the whole program instead of giving an error. I also have a question and a missing test.' },
+    { review: true }] }] : []),
   { id: 'slow', p: 'sqlgg', c: 'master', title: 'Why is codegen slow on big schemas?', model: 'openai', feed: [
     { you: 'Why is codegen slow on big schemas?' },
     { act: 'Read', path: 'src/gen_caml.ml' },
@@ -758,6 +797,11 @@ const TURNS = {
   port: { 1: { editing: 'shell/src/Review.elm', say: 'The review page now ends with the decision pair, secondary then primary.' } },
   node: { 1: { editing: 'manifests/teaide.pp', say: 'Node is pinned to 22.11 on every build host.' } },
 };
+const NOTES = [
+  { path: 'lib/schema.ml', find: 'failwith (', by: 'Claude', text: 'A wrong query ends the whole program here. Return an error that names the query instead.' },
+  { path: 'lib/syntax.ml', find: 'let sa = infer_schema', by: 'Claude', text: 'Is UNION ALL meant to go through this check too?' },
+  { path: 'test/cte.sql', find: 'SELECT n, s FROM u', by: 'Claude', text: 'Please add the case that must fail: a different number of columns on each side.' },
+];
 const chatById = (id) => CHATS.find((ch) => ch.id === id);
 const chatOfCheckout = (p, c) => { const o = OVER[keyOf(p, c)]; return o && o.chat ? chatById(o.chat) : null; };
 
@@ -862,8 +906,8 @@ const hl = (line, lang, p) => {
 
 const fresh = () => ({
   app: 'home', chat: 'cte', lastChat: 'cte', from: null, entry: null,
-  stage: { cte: 1, port: q.get('edit') === 'pending' ? 0 : 1, node: 1 }, working: { cte: false, port: q.get('edit') === 'pending', node: false },
-  extra: { cte: [], port: [], gen: [], open: [], slow: [], node: [] }, draft: {}, freshChat: null, comments: [], decided: {},
+  stage: { pull: 1, cte: 1, port: q.get('edit') === 'pending' ? 0 : 1, node: 1 }, working: { cte: false, port: q.get('edit') === 'pending', node: false },
+  notes: NOTES.map((n) => ({ ...n })), sending: false, verdict: 'changes', sent: null, extra: { pull: [], cte: [], port: [], gen: [], open: [], slow: [], node: [] }, draft: {}, freshChat: null, comments: [], decided: {},
   showDiff: false, tree: false, bottom: null, dialog: null, query: '', sel: 0, phoneList: false, unfold: {}, cursor: {},
   scrolls: {}, others: false,
   a: { ctx: null, open: {} },
@@ -1234,12 +1278,15 @@ const renderTurn = (ch, k) => {
   const all = totals(chatChanges(ch, k));
   return `${edits}<p class="say">${esc(t.say)}</p><button class="summary" data-act="open-list" data-chat="${ch.id}"><span>Changed ${all.files} file${all.files === 1 ? '' : 's'} · ${counts(all.plus, all.minus)}</span><span class="keys">${phone() ? '' : '⌘⇧G'}</span></button>`;
 };
+const noted = (n) => n === 0 ? 'no comments' : n === 1 ? '1 comment' : `${n} comments`;
 const renderFeedItem = (ch, it) => {
   if (it.quote) return `<p class="you"><span class="quote">${esc(it.quote)}</span>${esc(it.you)}</p>`;
   if (it.you) return `<p class="you">${esc(it.you)}</p>`;
   if (it.say) return `<p class="say">${esc(it.say)}</p>`;
   if (it.wait) return '<p class="live-line"><span class="spin" aria-hidden="true"></span>Thinking…</p>';
   if (it.turn) return renderTurn(ch, it.turn);
+  if (it.pull) { const all = totals(chatChanges(ch)); return `<div class="pull"><b>${esc(PULL.title)} <span class="quiet">#${PULL.number}</span></b><div class="meta"><span>${PULL.author} wants to merge ${PULL.from} into ${PULL.into}</span><span>${all.files} files ${counts(all.plus, all.minus)}</span><span>Checks pass</span></div><div class="meta"><span>Opened in a folder of its own. Your branch is untouched.</span></div></div>`; }
+  if (it.review) return `<button class="summary" data-act="open-list" data-chat="${ch.id}"><span>${S.sent ? `Review sent · ${noted(S.notes.length)}` : `Your review · ${noted(S.notes.length)}, not sent yet`}</span><span class="keys">${phone() ? '' : '⌘⇧G'}</span></button>`;
   if (it.act) {
     const p = it.fp || ch.p, c = it.fc || ch.c;
     return `<div class="act edited"><button class="${looking({ ...ch, p, c }, it.path, 'file') ? 'on' : ''}" data-act="open-read" data-chat="${ch.id}" data-p="${p}" data-c="${c}" data-path="${esc(it.path)}"><span><span class="verb">${it.act}</span> ${esc(it.path)}${it.fp ? ` <span class="quiet">in ${esc(it.fp)}</span>` : ''}</span><span class="open">${icon('editor')}Open</span></button></div>`;
@@ -1266,12 +1313,14 @@ const renderChats = () => {
   const body = ph ? (S.phoneList ? side : conv + surf) : (surf ? (S.b.full ? surf : conv + surf) : side + conv);
   const title = surf && (ph || S.b.full) ? '<div class="title"><strong>Editor</strong></div>' : '<div class="title"><strong>Chats</strong></div>';
   const dialog = !surf && S.dialog ? `<div style="position:absolute;inset:0">${renderDialog()}</div>` : '';
-  return `<div class="app">${appBar(title)}<div class="chats ${surf && !ph ? (S.b.full ? 'full' : 'split') : ''}">${body}</div></div>${dialog}`;
+  return `<div class="app">${appBar(title)}<div class="chats ${surf && !ph ? (S.b.full ? 'full' : 'split') : ''}">${body}</div></div>${dialog}${S.sending ? sendReview() : ''}`;
 };
+const sendReview = () => `<div class="rsend-wrap"><section class="rsend" role="dialog" aria-modal="true" aria-label="Send your review"><h2>Send your review of #${PULL.number}?</h2><p>It goes to GitHub under your name, with ${noted(S.notes.length)} on the lines. ${PULL.author} gets a notification.</p><fieldset aria-label="Your answer">${[['comment', 'Only comment'], ['approve', 'Approve'], ['changes', 'Ask for changes']].map(([id, label]) => `<label><input type="radio" name="verdict" data-act="verdict" data-arg="${id}" ${S.verdict === id ? 'checked' : ''}>${label}</label>`).join('')}</fieldset><textarea aria-label="A few words for the whole review">Good fix, thank you. One thing before it merges: a wrong query should give an error, not end the program.</textarea><div class="go"><button class="btn2" data-act="review-later">Not now</button><button class="btn1" data-act="review-go">Send to GitHub</button></div></section></div>`;
 
 /* The diff, inside the surface. */
 const lineActs = (key) => `<span class="acts"><button data-act="comment-line" data-key="${key}">Comment</button><button data-act="open-line" data-key="${key}">Open file<span class="keys">↵</span></button></span>`;
-const commentBox = () => `<div class="cbox"><textarea id="comment" data-input="comment" aria-label="Comment on this line">${esc(S.b.comment.text)}</textarea><div class="row"><span class="helper">Goes into the chat as a message that quotes this line.</span><button class="btn2" data-act="comment-cancel">Cancel</button><button class="btn1" data-act="comment-send">Add to chat</button></div></div>`;
+const pullNotes = (f, o) => S.notes.map((n, i) => n.path !== f.path || o.t === '-' || !(n.find ? o.text.includes(n.find) : lineKey(o) === n.key) ? '' : `<div class="rnote"><div class="by"><span>${n.by === 'You' ? 'You' : `${n.by} suggests`}</span><span>${S.sent ? 'Sent' : 'Not sent yet'}</span><span class="grow"></span>${S.sent ? '' : `<button class="lnk" data-act="note-edit" data-arg="${i}">Edit</button><button class="lnk" data-act="note-drop" data-arg="${i}">Remove</button>`}</div><p>${esc(n.text)}</p></div>`).join('');
+const commentBox = () => place() && place().c === 'pull' ? `<div class="cbox"><textarea id="comment" data-input="comment" aria-label="Comment on this line">${esc(S.b.comment.text)}</textarea><div class="row"><span class="helper">Kept in your review. Nothing goes to GitHub yet.</span><button class="btn2" data-act="comment-cancel">Cancel</button><button class="btn2" data-act="comment-send">Ask the agent</button><button class="btn1" data-act="note-add">Add to review</button></div></div>` : `<div class="cbox"><textarea id="comment" data-input="comment" aria-label="Comment on this line">${esc(S.b.comment.text)}</textarea><div class="row"><span class="helper">Goes into the chat as a message that quotes this line.</span><button class="btn2" data-act="comment-cancel">Cancel</button><button class="btn1" data-act="comment-send">Add to chat</button></div></div>`;
 const renderDiffLine = (o, f, t, ch, freshB) => {
   const ph = phone();
   const key = lineKey(o);
@@ -1284,6 +1333,7 @@ const renderDiffLine = (o, f, t, ch, freshB) => {
   const firstSym = (o.text.match(/[A-Za-z_][\w']*/g) || []).find((w) => (DEFS[ch.p] || {})[w] && w !== 'Schema');
   let out = `<div class="dl ${cls} ${freshLine} ${sel ? 'sel' : ''}" data-act="select-line" data-key="${key}" data-line="${key}">${nums}<span class="bar"></span><span class="sg">${sign}</span><code>${hl(o.text, langOf(f.path), ch.p)}</code>${noted ? `<span class="note-ic">${icon('chat')}</span>` : ''}${ph ? '' : lineActs(key)}</div>`;
   if (sel && ph && !S.b.comment) out += `<div class="acts-row"><button data-act="comment-line" data-key="${key}">Comment</button><button data-act="open-line" data-key="${key}">Open file</button>${firstSym ? `<button data-act="def" data-arg="${firstSym}">Definition of ${esc(firstSym)}</button>` : ''}</div>`;
+  if (ch.id === 'pull') out += pullNotes(f, o);
   if (sel && S.b.comment) out += commentBox();
   return out;
 };
@@ -1349,7 +1399,7 @@ const renderSurfBar = (t, f) => {
   const many = new Set(S.b.tabs.map((x) => keyOf(x.p, x.c))).size > 1;
   const where = many && !ph ? `<span class="where ${inkOf(t.p)}">${ctxLabel(t.p, t.c)}</span>` : '';
   const layout = t.view === 'diff' && !ph ? `<div class="seg" role="group" aria-label="Diff layout"><button data-act="layout" data-arg="unified" aria-pressed="${!S.b.split}">Unified</button><button data-act="layout" data-arg="split" aria-pressed="${S.b.split}">Split</button></div>` : '';
-  const fileActs = ph && f ? (f.decision === 'accepted'
+  const fileActs = ph && f && t.c === 'pull' ? '' : ph && f ? (f.decision === 'accepted'
     ? '<span class="tag">Accepted</span><button class="sq" data-act="undecide" data-path="' + esc(f.path) + '">Undo</button>'
     : `<button class="btn2 sm" data-act="decide" data-arg="discarded" data-path="${esc(f.path)}">Discard</button><button class="btn1 sm" data-act="decide" data-arg="accepted" data-path="${esc(f.path)}">Accept</button>`) : '';
   return `<nav class="fbar sfbar" aria-label="File"><span class="crumb"><span class="path"><span class="dir">${esc(dirName(t.path))}</span><b>${esc(baseName(t.path))}</b></span>${where}${f && !ph ? `<span class="cnt">${counts(f.plus, f.minus)}</span>` : ''}</span>${layout}${f && !ph ? viewSeg(t) : ''}${f && !ph ? '<span class="keys">⌘D</span>' : ''}${fileActs}</nav>`;
@@ -1357,6 +1407,12 @@ const renderSurfBar = (t, f) => {
 const reviewBar = (pl) => {
   const ch = placeChat(pl);
   const all = allChanges(pl);
+  if (ch.id === 'pull') {
+    const k = totals(all);
+    return S.sent
+      ? `<div class="rbar"><span class="txt">Sent to GitHub · ${noted(S.notes.length)}<span class="quiet"> · ${S.sent}</span></span><button class="btn2 sm">Open on GitHub</button></div>`
+      : `<div class="rbar"><span class="txt">${k.files} files · ${counts(k.plus, k.minus)}<span class="quiet"> into ${esc(ch.base)} · ${noted(S.notes.length)}, not sent yet</span></span><button class="btn1 sm" data-act="review-send">Send review…</button></div>`;
+  }
   const open = all.filter((f) => !f.decision);
   const acc = all.filter((f) => f.decision === 'accepted').length;
   const dis = all.filter((f) => f.decision === 'discarded').length;
@@ -1410,20 +1466,22 @@ const renderPanel = (pl, t) => {
   const trusted = S.trust === 'chat' || S.trust === 'all';
   const row = (x) => {
     const on = t && t.view === 'diff' && t.p === pl.p && t.c === pl.c && t.path === x.path;
-    const acts = trusted
+    const about = ch.id === 'pull' ? S.notes.filter((n) => n.path === x.path).length : 0;
+    const acts = ch.id === 'pull' ? '' : trusted
       ? `<span class="cf-acts"><button data-act="decide" data-arg="discarded" data-path="${esc(x.path)}" aria-label="Discard ${esc(baseName(x.path))}">Discard</button></span>`
       : x.decision === 'accepted'
       ? `<span class="cf-acts"><button data-act="undecide" data-path="${esc(x.path)}">Undo</button></span>`
       : `<span class="cf-acts"><button data-act="decide" data-arg="discarded" data-path="${esc(x.path)}" aria-label="Discard ${esc(baseName(x.path))}">Discard</button><button data-act="decide" data-arg="accepted" data-path="${esc(x.path)}" aria-label="Accept ${esc(baseName(x.path))}">Accept</button></span>`;
-    return `<div class="cf-row ${on ? 'on' : ''} ${phone() ? '' : 'acts'}"><button class="cf ${on ? 'on' : ''} ${x.decision ? 'done' : ''}" role="option" aria-selected="${!!on}" data-act="open-change" data-arg="${esc(x.path)}"><span class="st" aria-label="${x.status === 'A' ? 'Added' : 'Modified'}">${x.status}</span><span class="nm"><span>${esc(baseName(x.path))}</span><span class="dir">${esc(dirName(x.path))}</span></span><span class="cnt">${justNow.has(x.path) ? '<span class="dot" aria-label="Just changed"></span>' : ''}${x.plus ? `<span class="plus">+${x.plus}</span>` : ''}${x.minus ? `<span class="minus">−${x.minus}</span>` : ''}</span></button>${phone() ? '' : acts}</div>`;
+    return `<div class="cf-row ${on ? 'on' : ''} ${phone() || ch.id === 'pull' ? '' : 'acts'}"><button class="cf ${on ? 'on' : ''} ${x.decision ? 'done' : ''}" role="option" aria-selected="${!!on}" data-act="open-change" data-arg="${esc(x.path)}"><span class="st" aria-label="${x.status === 'A' ? 'Added' : 'Modified'}">${x.status}</span><span class="nm"><span>${esc(baseName(x.path))}</span><span class="dir">${esc(dirName(x.path))}</span></span><span class="cnt">${about ? `<span class="rcount" aria-label="${noted(about)}">${icon('chat')}${about}</span>` : ''}${justNow.has(x.path) ? '<span class="dot" aria-label="Just changed"></span>' : ''}${x.plus ? `<span class="plus">+${x.plus}</span>` : ''}${x.minus ? `<span class="minus">−${x.minus}</span>` : ''}</span></button>${phone() ? '' : acts}</div>`;
   };
   const open = all.filter((x) => !x.decision);
   const acc = all.filter((x) => x.decision === 'accepted');
   const undo = S.b.undo && S.b.undo.chat === ch.id ? `<p class="psub">${esc(S.b.undo.text)} <button class="lnk" data-act="undo">Undo</button></p>` : '';
-  const ask = S.trust === 'ask' && all.length ? `<div class="trust" role="group" aria-label="Review or trust"><p><b>These edits are on disk already.</b> The agent did not wait for you. Review them file by file, or trust its edits?</p><div class="trust-acts"><button class="btn2 sm" data-act="trust" data-arg="review">Review each</button><button class="btn2 sm" data-act="trust" data-arg="chat">Trust this chat</button><button class="btn2 sm" data-act="trust" data-arg="all">Trust all chats</button></div></div>` : '';
+  const ask = S.trust === 'ask' && all.length && ch.id !== 'pull' ? `<div class="trust" role="group" aria-label="Review or trust"><p><b>These edits are on disk already.</b> The agent did not wait for you. Review them file by file, or trust its edits?</p><div class="trust-acts"><button class="btn2 sm" data-act="trust" data-arg="review">Review each</button><button class="btn2 sm" data-act="trust" data-arg="chat">Trust this chat</button><button class="btn2 sm" data-act="trust" data-arg="all">Trust all chats</button></div></div>` : '';
   const kept = all.filter((x) => x.decision !== 'discarded');
   const list = trusted ? (kept.length ? kept.map(row).join('') : `<p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : `No changes against ${esc(ch.base)} yet.`}</p>`) : ((open.length ? open.map(row).join('') : `<p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : all.length ? 'Nothing left to decide.' : `No changes against ${esc(ch.base)} yet.`}</p>`)
     + (acc.length ? `<div class="cf-group">Accepted · ${acc.length}</div>${acc.map(row).join('')}` : ''));
+  if (ch.id === 'pull') return `${panelHead(id, 'Changes')}<p class="psub"><span class="ink">#${PULL.number} ${esc(PULL.title)}</span> · by ${PULL.author}</p>${phone() ? reviewBar(pl) : ''}<div class="sbar-body" role="listbox" aria-label="Changed files">${all.map(row).join('')}</div>`;
   return `${panelHead(id, 'Changes')}<p class="psub"><span class="ink">${esc(ch.title)}</span> · against ${esc(ch.base)}${trusted ? ` · trusted${S.trust === 'all' ? ' in all chats' : ''}` : ''}</p>${ask}${undo}${phone() && all.length ? reviewBar(pl) : ''}<div class="sbar-body" role="listbox" aria-label="Changed files">${list}</div>`;
 };
 const renderSurfEmpty = (pl) => {
@@ -1436,7 +1494,7 @@ const renderSurface = () => {
   const pl = place();
   const t = tabNow();
   const f = t ? changeOf(t) : null;
-  const pending = allChanges(pl).filter((x) => !x.decision).length;
+  const pending = pl && pl.c === 'pull' ? (S.sent ? 0 : S.notes.length) : allChanges(pl).filter((x) => !x.decision).length;
   const switcher = `<button class="place ${pl ? inkOf(pl.p) : ''}" data-act="places" aria-haspopup="menu" aria-expanded="${S.dialog === 'places'}" aria-label="${pl ? `Place: ${esc(ctxText(pl.p, pl.c))}. ` : ''}Switch to another chat’s changes">${pl ? `<span class="ctx-ink">${ctxGlyph(pl.p, pl.c)}<span>${esc(pl.p)}</span></span><span class="branch">${esc(branchOf(pl.p, pl.c))}</span>` : '<span class="branch">Choose a checkout</span>'}${SVG.down}</button>`;
   const head = `<header class="surf-head">${switcher}<span class="grow"></span>${ph && t && f ? viewSeg(t) : ''}${S.b.from && !ph ? `<button class="sq" data-act="full" aria-pressed="${S.b.full}">${icon(S.b.full ? 'collapse' : 'expand')}Full width</button>` : ''}${S.b.from ? `<button class="sq icon" data-act="close-surface" aria-label="Close the editor">${icon('close')}</button>` : ''}</header>`;
   const rail = `<nav class="rail" aria-label="Editor views">${RAIL.map((r) => {
@@ -1765,6 +1823,13 @@ const ACTIONS = {
   'comment-line': (arg, el) => { tabNow().sel = el.dataset.key; syncTop(); S.b.comment = { text: '', focus: true }; },
   'comment-cancel': () => { S.b.comment = null; },
   'comment-send': () => sendComment(),
+  'note-add': () => { const t = tabNow(); const text = (S.b.comment.text || '').trim(); if (text) S.notes.push({ path: t.path, key: t.sel, by: 'You', text }); S.b.comment = null; },
+  'note-drop': (arg) => { S.notes.splice(Number(arg), 1); },
+  'note-edit': (arg) => { const [n] = S.notes.splice(Number(arg), 1); const t = tabNow(); const f = changeOf(t); const o = f.ops.find((y) => y.t !== '-' && (n.find ? y.text.includes(n.find) : lineKey(y) === n.key)); t.sel = lineKey(o); S.b.comment = { text: n.text, focus: true }; },
+  'review-send': () => { S.sending = true; },
+  'review-later': () => { S.sending = false; },
+  verdict: (arg) => { S.verdict = arg; },
+  'review-go': () => { S.sending = false; S.sent = { comment: 'Only a comment', approve: 'Approved', changes: 'You asked for changes' }[S.verdict]; },
   'step-back': () => stepBack(),
   def: (arg) => goDef(arg),
   decide: (arg, el) => decide([el.dataset.path], arg),
@@ -1802,6 +1867,7 @@ const ACTIONS = {
     S.b.rail = 'changes';
   },
   'try-comment': () => { clean(); fromChat('cte', unionLoc()); S.b.comment = { text: 'Why UNION here?', focus: true }; },
+  'try-pull': () => { clean(); fromChat('pull', { p: 'sqlgg', c: 'pull', path: 'lib/schema.ml', view: 'diff' }, phone() ? null : 'changes'); },
   'try-live': () => {
     if (S.app === 'editor' && S.v !== 'b') { if (S.working.port && current() && current().c === 'port') { clearTimeout(timers.port); delete timers.port; advance('port'); } else startLive(); return; }
     clean(); fromChat('cte', { ...CTE, path: 'lib/syntax.ml', view: 'diff' }, phone() ? null : 'changes');
@@ -1936,6 +2002,14 @@ const STARTS = {
   dock: 'dock', general: 'general', home: 'go-home',
 };
 if (start === 'chats') { S.app = 'chats'; S.chat = q.get('chat') || 'cte'; }
+else if (start === 'pull-chat') { S.app = 'chats'; S.chat = 'pull'; }
+else if (PULL) {
+  ACTIONS['try-pull']();
+  if (start === 'pull-list') S.b.rail = 'changes';
+  if (start === 'pull-comment') { const t = tabNow(); t.sel = lineKey(changeOf(t).ops.find((o) => o.text.includes('List.map2'))); S.b.comment = { text: 'Which type wins when they differ?', focus: true }; }
+  if (start === 'pull-send') S.sending = true;
+  if (start === 'pull-sent') ACTIONS['review-go']();
+}
 else if (start === 'jumped') { ACTIONS['try-jump'](); jumpTo('node'); }
 else if (['cte', 'port', 'open', 'slow'].includes(start)) ACTIONS.from(start);
 else if (start === 'multi') { ACTIONS.from('cte'); ACTIONS.from('port'); ACTIONS.from('open'); ACTIONS.from('cte'); }
