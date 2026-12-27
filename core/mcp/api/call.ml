@@ -33,6 +33,8 @@ let all =
       ("queue.raise", "queue.raise", Changes);
       ("queue.send", "queue.send", Changes);
       ("queue.remove", "queue.remove", Changes);
+      ("running.look", "question.look", Reads);
+      ("running.skip", "question.skip", Changes);
       ("spend.read", "spend.read", Reads);
       ("plan.read", "plan.read", Reads);
       ("plan.write", "plan.write", Changes);

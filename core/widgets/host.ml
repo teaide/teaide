@@ -380,6 +380,9 @@ let hosted =
             ("queue.send", Value.Irreversible { question = "send a queued message of this chat now"; declined = Value.V_string "declined" });
             ("queue.remove", Value.Irreversible { question = "take a queued message out of this chat's queue"; declined = Value.V_string "declined" });
           ];
+      Device.hosted ~name:"Running" ~source:Library.running
+        ~calls:
+          [ ("running.look", Value.Pure); ("running.skip", Value.Irreversible { question = "end the command this chat's agent runs now"; declined = Value.V_string "declined" }) ];
       Device.hosted ~name:"Bars" ~source:Library.bars
         ~calls:[ ("bars.place", Value.Irreversible { question = "put an app in the app bar, or take it out of it"; declined = Value.V_string "declined" }) ];
       Device.hosted ~name:"Spend" ~source:Library.spend ~calls:[ ("spend.read", Value.Pure) ];

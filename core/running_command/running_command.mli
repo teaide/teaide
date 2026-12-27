@@ -57,6 +57,10 @@ module Live : sig
   (** The runtime told this much more of its output. *)
   val said : t -> string -> unit
 
+  (** What a terminal would leave on the screen of these bytes, as plain text: no colours, only the last state of a line
+      drawn over, and nothing that is not a character. *)
+  val readable : string -> string
+
   (** None when the command cannot be told from the others the runtime started. *)
   val look : t -> look option Lwt.t
 

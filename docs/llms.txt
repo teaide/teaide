@@ -2557,6 +2557,37 @@ sendNow : Chat -> Int -> Task Problem (List Queued)
 remove : Chat -> Int -> Task Problem (List Queued)
 ```
 
+### Running
+
+The command a chat's agent runs now, as the person running the widget: `Running.look question` as a task (its line, seconds, whether it works, the end of its output, or Nothing) and `Running.skip question key`, which ends that command alone while the agent goes on, and asks the person. It needs `"running": "reads"` or `"running": "acts"` in app.json's rights.modules.
+
+```elm
+module Running exposing (Command, Problem(..), Pulse(..), look, skip)
+
+{-| Whether the command does anything: it writes or takes processor time, or neither for half a minute.
+-}
+type Pulse
+    = Works
+    | DoesNothing
+
+type alias Command =
+    { key : String, line : String, seconds : Float, pulse : Pulse, output : Maybe String }
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NotAllowed
+    | AlreadyEnded
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+look : String -> Task Problem (Maybe Command)
+
+skip : String -> String -> Task Problem ()
+```
+
 ### Spend
 
 What a room's agents spent: `Spend.read conversation` as a task, one line per paying person and agent with its tokens and cost. It needs `"spend": "reads"` in app.json's rights.modules.

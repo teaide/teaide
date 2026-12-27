@@ -61,6 +61,16 @@ let () =
               (0., 0., (0, 0), start, true) looks
           in
           holds);
+      Test.make ~name:"any bytes a command writes are shown as characters, without colours or lines drawn over" ~count:(Pbt.count 500) ~print:String.escaped
+        Gen.(map (String.concat "") (list (oneof [ string_size ~gen:char (int_range 0 6); oneof_list [ "\027[32m"; "\027[0m"; "\027[2K"; "\r"; "\n"; "\r\n"; "10%"; "é"; "\027]0;title\007" ] ])))
+        (fun bytes ->
+          let shown = Running_command.Live.readable bytes in
+          String.is_valid_utf_8 shown && String.for_all (fun char -> char = '\n' || char = '\t' || (Char.code char >= 32 && Char.code char <> 127)) shown);
+      Test.make ~name:"a line drawn over many times is shown as it was left, in no colour" ~count:(Pbt.count 200)
+        Gen.(list_size (int_range 1 5) (list_size (int_range 1 4) (string_size ~gen:(char_range 'a' 'z') (int_range 1 6))))
+        (fun lines ->
+          let drawn states = String.concat "\r" (List.map (fun state -> "\027[1;32m" ^ state ^ "\027[0m") states) in
+          String.equal (Running_command.Live.readable (String.concat "\r\n" (List.map drawn lines))) (String.concat "\n" (List.map (fun states -> List.nth states (List.length states - 1)) lines)));
       Test.make ~name:"ending one command ends its helpers too, and leaves the agent and its other command" ~count:(Pbt.count 8) Gen.(pair (oneof_list [ ""; "trap '' TERM;" ]) (int_range 0 2))
         (fun (stubborn, helpers) ->
           let folder = Filename.temp_dir "teaide-pbt-running-" "" in

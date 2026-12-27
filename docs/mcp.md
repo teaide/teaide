@@ -43,6 +43,8 @@ Generated from the protocol (`Mcp_api.Call`), by widget library module:
 | | `queue__raise` | `{"session": ["thread", {"conversation": "c2"}], "number": 418}` (one place up) |
 | | `queue__send` | `{"session": ["goal", {"goal": "g1"}], "number": 418}` (now, ahead of the queue) |
 | | `queue__remove` | `{"session": ["thread", {"conversation": "c2"}], "number": 418}` |
+| Running | `running__look` | `{"question": "k3"}` (the command the agent runs now, or none) |
+| | `running__skip` | `{"question": "k3", "command": "toolu_01"}` (ends that command alone) |
 | Spend | `spend__read` | `{"conversation": "c1"}` (tokens and cost per paying person and agent) |
 | Plan | `plan__read` | `{"conversation": "c1"}` (tasks, claims with their leases, the next lease) |
 | | `plan__write` | `{"conversation": "c1", "title": "Write the parser"}` |
