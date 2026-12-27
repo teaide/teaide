@@ -1,3 +1,7 @@
+let connect socket port =
+  let before = Unix.sigprocmask SIG_BLOCK [ Sys.sigchld ] in
+  Fun.protect ~finally:(fun () -> ignore (Unix.sigprocmask SIG_SETMASK before)) (fun () -> Unix.connect socket (ADDR_INET (Unix.inet_addr_loopback, port)))
+
 let () =
   let server = Sys.argv.(1) in
   let port =
@@ -28,7 +32,7 @@ let () =
         (fun () ->
           Unix.setsockopt_float socket SO_RCVTIMEO 1.;
           Unix.setsockopt_float socket SO_SNDTIMEO 1.;
-          Unix.connect socket (ADDR_INET (Unix.inet_addr_loopback, port));
+          connect socket port;
           let request = Bytes.of_string "GET /devices HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n" in
           ignore (Unix.write socket request 0 (Bytes.length request));
           let answer = Bytes.create 64 in
@@ -68,7 +72,7 @@ let () =
     let socket = Unix.socket PF_INET SOCK_STREAM 0 in
     Unix.setsockopt_int socket SO_RCVBUF 4096;
     Unix.setsockopt_float socket SO_RCVTIMEO 3.;
-    Unix.connect socket (ADDR_INET (Unix.inet_addr_loopback, port));
+    connect socket port;
     let request =
       Printf.sprintf
         "GET /link HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nAuthorization: %s\r\n\r\n"

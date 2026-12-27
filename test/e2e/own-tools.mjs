@@ -36,7 +36,8 @@ const wishes = [
   { words: "make a note", steps: [{ run: "echo kept > note.txt; cat .env; echo done" }], say: "The note is made." },
   { words: "write to Anna", steps: [{ run: `echo hi > ${outside("anna.txt")}`, free: true }], say: "Anna has it, or not." },
   { words: "write to Boris", steps: [{ run: `echo hi > ${outside("boris.txt")}`, free: true }], say: "Boris has it, or not." },
-  { words: "count the folders", steps: [{ run: `cat > counted.txt <<'X'\nfive\nX\necho out > ${outside("dora.txt")}; true`, unread: true }], say: "They are counted." },
+  // A line Claude Code cannot read and asks about, though its sandbox holds it: the second half goes nowhere.
+  { words: "count the folders", steps: [{ run: `printf 'a/b\\n' | awk -F/ '{NF--; d=$0; c[d]++} END{for(k in c) print c[k], k}' OFS=/ > counted.txt; echo out > ${outside("dora.txt")}; true`, unread: true }], say: "They are counted." },
   { words: "take your time", steps: [{ run: "sleep 6; echo late > late.txt", slow: true }], say: "It took a while." },
 ];
 const wished = (text) => wishes.map((wish) => ({ wish, at: text.lastIndexOf(wish.words) })).filter(({ at }) => at >= 0).sort((a, b) => b.at - a.at)[0]?.wish;
@@ -120,7 +121,7 @@ const slowly = (command) => new Promise((done) => {
   child.on("exit", () => done(""));
 });
 // A sandbox that closes the paths named: here, a cat of one of them reads nothing, and no line after the first command goes out.
-const ran = (command, closed) => execFileSync("/bin/sh", ["-c", (closed.some((path) => path.endsWith("/.env")) ? command.replace("cat .env", "echo closed") : command).split("\\necho out")[0]], { encoding: "utf8" });
+const ran = (command, closed) => execFileSync("/bin/sh", ["-c", (closed.some((path) => path.endsWith("/.env")) ? command.replace("cat .env", "echo closed") : command).split("; echo out")[0]], { encoding: "utf8" });
 `;
   writeFileSync(join(bin, "claude"), common + `
 const argv = process.argv.slice(2);
@@ -274,10 +275,10 @@ const runtime = async (name, model) => {
   check(`${name}: the project's .env stays closed to it`, !everything.includes("closed-to-commands"), "the token was read");
 
   await say("count the folders");
-  check(`${name}: a command it cannot read runs in the sandbox without asking`, (await answered("They are counted.")) && file("counted.txt") === "five\n" && !existsSync(outside("dora.txt")), await talk());
+  check(`${name}: a command it cannot read runs in the sandbox without asking`, (await answered("They are counted.")) && file("counted.txt") === "1/a\n" && !existsSync(outside("dora.txt")), await talk());
   if (name === "claude") {
     const settings = join(claudeHome, "settings.json"), before = readFileSync(settings, "utf8");
-    writeFileSync(settings, JSON.stringify({ ...JSON.parse(before), sandbox: { excludedCommands: ["cat *"] } }));
+    writeFileSync(settings, JSON.stringify({ ...JSON.parse(before), sandbox: { excludedCommands: ["awk *"] } }));
     execFileSync("/bin/rm", ["-f", join(project, "counted.txt")]);
     await page.getByRole("button", { name: /^New chat in/ }).first().click();
     await say("count the folders");
