@@ -11,3 +11,4 @@ core/widgets/optimised.ml Elm's own module name Debug, as Dartea's lexer gives i
 core/node/linguist.ml other programs' file names: the extensions languages give their files, and README
 core/machines/resolved.ml ssh -G's output: its keywords (user, hostname, port, proxyjump, identityfile), its none, and ~ for the home folder in a path
 core/node/surroundings.ml a path as a shell writes it: ~ for the home folder, and the dot that hides a name
+core/running_command/running_command.ml ps's table: the first group of a clock like 2-03:04:05

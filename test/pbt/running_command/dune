@@ -1,0 +1,5 @@
+(test
+ (name pbt_running_command)
+ (libraries pbt running_command duration lwt lwt.unix qcheck-core unix)
+ (preprocess
+  (pps ppx_deriving.show)))

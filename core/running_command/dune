@@ -1,0 +1,5 @@
+(library
+ (name running_command)
+ (public_name teaide.running_command)
+ (wrapped false)
+ (libraries children duration lwt lwt.unix unix))

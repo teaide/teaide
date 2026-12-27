@@ -35,3 +35,5 @@ core/baseline/baseline.ml chars a reader of build tools' plain output, which lea
 core/machines/resolved.ml strings ssh -G's output keywords, looked up by name
 cloud/wire/domain.ml chars DNS's own rule for a label: letters, digits and hyphens
 cloud/server/directory.ml strings DNS's presentation of a TXT record, its texts in quotes
+core/running_command/running_command.ml strings ps's table and lsof's answer, split into their columns
+core/running_command/running_command.ml chars a command line as ps prints it, without the quotes a shell takes off
