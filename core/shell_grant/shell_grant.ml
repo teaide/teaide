@@ -550,6 +550,9 @@ module Github = struct
   type beside = Gh [@name "gh"] | Cd [@name "cd"] | Echo [@name "echo"] | Head [@name "head"] | Tail [@name "tail"] | Wc [@name "wc"] | Grep [@name "grep"] | Jq [@name "jq"]
   [@@deriving of_json] [@@compact_variants]
 
+  (** Where output may be thrown away. *)
+  type sink = Nowhere [@name "/dev/null"] [@@deriving of_json] [@@compact_variants]
+
   (** What one simple command of the line is. *)
   type part = Reading | Changing | Harmless | Foreign
 
@@ -614,8 +617,9 @@ module Github = struct
           | None, _, _ -> Foreign
           | Some Api, true, args -> api args
           | Some group, true, verb :: args -> (
-              let opens = match (group, verb) with Run, "list" -> holds "^--web" | _ -> holds "^(?:--web|-[A-Za-z]*w)" in
-              match (List.exists (fun arg -> opens arg || away arg) args, group, Derived.Word.read verb_of_json verb) with
+              let does = Derived.Word.read verb_of_json verb in
+              let opens = match (group, does) with Run, Some List -> holds "^--web" | _ -> holds "^(?:--web|-[A-Za-z]*w)" in
+              match (List.exists (fun arg -> opens arg || away arg) args, group, does) with
               | false, Pr, Some (View | List | Diff | Checks | Status)
               | false, Issue, Some (View | List | Status)
               | false, Run, Some (View | List | Watch)
@@ -632,7 +636,7 @@ module Github = struct
     let part (simple : Command.simple) =
       let quiet =
         List.for_all
-          (function Command.Dup _ | File { target = Write | Append; word = [ Literal "/dev/null" ]; _ } -> true | File _ -> false)
+          (function Command.Dup _ -> true | File { target = Write | Append; word = [ Literal onto ]; _ } -> Option.is_some (Derived.Word.read sink_of_json onto) | File _ -> false)
           simple.redirects
       in
       match simple with
