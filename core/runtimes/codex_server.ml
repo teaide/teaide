@@ -18,6 +18,9 @@ type approval = Never [@name "never"] | On_request [@name "on-request"] | Approv
 (** What a command may do with a path. *)
 type access = Deny [@name "deny"] | Look [@name "read"] [@@deriving to_json] [@@compact_variants]
 
+(** Who answers when a command asks for more than its sandbox: the person, or Codex's own second model. *)
+type reviewer = Person [@name "user"] | Second_model [@name "auto_review"] [@@deriving json] [@@compact_variants]
+
 type built_in = Workspace [@name ":workspace"] [@@deriving to_json] [@@compact_variants]
 type profile = { extends : built_in; filesystem : access Derived.Keyed.t } [@@deriving to_json]
 type profiles = { teaide : profile } [@@deriving to_json]
@@ -52,6 +55,7 @@ type on_thread = {
   cwd : string;
   model : string option; [@option] [@drop_default]
   approval : approval; [@key "approvalPolicy"]
+  reviewer : reviewer; [@key "approvalsReviewer"]
   sandbox : sandbox option; [@option] [@drop_default]
   config : config;
   ephemeral : bool option; [@option] [@drop_default]
@@ -112,7 +116,7 @@ type configured = { mcp_servers : Derived.Foreign.t Derived.Keyed.t option [@opt
 type shown = { config : configured option [@option] } [@@deriving of_json]
 type identified = { id : string option [@option] } [@@deriving of_json]
 type active = { id : chosen } [@@deriving of_json]
-type threaded = { thread : identified option; [@option] profile : active option [@key "activePermissionProfile"] [@option] } [@@deriving of_json]
+type threaded = { thread : identified option; [@option] profile : active option; [@key "activePermissionProfile"] [@option] reviewer : reviewer option [@key "approvalsReviewer"] [@option] } [@@deriving of_json]
 (** The kinds of Codex's errors TeaIDE tells apart ([codexErrorInfo]); any other reads as none. *)
 type kind = Usage_limit_exceeded [@name "usageLimitExceeded"] | Unauthorized [@name "unauthorized"] | Server_overloaded [@name "serverOverloaded"]
 [@@deriving of_json] [@@compact_variants]
@@ -352,6 +356,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
       cwd = settings.cwd;
       model = settings.model;
       approval = (match (servers, own) with Kept_off, Shut -> Never | Theirs _, _ | Kept_off, Open _ -> On_request);
+      reviewer = Person;
       sandbox = (match own with Shut -> Some Read_only | Open _ -> None);
       config =
         {
@@ -396,6 +401,8 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
   let identified result =
     let answer = told threaded_of_json result in
     match (own, Option.bind answer (fun answer -> answer.profile)) with
+    | _ when Option.bind answer (fun answer -> answer.reviewer) = Some Second_model ->
+        Error (Problem.Told "Codex would let its own second model answer what only you may allow, so the turn did not start.")
     | Open _, None -> Error (Problem.Told "Codex did not take the limits TeaIDE set for its commands, so the turn did not start.")
     | Open _, Some { id = Teaide } | Shut, _ ->
         Option.to_result ~none:(Problem.Told "Codex did not identify its thread.")

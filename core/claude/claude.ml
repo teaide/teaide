@@ -162,8 +162,11 @@ end
 type servers = Ours_only | Theirs | Theirs_barring of string list
 type hands = Skills_only | Its_own of { secret : string list; fixed : string list }
 
+(** How Claude Code answers for a call no rule covers; the person's own settings may name another. *)
+type mode = Asking [@name "default"] [@@deriving to_json] [@@compact_variants]
+
 (** Rules of Claude Code's own on what a call needs. *)
-type rules = { ask : string list } [@@deriving to_json]
+type rules = { ask : string list; mode : mode [@key "defaultMode"] } [@@deriving to_json]
 
 (** The tools of Claude Code's own a live process can have. *)
 type tool =
@@ -223,11 +226,11 @@ let live t ~folder ~environment ~system ~servers ~hands ~tools:(command, args) s
                  barred = (match servers with Ours_only | Theirs -> None | Theirs_barring names -> Some names);
                  permissions =
                    (match
-                      (match servers with Ours_only | Theirs -> [] | Theirs_barring _ -> [ "mcp__*" ])
-                      @ (match hands with Skills_only -> [] | Its_own { secret; _ } -> List.concat_map (fun path -> [ "Read(/" ^ path ^ ")"; "Read(/" ^ path ^ "/**)" ]) secret)
+                      ((match servers with Ours_only | Theirs -> [] | Theirs_barring _ -> [ "mcp__*" ])
+                      @ (match hands with Skills_only -> [] | Its_own { secret; _ } -> List.concat_map (fun path -> [ "Read(/" ^ path ^ ")"; "Read(/" ^ path ^ "/**)" ]) secret), servers, hands)
                     with
-                   | [] -> None
-                   | ask -> Some { ask });
+                   | [], Ours_only, Skills_only -> None
+                   | ask, _, _ -> Some { ask; mode = Asking });
                  sandbox =
                    (match hands with
                    | Skills_only -> None

@@ -27,5 +27,8 @@ val ended : t -> Problem.ended Lwt.t
 (** Closes stdin, ends the process and waits for it. *)
 val close : t -> unit Lwt.t
 
+(** Ends every runtime started here, whatever it does now; for when TeaIDE itself ends. *)
+val end_all : unit -> unit Lwt.t
+
 (** Every line sent so far, oldest first. *)
 val sent : t -> Yojson.Basic.t list

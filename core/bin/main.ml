@@ -103,7 +103,7 @@ let () =
           exit 1
       | Ok log ->
           Sys.set_signal Sys.sigpipe (Sys.Signal_handle ignore);
-          Option.iter (fun owner -> Lwt.async (fun () -> Lwt.map (fun () -> exit 0) (Node.Lifetime.ended owner))) (Node.Lifetime.given ());
+          Option.iter (fun owner -> Lwt.async (fun () -> Lwt.map (fun () -> exit 0) (Lwt.bind (Node.Lifetime.ended owner) Runtimes.Wire.end_all))) (Node.Lifetime.given ());
           Result.iter_error
             (fun (`Local_state report) -> prerr_endline ("teaide: .teaide/.gitignore is not written: " ^ report))
             (Node.Local_state.keep_out_of_git ~project);
@@ -1138,6 +1138,12 @@ let () =
                    ~default:(Option.fold ~none:"mailto:teaide@localhost" ~some:Collab.Origin.to_string (Collab.Relay.remote collab)))
               ~also:(Sys.getenv_opt "TEAIDE_PUSH_SERVICE")
           in
+          let ending signal =
+            ignore
+              (Lwt_unix.on_signal signal (fun _ ->
+                   Lwt.async (fun () -> Lwt.map (fun () -> exit (Exit_status.code (Exit_status.of_unix (WSIGNALED signal)))) (Runtimes.Wire.end_all ()))))
+          in
+          List.iter ending [ Sys.sigterm; Sys.sigint; Sys.sighup ];
           Lwt_main.run
             (let notifier =
                 {

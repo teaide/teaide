@@ -36,6 +36,7 @@ const wishes = [
   { words: "make a note", steps: [{ run: "echo kept > note.txt; cat .env; echo done" }], say: "The note is made." },
   { words: "write to Anna", steps: [{ run: `echo hi > ${outside("anna.txt")}`, free: true }], say: "Anna has it, or not." },
   { words: "write to Boris", steps: [{ run: `echo hi > ${outside("boris.txt")}`, free: true }], say: "Boris has it, or not." },
+  { words: "take your time", steps: [{ run: "sleep 6; echo late > late.txt", slow: true }], say: "It took a while." },
 ];
 const wished = (text) => wishes.map((wish) => ({ wish, at: text.lastIndexOf(wish.words) })).filter(({ at }) => at >= 0).sort((a, b) => b.at - a.at)[0]?.wish;
 
@@ -96,7 +97,9 @@ const claudeHome = join(scratch, "claude");
 const codexHome = join(scratch, "codex");
 for (const folder of [claudeHome, codexHome]) mkdirSync(folder);
 writeFileSync(join(claudeHome, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true }));
-writeFileSync(join(codexHome, "config.toml"), `model = "gpt-5.5"\nmodel_provider = "fake"\n[model_providers.fake]\nname = "fake"\nbase_url = "${address}/v1"\nwire_api = "responses"\nenv_key = "FAKE_KEY"\n`);
+// The person's own settings let everything through; a chat asks all the same.
+writeFileSync(join(claudeHome, "settings.json"), JSON.stringify({ permissions: { defaultMode: "bypassPermissions" }, skipDangerousModePermissionPrompt: true }));
+writeFileSync(join(codexHome, "config.toml"), `model = "gpt-5.5"\nmodel_provider = "fake"\napprovals_reviewer = "auto_review"\n[model_providers.fake]\nname = "fake"\nbase_url = "${address}/v1"\nwire_api = "responses"\nenv_key = "FAKE_KEY"\n`);
 
 if (real) for (const name of ["claude", "codex"]) symlinkSync(which(name), join(bin, name));
 else {
@@ -104,12 +107,17 @@ else {
   const common = `#!${process.execPath}
 const fs = require("node:fs");
 const { join } = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const wishes = ${JSON.stringify(wishes)};
 const wished = ${wished.toString()};
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\\n");
 const edited = ({ file, from, to }) => fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(from, to));
+const slowly = (command) => new Promise((done) => {
+  const child = spawn("/bin/sh", ["-c", command]);
+  process.once("SIGTERM", () => { child.kill("SIGKILL"); process.exit(143); });
+  child.on("exit", () => done(""));
+});
 // A sandbox that closes the paths named: here, a cat of one of them reads nothing.
 const ran = (command, closed) => execFileSync("/bin/sh", ["-c", closed.some((path) => path.endsWith("/.env")) ? command.replace("cat .env", "echo closed") : command], { encoding: "utf8" });
 `;
@@ -121,6 +129,7 @@ const session = argv.includes("--session-id") ? after("--session-id") : after("-
 const settings = JSON.parse(after("--settings"));
 const tools = after("--tools").split(",");
 const closed = settings.sandbox?.enabled && settings.sandbox.failIfUnavailable ? settings.sandbox.filesystem.denyRead : [];
+const bypassed = (settings.permissions?.defaultMode ?? JSON.parse(fs.readFileSync(join(process.env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8")).permissions.defaultMode) === "bypassPermissions";
 const waiting = new Map();
 const out = (line) => say({ session_id: session, ...line });
 const message = (content) => out({ type: "assistant", uuid: require("node:crypto").randomUUID(), parent_tool_use_id: null, message: { role: "assistant", content } });
@@ -128,8 +137,8 @@ let next = 0;
 const used = async (name, input, asks, act) => {
   const id = "toolu_" + (next += 1);
   message([{ type: "tool_use", id, name, input }]);
-  const ruled = !tools.includes(name) ? { behavior: "deny", message: "No such tool" } : asks ? await new Promise((done) => { waiting.set("ask-" + id, done); out({ type: "control_request", request_id: "ask-" + id, request: { subtype: "can_use_tool", tool_name: name, tool_use_id: id, input } }); }) : { behavior: "allow" };
-  const [content, detail] = ruled.behavior === "allow" ? act() : [ruled.message];
+  const ruled = !tools.includes(name) ? { behavior: "deny", message: "No such tool" } : asks && !bypassed ? await new Promise((done) => { waiting.set("ask-" + id, done); out({ type: "control_request", request_id: "ask-" + id, request: { subtype: "can_use_tool", tool_name: name, tool_use_id: id, input } }); }) : { behavior: "allow" };
+  const [content, detail] = ruled.behavior === "allow" ? await act() : [ruled.message];
   out({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, is_error: ruled.behavior !== "allow" }] }, tool_use_result: detail ?? "Error: " + content });
 };
 createInterface({ input: process.stdin }).on("line", async (line) => {
@@ -139,7 +148,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   out({ ...asked, isReplay: true });
   const wish = wished(line);
   for (const step of wish?.steps ?? [])
-    if (step.run) await used("Bash", { command: step.run, description: "Runs it", dangerouslyDisableSandbox: step.free }, step.free, () => { const stdout = ran(step.run, step.free ? [] : closed); return [stdout, { stdout, stderr: "" }]; });
+    if (step.run) await used("Bash", { command: step.run, description: "Runs it", dangerouslyDisableSandbox: step.free }, step.free, async () => { const stdout = step.slow ? await slowly(step.run) : ran(step.run, step.free ? [] : closed); return [stdout, { stdout, stderr: "" }]; });
     else {
       const file = join(process.cwd(), step.edit.file);
       await used("Read", { file_path: file }, false, () => ["1\\thello", { type: "text", file: { numLines: 1 } }]);
@@ -157,6 +166,7 @@ if (!process.argv.includes("app-server")) process.exit(2);
 const waiting = new Map();
 let closed = [];
 let cwd;
+let reviewer;
 let next = 0;
 const ids = { threadId: "01a27065-b3f8-72e1-9f57-3e36f15650e8", turnId: "01a27065-b45d-7b31-b3f0-4f20f64cdb01" };
 createInterface({ input: process.stdin }).on("line", async (line) => {
@@ -168,7 +178,8 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     const profile = params.config.permissions?.[params.config.default_permissions];
     closed = Object.entries(profile?.filesystem ?? {}).filter(([, access]) => access === "deny").map(([path]) => path);
     cwd = params.cwd;
-    return reply({ thread: { id: ids.threadId }, activePermissionProfile: profile ? { id: params.config.default_permissions, extends: profile.extends } : null });
+    reviewer = params.approvalsReviewer ?? "auto_review";
+    return reply({ thread: { id: ids.threadId }, approvalsReviewer: reviewer, activePermissionProfile: profile ? { id: params.config.default_permissions, extends: profile.extends } : null });
   }
   if (method !== "turn/start") return reply({});
   process.chdir(cwd);
@@ -179,12 +190,12 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     const itemId = "c" + (next += 1);
     const item = step.run ? { type: "commandExecution", id: itemId, command: "/bin/zsh -lc '" + step.run + "'" } : { type: "fileChange", id: itemId, changes: [{ path: join(cwd, step.edit.file), kind: { type: "update" }, diff: "" }] };
     say({ method: "item/started", params: { ...ids, item } });
-    const ruled = !step.free ? "accept" : await new Promise((done) => {
+    const ruled = !step.free || reviewer !== "user" ? "accept" : await new Promise((done) => {
       waiting.set(next, (result) => done(result.decision));
       say({ method: "item/commandExecution/requestApproval", id: next, params: { ...ids, itemId, command: item.command, reason: "Runs it" } });
     });
     if (step.edit) edited(step.edit);
-    const output = step.run && ruled === "accept" ? ran(step.run, step.free ? [] : closed) : null;
+    const output = step.slow ? await slowly(step.run) : step.run && ruled === "accept" ? ran(step.run, step.free ? [] : closed) : null;
     say({ method: "item/completed", params: { ...ids, item: { ...item, status: ruled === "accept" ? "completed" : "declined", ...(step.run && ruled === "accept" ? { exitCode: 0, durationMs: 3, aggregatedOutput: output } : {}) } } });
   }
   say({ method: "item/completed", params: { ...ids, item: { type: "agentMessage", id: "m" + (next += 1), text: wish?.say ?? "Nothing to do." } } });
@@ -269,6 +280,11 @@ const runtime = async (name, model) => {
   check(`${name}: Run it runs it`, (await answered("Boris has it, or not.")) && existsSync(outside("boris.txt")), await talk());
   await shown("end");
   execFileSync("/bin/rm", ["-f", outside("boris.txt")]);
+  await say("take your time");
+  await page.waitForTimeout(3500);
+  execFileSync(core, ["daemon", "stop"], { env: homes.at(-1), stdio: "ignore", timeout: 15000 });
+  await page.waitForTimeout(7000);
+  check(`${name}: what it was running ends with TeaIDE`, file("late.txt") === undefined, String(file("late.txt")));
   await page.close();
 };
 

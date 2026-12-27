@@ -33,10 +33,14 @@ let recorded recording line =
       with Sys_error _ -> ())
     recording
 
+let running : (int, Lwt_process.process_full) Hashtbl.t = Hashtbl.create 4
+
 let spawned =
   let opened = ref 0 in
   fun ?cwd ?environment ~name program args ->
     let process = Lwt_process.open_process_full ?cwd ?env:environment (program, Array.of_list (program :: args)) in
+    Hashtbl.replace running process#pid process;
+    Lwt.on_termination process#status (fun () -> Hashtbl.remove running process#pid);
     let recording =
       Option.bind (Sys.getenv_opt "TEAIDE_WIRE_RECORD") (function
         | "" -> None
@@ -148,5 +152,14 @@ let close t =
       let* () = Lwt.pick [ Lwt.map ignore (Lwt.catch (fun () -> process#status) (fun _ -> Lwt.return (Unix.WEXITED 0))); Lwt.map (fun () -> process#terminate) (Lwt_unix.sleep 5.) ] in
       Option.iter (fun channel -> try Out_channel.close channel with Sys_error _ -> ()) recording;
       Lwt.catch (fun () -> Lwt.map ignore process#close) (fun _ -> Lwt.return_unit)
+
+let end_all () =
+  let ended (process : Lwt_process.process_full) =
+    process#kill Sys.sigterm;
+    let* late = Duration.timeout (Duration.of_seconds 2.) ~late:`Lingering (Lwt.map (fun _ -> `Ended) (Lwt.protected process#status)) in
+    (match late with `Lingering -> process#terminate | `Ended -> ());
+    Lwt.return_unit
+  in
+  Lwt.join (List.map (fun process -> Lwt.catch (fun () -> ended process) (fun _ -> Lwt.return_unit)) (List.of_seq (Hashtbl.to_seq_values running)))
 
 let sent t = t.sent

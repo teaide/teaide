@@ -142,7 +142,7 @@ const servers = Promise.all(Object.entries(theirs).map(async ([name, config]) =>
 const waiting = new Map();
 const out = (line) => say({ session_id: session, ...line });
 const message = (content) => out({ type: "assistant", uuid: require("node:crypto").randomUUID(), parent_tool_use_id: null, message: { role: "assistant", content } });
-createInterface({ input: process.stdin }).on("line", async (line) => {
+createInterface({ input: process.stdin }).on("close", () => process.exit()).on("line", async (line) => {
   const asked = JSON.parse(line);
   if (asked.type === "control_response") return waiting.get(asked.response.request_id)?.(asked.response.response);
   if (asked.type === "control_request") return say({ type: "control_response", response: { subtype: "success", request_id: asked.request_id, response: { mcpServers: Object.keys(theirs).map((name) => ({ name, status: "connected", tools: [{ name: "look", annotations: { readOnly: true } }, { name: "send", annotations: { destructive: true } }] })) } } });
@@ -167,7 +167,7 @@ const waiting = new Map();
 let policy;
 let running;
 const ids = { threadId: "01a27065-b3f8-72e1-9f57-3e36f15650e8", turnId: "01a27065-b45d-7b31-b3f0-4f20f64cdb01" };
-createInterface({ input: process.stdin }).on("line", async (line) => {
+createInterface({ input: process.stdin }).on("close", () => process.exit()).on("line", async (line) => {
   const { id, method, params, result } = JSON.parse(line);
   if (!method) return waiting.get(id)?.(result);
   const reply = (result) => say({ id, result });
