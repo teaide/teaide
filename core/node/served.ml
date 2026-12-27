@@ -645,7 +645,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
         | Person { home } ->
             Lwt.catch
               (fun () ->
-                Lwt_process.with_process_full ~timeout:20. ~cwd:home ("/bin/sh", [| "/bin/sh"; "-c"; line |]) (fun process ->
+                Children.within ~limit:(Duration.of_seconds 20.) ~cwd:home ("/bin/sh", [| "/bin/sh"; "-c"; line |]) (fun process ->
                     let* () = Lwt_io.close process#stdin in
                     let* out = Lwt_io.read process#stdout and* err = Lwt_io.read process#stderr in
                     let+ status = process#status in

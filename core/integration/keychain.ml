@@ -33,7 +33,7 @@ let login () =
 let run arguments input =
   Lwt.catch
     (fun () ->
-      Lwt_process.with_process_full ("security", Array.of_list ("security" :: arguments)) (fun process ->
+      Children.within ("security", Array.of_list ("security" :: arguments)) (fun process ->
           let open Lwt.Syntax in
           let* () = Lwt_io.write process#stdin input in
           let* () = Lwt_io.close process#stdin in

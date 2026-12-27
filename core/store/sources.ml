@@ -80,7 +80,7 @@ let got address =
           Lwt.map
             (fun (status, body) ->
               match status with Unix.WEXITED 0 -> Ok body | _ -> Error (`Sources (Unfetched (address ^ ": curl could not fetch it"))))
-            (Lwt_process.with_process_in ~timeout:60. ("curl", [| "curl"; "-fsSL"; "--proto"; "=https"; "--max-time"; "60"; address |]) (fun process ->
+            (Children.within ~limit:(Duration.of_seconds 60.) ("curl", [| "curl"; "-fsSL"; "--proto"; "=https"; "--max-time"; "60"; address |]) (fun process ->
                  Lwt.bind (Lwt_io.read process#stdout) (fun body -> Lwt.map (fun status -> (status, body)) process#status))))
         (fun exn -> Lwt.return_error (`Sources (Unfetched (address ^ ": " ^ Printexc.to_string exn))))
 

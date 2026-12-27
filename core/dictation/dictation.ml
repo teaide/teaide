@@ -253,7 +253,7 @@ let transcribe pcm =
     let path = clip wav in
     Lwt.finalize
       (fun () ->
-        Lwt_process.with_process_full ~timeout:300.
+        Children.within ~limit:(Duration.of_seconds 300.)
           (whisper.program, [| whisper.program; "-m"; whisper.model; "-l"; "auto"; "-nt"; "-np"; "-f"; path |])
           (fun process ->
             Lwt.bind (Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr)) (fun (out, err) ->
@@ -271,7 +271,7 @@ let transcribe pcm =
     let path = clip wav in
     Lwt.finalize
       (fun () ->
-        Lwt_process.with_process_full ~timeout:120.
+        Children.within ~limit:(Duration.of_seconds 120.)
           ( found.program,
             [|
               found.program;

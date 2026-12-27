@@ -3,6 +3,7 @@
  (public_name teaide.store)
  (private_modules tarball disk bundled)
  (libraries
+  children
   apps
   protocol
   yojson

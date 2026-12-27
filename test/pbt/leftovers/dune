@@ -1,5 +1,5 @@
 (test
  (name pbt_leftovers)
- (libraries pbt git_program duration lwt lwt.unix qcheck-core unix)
+ (libraries pbt children git_program duration lwt lwt.unix qcheck-core unix)
  (preprocess
   (pps ppx_deriving.show)))

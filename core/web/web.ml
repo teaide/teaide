@@ -268,7 +268,7 @@ let search backend query =
       let environment = Array.append [| "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1" |] (Unix.environment ()) in
       Lwt.catch
         (fun () ->
-          Lwt_process.with_process_full ~timeout:120. ~cwd:(Filename.get_temp_dir_name ()) ~env:environment (program, argv) (fun process ->
+          Children.within ~limit:(Duration.of_seconds 120.) ~cwd:(Filename.get_temp_dir_name ()) ~env:environment (program, argv) (fun process ->
               let* () = Lwt_io.write process#stdin prompt in
               let* () = Lwt_io.close process#stdin in
               let* out = Lwt_io.read process#stdout and* err = Lwt_io.read process#stderr in

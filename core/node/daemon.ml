@@ -551,7 +551,7 @@ and master host =
 and remote_home host = Option.fold ~none:".teaide" ~some:Remote_home.to_string host.remote.home
 
 and run_remote host command =
-  Lwt_process.with_process_full (program (Ssh.run host.ssh command)) (fun process ->
+  Children.within (program (Ssh.run host.ssh command)) (fun process ->
       let* () = quietly (fun () -> Lwt_io.close process#stdin) in
       let* out, err = Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) in
       let* status = process#status in
@@ -565,7 +565,7 @@ and probe host =
 
 and fed host ~script feed =
   let ssh = String.concat " " (List.map Filename.quote (swapped (Ssh.run host.ssh ("sh -c '" ^ script ^ "'")))) in
-  Lwt_process.with_process_full ("/bin/sh", [| "/bin/sh"; "-c"; feed ^ " | " ^ ssh |]) (fun process ->
+  Children.within ("/bin/sh", [| "/bin/sh"; "-c"; feed ^ " | " ^ ssh |]) (fun process ->
       let* () = quietly (fun () -> Lwt_io.close process#stdin) in
       let* out, err = Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) in
       let* status = process#status in

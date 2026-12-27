@@ -413,7 +413,7 @@ let run (checkout : Checkout.t) writing { within; halted } command =
         match (sandbox, ending) with
         | Sandbox.Seatbelt, _ | Bubblewrap, (Exited (Exited 0) | Overran _ | Halted) -> Lwt.return_none
         | Bubblewrap, Exited _ ->
-            Lwt_process.with_process_full
+            Children.within
               (Sandbox.program sandbox, [| "bwrap"; "--ro-bind"; "/"; "/"; "--unshare-all"; "/bin/sh"; "-c"; ":" |])
               (fun probe ->
                 let* words = Lwt_io.read probe#stderr in
