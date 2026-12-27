@@ -328,6 +328,15 @@ const runtime = async (name, model) => {
   execFileSync(core, ["daemon", "stop"], { env: homes.at(-1), stdio: "ignore", timeout: 15000 });
   await page.waitForTimeout(7000);
   check(`${name}: what it was running ends with TeaIDE`, file("late.txt") === undefined, String(file("late.txt")));
+  const again = new URL(JSON.parse(execFileSync(core, ["open", project, "--json"], { env: homes.at(-1), encoding: "utf8", timeout: 30000 })).project.url);
+  again.searchParams.set("workspace", "home");
+  await page.goto(again.href);
+  await page.locator('.hs-dock [data-dock="view:threads"]').click();
+  await page.locator("[data-chat]").first().click().catch(() => {});
+  const told = await page.locator(".ch-main").getByText("it was stopped").first().waitFor().then(() => true, () => false);
+  const rows = (await page.locator(".ch-list, .ch-side").allInnerTexts()).join();
+  check(`${name}: opened again, the chat says it was stopped and works on nothing`, told && !/Working|Running |Needs you/.test(rows + (await talk())), rows + (await talk()));
+  await shown("cut-off");
   await page.close();
 };
 

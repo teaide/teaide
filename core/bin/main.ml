@@ -496,6 +496,9 @@ let () =
                   Seen.read seen ~host ~hub ~machines ~store ~sheets:(Layout.Store.sheets layouts { person = (Collab.Relay.owner collab).id; device = "agents"; form = Desktop_form }));
             };
           Result.iter_error
+            (fun problem -> prerr_endline ("teaide: the turns the last run left open were not closed: " ^ Yojson.Basic.to_string (Protocol.problem_to_json problem)))
+            (Converse.cut_off converse);
+          Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Basic.to_string (Protocol.problem_to_json problem)))
             (Converse.migrate converse ~asker:owner);
           Result.iter_error

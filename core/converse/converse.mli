@@ -41,6 +41,10 @@ val create :
   (t, [> `Store of Chat.Store.error | `Home of Chat.Home.error ]) result
 val person : t -> Protocol.person_id -> name:string -> colour:string -> Chat.Author.t
 val migrate : t -> asker:Chat.Author.t -> (int, Protocol.problem) result
+
+(** Closes the turns an earlier run of the core left without an end, as stopped by its restart. *)
+val cut_off : t -> (unit, Protocol.problem) result
+
 val ask : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> string -> (posted, Protocol.problem) result Lwt.t
 val action : t -> author:Chat.Author.t -> Protocol.provider_action -> (posted, Protocol.problem) result Lwt.t
 val reply : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> Protocol.conversation_id -> string -> (posted, Protocol.problem) result Lwt.t

@@ -93,6 +93,37 @@ let migrate t ~asker =
 let event t ~author conversation change : Chat.Event.t =
   { id = Chat.Ulid.fresh ~time:(now ()); conversation; stamp = Chat.Store.stamp t.store; author; change }
 
+let cut_off t =
+  let fault = Protocol.Ask_stopped { cause = Core_restarted } in
+  let open_ =
+    List.fold_left
+      (fun open_ (event : Protocol.event) ->
+        match event.body with
+        | Question_asked { question; conversation; turn; _ } -> (question, Option.bind conversation (fun conversation -> Option.map (fun turn -> (conversation, turn)) turn)) :: open_
+        | Question_answered { question; _ } | Question_failed { question; _ } -> List.remove_assoc question open_
+        | _ -> open_)
+      [] (Log.since t.log 0)
+  in
+  let unanswered (Protocol.Conversation_id key, turn) =
+    Option.bind
+      (Option.bind (Result.to_option (Chat.Ulid.of_string key)) (Chat.Ledger.conversation (Chat.Store.ledger t.store)))
+      (fun (conversation : Chat.Conversation.t) ->
+        let said = List.find_opt (fun (known : Chat.Conversation.turn) -> String.equal (Chat.Ulid.to_string known.id) turn) conversation.turns in
+        let replied (said : Chat.Conversation.turn) =
+          List.exists
+            (fun (known : Chat.Conversation.turn) ->
+              match known.turn with Answered { reply_to; _ } | Unanswered { reply_to; _ } -> reply_to = said.id | Said _ | Moved _ | Acted _ -> false)
+            conversation.turns
+        in
+        Option.bind said (fun said ->
+            match replied said with
+            | true -> None
+            | false -> Some (event t ~author:(Chat.Author.assistant ~model:"Ask") conversation.id (Turn { turn = Unanswered { reply_to = said.id; fault }; quoted = None }))))
+  in
+  let left = List.rev open_ in
+  List.iter (fun (question, _) -> ignore (Log.append t.log ~session:t.session (Question_failed { question; fault }))) left;
+  Result.map_error unwritable (Chat.Store.record t.store (List.filter_map unanswered (List.sort_uniq compare (List.filter_map snd left))))
+
 let placed t ~author conversation =
   Result.to_list
     (Result.map (fun place -> event t ~author conversation (Placed { project = t.identity.project; place })) (Chat.Home.place ~home:t.home t.project))

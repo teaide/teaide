@@ -18,7 +18,7 @@ type chat = {
 }
 
 (** A core's chats: the converse that serves them, and the authors as it names them. *)
-type world = { converse : Converse.t; ravi : Chat.Author.t; sam : Chat.Author.t; seeded : (Chat.Ulid.t * chat) list }
+type world = { converse : Converse.t; log : Log.t; ravi : Chat.Author.t; sam : Chat.Author.t; seeded : (Chat.Ulid.t * chat) list }
 
 let started = [ "."; ".teaide/worktrees/g2" ]
 let linked = [ ".teaide/worktrees/g1-a1"; ".teaide/worktrees/g2/.teaide/worktrees/g3" ]
@@ -64,7 +64,7 @@ let world chats =
               (id, chat))
             chats ))
   in
-  { converse = made.converse; ravi; sam; seeded }
+  { converse = made.converse; log = made.log; ravi; sam; seeded }
 
 let live chat = match chat.ending with Kept | Tombstoned_by_other -> true | Deleted | Hidden -> false
 
@@ -245,4 +245,45 @@ let units =
         | _ -> false);
   ]
 
-let () = Pbt.run (units @ [ listings; limited; placed; titles; changes ])
+(** How a turn of an earlier run ended. *)
+type ended = Answered | Failed | Left_open
+
+let cut_off =
+  Test.make ~name:"a start closes exactly the turns the last run left open, once, as stopped by its restart, and no chat works any more" ~count:(Pbt.count 25)
+    ~print:Print.(list (function Answered -> "answered" | Failed -> "failed" | Left_open -> "left open"))
+    Gen.(list_size (int_range 0 6) (oneof_list [ Answered; Failed; Left_open ]))
+    (fun turns ->
+      let world = world [ { starter = Ravi; pin = Unpinned; shelf = Active; visibility = Private; ending = Kept; origin = (".", Some "main"); linked = [] } ] in
+      let conversation = Protocol.Conversation_id (Chat.Ulid.to_string (fst (List.hd world.seeded))) in
+      let shown () =
+        let open Yojson.Safe.Util in
+        Result.fold ~error:(fun _ -> []) ~ok:(fun json -> List.map (fun turn -> (to_string (member "id" turn), to_string (member "kind" turn))) (to_list (member "turns" json))) (Converse.shown world.converse conversation)
+      in
+      let turn = Option.map fst (List.nth_opt (shown ()) 0) in
+      let append body = ignore (Log.append world.log ~session:Fixture.session body) in
+      let named at = Protocol.Question_id (Printf.sprintf "old%d" at) in
+      List.iteri
+        (fun at ended ->
+          let question = named at in
+          append (Question_asked { question; text = "why?"; items = []; conversation = Some conversation; turn });
+          append (Question_step { question; step = 1; description = "reading" });
+          match ended with
+          | Answered -> append (Question_answered { question; answer = "because"; sources = []; tokens = 1; cost_usd = None })
+          | Failed -> append (Question_failed { question; fault = Ask_stopped { cause = Person_stopped } })
+          | Left_open -> ())
+        turns;
+      let closed () =
+        List.filter_map
+          (fun (event : Protocol.event) -> match event.body with Question_failed { question; fault = Ask_stopped { cause = Core_restarted } } -> Some question | _ -> None)
+          (Log.since world.log 0)
+      in
+      let replies () = List.length (List.filter (fun (_, kind) -> String.equal kind "unanswered") (shown ())) in
+      let left = List.filter_map Fun.id (List.mapi (fun at ended -> match ended with Left_open -> Some (named at) | Answered | Failed -> None) turns) in
+      let first = Converse.cut_off world.converse in
+      let once = (closed (), replies ()) in
+      let second = Converse.cut_off world.converse in
+      let idle = match Converse.chat_state world.converse (Thread_session { conversation }) with Some (Chat_working _) | None -> false | Some _ -> true in
+      (first = Ok () && second = Ok () && fst once = left && snd once = min 1 (List.length left) && (closed (), replies ()) = once && idle)
+      || Test.fail_reportf "closed %d of %d, %d replies, idle %b" (List.length (fst once)) (List.length left) (snd once) idle)
+
+let () = Pbt.run (units @ [ cut_off;  listings; limited; placed; titles; changes ])
