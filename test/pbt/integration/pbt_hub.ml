@@ -69,16 +69,19 @@ let isolation =
     (fun servers ->
       let hub = Integration.Hub.start ~project:(project (List.mapi entry servers)) ~path:[] in
       let named = List.mapi (fun index server -> (Printf.sprintf "server%d" index, server)) servers in
+      let stood = Hashtbl.create 4 in
       let stands links =
-        List.for_all
+        List.iter
           (fun (name, server) ->
-            match (server, Option.map tag (List.assoc_opt name links)) with
-            | Works, Some "ready" | Exits _, Some "restarting" | Missing_program, Some "failed" | Needs_secret, Some "needs_secrets" -> true
-            | (Works | Exits _ | Missing_program | Needs_secret), _ -> false)
-          named
+            let link = List.assoc_opt name links in
+            match (server, Option.map tag link) with
+            | Works, Some "ready" | Exits _, Some "restarting" | Missing_program, Some "failed" | Needs_secret, Some "needs_secrets" -> Option.iter (Hashtbl.replace stood name) link
+            | (Works | Exits _ | Missing_program | Needs_secret), _ -> ())
+          named;
+        Hashtbl.length stood = List.length named
       in
       settled hub ~until:stands;
-      let found = links hub in
+      let found = List.map (fun (name, link) -> (name, Option.value ~default:link (Hashtbl.find_opt stood name))) (links hub) in
       let expected = List.sort compare ("Integration" :: List.filter_map (function name, Works -> Some (Integration.Hub.module_name name) | _, (Exits _ | Missing_program | Needs_secret) -> None) named) in
       let said name = Yojson.Safe.to_string (Option.value ~default:`Null (List.assoc_opt name found)) in
       let contains needle text =
@@ -96,7 +99,7 @@ let isolation =
             | Needs_secret -> contains "TEAIDE_PBT_UNSET_" (said name))
           named
       in
-      (stands found && modules hub = expected && why)
+      (stands (links hub) && modules hub = expected && why)
       || Test.fail_reportf "modules %s, expected %s; links %s" (String.concat " " (modules hub)) (String.concat " " expected)
            (Yojson.Safe.to_string (`Assoc found)))
 

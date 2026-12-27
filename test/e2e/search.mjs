@@ -181,6 +181,6 @@ try {
 } finally {
   await browser.close();
   spawnSync(core, ["daemon", "stop"], { env, stdio: "ignore", timeout: 30000 });
-  rmSync(scratch, { recursive: true, force: true });
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 process.exit(failed ? 1 : 0);

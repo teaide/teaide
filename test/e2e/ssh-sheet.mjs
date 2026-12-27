@@ -249,7 +249,7 @@ try {
   await browser.close();
   spawnSync(join(build, "core/bin/main.exe"), ["daemon", "stop"], { env, stdio: "ignore", timeout: 30000 });
   server.close();
-  rmSync(scratch, { recursive: true, force: true });
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 console.log(`\n${results.filter((result) => result.ok).length}/${results.length} passed`);
 process.exit(results.every((result) => result.ok) ? 0 : 1);

@@ -271,7 +271,7 @@ await browser.close();
 for (const each of [core, launcher, server]) each.kill();
 fakes.close();
 app.close();
-rmSync(scratch, { recursive: true, force: true });
+rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 const failed = results.filter((each) => !each.ok).length;
 console.log(`${results.length - failed} ok, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -365,7 +365,7 @@ const gone = async (pids, within) => {
 }
 
 await browser.close();
-rmSync(scratch, { recursive: true, force: true });
+rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 const failed = results.filter((result) => !result.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed in ${((Date.now() - began) / 1000).toFixed(0)} s`);
 process.exit(failed.length === 0 ? 0 : 1);

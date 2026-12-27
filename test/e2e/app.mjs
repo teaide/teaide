@@ -174,5 +174,5 @@ if (windowed) {
 
 const failed = results.filter((result) => !result.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed${failed.length === 0 ? "" : `; the logs are in ${scratch}`}`);
-if (failed.length === 0) rmSync(scratch, { recursive: true, force: true });
+if (failed.length === 0) rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 process.exit(failed.length === 0 ? 0 : 1);

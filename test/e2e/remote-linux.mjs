@@ -214,7 +214,7 @@ try {
   for (const home of homes) run(core, ["daemon", "stop"], { env: { ...process.env, TEAIDE_HOME: home }, timeout: 30000 });
   docker("rm", "-f", container);
   serving.kill();
-  rmSync(scratch, { recursive: true, force: true });
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 console.log(`\n${results.filter((result) => result.ok).length}/${results.length} passed`);
 process.exit(ok ? 0 : 1);
