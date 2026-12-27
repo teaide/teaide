@@ -1391,6 +1391,10 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-changed { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; inline-size: 100%; min-block-size: max(28px, var(--cds-layout-size-height-min)); padding: 2px 8px 2px 12px; border-inline-start: 2px solid var(--line-gray-60); color: var(--ink-gray-10); font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; }
 .ch-changed:hover { background: var(--ground-gray-90); }
 .ch-changed :is(.ch-plus, .ch-minus) { font: 400 13px/20px "IBM Plex Mono", monospace; }
+.ch-pull { display: grid; gap: 4px; padding: 12px 16px; background: var(--ground-gray-90); border-radius: 12px; }
+.ch-pull h3 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+.ch-pull h3 > span { color: var(--ink-gray-30); }
+.ch-pull p { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 0; color: var(--ink-gray-30); font-size: 13px; line-height: 20px; }
 .ch-keys { margin-inline-start: auto; color: var(--ink-gray-40); font-size: 12px; }
 .ch-edits { gap: 0; }
 
@@ -1464,6 +1468,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ed-cf-cnt { display: inline-flex; align-items: center; gap: 8px; font: 12px/16px "IBM Plex Mono", monospace; }
 .ed-plus { color: var(--tone-green-40); font-family: "IBM Plex Mono", monospace; }
 .ed-minus { color: var(--tone-red-40); font-family: "IBM Plex Mono", monospace; }
+.ed-cf-said { display: inline-flex; align-items: center; gap: 4px; color: var(--ed-sec); }
 .ed-cf-acts { position: absolute; inset-block-start: 4px; inset-inline-end: 8px; display: none; gap: 4px; }
 .ed-cf-row:is(:hover, :focus-within, [data-looked="true"]) .ed-cf-acts { display: flex; }
 .ed-cf-row:has(.ed-cf-acts):is(:hover, :focus-within, [data-looked="true"]) .ed-cf-cnt { visibility: hidden; }
@@ -1497,6 +1502,30 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ed-review { display: flex; align-items: center; gap: 8px; flex: none; min-block-size: 40px; padding: 4px 8px 4px 16px; border-block-end: 1px solid var(--ed-line); background: var(--ground-gray-100); font-size: 12px; line-height: 16px; }
 .ed-review-text { flex: 1; min-inline-size: 0; }
 .ed-quiet { color: var(--ed-sec); }
+.ed-review a.ed-btn2 { box-sizing: border-box; display: inline-flex; align-items: center; color: var(--ed-text); text-decoration: none; }
+.ed :is(.ed-btn1, .ed-btn2):disabled { opacity: 0.6; cursor: default; }
+.ed-remark { inline-size: 0; min-inline-size: 100%; box-sizing: border-box; display: grid; gap: 4px; padding: 10px 16px 10px 107px; background: var(--ed-l2); }
+.ed-remark p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed-remark-by { display: flex; align-items: center; gap: 8px; min-block-size: 24px; color: var(--ed-sec); font-size: 12px; line-height: 16px; }
+.ed-link { min-block-size: 24px; padding: 0 4px; border: 0; background: transparent; }
+.ed .ed-link { color: var(--tone-blue-40); }
+.ed-link:hover { background: var(--ed-hover); }
+.ed-cbox { inline-size: 0; min-inline-size: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 8px 16px 12px 107px; background: var(--ed-l2); }
+.ed-cbox textarea { min-block-size: 64px; padding: 8px 16px; border: 0; border-block-end: 1px solid var(--ed-line1); background: var(--ed-strong); color: var(--ed-text); font: inherit; resize: vertical; }
+.ed-cbox-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ed-cbox-helper { flex: 1 1 140px; color: var(--ed-sec); font-size: 12px; line-height: 16px; }
+.ed-cbox-acts > button { min-block-size: 32px; padding: 0 16px; font-size: 14px; line-height: 20px; }
+.ed-send-wrap { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 0.6); }
+.ed-send { box-sizing: border-box; display: grid; gap: 16px; inline-size: min(520px, 100%); max-block-size: 100%; overflow: auto; padding: 24px; background: var(--ed-l1); }
+.ed-send h2 { font-size: 20px; line-height: 28px; font-weight: 400; }
+.ed-send p { color: var(--ed-sec); }
+.ed-send fieldset { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.ed-send label { display: flex; align-items: center; gap: 12px; min-block-size: 32px; }
+.ed-send input { inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--ed-text); }
+.ed-send textarea { min-block-size: 72px; padding: 8px 12px; border: 0; border-block-end: 1px solid var(--ed-strong); background: var(--ed-l2); color: var(--ed-text); font: inherit; resize: vertical; }
+.ed :is(.ed-cbox, .ed-send) textarea:focus-visible { outline: 2px solid var(--ed-text); outline-offset: -2px; }
+.ed-send-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.ed-send-acts > button { min-block-size: 32px; padding: 0 16px; font-size: 14px; line-height: 20px; }
 .ed-body { display: grid; grid-template-columns: minmax(max-content, 1fr); align-content: start; overflow: auto; background: var(--ed-l1); padding-block-end: 24px; outline: 0; }
 .ed-hunk { inline-size: 0; min-inline-size: 100%; display: flex; align-items: center; gap: 12px; min-block-size: 24px; padding: 0 16px; background: var(--ed-l2); color: var(--ed-sec); font: 12px/16px "IBM Plex Mono", monospace; white-space: nowrap; overflow: hidden; }
 .ed-hunk[data-looked="true"] { box-shadow: inset 3px 0 var(--tone-blue-50); color: var(--ed-text); }
@@ -1594,6 +1623,12 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .ed-dl[data-looked="true"] .ed-acts button { min-block-size: 44px; padding: 0 12px; border: 0; background: transparent; font-size: 14px; }
   .ed-dl[data-looked="true"] .ed-acts .ed-keys { display: none; }
   .ed-foot { display: none; }
+  .ed-remark, .ed-cbox { padding-inline-start: 16px; }
+  .ed-link, .ed-cbox-acts > button { min-block-size: 44px; }
+  .ed-send-wrap { place-items: end stretch; padding: 0; }
+  .ed-send { inline-size: auto; padding: 16px; border-radius: 16px 16px 0 0; }
+  .ed-send label { min-block-size: 44px; }
+  .ed-send-acts > button { flex: 1; min-block-size: 48px; }
   .hs-app-body > .ed { inset-block-start: var(--hs-top, 0px); }
   .hs-app-body > .ed .ed-rail { padding-block-end: max(34px, var(--hs-safe-bottom, 0px)); }
   .ed-side:has(.ed-slot) { z-index: auto; }

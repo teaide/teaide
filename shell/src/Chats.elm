@@ -1,4 +1,4 @@
-module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Lookup(..), Model, Recipient(..), Refusal(..), RoomAct, Roster, Route(..), Seat(..), WidgetDrawing(..), WorkspaceFeedback(..), actionStarted, addressing, aged, agent, answered, answering, attached, back, besideShown, bring, browsed, called, changeShown, changed, chatKey, chatOf, consentFor, dictated, doIt, elsewhere, empty, findable, first, groomPicked, heardIn, heardOnly, inSurface, key, landed, listed, looked, lookup, markedOf, mentionShut, missingWords, modelReady, offered, offersAsked, openWithToggled, opened, outputShown, permitted, picked, place, placeRefused, placing, readAgents, reconnected, refused, remoteFolder, removalAsked, removed, requeue, returned, returning, roomOffered, roomed, roster, route, routed, routedModel, say, sayNow, selectedChat, shownKey, shut, sources, started, startedIn, stayed, surfaceAnswered, surfaceWidth, surfaced, takeWorkspace, togglePanel, told, transcribed, trustAsked, trustLater, trustReview, trusted, typed, unattached, unheard, view, waitingAsked, worded, working, workspaceFeedback, wrote)
+module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Lookup(..), Model, Recipient(..), Refusal(..), RoomAct, Roster, Route(..), Seat(..), WidgetDrawing(..), WorkspaceFeedback(..), actionStarted, addressing, aged, agent, answered, answering, attached, back, besideShown, bring, browsed, called, changeShown, changed, chatKey, chatOf, consentFor, dictated, doIt, elsewhere, empty, findable, first, groomPicked, heardIn, heardOnly, inSurface, key, landed, listed, looked, lookup, markedOf, mentionShut, missingWords, modelReady, offered, offersAsked, openWithToggled, opened, outputShown, permitted, picked, place, placeRefused, placing, readAgents, reconnected, refused, remoteFolder, removalAsked, removed, requeue, returned, returning, roomOffered, roomed, roster, route, routed, routedModel, say, sayNow, selectedChat, shownKey, shut, sources, started, startedIn, stayed, surfaceAnswered, reviewRefused, surfaceFocus, surfaceWidth, surfaced, takeWorkspace, togglePanel, told, transcribed, trustAsked, trustLater, trustReview, trusted, typed, unattached, unheard, view, waitingAsked, worded, working, workspaceFeedback, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -570,6 +570,15 @@ routed model command =
                 Protocol.ChatEditsChoose chosen ->
                     about chosen.session
 
+                Protocol.ReviewRemark remarked ->
+                    about remarked.session
+
+                Protocol.ReviewDrop dropped ->
+                    about dropped.session
+
+                Protocol.ReviewSend sent ->
+                    about sent.session
+
                 Protocol.ChatModel chosen ->
                     about chosen.session
 
@@ -890,7 +899,7 @@ changed source model =
         case model.pane of
             Showing shown ->
                 if source.source == chatSource "changes" model shown then
-                    Maybe.map (\changes -> { model | pane = Showing { shown | changes = Just changes } })
+                    Maybe.map (\changes -> { model | pane = Showing { shown | changes = Just changes, surface = Maybe.map (Surface.settled changes.pull) shown.surface } })
                         (Result.toMaybe (Decode.decodeValue Protocol.chatChangesDecoder source.value))
 
                 else if source.source == chatSource "chat" model shown then
@@ -2175,7 +2184,9 @@ surfaceContext device model shown =
                     Surface.Served
     in
     { session = shown.session
-    , changes = Maybe.withDefault [] (Maybe.map .files shown.changes)
+    , changes = Maybe.withDefault [] (Maybe.map .files (Maybe.andThen .pull shown.changes)) ++ Maybe.withDefault [] (Maybe.map .files shown.changes)
+    , pull = Maybe.andThen .pull shown.changes
+    , delivery = delivered Protocol.AfterTurn model.pane
     , review = Maybe.withDefault Protocol.EditsFileByFile (Maybe.map .review shown.changes)
     , place = Maybe.withDefault { project = "General", branch = "no project", tone = "neutral" } (Maybe.map label location)
     , title = Maybe.withDefault "Chat" (Maybe.map .title shown.thread)
@@ -2235,6 +2246,26 @@ shut model =
 
         _ ->
             model
+
+
+reviewRefused : Model -> Model
+reviewRefused model =
+    case model.pane of
+        Showing shown ->
+            { model | pane = Showing { shown | surface = Maybe.map Surface.refused shown.surface } }
+
+        _ ->
+            model
+
+
+surfaceFocus : Model -> Maybe String
+surfaceFocus model =
+    case model.pane of
+        Showing shown ->
+            Maybe.andThen Surface.focus shown.surface
+
+        _ ->
+            Nothing
 
 
 surfaceWidth : Model -> Maybe Ui.Editor.Width
@@ -2745,19 +2776,25 @@ view event drawn =
         shownChanges =
             Maybe.map .files (Maybe.andThen .changes showing)
 
+        reviewing =
+            Maybe.andThen .pull (Maybe.andThen .changes showing)
+
+        summed files =
+            List.foldl
+                (\change total ->
+                    let
+                        one =
+                            Unified.counts change.before change.after
+                    in
+                    { added = total.added + one.added, removed = total.removed + one.removed }
+                )
+                { added = 0, removed = 0 }
+                files
+
         changedFiles counted =
             let
                 sum =
-                    List.foldl
-                        (\change total ->
-                            let
-                                one =
-                                    Unified.counts change.before change.after
-                            in
-                            { added = total.added + one.added, removed = total.removed + one.removed }
-                        )
-                        { added = 0, removed = 0 }
-                        counted
+                    summed counted
 
                 files =
                     List.foldl
@@ -3078,6 +3115,12 @@ view event drawn =
                 Protocol.ActionChangesShown ->
                     { kind = Steps.Used, target = "the diff", result = "shown", output = "" }
 
+                Protocol.ActionPullOpened { pull } ->
+                    { kind = Steps.Used, target = "pull request #" ++ String.fromInt pull.number, result = "opened", output = "" }
+
+                Protocol.ActionReviewSuggested ->
+                    { kind = Steps.Used, target = "the review", result = "suggested", output = "" }
+
                 Protocol.ActionServed served ->
                     { kind = Steps.Ran
                     , target = served.command
@@ -3141,8 +3184,79 @@ view event drawn =
                         button ->
                             button
 
+                Protocol.ActionPullOpened { pull } ->
+                    let
+                        read =
+                            Maybe.andThen
+                                (\review ->
+                                    if review.pull.repository == pull.repository && review.pull.number == pull.number then
+                                        Just review
+
+                                    else
+                                        Nothing
+                                )
+                                reviewing
+                    in
+                    [ Ui.Chat.Pull
+                        { title = pull.title
+                        , number = pull.number
+                        , by = pull.author ++ " wants to merge " ++ pull.head ++ " into " ++ pull.base
+                        , changed =
+                            Maybe.map
+                                (\review ->
+                                    let
+                                        sum =
+                                            summed review.files
+                                    in
+                                    { files = List.length review.files + review.more, added = sum.added, removed = sum.removed }
+                                )
+                                read
+                        , checks =
+                            case pull.checks of
+                                Protocol.ChecksNone ->
+                                    Nothing
+
+                                Protocol.ChecksPass ->
+                                    Just "Checks pass"
+
+                                Protocol.ChecksRunning ->
+                                    Just "Checks are running"
+
+                                Protocol.ChecksFail { count } ->
+                                    Just
+                                        (if count == 1 then
+                                            "1 check fails"
+
+                                         else
+                                            String.fromInt count ++ " checks fail"
+                                        )
+                        }
+                    ]
+
+                Protocol.ActionReviewSuggested ->
+                    []
+
                 other ->
                     [ Ui.Chat.Acted (acted other) ]
+
+        reviewRow =
+            Maybe.withDefault []
+                (Maybe.map
+                    (\review ->
+                        [ Ui.Chat.Reviewed
+                            { said =
+                                case ( review.standing, List.length (List.filter (\remark -> remark.standing == Protocol.RemarkUnsent) review.remarks) ) of
+                                    ( Protocol.ReviewSent _, 0 ) ->
+                                        "Review sent · " ++ Ui.Editor.comments (List.length review.remarks)
+
+                                    ( _, waiting ) ->
+                                        "Your review · " ++ Ui.Editor.comments waiting ++ ", not sent yet"
+                            , open = event (Surfaced Surface.ToReview)
+                            }
+                        ]
+                    )
+                    reviewing
+                )
 
         moved line =
             case ( line.by, line.kind ) of
@@ -3867,20 +3981,61 @@ view event drawn =
                                             []
                                             thread.entries
 
-                                    ( seenAll, lastTurn, built ) =
+                                    suggests found =
+                                        case found of
+                                            ChatActed { action } ->
+                                                action == Protocol.ActionReviewSuggested
+
+                                            _ ->
+                                                False
+
+                                    reviewTurn =
+                                        List.length
+                                            (List.filter
+                                                (\found ->
+                                                    case found of
+                                                        ChatSaid _ ->
+                                                            True
+
+                                                        _ ->
+                                                            False
+                                                )
+                                                (Tuple.second
+                                                    (List.foldr
+                                                        (\found ( passed, before ) ->
+                                                            if passed || suggests found then
+                                                                ( True, found :: before )
+
+                                                            else
+                                                                ( False, before )
+                                                        )
+                                                        ( False, [] )
+                                                        thread.entries
+                                                    )
+                                                )
+                                            )
+
+                                    reviewed turn =
+                                        if turn == reviewTurn && List.any suggests thread.entries then
+                                            reviewRow
+
+                                        else
+                                            []
+
+                                    ( seenAll, lastTurn, ( turns, built ) ) =
                                         List.foldl
-                                            (\found ( seen, inTurn, done ) ->
+                                            (\found ( seen, inTurn, ( turn, done ) ) ->
                                                 case found of
                                                     ChatSaid _ ->
-                                                        ( seen, [], List.reverse (entry thread.session found) ++ summary seen inTurn ++ done )
+                                                        ( seen, [], ( turn + 1, List.reverse (entry thread.session found) ++ reviewed turn ++ summary seen inTurn ++ done ) )
 
                                                     ChatEdited edited ->
-                                                        ( edited.diff :: seen, edited.diff :: inTurn, List.reverse (entry thread.session found) ++ done )
+                                                        ( edited.diff :: seen, edited.diff :: inTurn, ( turn, List.reverse (entry thread.session found) ++ done ) )
 
                                                     _ ->
-                                                        ( seen, inTurn, List.reverse (entry thread.session found) ++ done )
+                                                        ( seen, inTurn, ( turn, List.reverse (entry thread.session found) ++ done ) )
                                             )
-                                            ( [], [], [] )
+                                            ( [], [], ( 0, [] ) )
                                             (List.filter
                                                 (\found ->
                                                     case ( found, shown.saying ) of
@@ -3898,7 +4053,14 @@ view event drawn =
                                 in
                                 ( thread.title
                                 , List.reverse
-                                    ((case ( thread.state, List.filter (\change -> List.member change.diff lastTurn && change.standing == Protocol.ChangeUndecided) (Maybe.withDefault [] shownChanges) ) of
+                                    ((case thread.state of
+                                        ChatWorking _ ->
+                                            []
+
+                                        _ ->
+                                            reviewed turns
+                                     )
+                                        ++ (case ( thread.state, List.filter (\change -> List.member change.diff lastTurn && change.standing == Protocol.ChangeUndecided) (Maybe.withDefault [] shownChanges) ) of
                                         ( ChatWorking _, [] ) ->
                                             []
 

@@ -918,12 +918,14 @@ let changes t (session : Protocol.session_ref) =
 let review_of t session = Option.to_result ~none:Protocol.Review_missing (Pull_review.of_events session (Log.since t.log 0))
 let commits (pull : Protocol.pulled) : Projects.Pull_checkout.commits = { from = pull.from; commit = pull.commit }
 
+let misplaced path line = Protocol.Remark_misplaced { path; line = (match (line : Protocol.pull_line) with Old_line { line } | New_line { line } -> line) }
+
 let remarked t session remark ~path ~line text =
   let text = String.trim text in
   let settled =
     Result.bind (review_of t session) (fun (review : Pull_review.t) ->
         Result.bind (match text with "" -> Error Protocol.Remark_empty | _ -> Ok ()) (fun () ->
-            match List.find_opt (fun (known : Protocol.review_remark) -> Some known.remark = remark) review.remarks with
+            match List.find_opt (fun (known : Protocol.pull_remark) -> Some known.remark = remark) review.remarks with
             | Some { standing = Remark_sent; _ } -> Error Protocol.Remark_settled
             | Some { standing = Remark_unsent; _ } | None -> Ok review))
   in
@@ -932,7 +934,7 @@ let remarked t session remark ~path ~line text =
   | Ok review ->
       let+ places = Projects.Pull_checkout.places t.this (commits review.pull) path in
       Option.fold
-        ~none:(Error (Protocol.Remark_misplaced { path; line = (match line with Protocol.Old_line { line } | New_line { line } -> line) }))
+        ~none:(Error (misplaced path line))
         ~some:(fun _ ->
           let remark = Option.value ~default:(Protocol.Remark_id (Printf.sprintf "r%d" (Log.last t.log + 1))) remark in
           ignore (Log.append t.log ~session:t.session (Pull_review_remarked { session; remark = { remark; by = Remark_by_person; path; line; text; standing = Remark_unsent } }));
@@ -941,7 +943,7 @@ let remarked t session remark ~path ~line text =
 
 let unremarked t session remark =
   Result.bind (review_of t session) (fun review ->
-      match List.exists (fun (known : Protocol.review_remark) -> known.remark = remark) (Pull_review.unsent review) with
+      match List.exists (fun (known : Protocol.pull_remark) -> known.remark = remark) (Pull_review.unsent review) with
       | false -> Error Protocol.Remark_settled
       | true ->
           ignore (Log.append t.log ~session:t.session (Pull_review_dropped { session; remark }));
@@ -952,6 +954,14 @@ let review_sent t session ~answer ~words =
       match Result.bind (review_of t session) (fun review -> Result.map_error (fun `Nothing_said -> Protocol.Review_empty) (Pull_review.Outgoing.of_review review ~answer ~words)) with
       | Error problem -> Lwt.return_error problem
       | Ok outgoing ->
+          let* misplaced =
+            Lwt_list.filter_map_s
+              (fun (remark : Protocol.pull_remark) ->
+                let+ places = Projects.Pull_checkout.places t.this (commits (Pull_review.Outgoing.pull outgoing)) remark.path in
+                match Pull_places.placed places remark.line with Some _ -> None | None -> Some (misplaced remark.path remark.line))
+              (Pull_review.Outgoing.remarks outgoing)
+          in
+          Option.fold ~some:Lwt.return_error ~none:(
           Lwt.map
             (Result.fold
                ~error:(fun (`Github error) -> Error (Protocol.Review_unsent { report = Pull_github.explained error }))
@@ -963,11 +973,12 @@ let review_sent t session ~answer ~words =
                            session;
                            answer;
                            words = Pull_review.Outgoing.words outgoing;
-                           remarks = List.map (fun (remark : Protocol.review_remark) -> remark.remark) (Pull_review.Outgoing.remarks outgoing);
+                           remarks = List.map (fun (remark : Protocol.pull_remark) -> remark.remark) (Pull_review.Outgoing.remarks outgoing);
                            url;
                          }));
                  Ok ()))
             (Pull_github.sent outgoing))
+            (List.nth_opt misplaced 0))
 
 let edits_chosen t (session : Protocol.session_ref) (choice : Protocol.edits_choice) =
   Result.bind (thread_of t session) (fun _ ->
@@ -1821,7 +1832,7 @@ let reviewed t ({ thread; part } : Agents.reviewing) =
         let+ taken, left =
           Lwt_list.fold_left_s
             (fun (taken, left) ({ path; line; text } : Projects.Lookup.comment) ->
-              let known = List.exists (fun (remark : Protocol.review_remark) -> remark.path = path && remark.line = line && String.equal remark.text text) review.remarks in
+              let known = List.exists (fun (remark : Protocol.pull_remark) -> remark.path = path && remark.line = line && String.equal remark.text text) review.remarks in
               let+ places = Projects.Pull_checkout.places t.this (commits review.pull) path in
               let number = match line with Old_line { line } | New_line { line } -> line in
               match (known, Pull_places.placed places line) with

@@ -560,7 +560,7 @@ const SVG = {
 const model = (id) => `<svg class="model" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-${id}"/></svg>`;
 const MODELS = { claude: 'Claude', openai: 'GPT-6.2 Astra' };
 
-/* Reviewing a pull request, draft 2026-12-27: ?start=pull, pull-chat, pull-comment, pull-send, pull-sent; bare=1 leaves out the board's own strip. */
+/* Reviewing a pull request, approved 2026-12-27: ?start=pull, pull-chat, pull-comment, pull-send, pull-sent; bare=1 leaves out the board's own strip. */
 const PULL = (q.get('start') || '').startsWith('pull') ? { number: 212, title: 'Check both branches of a UNION', author: 'mira', from: 'cte-union', into: 'master' } : null;
 if (q.get('bare')) document.body.classList.add('bare');
 const PROJECTS = {

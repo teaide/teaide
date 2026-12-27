@@ -336,6 +336,8 @@ type Turn msg
     | Edited (List (Touched msg))
     | Read { path : String, looking : Ui.Editor.Looking, open : msg }
     | Changed { files : Int, added : Int, removed : Int, open : msg }
+    | Pull { title : String, number : Int, by : String, changed : Maybe { files : Int, added : Int, removed : Int }, checks : Maybe String }
+    | Reviewed { said : String, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Maybe (Pin msg) }
     | WidgetPreview { title : String, body : Html msg, keep : msg, revise : msg }
     | WidgetRunning { widget : String, title : String, body : Maybe (Html msg), undo : Maybe msg, pin : Maybe (Pin msg) }
@@ -1270,6 +1272,39 @@ thread shown =
                             )
                         , Html.span [ class "ch-keys" ] [ Html.text "⌘⇧G" ]
                         ]
+
+                Pull pull ->
+                    Html.section [ class "ch-pull", placed, attribute "aria-label" ("Pull request #" ++ String.fromInt pull.number) ]
+                        [ Html.h3 [] [ Html.text (pull.title ++ " "), Html.span [] [ Html.text ("#" ++ String.fromInt pull.number) ] ]
+                        , Html.p []
+                            (Html.span [] [ Html.text pull.by ]
+                                :: Maybe.withDefault []
+                                    (Maybe.map
+                                        (\changed ->
+                                            [ Html.span []
+                                                (Html.text
+                                                    (String.fromInt changed.files
+                                                        ++ (if changed.files == 1 then
+                                                                " file "
+
+                                                            else
+                                                                " files "
+                                                           )
+                                                    )
+                                                    :: counted changed
+                                                )
+                                            ]
+                                        )
+                                        pull.changed
+                                    )
+                                ++ Maybe.withDefault [] (Maybe.map (\checks -> [ Html.span [] [ Html.text checks ] ]) pull.checks)
+                            )
+                        , Html.p [] [ Html.text "Opened in a folder of its own. Your branch is untouched." ]
+                        ]
+
+                Reviewed reviewed ->
+                    Html.button [ class "ch-changed", placed, attribute "type" "button", attribute "data-review" "open", attribute "aria-keyshortcuts" "Meta+Shift+G", Html.Events.onClick reviewed.open ]
+                        [ Html.span [] [ Html.text reviewed.said ], Html.span [ class "ch-keys" ] [ Html.text "⌘⇧G" ] ]
 
                 Made made ->
                     Html.div [ class "ch-made", placed, attribute "data-made" made.widget ]

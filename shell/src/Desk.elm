@@ -287,4 +287,5 @@ view context model =
                 ]
         , side = Maybe.map side model.panel
         , main = tabs ++ column ++ below ++ hints
+        , over = Nothing
         }

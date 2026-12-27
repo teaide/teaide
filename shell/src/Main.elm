@@ -1489,7 +1489,17 @@ update msg model =
                     in
                     ( { model | chats = chats }
                     , Cmd.batch
-                        (Maybe.withDefault (focus "ch-say") (Maybe.map (\_ -> Cmd.none) (Chats.surfaceWidth chats))
+                        (Maybe.withDefault (focus "ch-say")
+                            (Maybe.map
+                                (\_ ->
+                                    if Chats.surfaceFocus chats == Chats.surfaceFocus model.chats then
+                                        Cmd.none
+
+                                    else
+                                        focus (Maybe.withDefault "ed" (Chats.surfaceFocus chats))
+                                )
+                                (Chats.surfaceWidth chats)
+                            )
                             :: List.map send commands
                         )
                     )
@@ -8033,7 +8043,7 @@ problemNotice problem model =
                 _ ->
                     Just Fault
     in
-    Maybe.withDefault model (Maybe.map (\kind -> notice kind (problemText (ownerName model) problem) model) shown)
+    Maybe.withDefault model (Maybe.map (\kind -> notice kind (problemText (ownerName model) problem) { model | chats = Chats.reviewRefused model.chats }) shown)
 
 
 ownerName : Model -> String
@@ -8213,6 +8223,24 @@ problemText owner problem =
 
         Protocol.CommentEmpty ->
             "The comment is empty."
+
+        Protocol.ReviewMissing ->
+            "This chat has no pull request open."
+
+        Protocol.ReviewEmpty ->
+            "There is nothing to send yet: add a comment or a few words, or approve."
+
+        Protocol.ReviewUnsent p ->
+            "The review was not sent: " ++ p.report
+
+        Protocol.RemarkEmpty ->
+            "The comment is empty."
+
+        Protocol.RemarkSettled ->
+            "This comment is on GitHub already. Change it there."
+
+        Protocol.RemarkMisplaced p ->
+            "GitHub takes comments only on lines its diff shows, and " ++ p.path ++ ":" ++ String.fromInt p.line ++ " is not one now."
 
         Protocol.CommentTooLong p ->
             "The comment is too long (" ++ String.fromInt p.length ++ " bytes)."

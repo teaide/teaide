@@ -1302,6 +1302,21 @@ settle ts body board =
         ChatEditsChosen _ ->
             board
 
+        PullReviewOpened _ ->
+            board
+
+        PullReviewRemarked _ ->
+            board
+
+        PullReviewDropped _ ->
+            board
+
+        PullReviewWorded _ ->
+            board
+
+        PullReviewSent _ ->
+            board
+
         DiffApplied applied ->
             resolveDiff applied.diff Applied
 

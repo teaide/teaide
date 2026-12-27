@@ -200,7 +200,7 @@ let protocol =
               field "url" String; field "checks" (Variant "pull_checks"); field "from" String; field "commit" String; field "folder" String ];
         };
         {
-          name = "review_remark";
+          name = "pull_remark";
           fields =
             [ field "remark" (Id "remark"); field "by" (Variant "remark_author"); field "path" String; field "line" (Variant "pull_line"); field "text" String;
               field "standing" (Variant "remark_standing") ];
@@ -208,7 +208,7 @@ let protocol =
         {
           name = "pull_review";
           fields =
-            [ field "pull" (Record "pulled"); field "files" (List (Record "chat_change")); field "more" Int; field "remarks" (List (Record "review_remark"));
+            [ field "pull" (Record "pulled"); field "files" (List (Record "chat_change")); field "more" Int; field "remarks" (List (Record "pull_remark"));
               field "answer" (Variant "review_answer"); field "words" String; field "standing" (Variant "sending") ];
         };
         { name = "applied_file"; fields = [ field "file" String; field "status" (Variant "change_status") ] };
@@ -2314,7 +2314,7 @@ let protocol =
         { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_location") ] };
         { kind = "chat.edits_chosen"; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
         { kind = "pull_review.opened"; fields = [ field "session" (Variant "session_ref"); field "pull" (Record "pulled") ] };
-        { kind = "pull_review.remarked"; fields = [ field "session" (Variant "session_ref"); field "remark" (Record "review_remark") ] };
+        { kind = "pull_review.remarked"; fields = [ field "session" (Variant "session_ref"); field "remark" (Record "pull_remark") ] };
         { kind = "pull_review.dropped"; fields = [ field "session" (Variant "session_ref"); field "remark" (Id "remark") ] };
         { kind = "pull_review.worded"; fields = [ field "session" (Variant "session_ref"); field "answer" (Variant "review_answer"); field "words" String ] };
         {

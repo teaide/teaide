@@ -1,6 +1,6 @@
-module Surface exposing (Context, Device(..), Model, Msg, Opening(..), Reach(..), answered, open, shown, update, view, width)
+module Surface exposing (Context, Device(..), Model, Msg, Opening(..), Reach(..), answered, focus, open, refused, settled, shown, update, view, width)
 
-{-| The editor surface a chat opens beside it (board H4): Edited X opens X's diff, Read X opens X, Changed N files opens Changes with the first file's diff. A rail holds Files and Search (the checkout the chat works in, read by the core of the chat's project, whichever project the window is on) and Changes (what the chat's agents changed, accepted or discarded here, all at once or file by file). The trail of views is `Trail`: Esc walks back one view, and the first view's step back is the chat.
+{-| The editor surface a chat opens beside it (board H4): Edited X opens X's diff, Read X opens X, Changed N files opens Changes with the first file's diff. A rail holds Files and Search (the checkout the chat works in, read by the core of the chat's project, whichever project the window is on) and Changes (what the chat's agents changed, accepted or discarded here, all at once or file by file; or a pull request's files, with the comments of the chat's review under their lines, sent to GitHub at once). The trail of views is `Trail`: Esc walks back one view, and the first view's step back is the chat.
 -}
 
 import Dict exposing (Dict)
@@ -36,24 +36,37 @@ type Answer a
     | Unanswered String
 
 
+{-| A comment being written: on a line of a file, in place of an unsent one or new, and whether the core has it.
+-}
+type alias Note =
+    { path : String, line : Protocol.PullLine, remark : Maybe Protocol.RemarkId, text : String, sending : Ui.Editor.Sending }
+
+
+{-| The review as the person is about to send it.
+-}
+type alias Letter =
+    { answer : Protocol.ReviewAnswer, words : String, sending : Ui.Editor.Sending }
+
+
 {-| The diff row picked by a click: its place in the diff and the file line it opens.
 -}
 type alias Picked =
     { key : String, line : Int }
 
 
-{-| The views and panels shown, the diff's layout, the hunk j and k stand on, the picked row, what the checkout's tree, the latest search (by its number) and the files read answered, and the stamp that scrolls the file to its line.
+{-| The views and panels shown, the diff's layout, the hunk j and k stand on, the picked row, what the checkout's tree, the latest search (by its number) and the files read answered, the comment being written, the review being sent, and the stamp that scrolls the file to its line.
 -}
 type alias Model =
-    { trail : Trail, panel : Maybe Panel, width : Ui.Editor.Width, layout : Layout, hunk : Int, picked : Maybe Picked, tree : Maybe (Answer Protocol.ChatTree), query : String, searches : Int, hits : Maybe (Answer (List Protocol.ChatHit)), texts : Dict String (Answer String), stamp : Int }
+    { trail : Trail, panel : Maybe Panel, width : Ui.Editor.Width, layout : Layout, hunk : Int, picked : Maybe Picked, tree : Maybe (Answer Protocol.ChatTree), query : String, searches : Int, hits : Maybe (Answer (List Protocol.ChatHit)), texts : Dict String (Answer String), note : Maybe Note, letter : Maybe Letter, stamp : Int }
 
 
-{-| What the chat asks the surface to show: an edited file's diff, a file read, or the chat's changes.
+{-| What the chat asks the surface to show: an edited file's diff, a file read, the chat's changes, or its review of a pull request.
 -}
 type Opening
     = ToDiff { diff : String, path : String }
     | ToFile { path : String, line : Int }
     | ToChanges
+    | ToReview
 
 
 {-| The screen the surface is drawn on: a phone takes the whole screen, a desk shares it with the chat.
@@ -99,13 +112,13 @@ type Chord
     | CommandedShifted
 
 
-{-| What the surface is drawn for: the chat, its changes and whether they are looked at file by file or trusted, its place, its title and base branch, the screen, and whether it has a checkout to read.
+{-| What the surface is drawn for: the chat, its changes (a pull request's files first), its review of the pull request, how a message to it is delivered now, whether they are looked at file by file or trusted, its place, its title and base branch, the screen, and whether it has a checkout to read.
 -}
 type alias Context =
-    { session : Protocol.SessionRef, changes : List Protocol.ChatChange, review : Protocol.EditsReview, place : Ui.Editor.Place, title : String, base : String, device : Device, reach : Reach }
+    { session : Protocol.SessionRef, changes : List Protocol.ChatChange, pull : Maybe Protocol.PullReview, delivery : Maybe Protocol.ChatDelivery, review : Protocol.EditsReview, place : Ui.Editor.Place, title : String, base : String, device : Device, reach : Reach }
 
 
-{-| What the person did on the surface: a rail item, the place switcher (it shows the place's changes), hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, ruled a file or every file still open, or chose to review the chat's edits or trust them.
+{-| What the person did on the surface: a rail item, the place switcher (it shows the place's changes), hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, ruled a file or every file still open, chose to review the chat's edits or trust them, commented on a line (wrote, cancelled, asked the agent, added it to the review), edited or removed a comment, or opened the review to send it, answered, wrote its words, put it off or sent it.
 -}
 type Msg
     = Railed Panel
@@ -126,6 +139,18 @@ type Msg
     | Ruled Protocol.ChatChange Protocol.FileRuling
     | RuledAll Protocol.FileRuling
     | Chose Protocol.EditsChoice
+    | Commented { path : String, line : Protocol.PullLine }
+    | Noted String
+    | Unnoted
+    | AskedAgent
+    | Added
+    | Edited Protocol.PullRemark
+    | Dropped Protocol.RemarkId
+    | Composed Protocol.PullReview
+    | Answering Protocol.ReviewAnswer
+    | Worded String
+    | Postponed
+    | Delivered
 
 
 shown : Model -> Shown
@@ -148,6 +173,65 @@ uncommitted changes =
     List.filter (\change -> change.standing == Protocol.ChangeUncommitted) changes
 
 
+pulled : List Protocol.ChatChange -> List Protocol.ChatChange
+pulled changes =
+    List.filter (\change -> change.standing == Protocol.ChangePulled) changes
+
+
+unsent : Protocol.PullReview -> List Protocol.PullRemark
+unsent review =
+    List.filter (\remark -> remark.standing == Protocol.RemarkUnsent) review.remarks
+
+
+focus : Model -> Maybe String
+focus model =
+    case ( model.letter, model.note ) of
+        ( Just _, _ ) ->
+            Just "ed-words"
+
+        ( Nothing, Just _ ) ->
+            Just "ed-comment"
+
+        ( Nothing, Nothing ) ->
+            Nothing
+
+
+refused : Model -> Model
+refused model =
+    { model | note = Maybe.map (\note -> { note | sending = Ui.Editor.Writing }) model.note, letter = Maybe.map (\letter -> { letter | sending = Ui.Editor.Writing }) model.letter }
+
+
+settled : Maybe Protocol.PullReview -> Model -> Model
+settled pull model =
+    let
+        kept review =
+            { model
+                | note =
+                    Maybe.andThen
+                        (\note ->
+                            if note.sending == Ui.Editor.Handed && List.any (\remark -> remark.path == note.path && remark.line == note.line && remark.text == String.trim note.text) review.remarks then
+                                Nothing
+
+                            else
+                                Just note
+                        )
+                        model.note
+                , letter =
+                    Maybe.andThen
+                        (\letter ->
+                            case ( letter.sending, review.standing, unsent review ) of
+                                ( Ui.Editor.Handed, Protocol.ReviewSent _, [] ) ->
+                                    Nothing
+
+                                _ ->
+                                    Just letter
+                        )
+                        model.letter
+            }
+    in
+    Maybe.withDefault { model | note = Nothing, letter = Nothing } (Maybe.map kept pull)
+
+
 listed : Protocol.EditsReview -> List Protocol.ChatChange -> List Protocol.ChatChange
 listed review changes =
     case review of
@@ -158,7 +242,7 @@ listed review changes =
             List.filter (\change -> change.standing /= Protocol.ChangeDiscarded) changes
 
         _ ->
-            undecided changes ++ List.filter (\change -> change.standing == Protocol.ChangeAccepted) changes ++ uncommitted changes
+            pulled changes ++ undecided changes ++ List.filter (\change -> change.standing == Protocol.ChangeAccepted) changes ++ uncommitted changes
 
 
 changeOf : List Protocol.ChatChange -> Shown -> Maybe Protocol.ChatChange
@@ -241,6 +325,9 @@ open opening context current =
                 ToChanges ->
                     Maybe.map diffOf (List.head (undecided context.changes ++ context.changes))
 
+                ToReview ->
+                    Maybe.map diffOf (List.head (pulled context.changes))
+
         panel =
             case ( opening, context.device ) of
                 ( ToFile _, _ ) ->
@@ -253,6 +340,9 @@ open opening context current =
                     Maybe.andThen .panel current
 
                 ( ToChanges, _ ) ->
+                    Just ChangesPanel
+
+                ( ToReview, _ ) ->
                     Just ChangesPanel
 
         placed =
@@ -268,7 +358,7 @@ open opening context current =
                         }
 
                 ( Nothing, Just first ) ->
-                    Just { trail = Trail.start first, panel = panel, width = Ui.Editor.Beside, layout = Unified, hunk = 0, picked = Nothing, tree = Nothing, query = "", searches = 0, hits = Nothing, texts = Dict.empty, stamp = 0 }
+                    Just { trail = Trail.start first, panel = panel, width = Ui.Editor.Beside, layout = Unified, hunk = 0, picked = Nothing, tree = Nothing, query = "", searches = 0, hits = Nothing, texts = Dict.empty, note = Nothing, letter = Nothing, stamp = 0 }
 
                 ( Nothing, Nothing ) ->
                     Nothing
@@ -309,6 +399,35 @@ update msg context model =
 
                 FileAt _ ->
                     ( Just model, [] )
+
+        written act =
+            Maybe.withDefault ( Just model, [] )
+                (Maybe.andThen
+                    (\note ->
+                        if String.isEmpty (String.trim note.text) || note.sending == Ui.Editor.Handed then
+                            Nothing
+
+                        else
+                            Just (act note)
+                    )
+                    model.note
+                )
+
+        quoted note =
+            let
+                ( at, side ) =
+                    case note.line of
+                        Protocol.OldLine old ->
+                            ( old.line, .before )
+
+                        Protocol.NewLine new ->
+                            ( new.line, .after )
+
+                line =
+                    Maybe.withDefault ""
+                        (Maybe.andThen (\change -> List.head (List.drop (at - 1) (String.lines (side change)))) (List.head (List.filter (\change -> change.file == note.path) (pulled context.changes))))
+            in
+            note.path ++ ":" ++ String.fromInt at ++ "\n> " ++ line ++ "\n\n" ++ String.trim note.text
 
         firstChanged hunk =
             List.head
@@ -360,7 +479,15 @@ update msg context model =
             ( Nothing, [] )
 
         Escaped ->
-            ( Maybe.map (\trail -> { model | trail = trail, hunk = 0, picked = Nothing, stamp = model.stamp + 1 }) (Trail.back model.trail), [] )
+            case ( model.letter, model.note ) of
+                ( Just _, _ ) ->
+                    ( Just { model | letter = Nothing }, [] )
+
+                ( Nothing, Just _ ) ->
+                    ( Just { model | note = Nothing }, [] )
+
+                ( Nothing, Nothing ) ->
+                    ( Maybe.map (\trail -> { model | trail = trail, hunk = 0, picked = Nothing, stamp = model.stamp + 1 }) (Trail.back model.trail), [] )
 
         Stepped direction ->
             ( Just { model | hunk = Trail.step direction (List.length hunks) model.hunk, picked = Nothing }, [] )
@@ -471,6 +598,66 @@ update msg context model =
         Chose choice ->
             ( Just model, [ Protocol.ChatEditsChoose { session = context.session, choice = choice } ] )
 
+        Commented at ->
+            ( Just { model | note = Just { path = at.path, line = at.line, remark = Nothing, text = "", sending = Ui.Editor.Writing } }, [] )
+
+        Noted text ->
+            ( Just { model | note = Maybe.map (\note -> { note | text = text }) model.note }, [] )
+
+        Unnoted ->
+            ( Just { model | note = Nothing }, [] )
+
+        AskedAgent ->
+            written
+                (\note ->
+                    ( Just { model | note = Nothing }
+                    , [ Protocol.ChatSay { text = quoted note, session = Just context.session, attachments = Nothing, delivery = context.delivery, addressed = Nothing, groomWith = Nothing } ]
+                    )
+                )
+
+        Added ->
+            written
+                (\note ->
+                    ( Just { model | note = Just { note | sending = Ui.Editor.Handed } }
+                    , [ Protocol.ReviewRemark { session = context.session, remark = note.remark, path = note.path, line = note.line, text = String.trim note.text } ]
+                    )
+                )
+
+        Edited remark ->
+            ( Just { model | note = Just { path = remark.path, line = remark.line, remark = Just remark.remark, text = remark.text, sending = Ui.Editor.Writing } }, [] )
+
+        Dropped remark ->
+            ( Just model, [ Protocol.ReviewDrop { session = context.session, remark = remark } ] )
+
+        Composed review ->
+            ( Just { model | letter = Just { answer = review.answer, words = review.words, sending = Ui.Editor.Writing } }, [] )
+
+        Answering answer ->
+            ( Just { model | letter = Maybe.map (\letter -> { letter | answer = answer }) model.letter }, [] )
+
+        Worded words ->
+            ( Just { model | letter = Maybe.map (\letter -> { letter | words = words }) model.letter }, [] )
+
+        Postponed ->
+            ( Just { model | letter = Nothing }, [] )
+
+        Delivered ->
+            Maybe.withDefault ( Just model, [] )
+                (Maybe.andThen
+                    (\letter ->
+                        case letter.sending of
+                            Ui.Editor.Writing ->
+                                Just
+                                    ( Just { model | letter = Just { letter | sending = Ui.Editor.Handed } }
+                                    , [ Protocol.ReviewSend { session = context.session, answer = letter.answer, words = String.trim letter.words } ]
+                                    )
+
+                            Ui.Editor.Handed ->
+                                Nothing
+                    )
+                    model.letter
+                )
+
 
 answered : String -> Result String Decode.Value -> Model -> Model
 answered call result model =
@@ -553,6 +740,18 @@ view context model =
                 Protocol.ChangeDeleted ->
                     "D"
 
+        maybeIf : (a -> Bool) -> Maybe a -> Maybe a
+        maybeIf fits found =
+            Maybe.andThen
+                (\each ->
+                    if fits each then
+                        Just each
+
+                    else
+                        Nothing
+                )
+                found
+
         lookedIf found =
             if found then
                 Looked
@@ -560,26 +759,97 @@ view context model =
             else
                 Unlooked
 
+        own =
+            List.filter (\change -> change.standing /= Protocol.ChangePulled) context.changes
+
+        editable remark =
+            case remark.standing of
+                Protocol.RemarkUnsent ->
+                    Ui.Editor.Unsent { edit = Edited remark, remove = Dropped remark.remark }
+
+                Protocol.RemarkSent ->
+                    Ui.Editor.Sent
+
+        remarkOn on remark =
+            Ui.Editor.remark
+                { by =
+                    case remark.by of
+                        Protocol.RemarkByPerson ->
+                            "You"
+
+                        Protocol.RemarkByModel by ->
+                            by.name ++ " suggests"
+                , on = on
+                , text = remark.text
+                , standing = editable remark
+                }
+
+        numberOf line =
+            case line of
+                Protocol.OldLine old ->
+                    old.line
+
+                Protocol.NewLine new ->
+                    new.line
+
+        noteBox note =
+            Ui.Editor.commentBox { text = note.text, sending = note.sending, onInput = Noted, onCancel = Unnoted, onAsk = AskedAgent, onAdd = Added }
+
+        summed files =
+            List.foldl
+                (\change total ->
+                    let
+                        counted =
+                            Unified.counts change.before change.after
+                    in
+                    { added = total.added + counted.added, removed = total.removed + counted.removed }
+                )
+                { added = 0, removed = 0 }
+                files
+
+        pullBar review =
+            let
+                sum =
+                    summed review.files
+            in
+            Ui.Editor.pullReview
+                { files = List.length review.files + review.more
+                , added = sum.added
+                , removed = sum.removed
+                , base = review.pull.base
+                , bar =
+                    case ( review.standing, unsent review ) of
+                        ( Protocol.ReviewSent sent, [] ) ->
+                            Ui.Editor.Delivered
+                                { sent = List.length review.remarks
+                                , said =
+                                    case sent.answer of
+                                        Protocol.ReviewComment ->
+                                            "Only a comment"
+
+                                        Protocol.ReviewApprove ->
+                                            "Approved"
+
+                                        Protocol.ReviewChanges ->
+                                            "You asked for changes"
+                                , link = sent.url
+                                }
+
+                        ( _, waiting ) ->
+                            Ui.Editor.Draft { unsent = List.length waiting, onSend = Composed review }
+                }
+
         reviewBar =
             let
                 bar files done offered =
                     let
                         sum =
-                            List.foldl
-                                (\change total ->
-                                    let
-                                        counted =
-                                            Unified.counts change.before change.after
-                                    in
-                                    { added = total.added + counted.added, removed = total.removed + counted.removed }
-                                )
-                                { added = 0, removed = 0 }
-                                files
+                            summed files
                     in
                     Ui.Editor.review { files = List.length files, added = sum.added, removed = sum.removed, base = context.base, done = done, acts = offered }
 
                 trustedBar scope =
-                    bar (listed context.review context.changes) ("trusted " ++ scope) (Ui.Editor.Trusting (Chose Protocol.EditsReviewEach))
+                    bar (listed context.review own) ("trusted " ++ scope) (Ui.Editor.Trusting (Chose Protocol.EditsReviewEach))
             in
             case context.review of
                 Protocol.EditsTrustedChat ->
@@ -659,6 +929,13 @@ view context model =
                 , dir = dir
                 , added = counted.added
                 , removed = counted.removed
+                , comments =
+                    case change.standing of
+                        Protocol.ChangePulled ->
+                            List.length (List.filter (\remark -> remark.path == change.file) (Maybe.withDefault [] (Maybe.map .remarks context.pull)))
+
+                        _ ->
+                            0
                 , looking = lookedIf (diffOf change == now)
                 , onOpen = Went (diffOf change)
                 , acts =
@@ -667,6 +944,9 @@ view context model =
                             Ui.Editor.Elsewhere
 
                         ( _, Protocol.ChangeUncommitted ) ->
+                            Ui.Editor.Elsewhere
+
+                        ( _, Protocol.ChangePulled ) ->
                             Ui.Editor.Elsewhere
 
                         _ ->
@@ -697,7 +977,7 @@ view context model =
                                                         { path = entry.path
                                                         , name = entry.name
                                                         , depth = entry.depth
-                                                        , mark = Maybe.map statusLetter (List.head (List.filter (\change -> change.file == entry.path) (open_ ++ accepted)))
+                                                        , mark = Maybe.map statusLetter (List.head (List.filter (\change -> change.file == entry.path) (pulled context.changes ++ open_ ++ accepted)))
                                                         , looking =
                                                             lookedIf
                                                                 (case now of
@@ -800,7 +1080,7 @@ view context model =
 
                              else if List.isEmpty open_ then
                                 [ Ui.Editor.note
-                                    (if List.isEmpty context.changes then
+                                    (if List.isEmpty own then
                                         "No changes against " ++ context.base ++ " yet."
 
                                      else
@@ -826,18 +1106,53 @@ view context model =
                                    )
 
                         trusted =
-                            case listed context.review context.changes of
+                            case listed context.review own of
                                 [] ->
                                     [ Ui.Editor.note ("No changes against " ++ context.base ++ " yet.") ]
 
                                 kept ->
                                     List.map changeRow kept
+
+                        its =
+                            case context.review of
+                                Protocol.EditsTrustedChat ->
+                                    trusted
+
+                                Protocol.EditsTrustedAll ->
+                                    trusted
+
+                                _ ->
+                                    reviewed
+
+                        ofPull review =
+                            List.map changeRow review.files
+                                ++ (if review.more > 0 then
+                                        [ Ui.Editor.note (String.fromInt review.more ++ " more files are not listed. Read them on GitHub.") ]
+
+                                    else
+                                        []
+                                   )
+                                ++ (case List.filter (\remark -> not (List.any (\change -> change.file == remark.path) review.files)) review.remarks of
+                                        [] ->
+                                            []
+
+                                        lost ->
+                                            Ui.Editor.group "On files not in the pull request now" :: List.map (\remark -> remarkOn (Just (remark.path ++ ":" ++ String.fromInt (numberOf remark.line))) remark) lost
+                                   )
+                                ++ (case own of
+                                        [] ->
+                                            []
+
+                                        _ ->
+                                            Ui.Editor.group "Changed in this chat" :: its
+                                   )
                     in
                     Ui.Editor.panel
                         { title = "Changes"
                         , onHide = Hid
                         , sub =
-                            Ui.Editor.sub
+                            Maybe.withDefault
+                                (Ui.Editor.sub
                                 { lead = Just context.title
                                 , text =
                                     " · against "
@@ -852,31 +1167,29 @@ view context model =
                                                 _ ->
                                                     ""
                                            )
-                                }
-                                :: (case ( context.review, List.filter (\change -> change.standing /= Protocol.ChangeUncommitted) context.changes ) of
+                                })
+                                (Maybe.map (\review -> Ui.Editor.sub { lead = Just ("#" ++ String.fromInt review.pull.number ++ " " ++ review.pull.title), text = " · by " ++ review.pull.author }) context.pull)
+                                :: (case ( context.review, List.filter (\change -> change.standing /= Protocol.ChangeUncommitted) own ) of
                                         ( Protocol.EditsAsked, _ :: _ ) ->
                                             [ Ui.Editor.trust { review = Chose Protocol.EditsReviewEach, trustChat = Chose Protocol.EditsTrustChat, trustAll = Chose Protocol.EditsTrustAll } ]
 
                                         _ ->
                                             []
                                    )
-                                ++ (case ( context.device, context.changes ) of
-                                        ( Phone, _ :: _ ) ->
-                                            [ reviewBar ]
+                                ++ (case context.device of
+                                        Phone ->
+                                            Maybe.withDefault [] (Maybe.map (\review -> [ pullBar review ]) context.pull)
+                                                ++ (if List.isEmpty own then
+                                                        []
 
-                                        _ ->
+                                                    else
+                                                        [ reviewBar ]
+                                                   )
+
+                                        Desk ->
                                             []
                                    )
-                        , body =
-                            case context.review of
-                                Protocol.EditsTrustedChat ->
-                                    trusted
-
-                                Protocol.EditsTrustedAll ->
-                                    trusted
-
-                                _ ->
-                                    reviewed
+                        , body = Maybe.withDefault its (Maybe.map ofPull context.pull)
                         }
 
         ( fileName, fileDir ) =
@@ -919,6 +1232,53 @@ view context model =
                                 Unified.Gone _ _ ->
                                     Nothing
 
+                        spots line =
+                            case line of
+                                Unified.Same old new _ ->
+                                    [ Protocol.NewLine { line = new }, Protocol.OldLine { line = old } ]
+
+                                Unified.Gone old _ ->
+                                    [ Protocol.OldLine { line = old } ]
+
+                                Unified.Came new _ ->
+                                    [ Protocol.NewLine { line = new } ]
+
+                        reviewing =
+                            case change.standing of
+                                Protocol.ChangePulled ->
+                                    context.pull
+
+                                _ ->
+                                    Nothing
+
+                        remarks =
+                            List.filter (\remark -> remark.path == found.path && Just remark.remark /= Maybe.andThen .remark model.note) (Maybe.withDefault [] (Maybe.map .remarks reviewing))
+
+                        note =
+                            Maybe.andThen (\_ -> maybeIf (\written -> written.path == found.path) model.note) reviewing
+
+                        commentOn line =
+                            Maybe.andThen (\_ -> Maybe.map (\at -> Commented { path = found.path, line = at }) (List.head (spots line))) reviewing
+
+                        said lines =
+                            let
+                                at =
+                                    List.concatMap spots lines
+                            in
+                            List.map (remarkOn Nothing) (List.filter (\remark -> List.member remark.line at) remarks)
+                                ++ Maybe.withDefault [] (Maybe.map (List.singleton << noteBox) (maybeIf (\written -> List.member written.line at) note))
+
+                        elsewhere =
+                            let
+                                drawn =
+                                    List.concatMap (\hunk -> List.concatMap spots hunk.lines) (Unified.hunks change.before change.after)
+
+                                unseen each =
+                                    not (List.member each.line drawn)
+                            in
+                            List.map (\remark -> remarkOn (Just ("Line " ++ String.fromInt (numberOf remark.line))) remark) (List.filter unseen remarks)
+                                ++ Maybe.withDefault [] (Maybe.map (List.singleton << noteBox) (maybeIf unseen note))
+
                         target hunk index =
                             Maybe.withDefault (hunk.new + max 0 (hunk.newCount - 1)) (List.head (List.filterMap newLine (List.drop index hunk.lines)))
 
@@ -931,7 +1291,7 @@ view context model =
                                     target hunk index
 
                                 made number kind text =
-                                    { number = number, kind = kind, text = text, looking = lookingAt key, onPick = PickedRow { key = key, line = at }, onOpen = OpenedAt at }
+                                    { number = number, kind = kind, text = text, looking = lookingAt key, onPick = PickedRow { key = key, line = at }, onOpen = OpenedAt at, onComment = commentOn line }
                             in
                             case ( line, side ) of
                                 ( Unified.Same old _ text, Before ) ->
@@ -947,7 +1307,7 @@ view context model =
                                     made new Ui.Editor.Added text
 
                         unifiedRows hunkIndex hunk =
-                            List.indexedMap
+                            List.concat <| List.indexedMap
                                 (\index line ->
                                     let
                                         key =
@@ -972,7 +1332,9 @@ view context model =
                                         , looking = lookingAt key
                                         , onPick = PickedRow { key = key, line = target hunk index }
                                         , onOpen = OpenedAt (target hunk index)
+                                        , onComment = commentOn line
                                         }
+                                        :: said [ line ]
                                 )
                                 hunk.lines
 
@@ -984,7 +1346,7 @@ view context model =
                                             List.reverse built
 
                                         (( _, Unified.Same _ _ _ ) as kept) :: rest ->
-                                            paired rest ({ left = Just (cellOf hunkIndex hunk kept Before), right = Just (cellOf hunkIndex hunk kept After) } :: built)
+                                            paired rest (( [ Tuple.second kept ], { left = Just (cellOf hunkIndex hunk kept Before), right = Just (cellOf hunkIndex hunk kept After) } ) :: built)
 
                                         _ ->
                                             let
@@ -996,7 +1358,7 @@ view context model =
                                                         (\( index, line ) ->
                                                             case line of
                                                                 Unified.Gone _ _ ->
-                                                                    Just (cellOf hunkIndex hunk ( index, line ) Before)
+                                                                    Just ( line, cellOf hunkIndex hunk ( index, line ) Before )
 
                                                                 _ ->
                                                                     Nothing
@@ -1008,7 +1370,7 @@ view context model =
                                                         (\( index, line ) ->
                                                             case line of
                                                                 Unified.Came _ _ ->
-                                                                    Just (cellOf hunkIndex hunk ( index, line ) After)
+                                                                    Just ( line, cellOf hunkIndex hunk ( index, line ) After )
 
                                                                 _ ->
                                                                     Nothing
@@ -1021,7 +1383,7 @@ view context model =
                                                 padded cells =
                                                     List.map Just cells ++ List.repeat (height - List.length cells) Nothing
                                             in
-                                            paired (List.drop (List.length run) rows) (List.reverse (List.map2 (\left right -> { left = left, right = right }) (padded gone) (padded came)) ++ built)
+                                            paired (List.drop (List.length run) rows) (List.reverse (List.map2 (\left right -> ( List.filterMap (Maybe.map Tuple.first) [ left, right ], { left = Maybe.map Tuple.second left, right = Maybe.map Tuple.second right } )) (padded gone) (padded came)) ++ built)
 
                                 changedRun rows =
                                     case rows of
@@ -1034,11 +1396,11 @@ view context model =
                                         [] ->
                                             []
                             in
-                            List.map Ui.Editor.splitRow (paired (List.indexedMap Tuple.pair hunk.lines) [])
+                            List.concatMap (\( lines, row ) -> Ui.Editor.splitRow row :: said lines) (paired (List.indexedMap Tuple.pair hunk.lines) [])
                     in
                     (case context.device of
                         Desk ->
-                            [ reviewBar ]
+                            [ Maybe.withDefault reviewBar (Maybe.map pullBar reviewing) ]
 
                         Phone ->
                             []
@@ -1046,7 +1408,7 @@ view context model =
                         ++ [ Ui.Editor.diff
                                 { label = "Diff of " ++ found.path
                                 , rows =
-                                    List.concat
+                                    elsewhere ++ List.concat
                                         (List.indexedMap
                                             (\index hunk ->
                                                 Ui.Editor.hunkHead
@@ -1145,9 +1507,20 @@ view context model =
                 )
                 |> Decode.andThen
                     (\pressed ->
-                        case ( String.toLower pressed.key, pressed.chord, ( pressed.focus, now ) ) of
+                        case ( String.toLower pressed.key, pressed.chord, ( Maybe.withDefault pressed.focus (Maybe.map (\_ -> InField) model.letter), now ) ) of
                             ( "escape", _, _ ) ->
                                 Decode.succeed ( Escaped, True )
+
+                            ( "enter", Commanded, ( InField, _ ) ) ->
+                                case ( model.letter, model.note ) of
+                                    ( Just _, _ ) ->
+                                        Decode.succeed ( Delivered, True )
+
+                                    ( Nothing, Just _ ) ->
+                                        Decode.succeed ( Added, True )
+
+                                    ( Nothing, Nothing ) ->
+                                        Decode.fail "nothing is written"
 
                             ( "d", Commanded, _ ) ->
                                 Decode.succeed ( Swapped, True )
@@ -1216,11 +1589,18 @@ view context model =
                     "Changes"
                     "⌘⇧G"
                     "branch/20"
-                    (if List.isEmpty open_ then
-                        Nothing
+                    (case ( List.length (Maybe.withDefault [] (Maybe.map unsent context.pull)), List.length open_ ) of
+                        ( 0, 0 ) ->
+                            Nothing
 
-                     else
-                        Just (List.length open_)
+                        ( 0, count ) ->
+                            Just { count = count, said = "to decide" }
+
+                        ( count, 0 ) ->
+                            Just { count = count, said = "not sent yet" }
+
+                        ( comments, files ) ->
+                            Just { count = comments + files, said = "to look at" }
                     )
                 ]
         , side = Maybe.map side model.panel
@@ -1278,4 +1658,21 @@ view context model =
                     )
                 ]
                 ++ body
+        , over =
+            Maybe.map2
+                (\review letter ->
+                    Ui.Editor.sendReview
+                                { number = review.pull.number
+                                , author = review.pull.author
+                                , unsent = List.length (unsent review)
+                                , answers = List.map (\( answer, label ) -> { label = label, looking = lookedIf (letter.answer == answer), onPress = Answering answer }) [ ( Protocol.ReviewComment, "Only comment" ), ( Protocol.ReviewApprove, "Approve" ), ( Protocol.ReviewChanges, "Ask for changes" ) ]
+                                , words = letter.words
+                                , sending = letter.sending
+                                , onWords = Worded
+                                , onLater = Postponed
+                                , onSend = Delivered
+                                }
+                )
+                context.pull
+                model.letter
         }

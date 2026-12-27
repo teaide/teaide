@@ -129,7 +129,7 @@ let posted outgoing =
       body = Pull_review.Outgoing.words outgoing;
       comments =
         List.map
-          (fun (remark : Protocol.review_remark) : Post.comment ->
+          (fun (remark : Protocol.pull_remark) : Post.comment ->
             let side, line = match remark.line with Old_line { line } -> (Post.Left, line) | New_line { line } -> (Post.Right, line) in
             { path = remark.path; line; side; body = remark.text })
           (Pull_review.Outgoing.remarks outgoing);

@@ -150,6 +150,13 @@ groomIdToString : GroomId -> String
 groomIdToString (GroomId value) =
     value
 
+type RemarkId
+    = RemarkId String
+
+remarkIdToString : RemarkId -> String
+remarkIdToString (RemarkId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -676,15 +683,66 @@ chatChangeDecoder =
         (Decode.field "standing" changeStandingDecoder)
 
 type alias ChatChanges =
-    { session : SessionRef, files : List ChatChange, review : EditsReview }
+    { session : SessionRef, files : List ChatChange, review : EditsReview, pull : Maybe PullReview }
 
 chatChangesDecoder : Decode.Decoder ChatChanges
 chatChangesDecoder =
-    Decode.map3
-        (\session files review ->  { session = session, files = files, review = review })
+    Decode.map4
+        (\session files review pull ->  { session = session, files = files, review = review, pull = pull })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "files" (Decode.list chatChangeDecoder))
         (Decode.field "review" editsReviewDecoder)
+        (Decode.oneOf [ Decode.field "pull" (Decode.nullable pullReviewDecoder), Decode.succeed Nothing ])
+
+type alias Pulled =
+    { host : String, repository : String, number : Int, title : String, author : String, base : String, head : String, url : String, checks : PullChecks, from : String, commit : String, folder : String }
+
+pulledDecoder : Decode.Decoder Pulled
+pulledDecoder =
+    (Decode.succeed
+        (\host repository number title author base head url checks from commit folder ->  { host = host, repository = repository, number = number, title = title, author = author, base = base, head = head, url = url, checks = checks, from = from, commit = commit, folder = folder })
+        |> Decode.map2 (|>) (Decode.field "host" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "repository" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "number" Decode.int)
+        |> Decode.map2 (|>) (Decode.field "title" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "author" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "base" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "head" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "url" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "checks" pullChecksDecoder)
+        |> Decode.map2 (|>) (Decode.field "from" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "commit" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "folder" Decode.string)
+    )
+
+type alias PullRemark =
+    { remark : RemarkId, by : RemarkAuthor, path : String, line : PullLine, text : String, standing : RemarkStanding }
+
+pullRemarkDecoder : Decode.Decoder PullRemark
+pullRemarkDecoder =
+    Decode.map6
+        (\remark by path line text standing ->  { remark = remark, by = by, path = path, line = line, text = text, standing = standing })
+        (Decode.field "remark" (Decode.map RemarkId Decode.string))
+        (Decode.field "by" remarkAuthorDecoder)
+        (Decode.field "path" Decode.string)
+        (Decode.field "line" pullLineDecoder)
+        (Decode.field "text" Decode.string)
+        (Decode.field "standing" remarkStandingDecoder)
+
+type alias PullReview =
+    { pull : Pulled, files : List ChatChange, more : Int, remarks : List PullRemark, answer : ReviewAnswer, words : String, standing : Sending }
+
+pullReviewDecoder : Decode.Decoder PullReview
+pullReviewDecoder =
+    Decode.map7
+        (\pull files more remarks answer words standing ->  { pull = pull, files = files, more = more, remarks = remarks, answer = answer, words = words, standing = standing })
+        (Decode.field "pull" pulledDecoder)
+        (Decode.field "files" (Decode.list chatChangeDecoder))
+        (Decode.field "more" Decode.int)
+        (Decode.field "remarks" (Decode.list pullRemarkDecoder))
+        (Decode.field "answer" reviewAnswerDecoder)
+        (Decode.field "words" Decode.string)
+        (Decode.field "standing" sendingDecoder)
 
 type alias AppliedFile =
     { file : String, status : ChangeStatus }
@@ -5858,6 +5916,8 @@ type ChatAction
     | ActionBrowsed { step : String, url : String, output : String }
     | ActionServed { name : String, command : String, url : Maybe String }
     | ActionChangesShown
+    | ActionPullOpened { pull : Pulled }
+    | ActionReviewSuggested
 
 chatActionDecoder : Decode.Decoder ChatAction
 chatActionDecoder =
@@ -6003,6 +6063,16 @@ chatActionDecoder =
 
                     "changes_shown" ->
                         Decode.succeed ActionChangesShown
+
+                    "pull_opened" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\pull -> ActionPullOpened { pull = pull })
+                                (Decode.field "pull" pulledDecoder)
+                            )
+
+                    "review_suggested" ->
+                        Decode.succeed ActionReviewSuggested
 
                     _ ->
                         Decode.fail ("unknown chat_action " ++ constructor)
@@ -6436,6 +6506,12 @@ type Problem
     | PullSettled { pull : PullId }
     | PullDeclined { pull : PullId }
     | PullNoteEmpty { pull : PullId }
+    | ReviewMissing
+    | ReviewEmpty
+    | ReviewUnsent { report : String }
+    | RemarkEmpty
+    | RemarkSettled
+    | RemarkMisplaced { path : String, line : Int }
     | PullUnwritten { pull : PullId, report : String }
     | AccessNotFound { access : AccessId }
     | AccessSettled { access : AccessId }
@@ -7469,6 +7545,33 @@ problemDecoder =
                             (Decode.map
                                 (\pull -> PullNoteEmpty { pull = pull })
                                 (Decode.field "pull" (Decode.map PullId Decode.string))
+                            )
+
+                    "review_missing" ->
+                        Decode.succeed ReviewMissing
+
+                    "review_empty" ->
+                        Decode.succeed ReviewEmpty
+
+                    "review_unsent" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> ReviewUnsent { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
+
+                    "remark_empty" ->
+                        Decode.succeed RemarkEmpty
+
+                    "remark_settled" ->
+                        Decode.succeed RemarkSettled
+
+                    "remark_misplaced" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\path line -> RemarkMisplaced { path = path, line = line })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "line" Decode.int)
                             )
 
                     "pull_unwritten" ->
@@ -8562,6 +8665,159 @@ editsReviewDecoder =
                         Decode.fail ("unknown edits_review " ++ constructor)
             )
 
+type PullChecks
+    = ChecksNone
+    | ChecksPass
+    | ChecksRunning
+    | ChecksFail { count : Int }
+
+pullChecksDecoder : Decode.Decoder PullChecks
+pullChecksDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "none" ->
+                        Decode.succeed ChecksNone
+
+                    "pass" ->
+                        Decode.succeed ChecksPass
+
+                    "running" ->
+                        Decode.succeed ChecksRunning
+
+                    "fail" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\count -> ChecksFail { count = count })
+                                (Decode.field "count" Decode.int)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown pull_checks " ++ constructor)
+            )
+
+type PullLine
+    = OldLine { line : Int }
+    | NewLine { line : Int }
+
+pullLineDecoder : Decode.Decoder PullLine
+pullLineDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "old" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\line -> OldLine { line = line })
+                                (Decode.field "line" Decode.int)
+                            )
+
+                    "new" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\line -> NewLine { line = line })
+                                (Decode.field "line" Decode.int)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown pull_line " ++ constructor)
+            )
+
+type RemarkAuthor
+    = RemarkByPerson
+    | RemarkByModel { name : String }
+
+remarkAuthorDecoder : Decode.Decoder RemarkAuthor
+remarkAuthorDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "person" ->
+                        Decode.succeed RemarkByPerson
+
+                    "model" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> RemarkByModel { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown remark_author " ++ constructor)
+            )
+
+type RemarkStanding
+    = RemarkUnsent
+    | RemarkSent
+
+remarkStandingDecoder : Decode.Decoder RemarkStanding
+remarkStandingDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "unsent" ->
+                        Decode.succeed RemarkUnsent
+
+                    "sent" ->
+                        Decode.succeed RemarkSent
+
+                    _ ->
+                        Decode.fail ("unknown remark_standing " ++ constructor)
+            )
+
+type ReviewAnswer
+    = ReviewComment
+    | ReviewApprove
+    | ReviewChanges
+
+reviewAnswerDecoder : Decode.Decoder ReviewAnswer
+reviewAnswerDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "comment" ->
+                        Decode.succeed ReviewComment
+
+                    "approve" ->
+                        Decode.succeed ReviewApprove
+
+                    "ask_changes" ->
+                        Decode.succeed ReviewChanges
+
+                    _ ->
+                        Decode.fail ("unknown review_answer " ++ constructor)
+            )
+
+type Sending
+    = ReviewDrafted
+    | ReviewSent { answer : ReviewAnswer, url : String }
+
+sendingDecoder : Decode.Decoder Sending
+sendingDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "drafted" ->
+                        Decode.succeed ReviewDrafted
+
+                    "sent" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\answer url -> ReviewSent { answer = answer, url = url })
+                                (Decode.field "answer" reviewAnswerDecoder)
+                                (Decode.field "url" Decode.string)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown sending " ++ constructor)
+            )
+
 type TreeEntryKind
     = TreeFile
     | TreeFolder
@@ -8611,6 +8867,7 @@ type ChangeStanding
     | ChangeAccepted
     | ChangeDiscarded
     | ChangeUncommitted
+    | ChangePulled
 
 changeStandingDecoder : Decode.Decoder ChangeStanding
 changeStandingDecoder =
@@ -8629,6 +8886,9 @@ changeStandingDecoder =
 
                     "uncommitted" ->
                         Decode.succeed ChangeUncommitted
+
+                    "pulled" ->
+                        Decode.succeed ChangePulled
 
                     _ ->
                         Decode.fail ("unknown change_standing " ++ constructor)
@@ -10437,6 +10697,29 @@ encodeEditsChoice value =
             Encode.string "trust_all"
 
 
+encodePullLine : PullLine -> Encode.Value
+encodePullLine value =
+    case value of
+        OldLine fields ->
+            Encode.list identity [ Encode.string "old", Encode.object [ ( "line", Encode.int fields.line ) ] ]
+
+        NewLine fields ->
+            Encode.list identity [ Encode.string "new", Encode.object [ ( "line", Encode.int fields.line ) ] ]
+
+
+encodeReviewAnswer : ReviewAnswer -> Encode.Value
+encodeReviewAnswer value =
+    case value of
+        ReviewComment ->
+            Encode.string "comment"
+
+        ReviewApprove ->
+            Encode.string "approve"
+
+        ReviewChanges ->
+            Encode.string "ask_changes"
+
+
 encodeChangeStanding : ChangeStanding -> Encode.Value
 encodeChangeStanding value =
     case value of
@@ -10451,6 +10734,9 @@ encodeChangeStanding value =
 
         ChangeUncommitted ->
             Encode.string "uncommitted"
+
+        ChangePulled ->
+            Encode.string "pulled"
 
 
 encodeViewedMark : ViewedMark -> Encode.Value
@@ -10824,6 +11110,11 @@ type Body
     | ChatQueueFinished { number : Int, failure : Maybe String, withdrawn : Maybe Steerer }
     | ChatPlaced { session : SessionRef, place : ChatLocation }
     | ChatEditsChosen { session : SessionRef, choice : EditsChoice }
+    | PullReviewOpened { session : SessionRef, pull : Pulled }
+    | PullReviewRemarked { session : SessionRef, remark : PullRemark }
+    | PullReviewDropped { session : SessionRef, remark : RemarkId }
+    | PullReviewWorded { session : SessionRef, answer : ReviewAnswer, words : String }
+    | PullReviewSent { session : SessionRef, answer : ReviewAnswer, words : String, remarks : List RemarkId, url : String }
     | ChatMoved { session : SessionRef, into : String, by : ChatMover }
     | ChatAppeared { widget : WidgetId, place : ChatPlace }
     | ChatVanished { widget : WidgetId }
@@ -10954,6 +11245,9 @@ type Command
     | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload), waiting : Maybe String, groomWith : Maybe ConfiguredModel }
     | ChatPlace { session : SessionRef, change : PlaceChange }
     | ChatEditsChoose { session : SessionRef, choice : EditsChoice }
+    | ReviewRemark { session : SessionRef, remark : Maybe RemarkId, path : String, line : PullLine, text : String }
+    | ReviewDrop { session : SessionRef, remark : RemarkId }
+    | ReviewSend { session : SessionRef, answer : ReviewAnswer, words : String }
     | ChatRelay { project : String, command : Decode.Value }
     | ChatPresent { session : Maybe SessionRef }
     | PersonActive {}
@@ -11781,6 +12075,35 @@ bodyDecoder kind =
                 (\session choice -> ChatEditsChosen { session = session, choice = choice })
                 (Decode.field "session" sessionRefDecoder)
                 (Decode.field "choice" editsChoiceDecoder)
+        "pull_review.opened" ->
+            Decode.map2
+                (\session pull -> PullReviewOpened { session = session, pull = pull })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "pull" pulledDecoder)
+        "pull_review.remarked" ->
+            Decode.map2
+                (\session remark -> PullReviewRemarked { session = session, remark = remark })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "remark" pullRemarkDecoder)
+        "pull_review.dropped" ->
+            Decode.map2
+                (\session remark -> PullReviewDropped { session = session, remark = remark })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "remark" (Decode.map RemarkId Decode.string))
+        "pull_review.worded" ->
+            Decode.map3
+                (\session answer words -> PullReviewWorded { session = session, answer = answer, words = words })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "answer" reviewAnswerDecoder)
+                (Decode.field "words" Decode.string)
+        "pull_review.sent" ->
+            Decode.map5
+                (\session answer words remarks url -> PullReviewSent { session = session, answer = answer, words = words, remarks = remarks, url = url })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "answer" reviewAnswerDecoder)
+                (Decode.field "words" Decode.string)
+                (Decode.field "remarks" (Decode.list (Decode.map RemarkId Decode.string)))
+                (Decode.field "url" Decode.string)
         "chat.moved" ->
             Decode.map3
                 (\session into by -> ChatMoved { session = session, into = into, by = by })
@@ -12738,6 +13061,21 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.edits_choose" )
                 , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "choice", (encodeEditsChoice payload.choice) ) ] )
+                ]
+        ReviewRemark payload ->
+            Encode.object
+                [ ( "kind", Encode.string "review.remark" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "remark", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string (remarkIdToString present)) payload.remark)) ), ( "path", Encode.string payload.path ), ( "line", (encodePullLine payload.line) ), ( "text", Encode.string payload.text ) ] )
+                ]
+        ReviewDrop payload ->
+            Encode.object
+                [ ( "kind", Encode.string "review.drop" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "remark", Encode.string (remarkIdToString payload.remark) ) ] )
+                ]
+        ReviewSend payload ->
+            Encode.object
+                [ ( "kind", Encode.string "review.send" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "answer", (encodeReviewAnswer payload.answer) ), ( "words", Encode.string payload.words ) ] )
                 ]
         ChatRelay payload ->
             Encode.object

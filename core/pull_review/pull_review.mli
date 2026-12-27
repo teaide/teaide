@@ -2,7 +2,7 @@
 
 type t = {
   pull : Protocol.pulled;
-  remarks : Protocol.review_remark list;  (** In the order they were first written. *)
+  remarks : Protocol.pull_remark list;  (** In the order they were first written. *)
   answer : Protocol.review_answer;  (** What the agent would answer; the person picks. *)
   words : string;  (** What the agent would say of the whole. *)
   standing : Protocol.sending;
@@ -11,7 +11,7 @@ type t = {
 (** The review the chat has open: the last pull request opened in it. *)
 val of_events : Protocol.session_ref -> Protocol.event list -> t option
 
-val unsent : t -> Protocol.review_remark list
+val unsent : t -> Protocol.pull_remark list
 
 (** A review GitHub takes, in one call: approval, or something said, and nothing it has already. *)
 module Outgoing : sig
@@ -22,5 +22,5 @@ module Outgoing : sig
   val pull : t -> Protocol.pulled
   val answer : t -> Protocol.review_answer
   val words : t -> string
-  val remarks : t -> Protocol.review_remark list
+  val remarks : t -> Protocol.pull_remark list
 end

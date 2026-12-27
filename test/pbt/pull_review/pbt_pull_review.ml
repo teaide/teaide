@@ -22,7 +22,7 @@ let () =
   let pull number commit : Protocol.pulled =
     { host = "github.com"; repository = "acme/sqlgg"; number; title = "t"; author = "mira"; base = "master"; head = "fix"; url = "u"; checks = Checks_pass; from = "f"; commit = string_of_int commit; folder = "/w" }
   in
-  let remark id text : Protocol.review_remark =
+  let remark id text : Protocol.pull_remark =
     { remark = Remark_id (string_of_int id); by = Remark_by_person; path = "a.ml"; line = New_line { line = id + 1 }; text = string_of_int text; standing = Remark_unsent }
   in
   let step =
@@ -43,7 +43,7 @@ let () =
       (fun events step ->
         let review = Pull_review.of_events session events in
         let unsent = Option.fold ~none:[] ~some:Pull_review.unsent review in
-        let sent id = Option.fold ~none:false ~some:(fun (review : Pull_review.t) -> List.exists (fun (known : Protocol.review_remark) -> known.remark = Remark_id (string_of_int id) && known.standing = Remark_sent) review.remarks) review in
+        let sent id = Option.fold ~none:false ~some:(fun (review : Pull_review.t) -> List.exists (fun (known : Protocol.pull_remark) -> known.remark = Remark_id (string_of_int id) && known.standing = Remark_sent) review.remarks) review in
         events
         @
         match step with
@@ -55,7 +55,7 @@ let () =
         | Worded -> [ event (Pull_review_worded { session; answer = Review_changes; words = "w" }) ]
         | Elsewhere id -> [ event (Pull_review_remarked { session = other; remark = remark id 99 }) ]
         | Sent ->
-            [ event (Pull_review_sent { session; answer = Review_approve; words = ""; url = "u"; remarks = List.map (fun (remark : Protocol.review_remark) -> remark.remark) unsent }) ])
+            [ event (Pull_review_sent { session; answer = Review_approve; words = ""; url = "u"; remarks = List.map (fun (remark : Protocol.pull_remark) -> remark.remark) unsent }) ])
       [] steps
   in
   let print steps = String.concat "; " (List.map show_step steps) in
@@ -143,7 +143,7 @@ let () =
               (fun (review : Pull_review.t) ->
                 ( review.pull.number,
                   List.map
-                    (fun (remark : Protocol.review_remark) ->
+                    (fun (remark : Protocol.pull_remark) ->
                       let (Protocol.Remark_id id) = remark.remark in
                       (int_of_string id, (int_of_string remark.text, match remark.standing with Remark_sent -> `Sent | Remark_unsent -> `Unsent)))
                     review.remarks ))
@@ -166,7 +166,7 @@ let () =
                       &&
                       let sent =
                         Protocol.Pull_review_sent
-                          { session; answer; words; url = "u"; remarks = List.map (fun (remark : Protocol.review_remark) -> remark.remark) (Pull_review.Outgoing.remarks outgoing) }
+                          { session; answer; words; url = "u"; remarks = List.map (fun (remark : Protocol.pull_remark) -> remark.remark) (Pull_review.Outgoing.remarks outgoing) }
                       in
                       match Pull_review.of_events session (events @ [ { Protocol.seq = 2; ts = 1.; session = Session_id "s"; body = sent } ]) with
                       | None -> false
