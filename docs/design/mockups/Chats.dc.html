@@ -567,6 +567,19 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .ct-end{margin-inline-start:auto}
 .ct-live{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:32px;font-size:14px;line-height:20px;color:var(--chat-secondary)}
 .ct-live code{overflow-wrap:anywhere}
+.lv{border:1px solid var(--ra-line);border-radius:8px;overflow:hidden}
+.lv-top{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 8px 12px 16px;font-size:14px;line-height:20px;background:var(--ra-layer)}
+.ra .lv-top code{display:block;padding:0;border:0;background:none;font:13px/20px 'IBM Plex Mono',monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-state{display:flex;flex-wrap:wrap;gap:0 16px;font-size:12px;line-height:16px;margin-top:4px;color:var(--chat-secondary);font-variant-numeric:tabular-nums}
+.lv-state .stuck{color:#f1c21b}
+.lv-out{margin:0;padding:12px 16px;border-top:1px solid var(--ra-line);font:12px/18px 'IBM Plex Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#c6c6c6;max-height:114px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.lv-out.all{max-height:360px;overflow:auto;display:block}
+.lv-foot{display:flex;border-top:1px solid var(--ra-line);background:var(--ra-layer)}
+.lv-done{font-size:14px;line-height:20px;color:var(--chat-secondary)}
+.chats-draft.phone .lv-top{grid-template-columns:16px minmax(0,1fr);padding-inline-end:16px}
+.chats-draft.phone .lv-top .ra-secondary{grid-column:2;justify-self:start;min-height:44px}
+.chats-draft.phone .lv-top code{white-space:normal;overflow-wrap:anywhere}
+.chats-draft.phone .lv-foot .ra-ghost{min-height:44px}
 .ct-write{box-sizing:border-box;width:100%;min-height:176px;padding:12px 16px;border:0;border-bottom:1px solid #8d8d8d;background:#262626;color:#f4f4f4;font:13px/20px 'IBM Plex Mono',monospace;resize:vertical;field-sizing:content}
 .ct-write:focus{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
 .ct-thin{display:flex;align-items:center;gap:12px;padding:4px 4px 4px 16px;background:#1c1c1c;font-size:14px;line-height:20px}
@@ -1145,11 +1158,14 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </div>
 </sc-if>
 <sc-if value="{{ rich.long }}">
-<!-- A command that runs long: the seconds go on, and it can be skipped without stopping the agent. -->
+<!-- What the agent runs right now (?answers=long&step=output|quiet|stuck|skipped), draft 2026-12-27: the command, honest seconds, whether it is alive, its last lines, and a way to skip only it. -->
 <div class="ra">
-<p>I look for where this line came from and who else writes such attributes.</p>
-<sc-if value="{{ ct.long.running }}"><div class="ct-live"><span class="spin" aria-hidden="true"></span><span>Running <code>git log -S'cart.total.rounded' -- backend</code> · {{ ct.long.lasted }}</span><button class="ra-secondary" onClick="{{ ct.long.skip }}">Skip this command</button></div></sc-if>
-<sc-if value="{{ ct.long.skipped }}"><div class="ct-live"><span></span><span>Skipped <code>git log -S'cart.total.rounded' -- backend</code> after {{ ct.long.lasted }}</span><span></span></div><p>Then not the whole history. <code>git blame</code> of that line says it came with <code>4c1d9e2</code>, and five more files write it the same way, so it is your common pattern.</p></sc-if>
+<p>{{ nowRun.lead }}</p>
+<sc-if value="{{ nowRun.running }}"><section class="lv" aria-label="Running now">
+<div class="lv-top"><span class="spin" aria-hidden="true"></span><span><code>{{ nowRun.command }}</code><span class="lv-state"><span>{{ nowRun.lasted }}</span><span class="{{ nowRun.tone }}">{{ nowRun.state }}</span></span></span><button class="ra-secondary" onClick="{{ nowRun.skip }}">Skip this command</button></div>
+<sc-if value="{{ nowRun.speaks }}"><div class="{{ nowRun.look }}" role="log" tabindex="0" aria-label="Its output"><div>{{ nowRun.output }}</div></div><div class="lv-foot"><button class="ra-ghost" aria-expanded="{{ nowRun.all }}" onClick="{{ nowRun.toggle }}">{{ nowRun.more }}</button></div></sc-if>
+</section></sc-if>
+<sc-if value="{{ nowRun.skipped }}"><p class="lv-done">You skipped <code>{{ nowRun.command }}</code> after {{ nowRun.lasted }}</p><p>{{ nowRun.then }}</p></sc-if>
 </div>
 </sc-if>
 <sc-if value="{{ rich.steer }}">
@@ -1422,7 +1438,7 @@ class Component extends DCLogic {
       suggestionApplied: preview.get('applied') === 'draft',
       groomPlace: preview.get('place') ?? 'offer', groomMenu: preview.get('menu') === 'open', groomFirst: preview.get('first') ?? 'claude', groomSecond: preview.get('second') ?? null,
       groomStep: preview.get('step') ?? 'task',
-      ctText: null, ctEdits: {}, ctSent: preview.get('sent') === 'draft' ? { [preview.get('answers')]: true } : {}, ctWidget: preview.get('live') ?? 'no', ctPace: 'even', ctBudget: 6, ctAsks: [true, true, false], ctHeld: false, ctOpen: preview.get('open') === 'draft', ctSkipped: null, ctBegan: Date.now() - 75000,
+      ctText: null, ctEdits: {}, ctSent: preview.get('sent') === 'draft' ? { [preview.get('answers')]: true } : {}, ctWidget: preview.get('live') ?? 'no', ctPace: 'even', ctBudget: 6, ctAsks: [true, true, false], ctHeld: false, ctOpen: preview.get('open') === 'draft', lvStep: ['quiet', 'stuck', 'skipped'].includes(preview.get('step')) ? preview.get('step') : 'output', lvEnd: preview.get('step') === 'skipped' ? Date.now() : null, lvAll: preview.get('all') === 'draft', lvBegan: Date.now() - (preview.get('step') === 'stuck' ? 252000 : preview.get('step') === 'output' || !preview.get('step') ? 34000 : 75000),
       groomPicks: ['ready', 'started'].includes(preview.get('step')) || preview.get('picked') === 'draft' ? { password: 'keep', code: 'later' } : {},
       directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')),
       directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : preview.get('delete') === 'open' ? 'tests' : null,
@@ -1581,7 +1597,7 @@ class Component extends DCLogic {
         { state: 'pick', model: models.claude, title: 'Empty cart', preview: 'What should an empty cart look like?' },
         { state: 'tune', model: models.openai, title: 'Payment retries', preview: 'Payments fail when the bank restarts. Fix it.' },
         { state: 'sort', model: models.claude, title: 'Flaky tests', preview: 'Sort out the flaky tests' },
-        { state: 'long', model: models.claude, title: 'Where is it from?', preview: 'Is this a common pattern, or did it make this up?' },
+        { state: 'long', model: models.claude, ...{ quiet: { title: 'Where is it from?', preview: 'Is this a common pattern, or did it make this up?' }, skipped: { title: 'Where is it from?', preview: 'Is this a common pattern, or did it make this up?' }, stuck: { title: 'New column', preview: 'Add a note to each order' } }[preview.get('step')] ?? { title: 'Cart total', preview: 'The cart total is wrong after a removal' } },
         { state: 'steer', model: models.claude, title: 'New API', preview: 'Move the shop to the new API' },
         { state: 'parts', model: models.openai, title: 'Ask me anything', preview: 'What can you ask me with?' },
       ] : []),
@@ -1801,6 +1817,18 @@ class Component extends DCLogic {
       directoryToggle: () => navigateDirectory({ directoryPanel: !s.directoryPanel }),
       directoryOrdinaryThread: openingThread && !makingCalculator && !s.fullDiff,
       directoryHasAnswer: Boolean(activeChat?.answer || activeChat?.state) && !(activeChat?.state === 'groom' && s.groomStep === 'task'),
+      nowRun: (() => {
+        const step = s.lvStep, tests = step === 'output', ran = Math.floor(((s.lvEnd ?? Date.now()) - s.lvBegan) / 1000);
+        const lasted = ran < 60 ? ran + ' s' : Math.floor(ran / 60) + ' min ' + String(ran % 60).padStart(2, '0') + ' s';
+        const names = ['cart adds an item', 'cart removes an item', 'cart keeps its total', 'checkout takes a card', 'checkout refuses an old card', 'checkout retries once', 'orders list is sorted', 'orders open by link', 'search finds a word', 'search forgives a typo', 'login by link', 'login by code'];
+        const lines = ['$ npm test', '', '> shop@4.2.0 test', '> vitest run', ''].concat(Array.from({ length: Math.min(ran, 400) }, (_, i) => ' ✓ ' + names[i % names.length] + '  ' + (12 + (i * 37) % 90) + ' ms'));
+        if (activeChat?.state === 'long' && !s.lvEnd) { clearTimeout(this.lvTick); this.lvTick = setTimeout(() => this.setState({}), 1000); }
+        return { command: tests ? 'npm test' : step === 'stuck' ? 'npm run db:migrate' : "git log --format=%h -S'cart.total.rounded' -- backend", lasted, running: !s.lvEnd, skipped: Boolean(s.lvEnd),
+          lead: tests ? 'The fix is in. I run the tests to be sure.' : step === 'stuck' ? 'The new column needs a migration, so I run it.' : 'I look for where this line came from and who else writes it this way.',
+          state: tests ? '' : step === 'stuck' ? 'No output, and it does nothing. It may be waiting for something' : 'No output yet, but it is working', tone: step === 'stuck' ? 'stuck' : '',
+          speaks: tests, output: (s.lvAll ? lines : lines.slice(-6)).join('\n'), all: s.lvAll, look: s.lvAll ? 'lv-out all' : 'lv-out', more: s.lvAll ? 'Show the last lines' : 'Show all output', toggle: () => set({ lvAll: !s.lvAll }), skip: () => set({ lvEnd: Date.now() }),
+          then: tests ? 'Then I run only the cart tests: all 12 pass. The full set is still to run.' : step === 'stuck' ? 'The database is not running, so the migration had nothing to talk to. Start it, or shall I?' : 'Then not the whole history. git blame of that line and a search of the code say five more files write it the same way, so it is your common pattern.' };
+      })(),
       composerHint: ['pick', 'tune', 'sort', 'parts'].includes(activeChat?.state) && !s.ctSent[activeChat.state] ? 'Or say it your way…' : 'Message…',
       ct: (() => {
         const texts = {
@@ -1844,13 +1872,10 @@ class Component extends DCLogic {
         const flip = (field, i) => () => set({ [field]: s[field].map((on, j) => (i === j ? !on : on)) });
         const slide = (field, name, min, max, step, shown) => ({ name, min, max, step, value: s[field], shown, at: '--at:' + ((s[field] - min) / (max - min)) * 100 + '%', move: (e) => set({ [field]: Number(e.target.value) }) });
         const asks = ['Deleting files', 'New packages', 'Each commit'], left = Math.max(0, s.ctBudget - 2.4);
-        const ran = Math.round(((s.ctSkipped ?? Date.now()) - s.ctBegan) / 1000), lasted = ran < 60 ? ran + ' s' : Math.floor(ran / 60) + ' min ' + (ran % 60) + ' s';
-        if (activeChat?.state === 'long' && !s.ctSkipped) { clearTimeout(this.ctTick); this.ctTick = setTimeout(() => this.setState({ ctNow: Date.now() }), 1000); }
         return {
           pick: card('pick', texts.pick), tune, sort: card('sort', texts.sort), parts: card('parts', text), text, write: (e) => set({ ctText: e.target.value, ctEdits: { ...s.ctEdits, parts: {} }, ctSent: { ...s.ctSent, parts: false } }),
           examples: examples.map(([name, body]) => ({ name, on: text === body, take: () => set({ ctText: body, ctEdits: { ...s.ctEdits, parts: {} }, ctSent: { ...s.ctSent, parts: false } }) })),
           widget: { asks: s.ctWidget === 'ask' && tune.open, built: s.ctWidget === 'built' && tune.open, ask: () => set({ ctWidget: 'ask' }), build: () => set({ ctWidget: 'built' }), no: () => set({ ctWidget: 'no' }), bars: waits.map((w, i) => ({ kind: i < tries ? 'on' : 'off', high: 'height:' + (i < tries ? Math.max(2, (w / waits[tries - 1]) * 100) : 2) + '%' })), told: 'Waits of ' + used.map(seconds).join(', '), longest: seconds(longest), tone: longest > 15000 ? 'worse' : '' },
-          long: { running: !s.ctSkipped, skipped: Boolean(s.ctSkipped), lasted, skip: () => set({ ctSkipped: Date.now() }) },
           steer: { folded: !s.ctOpen, unfolded: s.ctOpen, unfold: () => set({ ctOpen: true }), fold: () => set({ ctOpen: false }), now: s.ctHeld ? 'Paused' : 'Editing cart.ts', count: '5 of 14', hold: () => set({ ctHeld: !s.ctHeld }), holdVerb: s.ctHeld ? 'Go on' : 'Pause', careful: s.ctPace === 'careful', even: s.ctPace === 'even', fast: s.ctPace === 'fast', toCareful: () => set({ ctPace: 'careful' }), toEven: () => set({ ctPace: 'even' }), toFast: () => set({ ctPace: 'fast' }), paceSaid: { careful: 'All tests after each file', even: 'The file’s own tests after each file', fast: 'All tests once, at the end' }[s.ctPace], budget: slide('ctBudget', 'Spend at most', 1, 20, 1, '$' + s.ctBudget), asks: asks.map((name, i) => ({ name, on: s.ctAsks[i], flip: flip('ctAsks', i) })), takes: s.ctHeld ? 'Paused. Nothing changes until you press Go on.' : left ? 'Spent $2.40, $' + left.toFixed(2) + ' left. Changes count from the next file.' : 'Spent $2.40, so I stop after this file.' },
         };
       })(),
