@@ -567,6 +567,12 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .ct-end{margin-inline-start:auto}
 .ct-live{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:32px;font-size:14px;line-height:20px;color:var(--chat-secondary)}
 .ct-live code{overflow-wrap:anywhere}
+.gt-code{align-self:stretch;min-width:0;padding:8px 12px;background:var(--cds-background,#161616);border-radius:8px}
+.ra .gt-code code{display:block;padding:0;border:0;background:none;font:13px/20px 'IBM Plex Mono',monospace;overflow-wrap:anywhere}
+.ra-decision .ra-actions.gt{gap:8px}
+.ra-actions.gt > *{height:36px}
+.chats-draft.phone .ra-decision .ra-actions.gt{flex-direction:column}
+.chats-draft.phone .ra-decision .ra-actions.gt > *{height:44px;flex:none;justify-content:center}
 .lv{border:1px solid var(--ra-line);border-radius:8px;overflow:hidden}
 .lv-top{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 8px 12px 16px;font-size:14px;line-height:20px;background:var(--ra-layer)}
 .ra .lv-top code{display:block;padding:0;border:0;background:none;font:13px/20px 'IBM Plex Mono',monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1157,6 +1163,23 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <sc-if value="{{ ct.sort.sent }}"><p>Starting with <code>checkout.spec</code>. Each fix is its own commit, so you can drop one.</p></sc-if>
 </div>
 </sc-if>
+<sc-if value="{{ rich.repeat }}">
+<!-- A yes that is remembered by what it lets the agent do (?answers=repeat&step=asks|always|changes), draft 2026-12-27: reading GitHub, not the exact words of one command. A command that changes something is always asked. -->
+<div class="ra">
+<p>{{ grant.lead }}</p>
+<sc-if value="{{ grant.asks }}"><section class="ra-decision" aria-label="Needs you: run a command">
+<span class="ra-decision-label"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#ff7eb6" d="M29.88 27.52 17.06 3.56a1.2 1.2 0 0 0-2.12 0L2.12 27.52A1 1 0 0 0 3 29h26a1 1 0 0 0 .88-1.48Z"/><path fill="#161616" d="M14.88 11h2.25v9h-2.25zM16 26a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 16 26Z"/></svg>Needs you</span>
+<p class="ra-decision-q">{{ grant.question }}</p>
+<div class="gt-code"><code>{{ grant.command }}</code></div>
+<p class="ra-decision-what">{{ grant.what }}</p>
+<div class="ra-actions gt" role="group" aria-label="{{ grant.question }}"><button class="ra-primary" onClick="{{ grant.once }}">Run it</button><sc-if value="{{ grant.reads }}"><button class="ra-secondary" onClick="{{ grant.always }}">Always allow reading GitHub</button></sc-if><button class="ra-ghost">Not now</button></div>
+</section></sc-if>
+<sc-if value="{{ grant.went }}">
+<details class="delivery-history"><summary>Ran 4 commands</summary><ol><li><code>gh pr view 418</code></li><li><code>gh pr diff 418</code></li><li><code>gh pr checks 418</code></li><li><code>gh run view 90211 --log-failed</code></li></ol></details>
+<p>One check fails: the cart test still expects the old total. Everything else is green. The change itself is small, 3 files.</p>
+</sc-if>
+</div>
+</sc-if>
 <sc-if value="{{ rich.long }}">
 <!-- What the agent runs right now (?answers=long&step=output|quiet|stuck|skipped), approved 2026-12-27: the command, honest seconds, whether it is alive, its last lines, and a way to skip only it. -->
 <div class="ra">
@@ -1438,7 +1461,7 @@ class Component extends DCLogic {
       suggestionApplied: preview.get('applied') === 'draft',
       groomPlace: preview.get('place') ?? 'offer', groomMenu: preview.get('menu') === 'open', groomFirst: preview.get('first') ?? 'claude', groomSecond: preview.get('second') ?? null,
       groomStep: preview.get('step') ?? 'task',
-      ctText: null, ctEdits: {}, ctSent: preview.get('sent') === 'draft' ? { [preview.get('answers')]: true } : {}, ctWidget: preview.get('live') ?? 'no', ctPace: 'even', ctBudget: 6, ctAsks: [true, true, false], ctHeld: false, ctOpen: preview.get('open') === 'draft', lvStep: ['quiet', 'stuck', 'skipped'].includes(preview.get('step')) ? preview.get('step') : 'output', lvEnd: preview.get('step') === 'skipped' ? Date.now() : null, lvAll: preview.get('all') === 'draft', lvBegan: Date.now() - (preview.get('step') === 'stuck' ? 252000 : preview.get('step') === 'output' || !preview.get('step') ? 34000 : 75000),
+      gtStep: ['always', 'changes'].includes(preview.get('step')) ? preview.get('step') : 'asks', ctText: null, ctEdits: {}, ctSent: preview.get('sent') === 'draft' ? { [preview.get('answers')]: true } : {}, ctWidget: preview.get('live') ?? 'no', ctPace: 'even', ctBudget: 6, ctAsks: [true, true, false], ctHeld: false, ctOpen: preview.get('open') === 'draft', lvStep: ['quiet', 'stuck', 'skipped'].includes(preview.get('step')) ? preview.get('step') : 'output', lvEnd: preview.get('step') === 'skipped' ? Date.now() : null, lvAll: preview.get('all') === 'draft', lvBegan: Date.now() - (preview.get('step') === 'stuck' ? 252000 : preview.get('step') === 'output' || !preview.get('step') ? 34000 : 75000),
       groomPicks: ['ready', 'started'].includes(preview.get('step')) || preview.get('picked') === 'draft' ? { password: 'keep', code: 'later' } : {},
       directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')),
       directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : preview.get('delete') === 'open' ? 'tests' : null,
@@ -1593,10 +1616,11 @@ class Component extends DCLogic {
       { state: 'actions', model: models.openai, title: 'Batch fix', preview: 'Is the fix ready?' },
       { state: 'steps', model: models.claude, title: 'Fix the N+1', preview: 'Fix the N+1 in OrderSummary' },
       { state: 'incident', model: models.claude, title: 'Checkout is slow', preview: 'Checkout is slow, what is going on?' },
-      ...(['pick', 'tune', 'sort', 'long', 'steer', 'parts'].includes(preview.get('answers')) ? [
+      ...(['pick', 'tune', 'sort', 'repeat', 'long', 'steer', 'parts'].includes(preview.get('answers')) ? [
         { state: 'pick', model: models.claude, title: 'Empty cart', preview: 'What should an empty cart look like?' },
         { state: 'tune', model: models.openai, title: 'Payment retries', preview: 'Payments fail when the bank restarts. Fix it.' },
         { state: 'sort', model: models.claude, title: 'Flaky tests', preview: 'Sort out the flaky tests' },
+        { state: 'repeat', model: models.claude, title: 'Review 418', preview: s.gtStep === 'changes' ? 'Tell them about the cart test' : 'What is wrong with pull request 418?' },
         { state: 'long', model: models.claude, ...{ quiet: { title: 'Where is it from?', preview: 'Is this a common pattern, or did it make this up?' }, skipped: { title: 'Where is it from?', preview: 'Is this a common pattern, or did it make this up?' }, stuck: { title: 'New column', preview: 'Add a note to each order' } }[preview.get('step')] ?? { title: 'Cart total', preview: 'The cart total is wrong after a removal' } },
         { state: 'steer', model: models.claude, title: 'New API', preview: 'Move the shop to the new API' },
         { state: 'parts', model: models.openai, title: 'Ask me anything', preview: 'What can you ask me with?' },
@@ -1817,6 +1841,11 @@ class Component extends DCLogic {
       directoryToggle: () => navigateDirectory({ directoryPanel: !s.directoryPanel }),
       directoryOrdinaryThread: openingThread && !makingCalculator && !s.fullDiff,
       directoryHasAnswer: Boolean(activeChat?.answer || activeChat?.state) && !(activeChat?.state === 'groom' && s.groomStep === 'task'),
+      grant: (() => {
+        const changes = s.gtStep === 'changes', asks = s.gtStep !== 'always';
+        return { asks, reads: !changes, went: !asks, lead: changes ? 'I will leave this comment on the pull request.' : 'I look at the pull request and its checks.', question: 'Run this on GitHub as you?',
+          command: changes ? 'gh pr comment 418 --body "The cart test still expects the old total."' : 'gh pr view 418', what: changes ? 'It changes something on GitHub, so I ask every time.' : 'It only reads. It runs outside the project sandbox, signed in as you.', once: () => set({ gtStep: 'always' }), always: () => set({ gtStep: 'always' }) };
+      })(),
       nowRun: (() => {
         const step = s.lvStep, tests = step === 'output', ran = Math.floor(((s.lvEnd ?? Date.now()) - s.lvBegan) / 1000);
         const lasted = ran < 60 ? ran + ' s' : Math.floor(ran / 60) + ' min ' + String(ran % 60).padStart(2, '0') + ' s';
