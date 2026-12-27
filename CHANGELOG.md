@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.19 · 2026-12-27
+
+- **A chat cut off when TeaIDE closed says it was stopped,** and you can go on in it. Before, it showed Working for good and took no messages.
+- **Big repositories no longer freeze chats.** Buttons such as Run it and Stop answer at once.
+
 ## 0.1.18 · 2026-12-27
 
 - **Chats work with Claude Code's and Codex's own tools.** They edit and run commands as they do in your terminal, inside their own sandbox. Anything outside the project asks you first.
