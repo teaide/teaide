@@ -159,6 +159,7 @@ module Repository = struct
     List.concat_map named (match Sys.file_exists (Filename.concat (List.hd (List.rev within)) ".git") with true -> within | false -> [ folder ])
 end
 
+type sources = Persons_own | Folders_too
 type servers = Ours_only | Theirs | Theirs_barring of string list
 type hands = Skills_only | Its_own of { secret : string list; fixed : string list }
 
@@ -206,7 +207,7 @@ type hosted = { teaide : server } [@@deriving to_json]
 type mcp = { servers : hosted [@key "mcpServers"] } [@@deriving to_json]
 type live = { argv : string list; environment : string array; prefix : prefix }
 
-let live t ~folder ~environment ~system ~servers ~hands ~tools:(command, args) session =
+let live t ~folder ~settings ~environment ~system ~servers ~hands ~tools:(command, args) session =
   let prefix = prefix_of ~folder system in
   let id = Native_session.Id.to_string in
   {
@@ -215,7 +216,7 @@ let live t ~folder ~environment ~system ~servers ~hands ~tools:(command, args) s
      :: [
           "-p";
           "--setting-sources";
-          "user,project,local";
+          (match settings with Persons_own -> "user" | Folders_too -> "user,project,local");
           "--settings";
           Yojson.Basic.to_string
             (settings_to_json

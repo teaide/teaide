@@ -51,6 +51,9 @@ module Repository : sig
   val servers : string -> (string * string) list
 end
 
+(** Whose settings files count: the person's own alone, or the folder's too. *)
+type sources = Persons_own | Folders_too
+
 (** The MCP servers a live process starts: TeaIDE's alone, the person's and the folder's too, or the person's without
     these of a folder they do not trust, whose settings then allow no call either. *)
 type servers = Ours_only | Theirs | Theirs_barring of string list
@@ -71,7 +74,7 @@ type hands =
     without the switch that keeps CLAUDE.md out, and with the one that drops the skills Claude Code bundles. *)
 type live = { argv : string list; environment : string array; prefix : prefix }
 
-val live : t -> folder:string -> environment:string array -> system:string -> servers:servers -> hands:hands -> tools:string * string list -> session -> live
+val live : t -> folder:string -> settings:sources -> environment:string array -> system:string -> servers:servers -> hands:hands -> tools:string * string list -> session -> live
 
 (** The name TeaIDE lists a tool under, of the name Claude Code gives it. *)
 val own_tool : string -> string

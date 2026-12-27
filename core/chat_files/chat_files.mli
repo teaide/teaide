@@ -21,4 +21,7 @@ val read : t -> string -> (Protocol.chat_file, Protocol.problem) result
     now. A file the chat's changes tell whole is left out; one too large or not text has neither text. *)
 val uncommitted : t -> Protocol.chat_change list Lwt.t
 
+(** What one commit holds that another does not, each file whole on both sides, and how many more files changed. *)
+val between : string -> from:string -> until:string -> (Protocol.chat_change list * int) Lwt.t
+
 val staged : t -> Code.Search.staged list

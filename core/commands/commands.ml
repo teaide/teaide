@@ -56,6 +56,16 @@ type elsewhere = {
     unit Lwt.t;
   chat_place : session:Protocol.session_ref -> change:Protocol.place_change -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_delete : conversation:Protocol.conversation_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  review_remark :
+    session:Protocol.session_ref ->
+    remark:Protocol.remark_id option ->
+    path:string ->
+    line:Protocol.pull_line ->
+    text:string ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  review_drop : session:Protocol.session_ref -> remark:Protocol.remark_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  review_send : session:Protocol.session_ref -> answer:Protocol.review_answer -> words:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_edits : session:Protocol.session_ref -> choice:Protocol.edits_choice -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   worktree_retire : path:string -> work:Protocol.worktree_work -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
@@ -246,6 +256,9 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Chat_place { session; change } -> elsewhere.chat_place ~session ~change ~reply
   | Conversation_set { conversation; setting = Set_deleted } -> elsewhere.chat_delete ~conversation ~reply
   | Chat_edits_choose { session; choice } -> elsewhere.chat_edits ~session ~choice ~reply
+  | Review_remark { session; remark; path; line; text } -> elsewhere.review_remark ~session ~remark ~path ~line ~text ~reply
+  | Review_drop { session; remark } -> elsewhere.review_drop ~session ~remark ~reply
+  | Review_send { session; answer; words } -> elsewhere.review_send ~session ~answer ~words ~reply
   | Worktree_retire { path; work } -> elsewhere.worktree_retire ~path ~work ~reply
   | Editor_focused { path } -> elsewhere.editor_focused ~path
   | Ref_focused { ref } -> elsewhere.ref_focused ~ref

@@ -40,6 +40,6 @@ let needed : Protocol.command -> t = function
   | Plan_write _ | Plan_retitle _ | Plan_give _ | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_copy { take = Take_cut } | Browser_hand_back | Browser_forget _ ->
       Steer
   | Chat_open _ -> View
-  | Room_agents_rule _ | Diff_accept _ | Diff_return _ | Diff_reject _ | Diff_file_rule _ | Chat_edits_choose _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
+  | Room_agents_rule _ | Diff_accept _ | Diff_return _ | Diff_reject _ | Diff_file_rule _ | Chat_edits_choose _ | Review_remark _ | Review_drop _ | Review_send _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
   | Question_stop { keep = Some _; _ } | Consent_answer _ | Consent_revoke _ | Trust_grant _ | Trust_review _ | Run_answer _ | Capability_answer _ | Chat_access_remove _ | Bar_place _ -> Answer_consent
   | Person_invite _ | Invite_revoke _ -> Invite

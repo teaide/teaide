@@ -740,7 +740,8 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
     (match chat.servers with
     | Kept_off -> "ours only"
     | Theirs { folder = Trusted; _ } -> "their servers"
-    | Theirs { folder = Untrusted; _ } -> "their servers, not the folder's")
+    | Theirs { folder = Untrusted; _ } -> "their servers, not the folder's"
+    | Theirs { folder = Strangers; _ } -> "their servers, nothing of the folder's")
     ^ match chat.own with Shut -> "" | Open _ -> ", its own tools"
   in
   let codex ~model ~effort ~off way =
@@ -788,7 +789,12 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                 let quoted name = String.concat "" (List.map (function '"' -> "\\\"" | '\\' -> "\\\\" | c -> String.make 1 c) (List.of_seq (String.to_seq name))) in
                 [ "-c"; "skills.config=[" ^ String.concat "," (List.map (fun name -> "{name=\"" ^ quoted name ^ "\",enabled=false}") names) ^ "]" ]
           in
-          let opened () = Runtimes.Codex_server.opened (Runtimes.Wire.spawned ~cwd ~name:"codex" "codex" ("app-server" :: disabled)) in
+          let distrusted =
+            match way with
+            | `Chat { servers = Theirs { folder = Strangers; _ }; _ } -> [ "-c"; Printf.sprintf "projects={%s={trust_level=\"untrusted\"}}" (Yojson.Basic.to_string (`String cwd)) ]
+            | `Chat _ | `Helper _ -> []
+          in
+          let opened () = Runtimes.Codex_server.opened (Runtimes.Wire.spawned ~cwd ~name:"codex" "codex" ("app-server" :: disabled @ distrusted)) in
           let ran =
             match way with
             | `Helper _ ->
@@ -890,9 +896,9 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                         match chat.servers with
                         | Kept_off -> Claude.Ours_only
                         | Theirs { folder = Trusted; _ } -> Theirs
-                        | Theirs { folder = Untrusted; _ } -> Theirs_barring (List.map fst (Claude.Repository.servers (Option.value ~default:(Sys.getcwd ()) t.cwd)))
+                        | Theirs { folder = Untrusted | Strangers; _ } -> Theirs_barring (List.map fst (Claude.Repository.servers (Option.value ~default:(Sys.getcwd ()) t.cwd)))
                       in
-                      let live = Claude.live claude ~folder ~environment:(Unix.environment ()) ~system:prompt ~servers ~hands:(match chat.own with Shut -> Skills_only | Open { secret; fixed; _ } -> Its_own { secret; fixed }) ~tools:(tools.command, tools.args) session in
+                      let live = Claude.live claude ~folder ~settings:(match chat.servers with Theirs { folder = Strangers; _ } -> Persons_own | Kept_off | Theirs { folder = Trusted | Untrusted; _ } -> Folders_too) ~environment:(Unix.environment ()) ~system:prompt ~servers ~hands:(match chat.own with Shut -> Skills_only | Open { secret; fixed; _ } -> Its_own { secret; fixed }) ~tools:(tools.command, tools.args) session in
                       written live.prefix;
                       let wire = Runtimes.Wire.spawned ?cwd:t.cwd ~environment:live.environment ~name:"claude" (Claude.program claude) (List.tl live.argv) in
                       Lwt.return_ok (Runtimes.Live.Claude (Runtimes.Claude_live.opened wire), closing)))

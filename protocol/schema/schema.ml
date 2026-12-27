@@ -58,7 +58,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot"; "interjection"; "clip"; "groom" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot"; "interjection"; "clip"; "groom"; "remark" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -191,7 +191,25 @@ let protocol =
         };
         {
           name = "chat_changes";
-          fields = [ field "session" (Variant "session_ref"); field "files" (List (Record "chat_change")); field "review" (Variant "edits_review") ];
+          fields = [ field "session" (Variant "session_ref"); field "files" (List (Record "chat_change")); field "review" (Variant "edits_review"); field "pull" (Option (Record "pull_review")) ];
+        };
+        {
+          name = "pulled";
+          fields =
+            [ field "host" String; field "repository" String; field "number" Int; field "title" String; field "author" String; field "base" String; field "head" String;
+              field "url" String; field "checks" (Variant "pull_checks"); field "from" String; field "commit" String; field "folder" String ];
+        };
+        {
+          name = "review_remark";
+          fields =
+            [ field "remark" (Id "remark"); field "by" (Variant "remark_author"); field "path" String; field "line" (Variant "pull_line"); field "text" String;
+              field "standing" (Variant "remark_standing") ];
+        };
+        {
+          name = "pull_review";
+          fields =
+            [ field "pull" (Record "pulled"); field "files" (List (Record "chat_change")); field "more" Int; field "remarks" (List (Record "review_remark"));
+              field "answer" (Variant "review_answer"); field "words" String; field "standing" (Variant "sending") ];
         };
         { name = "applied_file"; fields = [ field "file" String; field "status" (Variant "change_status") ] };
         { name = "chat_tree_entry"; fields = [ field "path" String; field "name" String; field "depth" Int; field "kind" (Variant "tree_entry_kind") ] };
@@ -1276,6 +1294,8 @@ let protocol =
               named "browsed" "action_browsed" [ field "step" String; field "url" String; field "output" String ];
               named "served" "action_served" [ field "name" String; field "command" String; field "url" (Option String) ];
               named "changes_shown" "action_changes_shown" [];
+              named "pull_opened" "action_pull_opened" [ field "pull" (Record "pulled") ];
+              named "review_suggested" "action_review_suggested" [];
             ];
         };
         {
@@ -1474,6 +1494,12 @@ let protocol =
               case "pull_settled" [ field "pull" (Id "pull") ];
               case "pull_declined" [ field "pull" (Id "pull") ];
               case "pull_note_empty" [ field "pull" (Id "pull") ];
+              case "review_missing" [];
+              case "review_empty" [];
+              case "review_unsent" [ field "report" String ];
+              case "remark_empty" [];
+              case "remark_settled" [];
+              case "remark_misplaced" [ field "path" String; field "line" Int ];
               case "pull_unwritten" [ field "pull" (Id "pull"); field "report" String ];
               case "access_not_found" [ field "access" (Id "access") ];
               case "access_settled" [ field "access" (Id "access") ];
@@ -1645,11 +1671,26 @@ let protocol =
               named "trusted_all" "edits_trusted_all" [];
             ];
         };
+        {
+          name = "pull_checks";
+          cases = [ named "none" "checks_none" []; named "pass" "checks_pass" []; named "running" "checks_running" []; named "fail" "checks_fail" [ field "count" Int ] ];
+        };
+        { name = "pull_line"; cases = [ named "old" "old_line" [ field "line" Int ]; named "new" "new_line" [ field "line" Int ] ] };
+        { name = "remark_author"; cases = [ named "person" "remark_by_person" []; named "model" "remark_by_model" [ field "name" String ] ] };
+        { name = "remark_standing"; cases = [ named "unsent" "remark_unsent" []; named "sent" "remark_sent" [] ] };
+        {
+          name = "review_answer";
+          cases = [ named "comment" "review_comment" []; named "approve" "review_approve" []; named "ask_changes" "review_changes" [] ];
+        };
+        {
+          name = "sending";
+          cases = [ named "drafted" "review_drafted" []; named "sent" "review_sent" [ field "answer" (Variant "review_answer"); field "url" String ] ];
+        };
         { name = "tree_entry_kind"; cases = [ named "file" "tree_file" []; named "folder" "tree_folder" [] ] };
         { name = "change_status"; cases = [ named "added" "change_added" []; named "modified" "change_modified" []; named "deleted" "change_deleted" [] ] };
         {
           name = "change_standing";
-          cases = [ named "undecided" "change_undecided" []; named "accepted" "change_accepted" []; named "discarded" "change_discarded" []; named "uncommitted" "change_uncommitted" [] ];
+          cases = [ named "undecided" "change_undecided" []; named "accepted" "change_accepted" []; named "discarded" "change_discarded" []; named "uncommitted" "change_uncommitted" []; named "pulled" "change_pulled" [] ];
         };
         { name = "viewed_mark"; cases = [ named "viewed" "file_viewed" []; named "unviewed" "file_unviewed" [] ] };
         {
@@ -2272,6 +2313,15 @@ let protocol =
         { kind = "chat.queue_finished"; fields = [ field "number" Int; field "failure" (Option String); field "withdrawn" (Option (Record "steerer")) ] };
         { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_location") ] };
         { kind = "chat.edits_chosen"; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
+        { kind = "pull_review.opened"; fields = [ field "session" (Variant "session_ref"); field "pull" (Record "pulled") ] };
+        { kind = "pull_review.remarked"; fields = [ field "session" (Variant "session_ref"); field "remark" (Record "review_remark") ] };
+        { kind = "pull_review.dropped"; fields = [ field "session" (Variant "session_ref"); field "remark" (Id "remark") ] };
+        { kind = "pull_review.worded"; fields = [ field "session" (Variant "session_ref"); field "answer" (Variant "review_answer"); field "words" String ] };
+        {
+          kind = "pull_review.sent";
+          fields =
+            [ field "session" (Variant "session_ref"); field "answer" (Variant "review_answer"); field "words" String; field "remarks" (List (Id "remark")); field "url" String ];
+        };
         { kind = "chat.moved"; fields = [ field "session" (Variant "session_ref"); field "into" String; field "by" (Variant "chat_mover") ] };
         { kind = "chat.appeared"; fields = [ field "widget" (Id "widget"); field "place" (Variant "chat_place") ] };
         { kind = "chat.vanished"; fields = [ field "widget" (Id "widget") ] };
@@ -2566,6 +2616,16 @@ let protocol =
         };
         { kind = "chat.place"; about = "Move a chat to another place: a project, a checkout or a worktree."; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
         { kind = "chat.edits_choose"; about = "Choose what becomes of a chat's edits."; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
+        {
+          kind = "review.remark"; about = "Write a comment on a line of the pull request a chat reviews, or change one that is not sent.";
+          fields =
+            [ field "session" (Variant "session_ref"); field "remark" (Option (Id "remark")); field "path" String; field "line" (Variant "pull_line"); field "text" String ];
+        };
+        { kind = "review.drop"; about = "Take a comment that is not sent out of a chat's review."; fields = [ field "session" (Variant "session_ref"); field "remark" (Id "remark") ] };
+        {
+          kind = "review.send"; about = "Send a chat's review of a pull request to GitHub under the person's name.";
+          fields = [ field "session" (Variant "session_ref"); field "answer" (Variant "review_answer"); field "words" String ];
+        };
         { kind = "chat.relay"; about = "Send a chat's command to the core of another project."; fields = [ field "project" String; field "command" Json ] };
         { kind = "chat.present"; about = "Tell the core which chat the person is in now."; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "person.active"; about = "Tell the core the person is at this window now, in whichever app."; fields = [] };

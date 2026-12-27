@@ -1,0 +1,5 @@
+(test
+ (name pbt_pull_review)
+ (libraries pbt pull_review projects chat_files git_program protocol lwt lwt.unix qcheck-core unix yojson)
+ (preprocess
+  (pps ppx_deriving.show)))

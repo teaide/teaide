@@ -33,6 +33,8 @@ module Code = struct
     | Only_agents_unbranch [@name "only_agents_unbranch"]
     | Only_agents_groom [@name "only_agents_groom"]
     | Only_agents_work [@name "only_agents_work"]
+    | Only_agents_review [@name "only_agents_review"]
+    | Not_a_pull [@name "not_a_pull"]
     | Outside_search_roots [@name "outside_search_roots"]
     | Project_access_declined [@name "project_access_declined"]
     | Scratch_command [@name "scratch_command"]

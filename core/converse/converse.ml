@@ -35,6 +35,8 @@ type t = {
   grooming : Grooming.t;
   called : (string, Agents.grooming * Chat.Author.t) Hashtbl.t;  (** Grooms a running turn asked for, by its turn, with the owner of the models: each begins once the turn has answered. *)
   mutable releasing : Protocol.session_ref list;  (** Held first messages being sent now. *)
+  sending : Lwt_mutex.t;  (** Held while a review goes to GitHub. *)
+  pulls : (string * string, (Protocol.chat_change list * int) Lwt.t) Hashtbl.t;  (** The files between two commits, which never change. *)
   turns : (Protocol.conversation_id, Lwt_mutex.t) Hashtbl.t;  (** Held while a chat's turn begins: a chat has one turn at a time. *)
 }
 
@@ -82,6 +84,8 @@ let create log ~session ~project ~machine ~agents ~hub =
             grooming = Grooming.create log ~session ~project ~agents;
             called = Hashtbl.create 4;
             releasing = [];
+            sending = Lwt_mutex.create ();
+            pulls = Hashtbl.create 4;
             turns = Hashtbl.create 4;
           })
         (Chat.Store.open_ ~home)))
@@ -879,12 +883,26 @@ let chat t (session : Protocol.session_ref) =
 
 let changes t (session : Protocol.session_ref) =
   let* _, place = placing t in
-  let+ uncommitted =
+  let* uncommitted =
     let _, _, (checkout : Projects.Checkout.t) = place session in
     Result.fold ~error:(fun _ -> Lwt.return [])
       ~ok:(fun thread ->
         Result.fold ~error:(fun (`Chat_files (Chat_files.Gone _)) -> Lwt.return []) ~ok:Chat_files.uncommitted (Chat_files.opened checkout.path (changed t thread)))
       (thread_of t session)
+  in
+  let+ pull =
+    Option.fold ~none:Lwt.return_none
+      ~some:(fun ({ pull; remarks; answer; words; standing } : Pull_review.t) ->
+        let key = (pull.from, pull.commit) in
+        let read =
+          Option.value (Hashtbl.find_opt t.pulls key)
+            ~default:
+              (let read = Chat_files.between (Projects.Project.folder t.this) ~from:pull.from ~until:pull.commit in
+               Hashtbl.replace t.pulls key read;
+               read)
+        in
+        Lwt.map (fun (files, more) -> Some ({ pull; files; more; remarks; answer; words; standing } : Protocol.pull_review)) read)
+      (Pull_review.of_events session (Log.since t.log 0))
   in
   Result.map
     (fun thread ->
@@ -894,8 +912,62 @@ let changes t (session : Protocol.session_ref) =
           (Sessions.Oversight.of_events session (Log.since t.log 0))
           (Sessions.Oversight.person ~config:t.machine.config)
       in
-      (Protocol.chat_changes_to_json { session; files = changed t thread @ uncommitted; review } :> Yojson.Safe.t))
+      (Protocol.chat_changes_to_json { session; files = changed t thread @ uncommitted; review; pull } :> Yojson.Safe.t))
     (thread_of t session)
+
+let review_of t session = Option.to_result ~none:Protocol.Review_missing (Pull_review.of_events session (Log.since t.log 0))
+let commits (pull : Protocol.pulled) : Projects.Pull_checkout.commits = { from = pull.from; commit = pull.commit }
+
+let remarked t session remark ~path ~line text =
+  let text = String.trim text in
+  let settled =
+    Result.bind (review_of t session) (fun (review : Pull_review.t) ->
+        Result.bind (match text with "" -> Error Protocol.Remark_empty | _ -> Ok ()) (fun () ->
+            match List.find_opt (fun (known : Protocol.review_remark) -> Some known.remark = remark) review.remarks with
+            | Some { standing = Remark_sent; _ } -> Error Protocol.Remark_settled
+            | Some { standing = Remark_unsent; _ } | None -> Ok review))
+  in
+  match settled with
+  | Error problem -> Lwt.return_error problem
+  | Ok review ->
+      let+ places = Projects.Pull_checkout.places t.this (commits review.pull) path in
+      Option.fold
+        ~none:(Error (Protocol.Remark_misplaced { path; line = (match line with Protocol.Old_line { line } | New_line { line } -> line) }))
+        ~some:(fun _ ->
+          let remark = Option.value ~default:(Protocol.Remark_id (Printf.sprintf "r%d" (Log.last t.log + 1))) remark in
+          ignore (Log.append t.log ~session:t.session (Pull_review_remarked { session; remark = { remark; by = Remark_by_person; path; line; text; standing = Remark_unsent } }));
+          Ok ())
+        (Pull_places.placed places line)
+
+let unremarked t session remark =
+  Result.bind (review_of t session) (fun review ->
+      match List.exists (fun (known : Protocol.review_remark) -> known.remark = remark) (Pull_review.unsent review) with
+      | false -> Error Protocol.Remark_settled
+      | true ->
+          ignore (Log.append t.log ~session:t.session (Pull_review_dropped { session; remark }));
+          Ok ())
+
+let review_sent t session ~answer ~words =
+  Lwt_mutex.with_lock t.sending (fun () ->
+      match Result.bind (review_of t session) (fun review -> Result.map_error (fun `Nothing_said -> Protocol.Review_empty) (Pull_review.Outgoing.of_review review ~answer ~words)) with
+      | Error problem -> Lwt.return_error problem
+      | Ok outgoing ->
+          Lwt.map
+            (Result.fold
+               ~error:(fun (`Github error) -> Error (Protocol.Review_unsent { report = Pull_github.explained error }))
+               ~ok:(fun url ->
+                 ignore
+                   (Log.append t.log ~session:t.session
+                      (Pull_review_sent
+                         {
+                           session;
+                           answer;
+                           words = Pull_review.Outgoing.words outgoing;
+                           remarks = List.map (fun (remark : Protocol.review_remark) -> remark.remark) (Pull_review.Outgoing.remarks outgoing);
+                           url;
+                         }));
+                 Ok ()))
+            (Pull_github.sent outgoing))
 
 let edits_chosen t (session : Protocol.session_ref) (choice : Protocol.edits_choice) =
   Result.bind (thread_of t session) (fun _ ->
@@ -1697,6 +1769,74 @@ let branched t ({ thread; worktree = { base; name } } : Agents.branching) =
       Lwt.map
         (Result.map_error plainly)
         (worktree_made t session ~base branch)
+
+let reviewed t ({ thread; part } : Agents.reviewing) =
+  let session = Protocol.Thread_session { conversation = thread } in
+  let ( let** ) = Lwt_result.bind in
+  let opened link =
+    let explained answer = Lwt.map (Result.map_error (fun (`Pull_checkout error) -> Projects.Pull_checkout.explained error)) answer in
+    let** source = explained (Projects.Pull_checkout.source t.this link) in
+    let** told = Lwt.map (Result.map_error (fun (`Github error) -> Pull_github.explained error)) (Pull_github.told source.repository source.number) in
+    let** { from; commit } = explained (Projects.Pull_checkout.fetched t.this source ~base_commit:told.base_commit) in
+    let repository = Pull_link.Repository.path source.repository in
+    let* _, place = placing t in
+    let _, _, (checkout : Projects.Checkout.t) = place session in
+    let* standing_there =
+      match Pull_review.of_events session (Log.since t.log 0) with
+      | Some { pull; _ } when pull.repository = repository && pull.number = source.number && real checkout.path = pull.folder ->
+          Lwt.map (Option.map (fun () -> pull.folder)) (Projects.Pull_checkout.advanced ~folder:pull.folder ~from:pull.commit ~into:commit)
+      | Some _ | None -> Lwt.return_none
+    in
+    Lwt_result.map
+      (fun folder ->
+        let pull : Protocol.pulled =
+          {
+            host = source.repository.host;
+            repository;
+            number = source.number;
+            title = told.title;
+            author = told.author;
+            base = told.base;
+            head = told.head;
+            url = told.url;
+            checks = told.checks;
+            from;
+            commit;
+            folder;
+          }
+        in
+        ignore (Log.append t.log ~session:t.session (Pull_review_opened { session; pull }));
+        Agents.Pull_opened pull)
+      (match standing_there with
+      | Some folder -> Lwt.return_ok folder
+      | None ->
+          let* branch = Projects.Ownership.named t.this (Printf.sprintf "pull %d" source.number) in
+          Lwt.map (Result.fold ~ok:(fun (made : Projects.Ownership.made) -> Ok made.path) ~error:(fun problem -> Error (plainly problem))) (worktree_made t session ~base:commit branch))
+  in
+  let suggested ({ answer; words; comments } : Projects.Lookup.suggestion) =
+    match review_of t session with
+    | Error _ -> Lwt.return_error "this chat has no pull request open: call open_pull_request first"
+    | Ok review ->
+        let by = Protocol.Remark_by_model { name = Option.fold ~none:"The agent" ~some:(fun (agent : Model.agent) -> agent.name) (Model.chat_agent ~project:t.project session) } in
+        let+ taken, left =
+          Lwt_list.fold_left_s
+            (fun (taken, left) ({ path; line; text } : Projects.Lookup.comment) ->
+              let known = List.exists (fun (remark : Protocol.review_remark) -> remark.path = path && remark.line = line && String.equal remark.text text) review.remarks in
+              let+ places = Projects.Pull_checkout.places t.this (commits review.pull) path in
+              let number = match line with Old_line { line } | New_line { line } -> line in
+              match (known, Pull_places.placed places line) with
+              | true, _ -> (taken, Printf.sprintf "%s:%d is in the review already." path number :: left)
+              | false, None -> (taken, Printf.sprintf "%s:%d is no line the pull request's diff shows." path number :: left)
+              | false, Some _ ->
+                  let remark = Protocol.Remark_id (Printf.sprintf "r%d" (Log.last t.log + 1)) in
+                  ignore (Log.append t.log ~session:t.session (Pull_review_remarked { session; remark = { remark; by; path; line; text; standing = Remark_unsent } }));
+                  (taken + 1, left))
+            (0, []) comments
+        in
+        ignore (Log.append t.log ~session:t.session (Pull_review_worded { session; answer; words }));
+        Ok (Agents.Review_grown { taken; left = List.rev left })
+  in
+  match part with Opens link -> opened link | Suggests suggestion -> suggested suggestion
 
 let window t ~viewer =
   let+ this, own = own_rows t ~viewer in

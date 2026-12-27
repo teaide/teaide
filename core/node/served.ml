@@ -521,6 +521,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
             refused (make_refusal ~code:Outside_search_roots ~path ~fix:"Ask the person in this chat for a folder TeaIDE can access." ()))
     | Error (Not_a_folder path) -> refused (make_refusal ~code:Not_a_folder ~path ())
     | Error (Not_a_name name) -> refused (make_refusal ~code:Not_a_name ~name ())
+    | Error (Not_a_pull name) -> refused (make_refusal ~code:Not_a_pull ~name ())
     | Error (Not_a_branch name) -> refused (make_refusal ~code:Not_a_branch ~name ())
     | Ok (Listing folder | Preview folder | Changes folder | Open folder | Find { under = Some folder; _ }) when access folder = `Ask ->
         let* answer = allowed folder in
@@ -670,6 +671,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     | Ok (Worktree _) -> only_agents Only_agents_branch "an agent's call moves the chat it works for into a new worktree"
     | Ok (Unworktree _) -> only_agents Only_agents_unbranch "an agent's call removes a worktree of the project its chat is in"
     | Ok Show -> only_agents Only_agents_diff "an agent's call shows the diff of the chat it works for"
+    | Ok (Pull _ | Suggest _) -> only_agents Only_agents_review "an agent's call reviews a pull request in the chat it works for"
     | Ok (Plan _) -> only_agents Only_agents_plan "an agent's call shows the plan of its own turn"
     | Ok (Groom _) -> only_agents Only_agents_groom "an agent's call offers to think its chat's task through"
   in

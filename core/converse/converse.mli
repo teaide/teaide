@@ -169,6 +169,16 @@ val begun :
 val handed : t -> Agents.moving -> (Agents.moved_chat, string) result Lwt.t
 val branched : t -> Agents.branching -> (Projects.Ownership.made, string) result Lwt.t
 val unbranched : t -> Agents.unbranching -> (string, string) result Lwt.t
+val reviewed : t -> Agents.reviewing -> (Agents.reviewed, string) result Lwt.t
+
+(** A comment of the person's own on a line of the chat's pull request, new or in place of one that is not sent. *)
+val remarked : t -> Protocol.session_ref -> Protocol.remark_id option -> path:string -> line:Protocol.pull_line -> string -> (unit, Protocol.problem) result Lwt.t
+
+val unremarked : t -> Protocol.session_ref -> Protocol.remark_id -> (unit, Protocol.problem) result
+
+(** Sends the chat's review to GitHub, once at a time. *)
+val review_sent : t -> Protocol.session_ref -> answer:Protocol.review_answer -> words:string -> (unit, Protocol.problem) result Lwt.t
+
 val plainly : Protocol.problem -> string
 
 val worked : t -> by:Protocol.steerer -> Agents.working -> (unit, Protocol.problem) result Lwt.t

@@ -64,7 +64,7 @@ let step held (body : Protocol.body) =
     match action with
     | Action_read { path; _ } -> [ path ]
     | Action_searched _ | Action_ran _ | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_called _
-    | Action_failed _ | Action_calls_spent _ | Action_kept _ | Action_web_searched _ | Action_web_read _ | Action_browsed _ | Action_served _ | Action_changes_shown ->
+    | Action_failed _ | Action_calls_spent _ | Action_kept _ | Action_web_searched _ | Action_web_read _ | Action_browsed _ | Action_served _ | Action_changes_shown | Action_pull_opened _ | Action_review_suggested ->
         []
   in
   let ours session grown = if session = Room.session held.room then (grown, In) else out in
@@ -170,7 +170,8 @@ let step held (body : Protocol.body) =
   | Browser_pinned { pin } -> ours pin.session { held with ids = Pin pin.pin :: Attachment pin.crop :: held.ids }
   | Browser_pin_resolved { pin; _ } -> within [ Pin pin ] held
   | Browser_driven _ -> out
-  | Chat_placed { session; _ } | Chat_edits_chosen { session; _ } | Chat_moved { session; _ } | Session_marked { session; _ } -> ours session held
+  | Chat_placed { session; _ } | Chat_edits_chosen { session; _ } | Pull_review_opened { session; _ } | Pull_review_remarked { session; _ } | Pull_review_dropped { session; _ } | Pull_review_worded { session; _ }
+  | Pull_review_sent { session; _ } | Chat_moved { session; _ } | Session_marked { session; _ } -> ours session held
   | Room_opened { conversation; _ }
   | Room_joined { conversation; _ }
   | Room_roles { conversation; _ }

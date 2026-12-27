@@ -1,0 +1,8 @@
+(library
+ (name pull_review)
+ (public_name teaide.pull_review)
+ (wrapped false)
+ (libraries children derived duration jsonkit protocol yojson lwt lwt.unix unix)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) pull_github))))

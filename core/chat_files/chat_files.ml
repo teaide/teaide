@@ -68,64 +68,80 @@ let staged t =
       | Change_added | Change_modified -> Code.Search.Written { path = change.file; text = change.after })
     t.changes
 
-let differing root =
-  let ( let* ) = Lwt.bind in
-  let most_files = 300 and most_text = 524_288 in
-  let git ?input arguments =
-    Lwt.map
-      (function Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> out | Ok _ | Error (`Git_program _) -> "")
-      (Git_program.run ?input ~env:[ ("GIT_OPTIONAL_LOCKS", "0") ] ([ "-C"; root; "-c"; "core.fsmonitor=" ] @ arguments))
-  in
-  let listed out = List.filter (fun path -> String.length path > 0 && not (String.contains path '\n')) (String.split_on_char '\000' out) in
-  let* tracked = git [ "diff"; "--name-only"; "--no-renames"; "--relative"; "--ignore-submodules=all"; "-z"; "HEAD"; "--"; "." ] in
-  let* untracked = git [ "ls-files"; "--others"; "--exclude-standard"; "-z" ] in
-  let* prefix = git [ "rev-parse"; "--show-prefix" ] in
-  let paths = List.take most_files (List.sort_uniq String.compare (listed tracked @ listed untracked)) in
-  let object_of path = Printf.sprintf "HEAD:%s%s" (String.trim prefix) path in
-  let* sizes = git ~input:(String.concat "" (List.map (fun path -> object_of path ^ "\n") paths)) [ "cat-file"; "--batch-check=%(objectsize)" ] in
-  let committed = List.combine paths (List.take (List.length paths) (List.map int_of_string_opt (String.split_on_char '\n' sizes) @ List.map (fun _ -> None) paths)) in
+let ( let* ) = Lwt.bind
+let most_files = 300
+let most_text = 524_288
+
+let git root ?input arguments =
+  Lwt.map
+    (function Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> out | Ok _ | Error (`Git_program _) -> "")
+    (Git_program.run ?input ~env:[ ("GIT_OPTIONAL_LOCKS", "0") ] ([ "-C"; root; "-c"; "core.fsmonitor=" ] @ arguments))
+
+let listed out = List.filter (fun path -> String.length path > 0 && not (String.contains path '\n')) (String.split_on_char '\000' out)
+let told = function `Text text when not (String.contains text '\000') -> text | `Text _ | `Absent | `Untold -> ""
+
+let committed root objects =
+  let* sizes = git root ~input:(String.concat "" (List.map (fun name -> name ^ "\n") objects)) [ "cat-file"; "--batch-check=%(objectsize)" ] in
+  let sized = List.combine objects (List.take (List.length objects) (List.map int_of_string_opt (String.split_on_char '\n' sizes) @ List.map (fun _ -> None) objects)) in
   let* texts =
-    git
-      ~input:(String.concat "" (List.filter_map (function path, Some size when size <= most_text -> Some (object_of path ^ "\n") | _ -> None) committed))
-      [ "cat-file"; "--batch=" ]
+    git root ~input:(String.concat "" (List.filter_map (function name, Some size when size <= most_text -> Some (name ^ "\n") | _ -> None) sized)) [ "cat-file"; "--batch=" ]
   in
-  let shown text = if String.contains text '\000' then "" else text in
-  let _, changes =
+  let _, told =
     List.fold_left
-      (fun (at, changes) (file, size) ->
-        let before, at =
-          match size with
-          | Some size when size <= most_text && at + 1 + size <= String.length texts -> (`Text (String.sub texts (at + 1) size), at + size + 2)
-          | Some _ -> (`Untold, at)
-          | None -> (`Absent, at)
-        in
-        let path = Filename.concat root file in
-        let after =
-          match Unix.lstat path with
-          | exception Unix.Unix_error _ -> `Absent
-          | { st_kind = Unix.S_REG; st_size; _ } when st_size <= most_text -> (
-              match In_channel.with_open_bin path In_channel.input_all with text -> `Text text | exception Sys_error _ -> `Untold)
-          | { st_kind = Unix.S_LNK; _ } -> ( match Unix.readlink path with text -> `Text text | exception Unix.Unix_error _ -> `Untold)
-          | _ -> `Untold
-        in
-        let told = function `Text text -> shown text | `Absent | `Untold -> "" in
-        ( at,
-          match (before, after) with
-          | `Absent, `Absent -> changes
-          | _, _ ->
-              ({
-                 diff = Diff_id "uncommitted";
-                 file;
-                 status = (match (before, after) with `Absent, _ -> Change_added | _, `Absent -> Change_deleted | _ -> Change_modified);
-                 before = told before;
-                 after = told after;
-                 standing = Change_uncommitted;
-               }
-                : Protocol.chat_change)
-              :: changes ))
-      (0, []) committed
+      (fun (at, told) (_, size) ->
+        match size with
+        | Some size when size <= most_text && at + 1 + size <= String.length texts -> (at + size + 2, `Text (String.sub texts (at + 1) size) :: told)
+        | Some _ -> (at, `Untold :: told)
+        | None -> (at, `Absent :: told))
+      (0, []) sized
   in
-  Lwt.return (List.rev changes)
+  Lwt.return (List.rev told)
+
+let differing root =
+  let* tracked = git root [ "diff"; "--name-only"; "--no-renames"; "--relative"; "--ignore-submodules=all"; "-z"; "HEAD"; "--"; "." ] in
+  let* untracked = git root [ "ls-files"; "--others"; "--exclude-standard"; "-z" ] in
+  let* prefix = git root [ "rev-parse"; "--show-prefix" ] in
+  let paths = List.take most_files (List.sort_uniq String.compare (listed tracked @ listed untracked)) in
+  let* before = committed root (List.map (fun path -> Printf.sprintf "HEAD:%s%s" (String.trim prefix) path) paths) in
+  Lwt.return
+    (List.filter_map
+       (fun (file, before) ->
+         let path = Filename.concat root file in
+         let after =
+           match Unix.lstat path with
+           | exception Unix.Unix_error _ -> `Absent
+           | { st_kind = Unix.S_REG; st_size; _ } when st_size <= most_text -> (
+               match In_channel.with_open_bin path In_channel.input_all with text -> `Text text | exception Sys_error _ -> `Untold)
+           | { st_kind = Unix.S_LNK; _ } -> ( match Unix.readlink path with text -> `Text text | exception Unix.Unix_error _ -> `Untold)
+           | _ -> `Untold
+         in
+         let changed status : Protocol.chat_change = { diff = Diff_id "uncommitted"; file; status; before = told before; after = told after; standing = Change_uncommitted } in
+         match (before, after) with
+         | `Absent, `Absent -> None
+         | `Absent, _ -> Some (changed Change_added)
+         | _, `Absent -> Some (changed Change_deleted)
+         | _ -> Some (changed Change_modified))
+       (List.combine paths before))
+
+let between root ~from ~until =
+  let* named = git root [ "diff"; "--name-only"; "--no-renames"; "--ignore-submodules=all"; "-z"; from; until ] in
+  let every = listed named in
+  let paths = List.take most_files every in
+  let* before = committed root (List.map (fun path -> from ^ ":" ^ path) paths) in
+  let* after = committed root (List.map (fun path -> until ^ ":" ^ path) paths) in
+  Lwt.return
+    ( List.map2
+        (fun file (before, after) : Protocol.chat_change ->
+          {
+            diff = Diff_id "pull";
+            file;
+            status = (match (before, after) with `Absent, _ -> Change_added | _, `Absent -> Change_deleted | _ -> Change_modified);
+            before = told before;
+            after = told after;
+            standing = Change_pulled;
+          })
+        paths (List.combine before after),
+      List.length every - List.length paths )
 
 let uncommitted =
   let checkouts = Latest.create () in

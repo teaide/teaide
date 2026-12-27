@@ -60,6 +60,16 @@ type elsewhere = {
   chat_place : session:Protocol.session_ref -> change:Protocol.place_change -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Another checkout, a new worktree, another project, or back to General, for the chat's next turns. *)
   chat_delete : conversation:Protocol.conversation_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  review_remark :
+    session:Protocol.session_ref ->
+    remark:Protocol.remark_id option ->
+    path:string ->
+    line:Protocol.pull_line ->
+    text:string ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+  review_drop : session:Protocol.session_ref -> remark:Protocol.remark_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  review_send : session:Protocol.session_ref -> answer:Protocol.review_answer -> words:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_edits : session:Protocol.session_ref -> choice:Protocol.edits_choice -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Review a chat's edits on disk file by file, or trust them, for the chat or for every chat. *)
   worktree_retire : path:string -> work:Protocol.worktree_work -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;

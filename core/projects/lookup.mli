@@ -24,6 +24,12 @@ type groom = { called_for : call_for; partner : string option }
 (** A step of the plan an agent shows for its turn, by where it stands, and what it does. *)
 type step = Todo of Derived.Words.t | Doing of Derived.Words.t | Done of Derived.Words.t
 
+(** A comment on a line of the chat's pull request. *)
+type comment = { path : string; line : Protocol.pull_line; text : string }
+
+(** An agent's part in a review: its answer, its words on the whole and its comments, none of them sent. *)
+type suggestion = { answer : Protocol.review_answer; words : string; comments : comment list }
+
 type t =
   | Find of { name : string; under : Scope.place option }
       (** Projects whose folder, or whose git remote, is called [name] (a glob, any case): under [under], or where the scope starts. *)
@@ -41,6 +47,8 @@ type t =
   | Groom of groom  (** The chat's task, for two models to think through before any work. *)
   | Plan of step list  (** The plan of the turn that calls, for the person to see. *)
   | Show  (** The diff of the chat that calls, for the person to open. *)
+  | Pull of Pull_link.t  (** A pull request to open in a worktree of its own, for the chat that calls to review. *)
+  | Suggest of suggestion  (** What the agent would write in the chat's review of its pull request. *)
 
 (** What a call names that cannot be looked up. *)
 type unfit =
@@ -48,6 +56,7 @@ type unfit =
   | Not_a_folder of string
   | Not_a_name of string  (** A project's name with a slash in it. *)
   | Not_a_branch of string  (** A base or a name git does not take as a branch. *)
+  | Not_a_pull of string  (** Neither a pull request's link nor its number. *)
 
 (** Why a call is no lookup. *)
 type error =
@@ -72,6 +81,10 @@ val groom_tool : string
 (** The one that shows the plan of a chat's turn; the turn itself answers it. *)
 val plan_tool : string
 val diff_tool : string
+
+(** The ones a chat reviews a pull request with; its own turn answers them. *)
+val pull_tool : string
+val review_tool : string
 
 (** What [node.open] takes: a folder, and the machine it is on. *)
 type placing = { folder : Derived.Words.t; host : string option }

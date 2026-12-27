@@ -11,6 +11,8 @@ type groom = { called_for : call_for; partner : string option }
 type step = Todo of Derived.Words.t [@name "todo"] | Doing of Derived.Words.t [@name "doing"] | Done of Derived.Words.t [@name "done"]
 [@@deriving json, jsonschema]
 
+type comment = { path : string; line : Protocol.pull_line; text : string }
+type suggestion = { answer : Protocol.review_answer; words : string; comments : comment list }
 
 type t =
   | Find of { name : string; under : Scope.place option }
@@ -28,8 +30,10 @@ type t =
   | Groom of groom
   | Plan of step list
   | Show
+  | Pull of Pull_link.t
+  | Suggest of suggestion
 
-type unfit = Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_branch of string
+type unfit = Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_branch of string | Not_a_pull of string
 type error = Not_a_lookup of string | Malformed of string | Unfit of unfit
 
 type finding = {
@@ -73,6 +77,30 @@ type removing = { path : Derived.Words.t [@description "The worktree's folder, a
 let groom_tool = "groom_task"
 let plan_tool = "plan"
 let diff_tool = "show_diff"
+let pull_tool = "open_pull_request"
+let review_tool = "suggest_review"
+
+type pulling = { pull : Derived.Words.t [@description "The pull request's link, or its number in this project's own repository."] }
+[@@deriving json, jsonschema]
+
+type side = Before [@name "before"] | After [@name "after"] [@@deriving json, jsonschema] [@@compact_variants]
+type answer = Only_comment [@name "comment"] | Approve [@name "approve"] | Ask_for_changes [@name "ask_for_changes"] [@@deriving json, jsonschema] [@@compact_variants]
+
+type commenting = {
+  path : Derived.Words.t; [@description "The file, from the top of the repository."]
+  line : Derived.Number.t; [@description "The line's number in the file."]
+  side : side option;
+      [@option] [@description "\"after\" (the default) counts lines of the file as the pull request leaves it; \"before\" is for a line it takes out."]
+  text : Derived.Words.t; [@description "What to say about that line: short, plain, and what to do about it."]
+}
+[@@deriving json, jsonschema]
+
+type suggesting = {
+  answer : answer; [@description "What you would answer; the person decides."]
+  words : string option; [@option] [@description "A few words for the whole review, as the person would write them to the author."]
+  comments : commenting list; [@description "Comments on lines the pull request changes, or up to three lines from a change. Only what matters."]
+}
+[@@deriving json, jsonschema]
 
 type grooming = {
   called_for : call_for; [@description "\"person\" when their message asks for it, \"agent\" when it is your own idea."]
@@ -111,6 +139,8 @@ type asked =
   | Grooming of grooming
   | Planning of planning
   | Showing
+  | Pulling of pulling
+  | Suggesting of suggesting
 
 type reach = Discovery | Scoped
 
@@ -124,7 +154,7 @@ let touches : asked -> Integration.Touch.t = function
   | Opening { path } -> Root [ Derived.Words.said path ]
   | Moving { project } -> Root [ Derived.Words.said project ]
   | Removing _ -> Project
-  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ | Showing -> Nothing
+  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ | Showing | Pulling _ | Suggesting _ -> Nothing
 
 let offers : asked Integration.Offer.t list =
   [
@@ -270,6 +300,30 @@ let offers : asked Integration.Offer.t list =
         arguments = Derived.nothing;
         call = (fun () -> Showing);
       };
+    Offer
+      {
+        name = pull_tool;
+        about =
+          "Opens a pull request of this project's repository for review: fetches it with the person's own git and gh, puts its code in a worktree \
+           of its own, moves the chat you work for there, and shows the person its changes. Their branch and files stay untouched. Call it when \
+           the person asks to review, read or try a pull request; again when its author has pushed more. Then read the changes there against the \
+           commit it answers with, run what is worth running, and end with suggest_review.";
+        access = Changes;
+        arguments = { schema = pulling_jsonschema; of_json = pulling_of_json };
+        call = (fun asked -> Pulling asked);
+      };
+    Offer
+      {
+        name = review_tool;
+        about =
+          "Puts your comments into the person's review of the pull request this chat has open, each on its line. Nothing goes to GitHub: the person \
+           reads them, changes or removes them, adds their own, and sends the review. Never send it yourself in any other way. Call it once when \
+           you have read the changes, and again only to add what is new. Then say in two or three sentences what the pull request does and what \
+           to fix, without repeating the comments.";
+        access = Changes;
+        arguments = { schema = suggesting_jsonschema; of_json = suggesting_of_json };
+        call = (fun asked -> Suggesting asked);
+      };
   ]
 
 let placing = { Derived.schema = placing_jsonschema; of_json = placing_of_json }
@@ -324,6 +378,24 @@ let resolved scope ~projects asked =
   | Grooming { called_for; partner } -> Ok (Groom { called_for; partner = Derived.Words.spoken partner })
   | Planning { steps } -> Ok (Plan steps)
   | Showing -> Ok Show
+  | Pulling { pull } -> Result.map (fun link -> Pull link) (Result.map_error (fun (`Pull_link said) -> Not_a_pull said) (Pull_link.of_string (Derived.Words.said pull)))
+  | Suggesting { answer; words; comments } ->
+      Ok
+        (Suggest
+           {
+             answer = (match answer with Only_comment -> Review_comment | Approve -> Review_approve | Ask_for_changes -> Review_changes);
+             words = Option.value ~default:"" (Derived.Words.spoken words);
+             comments =
+               List.map
+                 (fun ({ path; line; side; text } : commenting) ->
+                   let line = Derived.Number.value ~default:0 (Some line) and path = Derived.Words.said path in
+                   {
+                     path = (if String.starts_with ~prefix:"./" path then String.sub path 2 (String.length path - 2) else path);
+                     line = (match side with Some Before -> Protocol.Old_line { line } | Some After | None -> New_line { line });
+                     text = Derived.Words.said text;
+                   })
+                 comments;
+           })
   | Opening { path } -> Result.map (fun place -> Open place) (folder (Derived.Words.said path))
   | Cloning { url } ->
       let url = Derived.Words.said url in

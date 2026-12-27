@@ -943,6 +943,15 @@ let () =
               chat_edits =
                 (fun ~session ~choice ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.edits_chosen converse session choice));
+              review_remark =
+                (fun ~session ~remark ~path ~line ~text ~reply ->
+                  Lwt.bind (Converse.remarked converse session remark ~path ~line text) (function Ok () -> Lwt.return_unit | Error problem -> reply (Protocol.Problem { problem })));
+              review_drop =
+                (fun ~session ~remark ~reply ->
+                  Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.unremarked converse session remark));
+              review_send =
+                (fun ~session ~answer ~words ~reply ->
+                  Lwt.bind (Converse.review_sent converse session ~answer ~words) (function Ok () -> Lwt.return_unit | Error problem -> reply (Protocol.Problem { problem })));
               chat_place =
                 (fun ~session ~change ~reply ->
                   Lwt.bind (Converse.placed converse session change) (function
@@ -1259,7 +1268,7 @@ let () =
                  Lwt.async (fun () ->
                      let person = Team.Door.owner door in
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
-                     Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~groom:(Converse.groom_called converse ~owner) ~work:(fun working ->
+                     Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~groom:(Converse.groom_called converse ~owner) ~review:(Converse.reviewed converse) ~work:(fun working ->
                          Lwt.map
                            (Result.map_error Converse.plainly)
                            (Converse.worked converse ~by working));

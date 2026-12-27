@@ -90,6 +90,14 @@ type branching = { thread : Protocol.conversation_id; worktree : Projects.Lookup
 (** A model's ask to remove a worktree of its chat's project, by its folder. *)
 type unbranching = { thread : Protocol.conversation_id; path : string }
 
+(** A model's part in its chat's review of a pull request: opening it, or what it would say. *)
+type review_part = Opens of Pull_link.t | Suggests of Projects.Lookup.suggestion
+
+type reviewing = { thread : Protocol.conversation_id; part : review_part }
+
+(** What came of it: the pull request in its worktree, or how many comments the review took and why others were not taken. *)
+type reviewed = Pull_opened of Protocol.pulled | Review_grown of { taken : int; left : string list }
+
 (** A model's ask to have its chat's task thought through by two models, with the words it is about. *)
 type grooming = { thread : Protocol.conversation_id; turn : string; wish : Projects.Lookup.groom; asked : string }
 
@@ -100,6 +108,7 @@ val wire :
   branch:(branching -> (Projects.Ownership.made, string) result Lwt.t) ->
   unbranch:(unbranching -> (string, string) result Lwt.t) ->
   groom:(grooming -> (string, string) result) ->
+  review:(reviewing -> (reviewed, string) result Lwt.t) ->
   unit
 
 val start :

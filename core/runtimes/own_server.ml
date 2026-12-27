@@ -3,7 +3,7 @@ open Derived.Lenient
 
 type t = { server : string; tool : string; arguments : Derived.Foreign.t option }
 type answer = Allowed | Declined
-type folder = Trusted | Untrusted
+type folder = Trusted | Untrusted | Strangers
 type reach = Kept_off | Theirs of { folder : folder; asked : t -> answer Lwt.t }
 
 let ours = "teaide"

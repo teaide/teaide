@@ -6,7 +6,10 @@ type t = { server : string; tool : string; arguments : Derived.Foreign.t option 
 type answer = Allowed | Declined
 
 (** Whether the person lets TeaIDE run what the folder brings: only then do the servers its files name start. *)
-type folder = Trusted | Untrusted
+type folder =
+  | Trusted
+  | Untrusted
+  | Strangers  (** A pull request's code: neither its servers nor any other setting in it counts, whatever the project's trust. *)
 
 (** What a process may reach: TeaIDE's server alone, or theirs too, each call that may change something held until
     [asked] answers. *)
