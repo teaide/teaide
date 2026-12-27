@@ -506,23 +506,9 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .chats-draft.phone .gr-foot .ra-primary{height:44px}
 @media (max-width:719px){.gr-opts,.gr-two{grid-template-columns:minmax(0,1fr)}.gr-bar .ra-ghost.gr-icon{width:44px}.gr-foot .ra-primary{height:44px}}
 
-/* Answering with controls (?answers=pick|tune|sort|steer|parts), draft 2026-12-27: an agent composes a card from a closed set of parts; the person's answer goes back as one sentence. */
+/* Answering with controls (?answers=pick|tune|sort|long|steer|parts), draft 2026-12-27: the agent writes a few lines of text, TeaIDE draws the card; one press answers. */
 .ct{border:0;margin:0;padding:16px;min-width:0;background:var(--ra-layer);display:flex;flex-direction:column;gap:16px}
 .ct+.ct{border-top:1px solid var(--ra-line)}
-.ra .ct-q{font-size:16px;line-height:24px}
-.ct-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.ct-look{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;border:1px solid #6f6f6f;border-radius:8px;overflow:hidden;background:var(--cds-background,#161616)}
-.ct-look:hover{border-color:#a8a8a8}
-.ct-look[aria-checked=true]{border-color:#4589ff;box-shadow:inset 0 0 0 1px #4589ff}
-.ct-look:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:1px}
-.ct-shot{height:176px;box-sizing:border-box;padding:20px;display:flex;flex-direction:column;justify-content:center;gap:8px;background:#f4f4f4;color:#161616;font-size:14px;line-height:18px}
-.ct-shot b{font-size:20px;line-height:26px;font-weight:400}
-.ct-shot i{align-self:flex-start;font-style:normal;background:#0f62fe;color:#fff;padding:7px 16px}
-.ct-shot .ct-row{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #c6c6c6}
-.ct-shot .ct-row u{text-decoration:none;margin-inline-start:auto;color:#0f62fe}
-.ct-name{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:12px;padding:12px;font-size:14px;line-height:20px}
-.ct-look[aria-checked=true] .gr-dot{border:5px solid #4589ff;background:#fff}
-.ct-name small,.ct small,.ct-list small{font-size:12px;line-height:16px;color:var(--chat-secondary);display:block}
 .ct-slide{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;font-size:14px;line-height:20px}
 .ct-slide output{font-variant-numeric:tabular-nums;font-weight:600}
 .ct-slide input{grid-column:1/-1;width:100%;height:24px;margin:0;background:none;-webkit-appearance:none;appearance:none;cursor:pointer}
@@ -551,31 +537,44 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .ct-check[aria-checked=true] i::after{content:"";width:8px;height:4px;border:solid #161616;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
 .ct-check:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:2px}
 .ct-checks{display:flex;flex-wrap:wrap;gap:0 24px}
-.ct-words{box-sizing:border-box;width:100%;height:40px;padding:0 16px;border:0;border-bottom:1px solid #8d8d8d;background:#393939;color:#f4f4f4;font:14px/20px 'IBM Plex Sans',sans-serif}
-.ct-words:focus{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
-.ct-words::placeholder{color:#a8a8a8}
-.ct-foot-say{flex:1 1 220px;min-width:0}
-.ct-you{align-self:flex-end;max-width:85%;padding:10px 16px;border-radius:16px;background:#393939;font-size:15px;line-height:22px}
 .ct-parts{display:flex;flex-wrap:wrap;gap:8px}
 .ct-part{all:unset;box-sizing:border-box;cursor:pointer;height:32px;padding:0 12px;border:1px solid #6f6f6f;border-radius:16px;font-size:14px;line-height:30px}
 .ct-part:hover{background:#333}
 .ct-part[aria-pressed=true]{background:#f4f4f4;border-color:#f4f4f4;color:#161616}
 .ct-part:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:2px}
-.ct-wrote{margin:0;padding:12px 16px;background:var(--ra-layer);font:13px/20px 'IBM Plex Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#c6c6c6}
-.ct-order{display:flex;gap:0}
-.ct-order button{all:unset;box-sizing:border-box;cursor:pointer;width:32px;height:32px;display:grid;place-items:center}
-.ct-order button:hover{background:#333}
-.ct-order button:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
-.chats-draft.phone .ct-two{grid-template-columns:minmax(0,1fr)}
 .chats-draft.phone :is(.ct-seg button,.ct-check,.ct-part){height:44px;min-height:44px;line-height:42px}
 .chats-draft.phone .ct-list li{grid-template-columns:minmax(0,1fr)}
 .chats-draft.phone .ct-seg{display:flex}
 .chats-draft.phone .ct-seg button{flex:1}
 .chats-draft.phone .ct-line.wide{grid-template-columns:minmax(0,1fr)}
-.chats-draft.phone .ct-order button{width:44px;height:44px}
-@media (max-width:719px){.ct-two{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.ct-waits span{transition:none}}
 
+.ct small,.ct-list small{display:block;font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.ct-opts{display:block;margin:0;padding:0}
+.ct-opt{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:24px minmax(0,1fr) auto;column-gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 16px;font-size:14px;line-height:20px;background:var(--ra-layer);border-top:1px solid var(--ra-line)}
+.ct-opt:hover{background:#333}
+.ct-opt:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+.ct-opt[aria-checked=true]{box-shadow:inset 2px 0 0 #4589ff}
+.ct-key{width:24px;height:24px;box-sizing:border-box;border:1px solid #6f6f6f;border-radius:4px;display:grid;place-items:center;font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.ct-opt small{display:block;font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.ct-mine{font-size:12px;line-height:16px;color:var(--chat-secondary);white-space:nowrap}
+.ct-head{padding:16px;background:var(--ra-layer);font-size:16px;line-height:24px}
+.ct-gap{padding:0 16px 16px;background:var(--ra-layer);display:flex;flex-direction:column;gap:16px}
+.ct-gap:empty{display:none}
+.ct-done{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 8px 8px 16px;border:1px solid var(--ra-line);border-radius:8px;font-size:14px;line-height:20px}
+.ct-done span{color:var(--chat-secondary)}
+.ct-done b{color:var(--cds-text-primary,#f4f4f4);font-weight:600}
+.ct-end{margin-inline-start:auto}
+.ct-live{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:32px;font-size:14px;line-height:20px;color:var(--chat-secondary)}
+.ct-live code{overflow-wrap:anywhere}
+.ct-write{box-sizing:border-box;width:100%;min-height:176px;padding:12px 16px;border:0;border-bottom:1px solid #8d8d8d;background:#262626;color:#f4f4f4;font:13px/20px 'IBM Plex Mono',monospace;resize:vertical;field-sizing:content}
+.ct-write:focus{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+.ct-thin{display:flex;align-items:center;gap:12px;padding:4px 4px 4px 16px;background:#1c1c1c;font-size:14px;line-height:20px}
+.ct-thin span:first-child{flex:1;min-width:0}
+.ct-plain{font-size:14px;line-height:20px;color:var(--chat-secondary)}
+.chats-draft.phone .ct-live{grid-template-columns:16px minmax(0,1fr)}
+.chats-draft.phone .ct-live .ra-secondary{grid-column:2;justify-self:start}
+.chats-draft.phone .ct-done .ra-ghost,.chats-draft.phone .ct-live .ra-secondary{min-height:44px}
 /* One decision card for every consent (?consent=draft, draft 2026-12-22). */
 .ra-decision{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;background:var(--ra-layer);border-radius:16px}
 .ra-decision-label{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;font-weight:600;color:#ff7eb6}
@@ -1081,97 +1080,114 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </sc-if>
 
 <sc-if value="{{ rich.pick }}">
-<!-- Answering with controls, draft 2026-12-27: pick by looking. -->
+<!-- Answering with controls, draft 2026-12-27. One question: pressing an option answers. -->
 <div class="ra">
-<p>The cart page has nothing to show when it is empty. I drew two ways, both with your components.</p>
+<p>The cart page shows nothing when it is empty. Two ways fit your components.</p>
 <sc-if value="{{ ct.pick.open }}">
-<section class="ra-block" aria-label="Pick by looking">
-<div class="ct"><p class="ct-q">Which one goes in?</p>
-<div class="ct-two" role="radiogroup" aria-label="Which one goes in?">
-<button class="ct-look" role="radio" aria-checked="{{ ct.pick.a }}" onClick="{{ ct.pick.takeA }}"><span class="ct-shot"><b>Your cart is empty</b><span>Find something you like.</span><i>Browse the shop</i></span><span class="ct-name"><span class="gr-dot" aria-hidden="true"></span><span>One way out<small>Quiet. One button, no data to load.</small></span></span></button>
-<button class="ct-look" role="radio" aria-checked="{{ ct.pick.b }}" onClick="{{ ct.pick.takeB }}"><span class="ct-shot"><b>Pick up where you left off</b><span class="ct-row">Linen shirt <u>Add</u></span><span class="ct-row">Canvas bag <u>Add</u></span></span><span class="ct-name"><span class="gr-dot" aria-hidden="true"></span><span>Seen before<small>Sells more, but needs one more query.</small></span></span></button>
-</div>
-<input class="ct-words" aria-label="Anything to change?" placeholder="Anything to change? For example: a warmer title" value="{{ ct.pick.words }}" onInput="{{ ct.pick.type }}"></div>
-<div class="gr-foot"><button class="ra-primary" aria-disabled="{{ ct.pick.wait }}" onClick="{{ ct.pick.send }}">{{ ct.pick.verb }}</button><button class="ra-ghost" onClick="{{ ct.pick.other }}">Draw two more</button><small class="ct-foot-say">{{ ct.pick.say }}</small></div>
+<section class="ra-block" aria-label="{{ ct.pick.q }}">
+<div class="ct-head">{{ ct.pick.q }}</div>
+<sc-if value="{{ ct.pick.hasPicks }}"><div class="ct-opts" role="radiogroup" aria-label="{{ ct.pick.q }}"><sc-for list="{{ ct.pick.picks }}" as="o" hint-placeholder-count="2"><button class="ct-opt" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.take }}"><span class="ct-key" aria-hidden="true">{{ o.at }}</span><span>{{ o.name }}<small>{{ o.why }}</small></span><span class="ct-mine">{{ o.mine }}</span></button></sc-for></div></sc-if>
+<sc-if value="{{ ct.pick.hasRows }}"><ul class="ct-list" style="border-top:1px solid var(--ra-line)"><sc-for list="{{ ct.pick.rows }}" as="t" hint-placeholder-count="3"><li><span><b>{{ t.name }}</b><small>{{ t.why }}</small></span><span class="ct-seg" role="radiogroup" aria-label="{{ t.name }}"><sc-for list="{{ t.ways }}" as="w" hint-placeholder-count="3"><button role="radio" aria-checked="{{ w.on }}" onClick="{{ w.take }}">{{ w.name }}</button></sc-for></span></li></sc-for></ul></sc-if>
+<sc-if value="{{ ct.pick.hasRest }}"><div class="ct-gap" style="{{ ct.pick.restTop }}">
+<sc-if value="{{ ct.pick.hasChecks }}"><div class="ct-checks"><sc-for list="{{ ct.pick.checks }}" as="c" hint-placeholder-count="2"><button class="ct-check" role="checkbox" aria-checked="{{ c.on }}" onClick="{{ c.flip }}"><i aria-hidden="true"></i>{{ c.name }}</button></sc-for></div></sc-if>
+<sc-for list="{{ ct.pick.amounts }}" as="n" hint-placeholder-count="1"><label class="ct-slide"><span>{{ n.name }}</span><output>{{ n.shown }}</output><input type="range" aria-label="{{ n.name }}" min="{{ n.min }}" max="{{ n.max }}" step="{{ n.step }}" value="{{ n.value }}" style="{{ n.at }}" onInput="{{ n.move }}"></label></sc-for>
+<sc-for list="{{ ct.pick.plain }}" as="l" hint-placeholder-count="0"><p class="ct-plain">{{ l.text }}</p></sc-for>
+</div></sc-if>
+<sc-if value="{{ ct.pick.foot }}"><div class="gr-foot"><sc-if value="{{ ct.pick.needsButton }}"><button class="ra-primary" onClick="{{ ct.pick.send }}">{{ ct.pick.verb }}</button></sc-if><sc-if value="{{ ct.pick.moved }}"><button class="ra-ghost" onClick="{{ ct.pick.reset }}">Back to my suggestion</button></sc-if><sc-if value="{{ ct.pick.closer }}"><button class="ra-ghost ct-end" onClick="{{ ct.widget.ask }}">Try it live</button></sc-if></div></sc-if>
 </section>
 </sc-if>
-<sc-if value="{{ ct.pick.sent }}">
-<p class="ct-you">{{ ct.pick.said }}</p>
-<p>Putting it in now. I will show the page when it builds.</p>
-<div class="ra-actions"><button class="ra-ghost" onClick="{{ ct.pick.again }}">Change my answer</button></div>
-</sc-if>
+<sc-if value="{{ ct.pick.sent }}"><div class="ct-done"><span>{{ ct.pick.q }} <b>{{ ct.pick.said }}</b></span><button class="ra-ghost" onClick="{{ ct.pick.again }}">Change</button></div></sc-if>
+<sc-if value="{{ ct.pick.sent }}"><p>Putting it in now. You will see the page here when it builds.</p></sc-if>
 </div>
 </sc-if>
 <sc-if value="{{ rich.tune }}">
-<!-- Answering with controls: tune, with the result live. -->
+<!-- Numbers, my suggestion set. A live version is a widget, built only when the person asks and agrees. -->
 <div class="ra">
-<p>Payments fail for a second or two when the bank restarts. A retry fixes it; how patient it is, is a trade you should make.</p>
+<p>Payments fail for a second or two when the bank restarts, so I add a retry. I am writing its test while you choose.</p>
 <sc-if value="{{ ct.tune.open }}">
-<section class="ra-block" aria-label="Tune the retry">
-<div class="ct"><p class="ct-q">How patient should a retry be?</p>
-<label class="ct-slide"><span>{{ ct.tune.tries.name }}</span><output>{{ ct.tune.tries.shown }}</output><input type="range" min="{{ ct.tune.tries.min }}" max="{{ ct.tune.tries.max }}" step="{{ ct.tune.tries.step }}" value="{{ ct.tune.tries.value }}" style="{{ ct.tune.tries.at }}" onInput="{{ ct.tune.tries.move }}"></label>
-<label class="ct-slide"><span>{{ ct.tune.first.name }}</span><output>{{ ct.tune.first.shown }}</output><input type="range" min="{{ ct.tune.first.min }}" max="{{ ct.tune.first.max }}" step="{{ ct.tune.first.step }}" value="{{ ct.tune.first.value }}" style="{{ ct.tune.first.at }}" onInput="{{ ct.tune.first.move }}"></label>
-<div class="ct-waits" role="img" aria-label="{{ ct.tune.told }}"><sc-for list="{{ ct.tune.bars }}" as="b" hint-placeholder-count="8"><span class="{{ b.kind }}" style="{{ b.high }}"></span></sc-for></div>
-<div class="ct-facts"><span>Longest wait <b class="{{ ct.tune.tone }}">{{ ct.tune.longest }}</b></span><span>Restarts it survives <b>{{ ct.tune.survives }}</b></span></div></div>
-<div class="gr-foot"><button class="ra-primary" aria-disabled="{{ ct.tune.wait }}" onClick="{{ ct.tune.send }}">{{ ct.tune.verb }}</button><button class="ra-ghost" onClick="{{ ct.tune.reset }}">Back to my suggestion</button><small class="ct-foot-say">{{ ct.tune.say }}</small></div>
+<section class="ra-block" aria-label="{{ ct.tune.q }}">
+<div class="ct-head">{{ ct.tune.q }}</div>
+<sc-if value="{{ ct.tune.hasPicks }}"><div class="ct-opts" role="radiogroup" aria-label="{{ ct.tune.q }}"><sc-for list="{{ ct.tune.picks }}" as="o" hint-placeholder-count="2"><button class="ct-opt" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.take }}"><span class="ct-key" aria-hidden="true">{{ o.at }}</span><span>{{ o.name }}<small>{{ o.why }}</small></span><span class="ct-mine">{{ o.mine }}</span></button></sc-for></div></sc-if>
+<sc-if value="{{ ct.tune.hasRows }}"><ul class="ct-list" style="border-top:1px solid var(--ra-line)"><sc-for list="{{ ct.tune.rows }}" as="t" hint-placeholder-count="3"><li><span><b>{{ t.name }}</b><small>{{ t.why }}</small></span><span class="ct-seg" role="radiogroup" aria-label="{{ t.name }}"><sc-for list="{{ t.ways }}" as="w" hint-placeholder-count="3"><button role="radio" aria-checked="{{ w.on }}" onClick="{{ w.take }}">{{ w.name }}</button></sc-for></span></li></sc-for></ul></sc-if>
+<sc-if value="{{ ct.tune.hasRest }}"><div class="ct-gap" style="{{ ct.tune.restTop }}">
+<sc-if value="{{ ct.tune.hasChecks }}"><div class="ct-checks"><sc-for list="{{ ct.tune.checks }}" as="c" hint-placeholder-count="2"><button class="ct-check" role="checkbox" aria-checked="{{ c.on }}" onClick="{{ c.flip }}"><i aria-hidden="true"></i>{{ c.name }}</button></sc-for></div></sc-if>
+<sc-for list="{{ ct.tune.amounts }}" as="n" hint-placeholder-count="1"><label class="ct-slide"><span>{{ n.name }}</span><output>{{ n.shown }}</output><input type="range" aria-label="{{ n.name }}" min="{{ n.min }}" max="{{ n.max }}" step="{{ n.step }}" value="{{ n.value }}" style="{{ n.at }}" onInput="{{ n.move }}"></label></sc-for>
+<sc-for list="{{ ct.tune.plain }}" as="l" hint-placeholder-count="0"><p class="ct-plain">{{ l.text }}</p></sc-for>
+</div></sc-if>
+<sc-if value="{{ ct.tune.foot }}"><div class="gr-foot"><sc-if value="{{ ct.tune.needsButton }}"><button class="ra-primary" onClick="{{ ct.tune.send }}">{{ ct.tune.verb }}</button></sc-if><sc-if value="{{ ct.tune.moved }}"><button class="ra-ghost" onClick="{{ ct.tune.reset }}">Back to my suggestion</button></sc-if><sc-if value="{{ ct.tune.closer }}"><button class="ra-ghost ct-end" onClick="{{ ct.widget.ask }}">Try it live</button></sc-if></div></sc-if>
 </section>
 </sc-if>
-<sc-if value="{{ ct.tune.sent }}">
-<p class="ct-you">{{ ct.tune.said }}</p>
-<p>Done in <code>src/payments/retry.ts</code>. The test with a two-second outage passes.</p>
-<div class="ra-actions"><button class="ra-ghost" onClick="{{ ct.tune.again }}">Change my answer</button></div>
-</sc-if>
+<sc-if value="{{ ct.tune.sent }}"><div class="ct-done"><span>{{ ct.tune.q }} <b>{{ ct.tune.said }}</b></span><button class="ra-ghost" onClick="{{ ct.tune.again }}">Change</button></div></sc-if>
+<sc-if value="{{ ct.widget.asks }}"><section class="ra-block" aria-label="Try it live"><div class="ct-head">Build a small live version?</div><div class="ct-gap"><p class="ct-plain">You move the numbers and watch a failed payment go through. It is a widget I have to write, so it takes longer and costs more than an answer.</p></div><div class="gr-foot"><button class="ra-primary" onClick="{{ ct.widget.build }}">Build it</button><button class="ra-ghost" onClick="{{ ct.widget.no }}">Not now</button></div></section></sc-if>
+<sc-if value="{{ ct.widget.built }}"><section class="ra-block" aria-label="Retry, live"><div class="ra-head"><span class="ra-label"><b>Retry, live</b> · widget</span><button class="ra-ghost" onClick="{{ ct.widget.no }}">Close</button></div><div class="ct"><div class="ct-waits" role="img" aria-label="{{ ct.widget.told }}"><sc-for list="{{ ct.widget.bars }}" as="b" hint-placeholder-count="8"><span class="{{ b.kind }}" style="{{ b.high }}"></span></sc-for></div><div class="ct-facts"><span>Longest wait <b class="{{ ct.widget.tone }}">{{ ct.widget.longest }}</b></span></div><p class="ct-plain">Follows the numbers above.</p></div></section></sc-if>
+<sc-if value="{{ ct.tune.sent }}"><p>Done in <code>src/payments/retry.ts</code>. The test with a two-second outage passes.</p></sc-if>
 </div>
 </sc-if>
 <sc-if value="{{ rich.sort }}">
-<!-- Answering with controls: a decision for each row, the agent's own already set. -->
+<!-- A decision for each row, the agent's own already set: agreeing is one press. -->
 <div class="ra">
-<p>Five tests fail now and then. I read each one and set what I would do. Change what you disagree with.</p>
+<p>Five tests fail now and then. I read each one and set what I would do.</p>
 <sc-if value="{{ ct.sort.open }}">
-<section class="ra-block" aria-label="Flaky tests">
-<ul class="ct-list"><sc-for list="{{ ct.sort.rows }}" as="t" hint-placeholder-count="5"><li><span><b class="mono">{{ t.name }}</b><small>{{ t.why }}</small></span><span class="ct-seg" role="radiogroup" aria-label="{{ t.name }}"><button role="radio" aria-checked="{{ t.fix }}" onClick="{{ t.toFix }}">Fix</button><button role="radio" aria-checked="{{ t.leave }}" onClick="{{ t.toLeave }}">Leave</button><button role="radio" aria-checked="{{ t.drop }}" onClick="{{ t.toDrop }}">Delete</button></span></li></sc-for></ul>
-<div class="gr-foot"><button class="ra-primary" aria-disabled="{{ ct.sort.wait }}" onClick="{{ ct.sort.send }}">{{ ct.sort.verb }}</button><small class="ct-foot-say">{{ ct.sort.say }}</small></div>
+<section class="ra-block" aria-label="{{ ct.sort.q }}">
+<div class="ct-head">{{ ct.sort.q }}</div>
+<sc-if value="{{ ct.sort.hasPicks }}"><div class="ct-opts" role="radiogroup" aria-label="{{ ct.sort.q }}"><sc-for list="{{ ct.sort.picks }}" as="o" hint-placeholder-count="2"><button class="ct-opt" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.take }}"><span class="ct-key" aria-hidden="true">{{ o.at }}</span><span>{{ o.name }}<small>{{ o.why }}</small></span><span class="ct-mine">{{ o.mine }}</span></button></sc-for></div></sc-if>
+<sc-if value="{{ ct.sort.hasRows }}"><ul class="ct-list" style="border-top:1px solid var(--ra-line)"><sc-for list="{{ ct.sort.rows }}" as="t" hint-placeholder-count="3"><li><span><b>{{ t.name }}</b><small>{{ t.why }}</small></span><span class="ct-seg" role="radiogroup" aria-label="{{ t.name }}"><sc-for list="{{ t.ways }}" as="w" hint-placeholder-count="3"><button role="radio" aria-checked="{{ w.on }}" onClick="{{ w.take }}">{{ w.name }}</button></sc-for></span></li></sc-for></ul></sc-if>
+<sc-if value="{{ ct.sort.hasRest }}"><div class="ct-gap" style="{{ ct.sort.restTop }}">
+<sc-if value="{{ ct.sort.hasChecks }}"><div class="ct-checks"><sc-for list="{{ ct.sort.checks }}" as="c" hint-placeholder-count="2"><button class="ct-check" role="checkbox" aria-checked="{{ c.on }}" onClick="{{ c.flip }}"><i aria-hidden="true"></i>{{ c.name }}</button></sc-for></div></sc-if>
+<sc-for list="{{ ct.sort.amounts }}" as="n" hint-placeholder-count="1"><label class="ct-slide"><span>{{ n.name }}</span><output>{{ n.shown }}</output><input type="range" aria-label="{{ n.name }}" min="{{ n.min }}" max="{{ n.max }}" step="{{ n.step }}" value="{{ n.value }}" style="{{ n.at }}" onInput="{{ n.move }}"></label></sc-for>
+<sc-for list="{{ ct.sort.plain }}" as="l" hint-placeholder-count="0"><p class="ct-plain">{{ l.text }}</p></sc-for>
+</div></sc-if>
+<sc-if value="{{ ct.sort.foot }}"><div class="gr-foot"><sc-if value="{{ ct.sort.needsButton }}"><button class="ra-primary" onClick="{{ ct.sort.send }}">{{ ct.sort.verb }}</button></sc-if><sc-if value="{{ ct.sort.moved }}"><button class="ra-ghost" onClick="{{ ct.sort.reset }}">Back to my suggestion</button></sc-if><sc-if value="{{ ct.sort.closer }}"><button class="ra-ghost ct-end" onClick="{{ ct.widget.ask }}">Try it live</button></sc-if></div></sc-if>
 </section>
 </sc-if>
-<sc-if value="{{ ct.sort.sent }}">
-<p class="ct-you">{{ ct.sort.said }}</p>
-<p>Starting with <code>checkout.spec</code>. Each fix is its own commit, so you can drop one.</p>
-<div class="ra-actions"><button class="ra-ghost" onClick="{{ ct.sort.again }}">Change my answer</button></div>
+<sc-if value="{{ ct.sort.sent }}"><div class="ct-done"><span>{{ ct.sort.q }} <b>{{ ct.sort.said }}</b></span><button class="ra-ghost" onClick="{{ ct.sort.again }}">Change</button></div></sc-if>
+<sc-if value="{{ ct.sort.sent }}"><p>Starting with <code>checkout.spec</code>. Each fix is its own commit, so you can drop one.</p></sc-if>
+</div>
 </sc-if>
+<sc-if value="{{ rich.long }}">
+<!-- A command that runs long: the seconds go on, and it can be skipped without stopping the agent. -->
+<div class="ra">
+<p>I look for where this line came from and who else writes such attributes.</p>
+<sc-if value="{{ ct.long.running }}"><div class="ct-live"><span class="spin" aria-hidden="true"></span><span>Running <code>git log -S'cart.total.rounded' -- backend</code> · {{ ct.long.lasted }}</span><button class="ra-secondary" onClick="{{ ct.long.skip }}">Skip this command</button></div></sc-if>
+<sc-if value="{{ ct.long.skipped }}"><div class="ct-live"><span></span><span>Skipped <code>git log -S'cart.total.rounded' -- backend</code> after {{ ct.long.lasted }}</span><span></span></div><p>Then not the whole history. <code>git blame</code> of that line says it came with <code>4c1d9e2</code>, and five more files write it the same way, so it is your common pattern.</p></sc-if>
 </div>
 </sc-if>
 <sc-if value="{{ rich.steer }}">
-<!-- Controls that stay while the agent works: they take effect from its next step. -->
+<!-- Controls under running work: one line until the person wants more; they count from the next file. -->
 <div class="ra">
 <p>Moving the shop to the new API. 14 files, one commit each.</p>
-<section class="ra-block" aria-label="How I work on this">
-<div class="ra-head"><span class="ra-label"><b>{{ ct.steer.now }}</b> · {{ ct.steer.count }}</span><button class="ra-ghost" onClick="{{ ct.steer.hold }}">{{ ct.steer.holdVerb }}</button></div>
+<sc-if value="{{ ct.steer.folded }}"><section class="ra-block" aria-label="How I work on this"><div class="ct-thin"><span><b>{{ ct.steer.now }}</b> · {{ ct.steer.count }} · $2.40 of {{ ct.steer.budget.shown }}</span><button class="ra-ghost" onClick="{{ ct.steer.hold }}">{{ ct.steer.holdVerb }}</button><button class="ra-ghost" aria-expanded="false" onClick="{{ ct.steer.unfold }}">Adjust</button></div></section></sc-if>
+<sc-if value="{{ ct.steer.unfolded }}"><section class="ra-block" aria-label="How I work on this">
+<div class="ra-head"><span class="ra-label"><b>{{ ct.steer.now }}</b> · {{ ct.steer.count }}</span><span><button class="ra-ghost" onClick="{{ ct.steer.hold }}">{{ ct.steer.holdVerb }}</button><button class="ra-ghost" aria-expanded="true" onClick="{{ ct.steer.fold }}">Close</button></span></div>
 <div class="ct">
 <div class="ct-line wide"><span>Pace<small>{{ ct.steer.paceSaid }}</small></span><span class="ct-seg" role="radiogroup" aria-label="Pace"><button role="radio" aria-checked="{{ ct.steer.careful }}" onClick="{{ ct.steer.toCareful }}">Careful</button><button role="radio" aria-checked="{{ ct.steer.even }}" onClick="{{ ct.steer.toEven }}">Even</button><button role="radio" aria-checked="{{ ct.steer.fast }}" onClick="{{ ct.steer.toFast }}">Fast</button></span></div>
 <label class="ct-slide"><span>{{ ct.steer.budget.name }}</span><output>{{ ct.steer.budget.shown }}</output><input type="range" min="{{ ct.steer.budget.min }}" max="{{ ct.steer.budget.max }}" step="{{ ct.steer.budget.step }}" value="{{ ct.steer.budget.value }}" style="{{ ct.steer.budget.at }}" onInput="{{ ct.steer.budget.move }}"></label>
 <div><small>Ask me before</small><div class="ct-checks"><sc-for list="{{ ct.steer.asks }}" as="c" hint-placeholder-count="3"><button class="ct-check" role="checkbox" aria-checked="{{ c.on }}" onClick="{{ c.flip }}"><i aria-hidden="true"></i>{{ c.name }}</button></sc-for></div></div>
 </div>
 <div class="gr-foot"><small aria-live="polite">{{ ct.steer.takes }}</small></div>
-</section>
+</section></sc-if>
 </div>
 </sc-if>
 <sc-if value="{{ rich.parts }}">
-<!-- The constructor: what an agent may compose a card from. -->
+<!-- The constructor: the text an agent writes, and the card TeaIDE draws from it. -->
 <div class="ra">
-<p>These are the parts I can ask with. Press some to build a card. I pick them the same way, for the question I have.</p>
-<div class="ct-parts" role="group" aria-label="Parts"><sc-for list="{{ ct.parts.all }}" as="q" hint-placeholder-count="7"><button class="ct-part" aria-pressed="{{ q.on }}" onClick="{{ q.flip }}">{{ q.name }}</button></sc-for></div>
-<sc-if value="{{ ct.parts.some }}">
-<section class="ra-block" aria-label="The card">
-<sc-if value="{{ ct.parts.on.one }}"><div class="ct"><div class="ct-line wide"><span>Where does it ship first?</span><span class="ct-seg" role="radiogroup" aria-label="Where does it ship first?"><button role="radio" aria-checked="{{ ct.parts.staging }}" onClick="{{ ct.parts.toStaging }}">Staging</button><button role="radio" aria-checked="{{ ct.parts.everyone }}" onClick="{{ ct.parts.toEveryone }}">Everyone</button></span></div></div></sc-if>
-<sc-if value="{{ ct.parts.on.many }}"><div class="ct"><div><span>What goes with it?</span><div class="ct-checks"><sc-for list="{{ ct.parts.goes }}" as="c" hint-placeholder-count="3"><button class="ct-check" role="checkbox" aria-checked="{{ c.on }}" onClick="{{ c.flip }}"><i aria-hidden="true"></i>{{ c.name }}</button></sc-for></div></div></div></sc-if>
-<sc-if value="{{ ct.parts.on.amount }}"><div class="ct"><label class="ct-slide"><span>{{ ct.parts.share.name }}</span><output>{{ ct.parts.share.shown }}</output><input type="range" min="{{ ct.parts.share.min }}" max="{{ ct.parts.share.max }}" step="{{ ct.parts.share.step }}" value="{{ ct.parts.share.value }}" style="{{ ct.parts.share.at }}" onInput="{{ ct.parts.share.move }}"></label></div></sc-if>
-<sc-if value="{{ ct.parts.on.order }}"><ul class="ct-list" aria-label="In what order?"><sc-for list="{{ ct.parts.line }}" as="o" hint-placeholder-count="3"><li style="grid-template-columns:minmax(0,1fr) auto"><span>{{ o.at }}. {{ o.name }}</span><span class="ct-order"><button aria-label="{{ o.upSaid }}" onClick="{{ o.up }}">↑</button><button aria-label="{{ o.downSaid }}" onClick="{{ o.down }}">↓</button></span></li></sc-for></ul></sc-if>
-<sc-if value="{{ ct.parts.on.words }}"><div class="ct"><input class="ct-words" aria-label="What should the note say?" placeholder="What should the note say?" value="{{ ct.parts.note }}" onInput="{{ ct.parts.typeNote }}"></div></sc-if>
-<sc-if value="{{ ct.parts.on.day }}"><div class="ct"><div class="ct-line"><span>When?</span><input class="ct-words" style="width:180px;color-scheme:dark" type="date" aria-label="When?" value="{{ ct.parts.day }}" onInput="{{ ct.parts.typeDay }}"></div></div></sc-if>
-<div class="gr-foot"><button class="ra-primary">Answer</button><small class="ct-foot-say">{{ ct.parts.say }}</small></div>
+<p>This is all I write to ask you something. Change it and see the card.</p>
+<div class="ct-parts" role="group" aria-label="Examples"><sc-for list="{{ ct.examples }}" as="x" hint-placeholder-count="4"><button class="ct-part" aria-pressed="{{ x.on }}" onClick="{{ x.take }}">{{ x.name }}</button></sc-for></div>
+<textarea class="ct-write" spellcheck="false" aria-label="What the agent writes" onInput="{{ ct.write }}">{{ ct.text }}</textarea>
+<sc-if value="{{ ct.parts.open }}">
+<section class="ra-block" aria-label="{{ ct.parts.q }}">
+<div class="ct-head">{{ ct.parts.q }}</div>
+<sc-if value="{{ ct.parts.hasPicks }}"><div class="ct-opts" role="radiogroup" aria-label="{{ ct.parts.q }}"><sc-for list="{{ ct.parts.picks }}" as="o" hint-placeholder-count="2"><button class="ct-opt" role="radio" aria-checked="{{ o.on }}" onClick="{{ o.take }}"><span class="ct-key" aria-hidden="true">{{ o.at }}</span><span>{{ o.name }}<small>{{ o.why }}</small></span><span class="ct-mine">{{ o.mine }}</span></button></sc-for></div></sc-if>
+<sc-if value="{{ ct.parts.hasRows }}"><ul class="ct-list" style="border-top:1px solid var(--ra-line)"><sc-for list="{{ ct.parts.rows }}" as="t" hint-placeholder-count="3"><li><span><b>{{ t.name }}</b><small>{{ t.why }}</small></span><span class="ct-seg" role="radiogroup" aria-label="{{ t.name }}"><sc-for list="{{ t.ways }}" as="w" hint-placeholder-count="3"><button role="radio" aria-checked="{{ w.on }}" onClick="{{ w.take }}">{{ w.name }}</button></sc-for></span></li></sc-for></ul></sc-if>
+<sc-if value="{{ ct.parts.hasRest }}"><div class="ct-gap" style="{{ ct.parts.restTop }}">
+<sc-if value="{{ ct.parts.hasChecks }}"><div class="ct-checks"><sc-for list="{{ ct.parts.checks }}" as="c" hint-placeholder-count="2"><button class="ct-check" role="checkbox" aria-checked="{{ c.on }}" onClick="{{ c.flip }}"><i aria-hidden="true"></i>{{ c.name }}</button></sc-for></div></sc-if>
+<sc-for list="{{ ct.parts.amounts }}" as="n" hint-placeholder-count="1"><label class="ct-slide"><span>{{ n.name }}</span><output>{{ n.shown }}</output><input type="range" aria-label="{{ n.name }}" min="{{ n.min }}" max="{{ n.max }}" step="{{ n.step }}" value="{{ n.value }}" style="{{ n.at }}" onInput="{{ n.move }}"></label></sc-for>
+<sc-for list="{{ ct.parts.plain }}" as="l" hint-placeholder-count="0"><p class="ct-plain">{{ l.text }}</p></sc-for>
+</div></sc-if>
+<sc-if value="{{ ct.parts.foot }}"><div class="gr-foot"><sc-if value="{{ ct.parts.needsButton }}"><button class="ra-primary" onClick="{{ ct.parts.send }}">{{ ct.parts.verb }}</button></sc-if><sc-if value="{{ ct.parts.moved }}"><button class="ra-ghost" onClick="{{ ct.parts.reset }}">Back to my suggestion</button></sc-if><sc-if value="{{ ct.parts.closer }}"><button class="ra-ghost ct-end" onClick="{{ ct.widget.ask }}">Try it live</button></sc-if></div></sc-if>
 </section>
-<details class="gr-talk"><summary>What the agent wrote</summary><pre class="ct-wrote">{{ ct.parts.wrote }}</pre></details>
 </sc-if>
+<sc-if value="{{ ct.parts.sent }}"><div class="ct-done"><span>{{ ct.parts.q }} <b>{{ ct.parts.said }}</b></span><button class="ra-ghost" onClick="{{ ct.parts.again }}">Change</button></div></sc-if>
 </div>
 </sc-if>
 <sc-if value="{{ rich.steps }}">
@@ -1264,7 +1280,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <sc-if value="{{ groom.plain }}">
 <div class="delivery-composer">
 <label for="directory-reply" class="sr">Message</label>
-<input id="directory-reply" value="{{ directoryDraft }}" placeholder="Message…" onInput="{{ directoryType }}">
+<input id="directory-reply" value="{{ directoryDraft }}" placeholder="{{ composerHint }}" onInput="{{ directoryType }}">
 </div>
 </sc-if>
 <sc-if value="{{ rich.groom }}">
@@ -1406,7 +1422,7 @@ class Component extends DCLogic {
       suggestionApplied: preview.get('applied') === 'draft',
       groomPlace: preview.get('place') ?? 'offer', groomMenu: preview.get('menu') === 'open', groomFirst: preview.get('first') ?? 'claude', groomSecond: preview.get('second') ?? null,
       groomStep: preview.get('step') ?? 'task',
-      ctPick: null, ctWords: '', ctTries: 4, ctFirst: 200, ctSort: ['fix', 'fix', 'leave', 'fix', 'drop'], ctSent: preview.get('sent') === 'draft' ? { [preview.get('answers')]: true } : {}, ctPace: 'even', ctBudget: 6, ctAsks: [true, true, false], ctHeld: false, ctOn: ['one', 'amount', 'words'], ctShip: 'staging', ctGoes: [true, false, true], ctShare: 10, ctLine: ['Web', 'iOS', 'Android'], ctNote: '', ctDay: '2027-01-12',
+      ctText: null, ctEdits: {}, ctSent: preview.get('sent') === 'draft' ? { [preview.get('answers')]: true } : {}, ctWidget: preview.get('live') ?? 'no', ctPace: 'even', ctBudget: 6, ctAsks: [true, true, false], ctHeld: false, ctOpen: preview.get('open') === 'draft', ctSkipped: null, ctBegan: Date.now() - 75000,
       groomPicks: ['ready', 'started'].includes(preview.get('step')) || preview.get('picked') === 'draft' ? { password: 'keep', code: 'later' } : {},
       directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')),
       directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done', 'preview'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : preview.get('delete') === 'open' ? 'tests' : null,
@@ -1561,10 +1577,11 @@ class Component extends DCLogic {
       { state: 'actions', model: models.openai, title: 'Batch fix', preview: 'Is the fix ready?' },
       { state: 'steps', model: models.claude, title: 'Fix the N+1', preview: 'Fix the N+1 in OrderSummary' },
       { state: 'incident', model: models.claude, title: 'Checkout is slow', preview: 'Checkout is slow, what is going on?' },
-      ...(['pick', 'tune', 'sort', 'steer', 'parts'].includes(preview.get('answers')) ? [
+      ...(['pick', 'tune', 'sort', 'long', 'steer', 'parts'].includes(preview.get('answers')) ? [
         { state: 'pick', model: models.claude, title: 'Empty cart', preview: 'What should an empty cart look like?' },
         { state: 'tune', model: models.openai, title: 'Payment retries', preview: 'Payments fail when the bank restarts. Fix it.' },
         { state: 'sort', model: models.claude, title: 'Flaky tests', preview: 'Sort out the flaky tests' },
+        { state: 'long', model: models.claude, title: 'Where is it from?', preview: 'Is this a common pattern, or did it make this up?' },
         { state: 'steer', model: models.claude, title: 'New API', preview: 'Move the shop to the new API' },
         { state: 'parts', model: models.openai, title: 'Ask me anything', preview: 'What can you ask me with?' },
       ] : []),
@@ -1784,32 +1801,57 @@ class Component extends DCLogic {
       directoryToggle: () => navigateDirectory({ directoryPanel: !s.directoryPanel }),
       directoryOrdinaryThread: openingThread && !makingCalculator && !s.fullDiff,
       directoryHasAnswer: Boolean(activeChat?.answer || activeChat?.state) && !(activeChat?.state === 'groom' && s.groomStep === 'task'),
+      composerHint: ['pick', 'tune', 'sort', 'parts'].includes(activeChat?.state) && !s.ctSent[activeChat.state] ? 'Or say it your way…' : 'Message…',
       ct: (() => {
-        const mark = (key) => ({ open: !s.ctSent[key], sent: Boolean(s.ctSent[key]), again: () => set({ ctSent: { ...s.ctSent, [key]: false } }) });
-        const answer = (key, ready, said) => ({ ...mark(key), wait: !ready, said, send: () => { if (ready) set({ ctSent: { ...s.ctSent, [key]: true } }); } });
-        const slide = (field, name, min, max, step, shown) => ({ name, min, max, step, value: s[field], shown, at: '--at:' + ((s[field] - min) / (max - min)) * 100 + '%', move: (e) => set({ [field]: Number(e.target.value) }) });
+        const texts = {
+          pick: 'ask What should an empty cart show?\n(x) One way out | A line and a button to the shop\n( ) What they looked at | Sells more, needs one more query',
+          tune: 'ask How patient should a retry be?\nTries: 4 (1-8)\nFirst wait: 200 ms (100-1000)',
+          sort: 'ask What do I do with the flaky tests?\ncheckout.spec: [Fix] Leave Delete | Waits for a fixed 500 ms\nlogin.spec: [Fix] Leave Delete | Shares a user with signup.spec\nmaps.spec: Fix [Leave] Delete | Fails only when the map service is down\nsearch.spec: [Fix] Leave Delete | Reads the list before it is sorted\nbanner.spec: Fix Leave [Delete] | The banner it tests is gone',
+        };
+        const examples = [['One question', texts.pick], ['Numbers', texts.tune], ['Row by row', 'ask Which packages do I update?\nreact: [Now] Later Never | Two breaking changes, both in one file\nvite: [Now] Later Never | Nothing to change\ntypescript: Now [Later] Never | 41 new errors'], ['Together', 'ask How does it ship?\n(x) Staging first | One day, then everyone\n( ) Everyone at once\n[x] Release notes\n[ ] An email\nPeople: 10 % (1-100)']];
+        const text = s.ctText ?? examples[3][1];
+        const card = (key, source) => {
+          const [head, ...lines] = source.split('\n').filter((l) => l.trim());
+          const edits = s.ctEdits[key] ?? {}, edit = (more) => set({ ctEdits: { ...s.ctEdits, [key]: { ...edits, ...more } } });
+          const parts = { picks: [], checks: [], amounts: [], rows: [], plain: [] };
+          lines.forEach((line, i) => {
+            const [said, why = ''] = line.split('|').map((t) => t.trim());
+            let m;
+            if ((m = said.match(/^\(( |x)?\)\s*(.+)/))) parts.picks.push({ name: m[2], why, mine: m[1] === 'x' });
+            else if ((m = said.match(/^\[( |x)?\]\s*(.+)/))) parts.checks.push({ i, name: m[2], first: m[1] === 'x' });
+            else if ((m = said.match(/^(.+?):\s*(\d+)\s*(\S*)\s*\((\d+)-(\d+)\)$/))) parts.amounts.push({ i, name: m[1], first: +m[2], unit: m[3], min: +m[4], max: +m[5] });
+            else if ((m = said.match(/^(.+?):\s*(.*\[.+\].*)$/))) parts.rows.push({ i, name: m[1], why, ways: m[2].match(/\[[^\]]+\]|\S+/g).map((w) => ({ name: w.replace(/^\[|\]$/g, ''), mine: w.startsWith('[') })) });
+            else parts.plain.push({ text: line });
+          });
+          const lone = parts.picks.length > 0 && !parts.checks.length && !parts.amounts.length && !parts.rows.length;
+          const suggested = parts.picks.find((o) => o.mine)?.name, chosen = edits.pick ?? suggested;
+          const send = (pick) => set({ ctSent: { ...s.ctSent, [key]: true }, ctEdits: { ...s.ctEdits, [key]: pick ? { ...edits, pick } : edits } });
+          const checks = parts.checks.map((c) => ({ ...c, on: edits[c.i] ?? c.first, flip: () => edit({ [c.i]: !(edits[c.i] ?? c.first) }) }));
+          const amounts = parts.amounts.map((n) => { const value = edits[n.i] ?? n.first; return { ...n, value, step: n.max - n.min >= 500 ? 100 : 1, shown: (value + ' ' + n.unit).trim(), at: '--at:' + ((value - n.min) / (n.max - n.min)) * 100 + '%', move: (e) => edit({ [n.i]: Number(e.target.value) }) }; });
+          const rows = parts.rows.map((row) => { const way = edits[row.i] ?? row.ways.find((w) => w.mine).name; return { ...row, way, ways: row.ways.map((w) => ({ name: w.name, on: w.name === way, take: () => edit({ [row.i]: w.name }) })) }; });
+          const ways = [...new Set(parts.rows.flatMap((row) => row.ways.map((w) => w.name)))].map((w) => [w, rows.filter((row) => row.way === w).length]).filter(([, n]) => n);
+          const said = [chosen, ...checks.filter((c) => c.on).map((c) => c.name), ...amounts.map((n) => n.name + ' ' + n.shown), ways.map(([w, n]) => w + ' ' + n).join(', ')].filter(Boolean).map((t, i) => (i && !ways.length ? t.charAt(0).toLowerCase() + t.slice(1) : t)).join(', ').replace(/, (Fix|Leave|Delete|Now|Later|Never) /g, (t) => t.toLowerCase());
+          const sent = Boolean(s.ctSent[key]), needsButton = !lone, moved = Object.keys(edits).length > 0 && needsButton, closer = key === 'tune' && s.ctWidget === 'no';
+          return { q: (head ?? '').replace(/^ask\s*/, ''), open: !sent, sent, said, again: () => set({ ctSent: { ...s.ctSent, [key]: false } }), send: () => send(),
+            picks: parts.picks.map((o, i) => ({ name: o.name, why: o.why, at: i + 1, on: lone ? sent && chosen === o.name : chosen === o.name, mine: o.mine ? 'I would take this' : '', take: () => (lone ? send(o.name) : edit({ pick: o.name })) })),
+            hasPicks: parts.picks.length > 0, checks, hasChecks: checks.length > 0, amounts, rows, hasRows: rows.length > 0, plain: parts.plain,
+            hasRest: checks.length + amounts.length + parts.plain.length > 0, restTop: parts.picks.length || rows.length ? 'padding-top:12px;border-top:1px solid var(--ra-line)' : '',
+            needsButton, moved, closer, foot: needsButton, verb: said.length > 44 ? 'Answer' : said || 'Answer', reset: () => set({ ctEdits: { ...s.ctEdits, [key]: {} } }) };
+        };
+        const tune = card('tune', texts.tune), [tries, first] = tune.amounts.map((n) => n.value);
         const seconds = (ms) => ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1).replace('.0', '') + ' s';
-        const waits = Array.from({ length: 8 }, (_, i) => s.ctFirst * 2 ** i), used = waits.slice(0, s.ctTries), longest = used.reduce((a, b) => a + b, 0), top = waits[s.ctTries - 1];
-        const names = { a: 'One way out', b: 'Seen before' }, words = s.ctWords.trim();
-        const tests = [['checkout.spec', 'Waits for a fixed 500 ms'], ['login.spec', 'Shares a user with signup.spec'], ['maps.spec', 'Fails only when the map service is down'], ['search.spec', 'Reads the list before it is sorted'], ['banner.spec', 'The banner it tests is gone']];
-        const count = (kind) => s.ctSort.filter((k) => k === kind).length;
-        const sorted = [['fix', 'fix'], ['leave', 'leave'], ['drop', 'delete']].filter(([k]) => count(k)).map(([k, w]) => w + ' ' + count(k)).join(', ');
-        const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-        const goes = ['Release notes', 'An email', 'A post'], asks = ['deleting files', 'new packages', 'each commit'];
+        const waits = Array.from({ length: 8 }, (_, i) => first * 2 ** i), used = waits.slice(0, tries), longest = used.reduce((a, b) => a + b, 0);
         const flip = (field, i) => () => set({ [field]: s[field].map((on, j) => (i === j ? !on : on)) });
-        const kinds = [['one', 'One of'], ['many', 'Any of'], ['amount', 'Amount'], ['order', 'Order'], ['words', 'Words'], ['day', 'Day']];
-        const swap = (i, j) => () => { if (j < 0 || j >= s.ctLine.length) return; const line = [...s.ctLine]; [line[i], line[j]] = [line[j], line[i]]; set({ ctLine: line }); };
-        const picked = goes.filter((_, i) => s.ctGoes[i]).map((g) => g.toLowerCase());
-        const says = { one: s.ctShip === 'staging' ? 'staging first' : 'everyone at once', many: picked.length ? 'with ' + picked.join(' and ') : 'with nothing else', amount: 'to ' + s.ctShare + '% of people', order: s.ctLine.join(', then '), words: s.ctNote.trim() ? 'note: “' + s.ctNote.trim() + '”' : '', day: 'on ' + s.ctDay };
-        const wrote = { one: 'one of "Where does it ship first?"\n  Staging (suggested)\n  Everyone', many: 'any of "What goes with it?"\n  Release notes\n  An email\n  A post', amount: 'amount "How many people get it?" 1..100 %, suggested 10', order: 'order "In what order?"\n  Web\n  iOS\n  Android', words: 'words "What should the note say?"', day: 'day "When?" suggested 2027-01-12' };
-        const on = kinds.map(([k]) => k).filter((k) => s.ctOn.includes(k));
-        const left = Math.max(0, s.ctBudget - 2.4);
+        const slide = (field, name, min, max, step, shown) => ({ name, min, max, step, value: s[field], shown, at: '--at:' + ((s[field] - min) / (max - min)) * 100 + '%', move: (e) => set({ [field]: Number(e.target.value) }) });
+        const asks = ['Deleting files', 'New packages', 'Each commit'], left = Math.max(0, s.ctBudget - 2.4);
+        const ran = Math.round(((s.ctSkipped ?? Date.now()) - s.ctBegan) / 1000), lasted = ran < 60 ? ran + ' s' : Math.floor(ran / 60) + ' min ' + (ran % 60) + ' s';
+        if (activeChat?.state === 'long' && !s.ctSkipped) { clearTimeout(this.ctTick); this.ctTick = setTimeout(() => this.setState({ ctNow: Date.now() }), 1000); }
         return {
-          pick: { ...answer('pick', Boolean(s.ctPick), (s.ctPick ? names[s.ctPick] : '') + (words ? ', but ' + words : '') + '.'), a: s.ctPick === 'a', b: s.ctPick === 'b', takeA: () => set({ ctPick: 'a' }), takeB: () => set({ ctPick: 'b' }), words: s.ctWords, type: (e) => set({ ctWords: e.target.value }), verb: s.ctPick ? 'Use “' + names[s.ctPick] + '”' : 'Pick one', other: () => set({ ctPick: null }), say: '' },
-          tune: { ...answer('tune', true, 'Retry ' + s.ctTries + ' times, the first after ' + seconds(s.ctFirst) + '.'), tries: slide('ctTries', 'Tries', 1, 8, 1, String(s.ctTries)), first: slide('ctFirst', 'First wait', 100, 1000, 100, seconds(s.ctFirst)), bars: waits.map((w, i) => ({ kind: i < s.ctTries ? 'on' : 'off', high: 'height:' + (i < s.ctTries ? Math.max(2, (w / top) * 100) : 2) + '%' })), told: 'Waits of ' + used.map(seconds).join(', '), longest: seconds(longest), tone: longest > 15000 ? 'worse' : '', survives: 'up to ' + seconds(longest), verb: 'Use these', reset: () => set({ ctTries: 4, ctFirst: 200 }), say: longest > 15000 ? 'A person would wait ' + seconds(longest) + ' at the till.' : '' },
-          sort: { ...answer('sort', true, cap(sorted) + '.'), rows: tests.map(([name, why], i) => { const to = (k) => () => set({ ctSort: s.ctSort.map((was, j) => (i === j ? k : was)) }); return { name, why, fix: s.ctSort[i] === 'fix', leave: s.ctSort[i] === 'leave', drop: s.ctSort[i] === 'drop', toFix: to('fix'), toLeave: to('leave'), toDrop: to('drop') }; }), verb: cap(sorted), say: '' },
-          steer: { now: s.ctHeld ? 'Paused' : 'Editing cart.ts', count: '5 of 14', hold: () => set({ ctHeld: !s.ctHeld }), holdVerb: s.ctHeld ? 'Go on' : 'Pause', careful: s.ctPace === 'careful', even: s.ctPace === 'even', fast: s.ctPace === 'fast', toCareful: () => set({ ctPace: 'careful' }), toEven: () => set({ ctPace: 'even' }), toFast: () => set({ ctPace: 'fast' }), paceSaid: { careful: 'All tests after each file', even: 'The file’s own tests after each file', fast: 'All tests once, at the end' }[s.ctPace], budget: slide('ctBudget', 'Spend at most', 1, 20, 1, '$' + s.ctBudget), asks: asks.map((name, i) => ({ name: cap(name), on: s.ctAsks[i], flip: flip('ctAsks', i) })), takes: s.ctHeld ? 'Paused. Nothing changes until you press Go on.' : left ? 'Spent $2.40, $' + left.toFixed(2) + ' left. Changes count from the next file.' : 'Spent $2.40, so I stop after this file.' },
-          parts: { all: kinds.map(([k, name]) => ({ name, on: s.ctOn.includes(k), flip: () => set({ ctOn: s.ctOn.includes(k) ? s.ctOn.filter((x) => x !== k) : [...s.ctOn, k] }) })), some: on.length > 0, on: Object.fromEntries(kinds.map(([k]) => [k, s.ctOn.includes(k)])), staging: s.ctShip === 'staging', everyone: s.ctShip === 'everyone', toStaging: () => set({ ctShip: 'staging' }), toEveryone: () => set({ ctShip: 'everyone' }), goes: goes.map((name, i) => ({ name, on: s.ctGoes[i], flip: flip('ctGoes', i) })), share: slide('ctShare', 'How many people get it?', 1, 100, 1, s.ctShare + '%'), line: s.ctLine.map((name, i) => ({ name, at: i + 1, up: swap(i, i - 1), down: swap(i, i + 1), upSaid: 'Move ' + name + ' up', downSaid: 'Move ' + name + ' down' })), note: s.ctNote, typeNote: (e) => set({ ctNote: e.target.value }), day: s.ctDay, typeDay: (e) => set({ ctDay: e.target.value }), say: cap(on.map((k) => says[k]).filter(Boolean).join(', ')) + '.', wrote: on.map((k) => wrote[k]).join('\n') },
+          pick: card('pick', texts.pick), tune, sort: card('sort', texts.sort), parts: card('parts', text), text, write: (e) => set({ ctText: e.target.value, ctEdits: { ...s.ctEdits, parts: {} }, ctSent: { ...s.ctSent, parts: false } }),
+          examples: examples.map(([name, body]) => ({ name, on: text === body, take: () => set({ ctText: body, ctEdits: { ...s.ctEdits, parts: {} }, ctSent: { ...s.ctSent, parts: false } }) })),
+          widget: { asks: s.ctWidget === 'ask' && tune.open, built: s.ctWidget === 'built' && tune.open, ask: () => set({ ctWidget: 'ask' }), build: () => set({ ctWidget: 'built' }), no: () => set({ ctWidget: 'no' }), bars: waits.map((w, i) => ({ kind: i < tries ? 'on' : 'off', high: 'height:' + (i < tries ? Math.max(2, (w / waits[tries - 1]) * 100) : 2) + '%' })), told: 'Waits of ' + used.map(seconds).join(', '), longest: seconds(longest), tone: longest > 15000 ? 'worse' : '' },
+          long: { running: !s.ctSkipped, skipped: Boolean(s.ctSkipped), lasted, skip: () => set({ ctSkipped: Date.now() }) },
+          steer: { folded: !s.ctOpen, unfolded: s.ctOpen, unfold: () => set({ ctOpen: true }), fold: () => set({ ctOpen: false }), now: s.ctHeld ? 'Paused' : 'Editing cart.ts', count: '5 of 14', hold: () => set({ ctHeld: !s.ctHeld }), holdVerb: s.ctHeld ? 'Go on' : 'Pause', careful: s.ctPace === 'careful', even: s.ctPace === 'even', fast: s.ctPace === 'fast', toCareful: () => set({ ctPace: 'careful' }), toEven: () => set({ ctPace: 'even' }), toFast: () => set({ ctPace: 'fast' }), paceSaid: { careful: 'All tests after each file', even: 'The file’s own tests after each file', fast: 'All tests once, at the end' }[s.ctPace], budget: slide('ctBudget', 'Spend at most', 1, 20, 1, '$' + s.ctBudget), asks: asks.map((name, i) => ({ name, on: s.ctAsks[i], flip: flip('ctAsks', i) })), takes: s.ctHeld ? 'Paused. Nothing changes until you press Go on.' : left ? 'Spent $2.40, $' + left.toFixed(2) + ' left. Changes count from the next file.' : 'Spent $2.40, so I stop after this file.' },
         };
       })(),
       rich: Object.fromEntries(richStates.map(r => [r.state, activeChat?.state === r.state])),

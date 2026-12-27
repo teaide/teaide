@@ -12,6 +12,27 @@ document.addEventListener("DOMContentLoaded", () => {
   const component = new Component({});
   const pick = (expr, scope) => expr.trim().split(".").reduce((value, key) => (value == null ? value : value[key]), scope);
   const fill = (text, scope) => text.replace(/\{\{([^}]+)\}\}/g, (_, expr) => { const v = pick(expr, scope); return v == null ? "" : String(v); });
+  const hear = (made, type, fn) => {
+    if (!made.__heard) made.__heard = {};
+    if (!(type in made.__heard)) made.addEventListener(type, (event) => made.__heard[type]?.(event));
+    made.__heard[type] = fn;
+  };
+  const patch = (parent, next) => {
+    next.forEach((made, at) => {
+      const live = parent.childNodes[at];
+      if (!live) return parent.append(made);
+      if (live.nodeName !== made.nodeName) return live.replaceWith(made);
+      if (made.nodeType === 3) { if (live.data !== made.data) live.data = made.data; return; }
+      for (const { name } of [...live.attributes]) if (!made.hasAttribute(name)) live.removeAttribute(name);
+      for (const { name, value } of made.attributes) if (live.getAttribute(name) !== value) live.setAttribute(name, value);
+      for (const type in live.__heard) if (!made.__heard?.[type]) live.__heard[type] = null;
+      for (const type in made.__heard) hear(live, type, made.__heard[type]);
+      patch(live, [...made.childNodes]);
+      if ("checked" in live) live.checked = made.hasAttribute("checked");
+      if (/^(INPUT|TEXTAREA)$/.test(live.nodeName) && live.type !== "file" && live.value !== made.value) live.value = made.value;
+    });
+    while (parent.childNodes.length > next.length) parent.lastChild.remove();
+  };
   const build = (node, scope) => {
     if (node.nodeType === 3) return [document.createTextNode(fill(node.textContent, scope))];
     if (node.nodeType !== 1) return [];
@@ -23,13 +44,13 @@ document.addEventListener("DOMContentLoaded", () => {
       ? document.createElementNS(node.namespaceURI, node.localName)
       : document.createElement(name);
     for (const attr of node.attributes) {
-      if (/^on/i.test(attr.name)) { const fn = pick(attr.value.replace(/[{}]/g, ""), scope); if (typeof fn === "function") made.addEventListener(attr.name.slice(2).toLowerCase(), fn); continue; }
+      if (/^on/i.test(attr.name)) { const fn = pick(attr.value.replace(/[{}]/g, ""), scope); if (typeof fn === "function") hear(made, attr.name.slice(2).toLowerCase(), fn); continue; }
       made.setAttribute(attr.name, fill(attr.value, scope));
     }
     for (const child of kids(scope)) made.append(child);
     return [made];
   };
-  window.__dcRender = () => { const vals = component.renderVals(); host.replaceChildren(...[...template.content.childNodes].flatMap((n) => build(n, vals))); };
+  window.__dcRender = () => { const vals = component.renderVals(); patch(host, [...template.content.childNodes].flatMap((n) => build(n, vals))); };
   window.__dc = component;
   window.__dcRender();
 });
