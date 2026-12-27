@@ -255,7 +255,7 @@ let reaches =
   [
     ("diff.accept", Hers); ("diff.return", Hers); ("diff.reject", Hers); ("diff.file_rule", Hers); ("merge.resolve", Hers);
     ("decision.answer", Hers); ("run.answer", Hers); ("capability.answer", Hers);
-    ("goal.stop", Hers); ("goal.continue", Hers); ("question.stop", Hers); ("groom.step", Hers);
+    ("goal.stop", Hers); ("goal.continue", Hers); ("question.stop", Hers); ("question.look", Hers); ("question.skip", Hers); ("groom.step", Hers);
     ("agent.stop", Hers); ("agent.retry", Hers); ("consent.answer", Hers); ("consent.revoke", Hers);
     ("comment.reply", Hers); ("thread.resolve", Hers);
     ("room.agent_pause", Hers); ("room.agent_remove", Hers); ("room.bring", Hers); ("room.offers", Hers); ("room.owner_answer", Hers);

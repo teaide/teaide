@@ -92,6 +92,7 @@ mac linux the Linux release in OrbStack machines that a Mac starts (make linux-s
 mac remote-linux teaide remote from this Mac to a Linux container of another platform, with the tarball make linux leaves
 helper carbon-rules
 helper fake-browser
+helper fake-claude-command
 helper fake-claude-work
 helper fake-codex-work
 helper fake-models

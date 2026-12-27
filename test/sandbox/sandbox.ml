@@ -239,6 +239,8 @@ let () =
           auto_view = Widgets.Host.view host;
           goal_stop = (fun ~goal ~reply -> reply (Protocol.Problem { problem = Goal_not_running { goal } }));
           question_stop = (fun ~question ~keep:_ ~reply -> reply (Protocol.Problem { problem = Question_not_running { question } }));
+          question_look = (fun ~question ~reply -> reply (Protocol.Question_looked { question; command = None }));
+          question_skip = (fun ~question:_ ~command ~reply -> reply (Protocol.Problem { problem = Command_not_running { command } }));
           goal_continue = (fun ~goal ~budget:_ ~reply -> reply (Protocol.Problem { problem = Goal_not_found { goal } }));
           agent_stop = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
           agent_retry = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));

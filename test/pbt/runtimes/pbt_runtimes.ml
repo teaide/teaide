@@ -524,7 +524,7 @@ let claude_waits () =
   | Error report -> Test.fail_reportf "the turn failed: %s" (Runtimes.Problem.words report)
   | Ok turned ->
       (Streaming.Reply.text turned.reply = "It is open." || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
-      && (List.rev !activity = [ Some (Running_command "gh pr view 7"); None ] || Test.fail_report "the command was not heard while it ran")
+      && (List.rev !activity = [ Some (Running_command { key = "t1"; line = "gh pr view 7"; runtime = None }); None ] || Test.fail_report "the command was not heard while it ran")
 
 let codex_offers () =
   let wire =
