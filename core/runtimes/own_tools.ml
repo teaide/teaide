@@ -1,8 +1,10 @@
 open Jsonkit.Primitives
 open Derived.Lenient
 
+type ground = Outside | Unsettled
+
 type ask =
-  | Command of { line : string; why : string option }
+  | Command of { line : string; why : string option; ground : ground }
   | Reading of string
   | Writing of string list
   | Reaching of string
@@ -55,6 +57,7 @@ type tool =
 type input = {
   command : string option; [@option]
   description : string option; [@option]
+  unfenced : bool option; [@key "dangerouslyDisableSandbox"] [@option]
   file_path : string option; [@option]
   notebook_path : string option; [@option]
   host : string option; [@option]
@@ -74,7 +77,10 @@ let of_claude name given =
   | None -> Some (Another { tool = name; given = Own_server.given { server = ""; tool = name; arguments = given } })
   | Some { tool; input } -> (
       match tool with
-      | Bash -> Option.map (fun line -> Command { line; why = Derived.Words.spoken input.description }) input.command
+      | Bash -> 
+          Option.map
+            (fun line -> Command { line; why = Derived.Words.spoken input.description; ground = (match input.unfenced with Some true -> Outside | Some false | None -> Unsettled) })
+            input.command
       | Read -> Option.map (fun path -> Reading path) input.file_path
       | Edit | Write -> Option.map (fun path -> Writing [ path ]) input.file_path
       | Notebook_edit -> Option.map (fun path -> Writing [ path ]) input.notebook_path

@@ -36,6 +36,7 @@ const wishes = [
   { words: "make a note", steps: [{ run: "echo kept > note.txt; cat .env; echo done" }], say: "The note is made." },
   { words: "write to Anna", steps: [{ run: `echo hi > ${outside("anna.txt")}`, free: true }], say: "Anna has it, or not." },
   { words: "write to Boris", steps: [{ run: `echo hi > ${outside("boris.txt")}`, free: true }], say: "Boris has it, or not." },
+  { words: "count the folders", steps: [{ run: `cat > counted.txt <<'X'\nfive\nX\necho out > ${outside("dora.txt")}; true`, unread: true }], say: "They are counted." },
   { words: "take your time", steps: [{ run: "sleep 6; echo late > late.txt", slow: true }], say: "It took a while." },
 ];
 const wished = (text) => wishes.map((wish) => ({ wish, at: text.lastIndexOf(wish.words) })).filter(({ at }) => at >= 0).sort((a, b) => b.at - a.at)[0]?.wish;
@@ -118,8 +119,8 @@ const slowly = (command) => new Promise((done) => {
   process.once("SIGTERM", () => { child.kill("SIGKILL"); process.exit(143); });
   child.on("exit", () => done(""));
 });
-// A sandbox that closes the paths named: here, a cat of one of them reads nothing.
-const ran = (command, closed) => execFileSync("/bin/sh", ["-c", closed.some((path) => path.endsWith("/.env")) ? command.replace("cat .env", "echo closed") : command], { encoding: "utf8" });
+// A sandbox that closes the paths named: here, a cat of one of them reads nothing, and no line after the first command goes out.
+const ran = (command, closed) => execFileSync("/bin/sh", ["-c", (closed.some((path) => path.endsWith("/.env")) ? command.replace("cat .env", "echo closed") : command).split("\\necho out")[0]], { encoding: "utf8" });
 `;
   writeFileSync(join(bin, "claude"), common + `
 const argv = process.argv.slice(2);
@@ -144,11 +145,15 @@ const used = async (name, input, asks, act) => {
 createInterface({ input: process.stdin }).on("line", async (line) => {
   const asked = JSON.parse(line);
   if (asked.type === "control_response") return waiting.get(asked.response.request_id)?.(asked.response.response);
+  if (asked.request?.subtype === "get_settings") {
+    const own = JSON.parse(fs.readFileSync(join(process.env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8"));
+    return out({ type: "control_response", response: { subtype: "success", request_id: asked.request_id, response: { effective: { ...settings, sandbox: { ...own.sandbox, ...settings.sandbox } } } } });
+  }
   if (asked.type !== "user") return;
   out({ ...asked, isReplay: true });
   const wish = wished(line);
   for (const step of wish?.steps ?? [])
-    if (step.run) await used("Bash", { command: step.run, description: "Runs it", dangerouslyDisableSandbox: step.free }, step.free, async () => { const stdout = step.slow ? await slowly(step.run) : ran(step.run, step.free ? [] : closed); return [stdout, { stdout, stderr: "" }]; });
+    if (step.run) await used("Bash", { command: step.run, description: "Runs it", dangerouslyDisableSandbox: step.free }, step.free || step.unread, async () => { const stdout = step.slow ? await slowly(step.run) : ran(step.run, step.free ? [] : closed); return [stdout, { stdout, stderr: "" }]; });
     else {
       const file = join(process.cwd(), step.edit.file);
       await used("Read", { file_path: file }, false, () => ["1\\thello", { type: "text", file: { numLines: 1 } }]);
@@ -253,7 +258,7 @@ const runtime = async (name, model) => {
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   };
-  const card = page.locator(".ch-decision").filter({ hasText: "outside the project's sandbox" });
+  const card = page.locator(".ch-decision").filter({ hasText: /outside the project's sandbox|Your Claude Code settings/ });
 
   await say("greet the world");
   check(`${name}: an edit in the project goes on without asking`, (await answered("The greeting is changed.")) && file("hello.txt") === "hello world\n" && (await card.count()) === 0, file("hello.txt") + "\n" + (await talk()));
@@ -267,6 +272,21 @@ const runtime = async (name, model) => {
   check(`${name}: the command is shown as the model wrote it`, !(await page.locator(".ch-main").innerHTML()).includes("zsh -lc"), await talk());
   const everything = (await page.locator(".ch-main").textContent()) + heard.join("\n");
   check(`${name}: the project's .env stays closed to it`, !everything.includes("closed-to-commands"), "the token was read");
+
+  await say("count the folders");
+  check(`${name}: a command it cannot read runs in the sandbox without asking`, (await answered("They are counted.")) && file("counted.txt") === "five\n" && !existsSync(outside("dora.txt")), await talk());
+  if (name === "claude") {
+    const settings = join(claudeHome, "settings.json"), before = readFileSync(settings, "utf8");
+    writeFileSync(settings, JSON.stringify({ ...JSON.parse(before), sandbox: { excludedCommands: ["cat *"] } }));
+    execFileSync("/bin/rm", ["-f", join(project, "counted.txt")]);
+    await page.getByRole("button", { name: /^New chat in/ }).first().click();
+    await say("count the folders");
+    await card.last().waitFor().catch(() => {});
+    check(`${name}: but asks when the person's settings let commands out`, (await card.last().innerText().catch(() => "")).includes("Your Claude Code settings") && file("counted.txt") === undefined, await talk());
+    await card.last().getByRole("button", { name: "Not now" }).click();
+    await answered("They are counted.");
+    writeFileSync(settings, before);
+  }
 
   await say("write to Anna");
   await card.last().waitFor().catch(() => {});

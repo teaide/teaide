@@ -286,7 +286,7 @@ let opened wire =
                             (Option.bind asked (fun (asked : approved) ->
                                  match (asked.network, asked.command) with
                                  | Some { host }, _ -> Some (Own_tools.Reaching host)
-                                 | None, Some command -> Some (Command { line = Own_tools.script command; why = Derived.Words.spoken asked.reason })
+                                 | None, Some command -> Some (Command { line = Own_tools.script command; why = Derived.Words.spoken asked.reason; ground = Outside })
                                  | None, None -> None))
                       | Some File_approval, _ ->
                           approved (Option.bind asked (fun (asked : approved) -> Option.map (fun paths -> Own_tools.Writing paths) (Hashtbl.find_opt t.changing asked.item)))

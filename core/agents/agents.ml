@@ -4908,9 +4908,10 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 in
                 let web shown = Lwt_mutex.with_lock one_server_call @@ fun () -> permitted Web ~why:shown None in
                 match ask with
-                | Command { line; why } ->
+                | Command { line; why; ground } ->
+                    let asking = match ground with Outside -> Printf.sprintf "Run %s outside the project's sandbox?%s" | Unsettled -> Printf.sprintf "Run %s? Your Claude Code settings ask first, or let it out of the sandbox.%s" in
                     once Reading_runs
-                      (fun shown -> Printf.sprintf "Run %s outside the project's sandbox?%s" shown (Option.fold ~none:"" ~some:(fun why -> " The agent says: " ^ Integration.Hub.clipped why 300) why))
+                      (fun shown -> asking shown (Option.fold ~none:"" ~some:(fun why -> " The agent says: " ^ Integration.Hub.clipped why 300) why))
                       line
                 | Reading path -> once Reading_opens (Printf.sprintf "Let the agent read %s?") path
                 | Reaching host -> once Reading_opens (Printf.sprintf "Let the agent's command reach %s on the network?") host

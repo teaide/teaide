@@ -1,9 +1,14 @@
 (** The tools a runtime brings itself, its shell and its file edits, as a chat's turn uses them: under the runtime's own
     sandbox, with every step out of the project held for the person. *)
 
+(** Where a command the runtime asks about would run. *)
+type ground =
+  | Outside  (** Past its sandbox. *)
+  | Unsettled  (** In its sandbox, unless the person's own settings let it out: the runtime could not read the line. *)
+
 (** What a runtime asks before its own tool goes on. *)
 type ask =
-  | Command of { line : string; why : string option }  (** A command its sandbox does not cover. *)
+  | Command of { line : string; why : string option; ground : ground }
   | Reading of string  (** A path outside the project, or a closed one. *)
   | Writing of string list  (** The paths an edit changes. *)
   | Reaching of string  (** The host a command wants on the network. *)

@@ -32,13 +32,16 @@ type line = {
 
 (** What Claude Code and TeaIDE ask each other of the process itself. *)
 
-type subtype = Can_use_tool [@name "can_use_tool"] | Mcp_status [@name "mcp_status"] [@@deriving json] [@@compact_variants]
+type subtype = Can_use_tool [@name "can_use_tool"] | Mcp_status [@name "mcp_status"] | Get_settings [@name "get_settings"] [@@deriving json] [@@compact_variants]
 type question = { subtype : subtype; tool_name : string option; [@option] tool_use_id : string option; [@option] input : Derived.Foreign.t option [@option] } [@@deriving of_json]
 type asked = { request_id : string; request : question } [@@deriving of_json]
 type facts = { read_only : bool option [@key "readOnly"] [@option] } [@@deriving of_json]
 type offered = { name : string; annotations : facts option [@option] } [@@deriving of_json]
 type connected = { name : string; tools : offered list option [@option] } [@@deriving of_json]
-type status = { servers : connected list option [@key "mcpServers"] [@option] } [@@deriving of_json]
+type fenced = { enabled : bool option; [@option] excluded : string list option [@key "excludedCommands"] [@option] } [@@deriving of_json]
+type ruled_by = { ask : string list option [@option] } [@@deriving of_json]
+type effective = { sandbox : fenced option; [@option] permissions : ruled_by option [@option] } [@@deriving of_json]
+type status = { servers : connected list option; [@key "mcpServers"] [@option] effective : effective option [@option] } [@@deriving of_json]
 type responded = { response : status option [@option] } [@@deriving of_json]
 type told = { response : responded } [@@deriving of_json]
 type wanted = { subtype : subtype } [@@deriving to_json]
@@ -76,10 +79,14 @@ type carrying = { message : pieces; detail : Derived.Foreign.t option [@key "too
 (** What a tool of a server does, as the server says. *)
 type touch = Reads | May_change
 
+(** Whether every command it was not asked to let out stays in its sandbox, by its settings with the person's own in them. *)
+type fence = Whole | Gated
+
 type t = {
   wire : Wire.t;
   touches : (string, touch) Hashtbl.t;  (** The servers' tools by the name Claude Code gives them, as it last listed them. *)
   listed : unit Lwt_condition.t;  (** Signalled when it listed them. *)
+  settled : fence Lwt_condition.t;  (** Signalled when it told its settings. *)
   mutable listener : Derived.Foreign.t -> unit;  (** The running turn's ear for each line. *)
   mutable closing : Problem.t -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
@@ -89,7 +96,7 @@ type t = {
 
 let opened wire =
   let gone, go = Lwt.wait () in
-  let t = { wire; touches = Hashtbl.create 16; listed = Lwt_condition.create (); listener = ignore; closing = ignore; standing = Open; gone; total = 0. } in
+  let t = { wire; touches = Hashtbl.create 16; listed = Lwt_condition.create (); settled = Lwt_condition.create (); listener = ignore; closing = ignore; standing = Open; gone; total = 0. } in
   let rec read () =
     let* line = Wire.receive wire in
     match line with
@@ -138,7 +145,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
         let refused why = answered { behavior = Deny; input = None; message = Some why } in
         let name = Option.value ~default:"" request.tool_name in
         match (request.subtype, Own_server.of_wire_name ~arguments:request.input name, servers) with
-        | Mcp_status, _, _ -> Lwt.return_unit
+        | (Mcp_status | Get_settings), _, _ -> Lwt.return_unit
         | Can_use_tool, Some { server; _ }, _ when String.equal server Own_server.ours -> allowed ()
         | Can_use_tool, Some call, Theirs { asked; _ } -> (
             let known () = Hashtbl.find_opt t.touches name in
@@ -163,7 +170,15 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
             match (own, Own_tools.of_claude name request.input) with
             | Shut, _ | Open _, None -> refused "TeaIDE does not give this tool to the chat."
             | Open { asked; _ }, Some ask ->
-                Lwt.bind (asked ask) (function
+                let* fence =
+                  match ask with
+                  | Command { ground = Unsettled; _ } ->
+                      let told = Lwt_condition.wait t.settled in
+                      let* () = Wire.send t.wire (want_to_json { type_ = Control_request; request_id = "teaide-" ^ request_id; request = { subtype = Get_settings } }) in
+                      Duration.timeout (Duration.of_seconds 3.) ~late:Gated told
+                  | Command { ground = Outside; _ } | Reading _ | Writing _ | Reaching _ | Page _ | Words _ | Another _ -> Lwt.return Gated
+                in
+                Lwt.bind (match fence with Whole -> Lwt.return Own_server.Allowed | Gated -> asked ask) (function
                   | Own_server.Allowed ->
                       Option.iter (fun id -> Option.iter (fun (call, _) -> Hashtbl.replace working id (call, Unix.gettimeofday ())) (Hashtbl.find_opt working id)) request.tool_use_id;
                       allowed ()
@@ -181,6 +196,14 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
               (Option.value ~default:[] server.tools))
           servers;
         Lwt_condition.broadcast t.listed ()
+      in
+      let settled { sandbox; permissions } =
+        let asks = Option.value ~default:[] (Option.bind permissions (fun rules -> rules.ask)) in
+        let elsewhere rule = List.exists (fun prefix -> String.starts_with ~prefix rule) [ "Read("; "mcp__" ] in
+        Lwt_condition.broadcast t.settled
+          (match sandbox with
+          | Some { enabled = Some true; excluded = None | Some [] } when List.for_all elsewhere asks -> Whole
+          | Some _ | None -> Gated)
       in
       let traced json =
         Result.iter
@@ -222,7 +245,11 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
                     (fun asked -> Lwt.async (fun () -> Lwt.catch (fun () -> Lwt.pick [ ruled asked; Lwt.map ignore (Lwt.protected t.gone) ]) (fun _ -> Lwt.return_unit)))
                     (Derived.Foreign.read asked_of_json json)
               | Some Control_response, _ ->
-                  Result.iter (fun ({ response = { response } } : told) -> Option.iter listed (Option.bind response (fun (status : status) -> status.servers))) (Derived.Foreign.read told_of_json json)
+                  Result.iter
+                    (fun ({ response = { response } } : told) ->
+                      Option.iter listed (Option.bind response (fun (status : status) -> status.servers));
+                      Option.iter settled (Option.bind response (fun (status : status) -> status.effective)))
+                    (Derived.Foreign.read told_of_json json)
               | Some User, { replayed = Some true; _ } -> pending := max 0 (!pending - 1)
               | Some Assistant, { parent_tool_use_id = None; uuid; _ } ->
                   Option.iter (fun id -> mark := id) uuid;
