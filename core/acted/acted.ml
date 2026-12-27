@@ -10,6 +10,8 @@ let tail output =
 let ran ~command ~code ~seconds ~output : Protocol.chat_action =
   Action_ran { command; outcome = (match code with 0 -> Ran_done { seconds } | code -> Ran_failed { code }); output = tail output }
 
+let skipped ~command ~seconds ~output : Protocol.chat_action = Action_ran { command; outcome = Ran_skipped { seconds }; output = tail output }
+
 type failure = { label : string; said : string }
 
 let failure value =

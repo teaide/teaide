@@ -34,3 +34,32 @@ module Pulse : sig
   val seen : now:float -> written:int -> command -> process list -> t -> t
   val state : now:float -> t -> state
 end
+
+(** The command an agent runs now, as a person can look at it and end it. *)
+module Live : sig
+  type command := t
+
+  type t = private {
+    key : string;  (** The runtime's own name for this call. *)
+    line : string;
+    runtime : int option;  (** The runtime's process; none when a tape plays. *)
+    began : float;
+    mutable told : string option;  (** The end of the output, when the runtime tells it. *)
+    mutable written : int;
+    mutable found : command option;
+    mutable pulse : Pulse.t;
+  }
+
+  type look = { state : Pulse.state; lasted : Duration.t; output : string option }
+
+  val began : key:string -> line:string -> runtime:int option -> t
+
+  (** The runtime told this much more of its output. *)
+  val said : t -> string -> unit
+
+  (** None when the command cannot be told from the others the runtime started. *)
+  val look : t -> look option Lwt.t
+
+  (** Ends the command a look has found. *)
+  val skipped : t -> unit Lwt.t
+end

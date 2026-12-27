@@ -97,9 +97,9 @@ let script line =
          | (Some _ as plain), _, _ | None, None, plain -> plain
          | None, Some quoted, _ -> Some (unescaped quoted)))
 
-let doing { tool; input } =
+let doing ~key ~runtime { tool; input } =
   match tool with
-  | Bash -> Option.map (fun line -> Streaming.Event.Running_command line) input.command
+  | Bash -> Option.map (fun line -> Streaming.Event.Running_command { key; line; runtime }) input.command
   | Web_fetch | Web_search -> Some Searching_web
   | Read | Edit | Write | Notebook_edit | Network -> None
 

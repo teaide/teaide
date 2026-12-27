@@ -10,6 +10,7 @@
   build
   derived
   jsonkit
+  running_command
   protocol
   json_rpc
   brought

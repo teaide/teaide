@@ -162,4 +162,5 @@ let end_all () =
   in
   Lwt.join (List.map (fun process -> Lwt.catch (fun () -> ended process) (fun _ -> Lwt.return_unit)) (List.of_seq (Hashtbl.to_seq_values running)))
 
+let pid t = match t.source with Played _ -> None | Process { process; _ } -> Some process#pid
 let sent t = t.sent

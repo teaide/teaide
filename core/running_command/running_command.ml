@@ -92,3 +92,75 @@ module Pulse = struct
     | Seen _ when Duration.compare (Duration.between pulse.moved now) quiet >= 0 -> Idle { since = pulse.moved }
     | Seen _ | Unseen -> Working
 end
+
+module Live = struct
+  type t = {
+    key : string;
+    line : string;
+    runtime : int option;
+    began : float;
+    mutable told : string option;
+    mutable written : int;
+    mutable found : int option;
+    mutable pulse : Pulse.t;
+  }
+
+  type look = { state : Pulse.state; lasted : Duration.t; output : string option }
+
+  let kept = 16_000
+
+  let began ~key ~line ~runtime =
+    let now = Unix.gettimeofday () in
+    { key; line; runtime; began = now; told = None; written = 0; found = None; pulse = Pulse.first ~now }
+
+  let ending text = String.sub text (max 0 (String.length text - kept)) (min kept (String.length text))
+
+  let said t more =
+    t.written <- t.written + String.length more;
+    t.told <- Some (ending (Option.value ~default:"" t.told ^ more))
+
+  let found t processes =
+    if Option.is_none t.found then
+      t.found <- Option.bind t.runtime (fun runtime -> find ~runtime ~line:t.line ~ago:(Duration.between t.began (Unix.gettimeofday ())) processes);
+    t.found
+
+  let look t =
+    let* processes = processes () in
+    let+ file = Option.fold ~none:Lwt.return_none ~some:output (found t processes) in
+    let read path =
+      In_channel.with_open_bin path (fun channel ->
+          let whole = Int64.to_int (In_channel.length channel) in
+          In_channel.seek channel (Int64.of_int (max 0 (whole - kept)));
+          (whole, Option.value ~default:"" (In_channel.really_input_string channel (min whole kept))))
+    in
+    let from_file = Option.bind file (fun path -> match read path with told -> Some told | exception Sys_error _ -> None) in
+    let written, output = match (t.told, from_file) with Some told, _ -> (t.written, Some told) | None, Some (whole, text) -> (whole, Some text) | None, None -> (0, None) in
+    let now = Unix.gettimeofday () in
+    Option.iter (fun command -> t.pulse <- Pulse.seen ~now ~written command processes t.pulse) t.found;
+    let plain text =
+      let uncoloured = Re.replace_string (Re.compile (Re.Perl.re "\027(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^\007\027]*(?:\007|\027\\\\)|[@-Z\\\\^_])")) ~by:"" text in
+      let whole_lines = if written > kept then Option.fold ~none:uncoloured ~some:(fun at -> String.sub uncoloured (at + 1) (String.length uncoloured - at - 1)) (String.index_opt uncoloured '\n') else uncoloured in
+      let shown line =
+        let line = if String.ends_with ~suffix:"\r" line then String.sub line 0 (String.length line - 1) else line in
+        Option.fold ~none:line ~some:(fun at -> String.sub line (at + 1) (String.length line - at - 1)) (String.rindex_opt line '\r')
+      in
+      let buffer = Buffer.create (String.length whole_lines) in
+      let rec valid at text =
+        if at < String.length text then begin
+          let decoded = String.get_utf_8_uchar text at in
+          Buffer.add_utf_8_uchar buffer (Uchar.utf_decode_uchar decoded);
+          valid (at + Uchar.utf_decode_length decoded) text
+        end
+      in
+      valid 0 (String.concat "\n" (List.map shown (String.split_on_char '\n' whole_lines)));
+      Buffer.contents buffer
+    in
+    Option.map
+      (fun command ->
+        let lasted = Option.fold ~none:Duration.zero ~some:(fun each -> each.age) (List.find_opt (fun each -> each.pid = command) processes) in
+        let shown = Option.bind output (fun text -> let text = plain text in match String.trim text with "" -> None | _ when written > kept -> Some ("… earlier output is not shown\n" ^ text) | _ -> Some text) in
+        { state = Pulse.state ~now t.pulse; lasted; output = shown })
+      t.found
+
+  let skipped t = Option.fold ~none:Lwt.return_unit ~some:ended t.found
+end

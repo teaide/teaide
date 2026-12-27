@@ -231,7 +231,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
           | Some _ | None -> Gated)
       in
       let busy () =
-        let latest = Hashtbl.fold (fun _ (call, began) latest -> Option.fold ~none:latest ~some:(fun doing -> max latest (began, Some doing)) (Own_tools.doing call)) working (0., None) in
+        let latest = Hashtbl.fold (fun key (call, began) latest -> Option.fold ~none:latest ~some:(fun doing -> max latest (began, Some doing)) (Own_tools.doing ~key ~runtime:(Wire.pid t.wire) call)) working (0., None) in
         heard (Streaming.Event.Native_activity (snd latest))
       in
       let traced json =

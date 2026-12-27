@@ -8,6 +8,9 @@ val kept : int
 (** A command that ran: its exit code, how long it took and the end of its output. *)
 val ran : command:string -> code:int -> seconds:float -> output:string -> Protocol.chat_action
 
+(** A command the person ended while it ran, [seconds] after it began. *)
+val skipped : command:string -> seconds:float -> output:string -> Protocol.chat_action
+
 (** A failed program's value, read back from its Elm text. *)
 type failure = {
   label : string;  (** The constructors around the text it carries, else the text's first line. *)

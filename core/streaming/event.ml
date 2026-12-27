@@ -1,7 +1,9 @@
 open Jsonkit.Primitives
 open Derived.Lenient
 
-type native_activity = Running_command of string | Calling_integration of string option | Searching_web
+type running = { key : string; line : string; runtime : int option }
+
+type native_activity = Running_command of running | Calling_integration of string option | Searching_web
 
 type own_step =
   | File_read of { path : string; lines : int option }
@@ -19,6 +21,7 @@ type t =
   | Own_tool of own_step
   | Files_touched
   | Native_activity of native_activity option
+  | Command_said of { key : string; more : string }
   | Usage of Llm.usage
   | Stopped of string
   | Refused of string

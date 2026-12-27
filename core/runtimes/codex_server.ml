@@ -165,6 +165,7 @@ type item = {
 type heard =
   | Turn_started [@name "turn/started"]
   | Agent_message_delta [@name "item/agentMessage/delta"]
+  | Command_output_delta [@name "item/commandExecution/outputDelta"]
   | Item_completed [@name "item/completed"]
   | Item_started [@name "item/started"]
   | Token_usage_updated [@name "thread/tokenUsage/updated"]
@@ -487,6 +488,8 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
               Buffer.add_string buffer delta;
               emit (Message { item = Some id; text = Buffer.contents buffer })
           | _ -> ())
+      | Command_output_delta when in_turn notice ->
+          Option.iter (fun (key, more) -> emit (Command_said { key; more })) (Option.bind notice.item_id (fun key -> Option.map (fun more -> (key, more)) notice.delta))
       | Item_completed when in_turn notice ->
           itemed notice (fun item ->
               match item.type_ with
@@ -537,7 +540,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
                 Option.iter (fun id -> activity := (id, work) :: List.remove_assoc id !activity; busy ()) item.id
               in
               match item.type_ with
-              | Command_execution -> began (Running_command (Own_tools.script (Option.value ~default:"a command" item.command)))
+              | Command_execution -> began (Running_command { key = Option.value ~default:"" item.id; line = Own_tools.script (Option.value ~default:"a command" item.command); runtime = Wire.pid t.wire })
               | Mcp_tool_call -> began (Calling_integration item.tool)
               | File_change -> Option.iter (fun id -> Hashtbl.replace t.changing id (List.map (fun (changed : changed) -> changed.path) (Option.value ~default:[] item.changes))) item.id
               | Web_search -> began Searching_web

@@ -70,6 +70,8 @@ let command ~agent (command : Protocol.command) =
       "ask " ^ agent (match session with Some (Thread_session { conversation }) -> Some conversation | Some (Goal_session _) | None -> None) key ^ ": " ^ quoted text
   | Chat_say { text; addressed = None; _ } -> "say " ^ quoted text ^ " in this chat"
   | Presence_read -> "see who is here"
+  | Question_look _ -> "see the command this chat runs now"
+  | Question_skip _ -> "end the command this chat runs now"
   | Presence_typing { state = Typing_in _ } -> "show you typing in this chat"
   | Presence_typing { state = Typing_stopped } -> "stop showing you typing"
   | Queue_list _ -> "read this chat's queue"

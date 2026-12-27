@@ -623,6 +623,19 @@ queuedChatMessageDecoder =
         (Decode.field "text" Decode.string)
         (Decode.field "by" steererDecoder)
 
+type alias LiveCommand =
+    { key : String, line : String, seconds : Float, pulse : CommandPulse, output : Maybe String }
+
+liveCommandDecoder : Decode.Decoder LiveCommand
+liveCommandDecoder =
+    Decode.map5
+        (\key line seconds pulse output ->  { key = key, line = line, seconds = seconds, pulse = pulse, output = output })
+        (Decode.field "key" Decode.string)
+        (Decode.field "line" Decode.string)
+        (Decode.field "seconds" Decode.float)
+        (Decode.field "pulse" commandPulseDecoder)
+        (Decode.oneOf [ Decode.field "output" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
 type alias PresencePerson =
     { person : String, name : String, screen : Maybe String, item : Maybe String, typing : Maybe String }
 
@@ -5726,6 +5739,7 @@ checkpointOutcomeDecoder =
 type RanOutcome
     = RanDone { seconds : Float }
     | RanFailed { code : Int }
+    | RanSkipped { seconds : Float }
 
 ranOutcomeDecoder : Decode.Decoder RanOutcome
 ranOutcomeDecoder =
@@ -5745,6 +5759,13 @@ ranOutcomeDecoder =
                             (Decode.map
                                 (\code -> RanFailed { code = code })
                                 (Decode.field "code" Decode.int)
+                            )
+
+                    "skipped" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\seconds -> RanSkipped { seconds = seconds })
+                                (Decode.field "seconds" Decode.float)
                             )
 
                     _ ->
@@ -5769,6 +5790,26 @@ callOutcomeDecoder =
 
                     _ ->
                         Decode.fail ("unknown call_outcome " ++ constructor)
+            )
+
+type CommandPulse
+    = CommandWorking
+    | CommandIdle
+
+commandPulseDecoder : Decode.Decoder CommandPulse
+commandPulseDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "working" ->
+                        Decode.succeed CommandWorking
+
+                    "idle" ->
+                        Decode.succeed CommandIdle
+
+                    _ ->
+                        Decode.fail ("unknown command_pulse " ++ constructor)
             )
 
 type ChatAction
@@ -6349,6 +6390,7 @@ type Problem
     | TurnTooLong { length : Int }
     | AttachmentRefused { name : String, report : String }
     | CorrectionRefused { report : String }
+    | CommandNotRunning { command : String }
     | QuestionNotRunning { question : QuestionId }
     | ProviderActionUnavailable { action : ProviderAction }
     | TitleEmpty
@@ -7272,6 +7314,13 @@ problemDecoder =
                             (Decode.map
                                 (\report -> CorrectionRefused { report = report })
                                 (Decode.field "report" Decode.string)
+                            )
+
+                    "command_not_running" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\command -> CommandNotRunning { command = command })
+                                (Decode.field "command" Decode.string)
                             )
 
                     "question_not_running" ->
@@ -10212,6 +10261,9 @@ encodeRanOutcome value =
         RanFailed fields ->
             Encode.list identity [ Encode.string "failed", Encode.object [ ( "code", Encode.int fields.code ) ] ]
 
+        RanSkipped fields ->
+            Encode.list identity [ Encode.string "skipped", Encode.object [ ( "seconds", Encode.float fields.seconds ) ] ]
+
 
 encodeLayoutFold : LayoutFold -> Encode.Value
 encodeLayoutFold value =
@@ -10854,6 +10906,8 @@ type Command
     | AutoView { call : String, value : Decode.Value }
     | GoalStop { goal : GoalId }
     | QuestionStop { question : QuestionId, keep : Maybe WidgetRevision }
+    | QuestionLook { question : QuestionId }
+    | QuestionSkip { question : QuestionId, command : String }
     | ChatAction { action : ProviderAction }
     | GoalContinue { goal : GoalId, budget : Int }
     | AgentStop { agent : AgentId }
@@ -10959,6 +11013,7 @@ type Reply
     | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
     | ArrangementLoaded { sheets : List LayoutSheet, documents : Maybe TabDocuments }
     | LayoutSaved { pack : String, name : String, path : String }
+    | QuestionLooked { question : QuestionId, command : Maybe LiveCommand }
     | PresenceListed { people : List PresencePerson }
     | QueueListed { session : SessionRef, queued : List QueuedChatMessage }
     | SpendListed { conversation : ConversationId, spent : List SpendLine }
@@ -12214,6 +12269,11 @@ replyDecoder kind =
                 (Decode.field "pack" Decode.string)
                 (Decode.field "name" Decode.string)
                 (Decode.field "path" Decode.string)
+        "question.looked" ->
+            Decode.map2
+                (\question command -> QuestionLooked { question = question, command = command })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.oneOf [ Decode.field "command" (Decode.nullable liveCommandDecoder), Decode.succeed Nothing ])
         "presence.listed" ->
             Decode.map
                 (\people -> PresenceListed { people = people })
@@ -12550,6 +12610,16 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "question.stop" )
                 , ( "payload", Encode.object [ ( "question", Encode.string (questionIdToString payload.question) ), ( "keep", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeWidgetRevision present)) payload.keep)) ) ] )
+                ]
+        QuestionLook payload ->
+            Encode.object
+                [ ( "kind", Encode.string "question.look" )
+                , ( "payload", Encode.object [ ( "question", Encode.string (questionIdToString payload.question) ) ] )
+                ]
+        QuestionSkip payload ->
+            Encode.object
+                [ ( "kind", Encode.string "question.skip" )
+                , ( "payload", Encode.object [ ( "question", Encode.string (questionIdToString payload.question) ), ( "command", Encode.string payload.command ) ] )
                 ]
         ChatAction payload ->
             Encode.object

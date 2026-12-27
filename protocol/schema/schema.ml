@@ -175,6 +175,10 @@ let protocol =
         { name = "chat_location"; fields = [ field "project" String; field "name" String; field "kind" (Variant "project_kind"); field "checkout" (Record "checkout") ] };
         { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String; field "by" (Record "steerer") ] };
         {
+          name = "live_command";
+          fields = [ field "key" String; field "line" String; field "seconds" Float; field "pulse" (Variant "command_pulse"); field "output" (Option String) ];
+        };
+        {
           name = "presence_person";
           fields = [ field "person" String; field "name" String; field "screen" (Option String); field "item" (Option String); field "typing" (Option String) ];
         };
@@ -1239,11 +1243,15 @@ let protocol =
         };
         {
           name = "ran_outcome";
-          cases = [ named "done" "ran_done" [ field "seconds" Float ]; named "failed" "ran_failed" [ field "code" Int ] ];
+          cases = [ named "done" "ran_done" [ field "seconds" Float ]; named "failed" "ran_failed" [ field "code" Int ]; named "skipped" "ran_skipped" [ field "seconds" Float ] ];
         };
         {
           name = "call_outcome";
           cases = [ named "answered" "call_answered" []; named "failed" "call_failed" [] ];
+        };
+        {
+          name = "command_pulse";
+          cases = [ named "working" "command_working" []; named "idle" "command_idle" [] ];
         };
         {
           name = "chat_action";
@@ -1446,6 +1454,7 @@ let protocol =
               case "turn_too_long" [ field "length" Int ];
               case "attachment_refused" [ field "name" String; field "report" String ];
               case "correction_refused" [ field "report" String ];
+              case "command_not_running" [ field "command" String ];
               case "question_not_running" [ field "question" (Id "question") ];
               case "provider_action_unavailable" [ field "action" (Variant "provider_action") ];
               case "title_empty" [];
@@ -2514,6 +2523,8 @@ let protocol =
         { kind = "auto.view"; about = "Draw any value as Auto.view would."; fields = [ field "call" String; field "value" Json ] };
         { kind = "goal.stop"; about = "Stop a running goal."; fields = [ field "goal" (Id "goal") ] };
         { kind = "question.stop"; about = "Stop an agent answering a question, optionally keeping its current widget preview."; fields = [ field "question" (Id "question"); field "keep" (Option (Record "widget_revision")) ] };
+        { kind = "question.look"; about = "See the command an agent answering a question runs now: whether it works, and the end of its output."; fields = [ field "question" (Id "question") ] };
+        { kind = "question.skip"; about = "End the command an agent runs now, by the key question.look gives; the agent goes on without it."; fields = [ field "question" (Id "question"); field "command" String ] };
         { kind = "chat.action"; about = "Run an action the model provider offers, such as signing in."; fields = [ field "action" (Variant "provider_action") ] };
         { kind = "goal.continue"; about = "Continue a goal that ran out of budget, with more budget."; fields = [ field "goal" (Id "goal"); field "budget" Int ] };
         { kind = "agent.stop"; about = "Stop an agent."; fields = [ field "agent" (Id "agent") ] };
@@ -2726,6 +2737,7 @@ let protocol =
         { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
         { kind = "arrangement.loaded"; fields = [ field "sheets" (List (Record "layout_sheet")); field "documents" (Option (Record "tab_documents")) ] };
         { kind = "layout.saved"; fields = [ field "pack" String; field "name" String; field "path" String ] };
+        { kind = "question.looked"; fields = [ field "question" (Id "question"); field "command" (Option (Record "live_command")) ] };
         { kind = "presence.listed"; fields = [ field "people" (List (Record "presence_person")) ] };
         { kind = "queue.listed"; fields = [ field "session" (Variant "session_ref"); field "queued" (List (Record "queued_chat_message")) ] };
         { kind = "spend.listed"; fields = [ field "conversation" (Id "conversation"); field "spent" (List (Record "spend_line")) ] };

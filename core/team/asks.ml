@@ -135,7 +135,7 @@ let command held (command : Protocol.command) =
   | Diff_accept { diff } | Diff_return { diff; _ } | Diff_reject { diff } | Diff_file_rule { diff; _ } | Merge_resolve { diff; _ } -> within (Diff diff)
   | Decision_answer { decision; _ } | Run_answer { ask = decision; _ } | Capability_answer { ask = decision; _ } -> within (Decision decision)
   | Goal_stop { goal } | Goal_continue { goal; _ } -> within (Goal goal)
-  | Question_stop { question; keep = None } -> within (Question question)
+  | Question_stop { question; keep = None } | Question_look { question } | Question_skip { question; _ } -> within (Question question)
   | Question_stop { keep = Some _; _ } -> Error (kind ())
   | Agent_stop { agent } | Agent_retry { agent } -> within (Agent agent)
   | Consent_answer { consent; _ } | Consent_revoke { consent } -> within (Consent consent)
@@ -179,6 +179,7 @@ let reply held ~called (reply : Protocol.reply) =
   | Conversation_recorded { conversation; _ } | Spend_listed { conversation; _ } | Plan_listed { conversation; _ } | Plan_changed { conversation; _ } ->
       ours (Thread_session { conversation }) reply
   | Queue_listed { session; _ } -> ours session reply
+  | Question_looked { question; _ } -> Option.map (fun _ -> reply) (Sight.holds held (Question question))
   | Presence_listed { people } ->
       let here item = Option.bind item (fun item -> Option.map (fun _ -> item) (Room.names (Sight.room held) item)) in
       Some

@@ -1695,6 +1695,12 @@ update msg model =
                 Chats.StopQuestion question ->
                     ( model, send (Chats.routed model.chats (Protocol.QuestionStop { question = question, keep = Nothing })) )
 
+                Chats.SkippedCommand question command ->
+                    ( { model | chats = Chats.looked { question = question, command = Nothing } model.chats }, send (Chats.routed model.chats (Protocol.QuestionSkip { question = question, command = command })) )
+
+                Chats.OutputShown extent ->
+                    ( { model | chats = Chats.outputShown extent model.chats }, Cmd.none )
+
                 Chats.StopGoal goal ->
                     ( model, send (Chats.routed model.chats (Protocol.GoalStop { goal = goal })) )
 
@@ -2708,6 +2714,9 @@ update msg model =
         FromSocket (Received (Replied (InviteMinted _))) ->
             ( model, Cmd.none )
 
+        FromSocket (Received (Replied (QuestionLooked seen))) ->
+            ( { model | chats = Chats.looked seen model.chats }, Cmd.none )
+
         FromSocket (Received (Replied (PresenceListed _))) ->
             ( model, Cmd.none )
 
@@ -3088,7 +3097,9 @@ update msg model =
                 clock =
                     ticked time model.clock
             in
-            ( { model | clock = clock, chats = Chats.aged (seconds time) model.chats, asks = Devices.live clock.now model.asks, board = Board.overdue { now = clock.now, opened = clock.opened, bound = 20 } model.board }, Cmd.none )
+            ( { model | clock = clock, chats = Chats.aged (seconds time) model.chats, asks = Devices.live clock.now model.asks, board = Board.overdue { now = clock.now, opened = clock.opened, bound = 20 } model.board }
+            , Maybe.withDefault Cmd.none (Maybe.map (\question -> send (Chats.routed model.chats (Protocol.QuestionLook { question = question }))) (Chats.answering model.chats))
+            )
 
         Drafted text ->
             let
@@ -8434,6 +8445,9 @@ problemText owner problem =
 
         Protocol.CorrectionRefused p ->
             "The correction was not confirmed: " ++ p.report
+
+        Protocol.CommandNotRunning _ ->
+            "That command has already ended."
 
         Protocol.QuestionNotRunning _ ->
             "That answer has already ended."

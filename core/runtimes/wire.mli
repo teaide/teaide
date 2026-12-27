@@ -16,6 +16,9 @@ val taped : line list -> t
 (** A tape as a file writes it: one JSON object per line, [{"to": …}] or [{"from": …}]; other lines are notes. *)
 val tape_of_file : string -> line list
 
+(** The process's id; none for a tape. *)
+val pid : t -> int option
+
 val send : t -> Yojson.Basic.t -> unit Lwt.t
 
 (** The runtime's next line; [None] once it closed. *)

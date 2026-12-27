@@ -73,6 +73,10 @@ type following = {
     besides the journal, for the self map. *)
 type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string; seen : unit -> Self.Catalogue.seen }
 
+(** The commands of one turn: the one that runs now, those the person ended whose end the runtime has not told yet, and
+    how to tell the runtime of it. *)
+type commands = { mutable now : Running_command.Live.t option; mutable skipped : string list; mutable tell : (string -> (unit, string) result Lwt.t) option }
+
 (** The steer channel of one running agent session: its goal, its messages, and how many wait unreceived. *)
 type steer = { goal : Protocol.goal_id; channels : Value.t Kernel.Channels.t; unread : int ref }
 
@@ -135,6 +139,7 @@ type t = {
   retries : (string, unit Lwt.u) Hashtbl.t;  (** What tries a session agent's current turn again. *)
   steers : (string, steer) Hashtbl.t;  (** The steer channel of each agent session running now, by agent. *)
   question_controls : (Protocol.conversation_id, Protocol.question_id * (string -> (unit, string) result Lwt.t)) Hashtbl.t;
+  question_commands : (Protocol.question_id, commands) Hashtbl.t;
   question_jobs : (Protocol.question_id, Job.t) Hashtbl.t;
   question_widgets : (Protocol.question_id, Native_widget.t) Hashtbl.t;
   rooms : (Protocol.conversation_id, room) Hashtbl.t;
@@ -259,7 +264,7 @@ let create ?widget_host log ~session ~project ~toolchain ~hub ~skills ~studio ~c
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; question_widgets = Hashtbl.create 4; rooms = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Engine.found ()); index = lazy (Code.Index.opened On_disk project); passes = Lwt_mutex.create () }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_commands = Hashtbl.create 4; question_jobs = Hashtbl.create 4; question_widgets = Hashtbl.create 4; rooms = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Engine.found ()); index = lazy (Code.Index.opened On_disk project); passes = Lwt_mutex.create () }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -3876,6 +3881,34 @@ let stop_question t question =
       Ok ()
   | None -> Error (Protocol.Question_not_running { question })
 
+let look t question =
+  Option.fold ~none:Lwt.return_none
+    ~some:(fun (live : Running_command.Live.t) ->
+      let+ seen = Running_command.Live.look live in
+      Option.bind seen (fun (seen : Running_command.Live.look) ->
+          Option.map
+            (fun pulse -> { Protocol.key = live.key; line = live.line; seconds = Duration.to_seconds seen.lasted; pulse; output = seen.output })
+            (match seen.state with Working -> Some Protocol.Command_working | Idle _ -> Some Command_idle | Over -> None)))
+    (Option.bind (Hashtbl.find_opt t.question_commands question) (fun commands -> commands.now))
+
+let skip t question ~command =
+  match Hashtbl.find_opt t.question_commands question with
+  | Some ({ now = Some live; _ } as commands) when String.equal live.key command -> (
+      let* seen = Running_command.Live.look live in
+      match seen with
+      | None | Some { state = Over; _ } -> Lwt.return_error (Protocol.Command_not_running { command = live.line })
+      | Some seen ->
+          commands.now <- None;
+          commands.skipped <- live.line :: commands.skipped;
+          append t (Question_acted { question; action = Acted.skipped ~command:live.line ~seconds:(Duration.to_seconds seen.lasted) ~output:(Option.value ~default:"" seen.output) });
+          let words =
+            "I ended this command while it ran: `" ^ live.line
+            ^ "`. Do not run it again as it is. Go on without it, and if you need what it would have told, get that another way or say in a sentence what stays unknown."
+          in
+          let* _ = Option.fold ~none:(Lwt.return_ok ()) ~some:(fun tell -> tell words) commands.tell in
+          Lwt.map Result.ok (Running_command.Live.skipped live))
+  | Some _ | None -> Lwt.return_error (Protocol.Command_not_running { command })
+
 let close_room t conversation =
   (match Hashtbl.find_opt t.rooms conversation with
   | Some (Open_room jobs) -> List.iter (fun job -> Job.kill job "Stopped by the person.") jobs
@@ -3950,6 +3983,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           (Servers.Meter.quota ~tokens:settings.budget)
       in
       Hashtbl.add t.question_jobs question job;
+      let commands = { now = None; skipped = []; tell = None } in
+      Hashtbl.replace t.question_commands question commands;
       let stable = lazy (mapped t ~root:folder ~task:text ~budget:settings.tuning.caps.map ~apis) in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] and reach = reaching t in
       let waiting_for_command = ref 0 in
@@ -4010,7 +4045,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                         outcome );
             Some
               (function
-                | Some steer -> published (Ok steer)
+                | Some steer ->
+                    commands.tell <- Some steer;
+                    published (Ok steer)
                 | None ->
                     published (Error "The turn ended before it could take the message.");
                     (match Hashtbl.find_opt t.question_controls thread.conversation with
@@ -4035,12 +4072,24 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 progressed "Receiving the model's reply";
                 append t (Question_message { question; text; item })
             | Streamed (Thinking _) -> progressed "Thinking"
-            | Streamed (Native_activity (Some (Running_command line))) ->
+            | Streamed (Native_activity (Some (Running_command { key; line; runtime }))) ->
+                (match commands.now with
+                | Some live when String.equal live.key key -> ()
+                | Some _ | None ->
+                    commands.skipped <- List.filter (fun skipped -> not (String.equal skipped line)) commands.skipped;
+                    commands.now <- Some (Running_command.Live.began ~key ~line ~runtime));
                 progressed ("Running " ^ Integration.Hub.clipped (String.concat " " (List.filter_map Derived.Words.spoken (List.map Option.some (String.split_on_char '\n' line)))) 100)
+            | Streamed (Command_said { key; more }) ->
+                Option.iter (fun (live : Running_command.Live.t) -> if String.equal live.key key then Running_command.Live.said live more) commands.now
             | Streamed (Native_activity (Some (Calling_integration tool))) ->
+                commands.now <- None;
                 progressed (Option.fold ~none:"Using an integration" ~some:(fun name -> "Calling " ^ name) tool)
-            | Streamed (Native_activity (Some Searching_web)) -> progressed "Searching the web"
-            | Streamed (Native_activity None) -> progressed (awaiting_model ())
+            | Streamed (Native_activity (Some Searching_web)) ->
+                commands.now <- None;
+                progressed "Searching the web"
+            | Streamed (Native_activity None) ->
+                commands.now <- None;
+                progressed (awaiting_model ())
             | Streamed (Composing name) ->
                 Option.iter
                   (fun (step : Session_tools.Widget.step) ->
@@ -4054,6 +4103,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                        action =
                          Acted.called (server ^ "." ^ tool) (Result.fold ~ok:(fun said -> Ok (Value.V_string said)) ~error:(fun said -> Error (Value.V_string said)) outcome);
                      })
+            | Streamed (Own_tool (Command_ran { line; _ })) when List.mem line commands.skipped ->
+                commands.skipped <- List.filter (fun skipped -> not (String.equal skipped line)) commands.skipped
             | Streamed (Own_tool step) ->
                 append t
                   (Question_acted
@@ -5036,6 +5087,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
             (fun () ->
               Option.iter (fun update -> update None) control;
               Hashtbl.remove t.question_jobs question;
+              Hashtbl.remove t.question_commands question;
               Hashtbl.remove t.question_widgets question;
               Lwt.return_unit)
         in

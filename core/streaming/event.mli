@@ -1,7 +1,10 @@
 (** One thing a model's streamed reply carried, parsed at the boundary: from [claude -p --output-format stream-json] or
     from the Messages API's server-sent events. *)
 
-type native_activity = Running_command of string | Calling_integration of string option | Searching_web
+(** A command the runtime runs now: its own name for the call, and the process of the runtime, when there is one. *)
+type running = { key : string; line : string; runtime : int option }
+
+type native_activity = Running_command of running | Calling_integration of string option | Searching_web
 
 (** A finished step of a tool the runtime brings itself. *)
 type own_step =
@@ -21,6 +24,7 @@ type t =
   | Own_tool of own_step
   | Files_touched  (** A command or an edit of the runtime's own ended: files of the checkout may have changed. *)
   | Native_activity of native_activity option
+  | Command_said of { key : string; more : string }  (** More of a running command's output. *)
   | Usage of Llm.usage  (** The tokens one model call took so far, as the provider counts them. *)
   | Stopped of string  (** Why the model stopped: [end_turn], [max_tokens] and so on. *)
   | Refused of string  (** The model declined, in this category. *)

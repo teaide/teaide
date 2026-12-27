@@ -18,6 +18,7 @@ run chat-move-takeover
 run chat-move-worktree
 run chat-moves
 run chat-lasting
+run running-command
 run chat-shell
 run chats-window
 run cloud

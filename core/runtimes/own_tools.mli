@@ -47,7 +47,7 @@ type call
 val called : string -> Derived.Foreign.t option -> call option
 
 (** What the call does until it ends, when that can take a while. *)
-val doing : call -> Streaming.Event.native_activity option
+val doing : key:string -> runtime:int option -> call -> Streaming.Event.native_activity option
 
 (** What the finished call did, as the chat shows it, then whether it may have changed files. *)
 val ended : call -> seconds:float -> said:string -> detail:Derived.Foreign.t option -> Streaming.Event.t list

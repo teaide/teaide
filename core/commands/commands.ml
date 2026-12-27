@@ -69,6 +69,8 @@ type elsewhere = {
   auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   question_stop : question:Protocol.question_id -> keep:Protocol.widget_revision option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  question_look : question:Protocol.question_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  question_skip : question:Protocol.question_id -> command:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_continue : goal:Protocol.goal_id -> budget:int -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
@@ -368,6 +370,8 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Widget_restore { widget } -> elsewhere.widget_restore ~widget ~reply
   | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply
   | Question_stop { question; keep } -> elsewhere.question_stop ~question ~keep ~reply
+  | Question_look { question } -> elsewhere.question_look ~question ~reply
+  | Question_skip { question; command } -> elsewhere.question_skip ~question ~command ~reply
   | Goal_continue { goal; budget } -> elsewhere.goal_continue ~goal ~budget ~reply
   | Agent_stop { agent } -> elsewhere.agent_stop ~agent ~reply
   | Agent_retry { agent } -> elsewhere.agent_retry ~agent ~reply

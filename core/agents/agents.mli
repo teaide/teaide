@@ -108,6 +108,12 @@ val start :
 (** A code search of any folder, with the index the agents keep for it, the staged changes read in place of its files. *)
 val found : t -> root:string -> staged:Code.Search.staged list -> Code.Tool.asked -> Code.Search.t Lwt.t
 
+(** The command the turn of this question runs now, if TeaIDE can see it. *)
+val look : t -> Protocol.question_id -> Protocol.live_command option Lwt.t
+
+(** Ends that command alone, by its key, and tells the runtime; the turn goes on. *)
+val skip : t -> Protocol.question_id -> command:string -> (unit, Protocol.problem) result Lwt.t
+
 val summon : t -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result option
 val steer_question : t -> Protocol.conversation_id -> (string -> (unit, string) result Lwt.t) option
 val keep_preview : t -> question:Protocol.question_id -> Protocol.widget_revision -> (unit, Protocol.problem) result Lwt.t
