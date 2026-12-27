@@ -26,16 +26,22 @@ type probed = { platform : (Platform.t, [ `Platform of Platform.error ]) result;
 val probe_script : home:string -> string
 val probed : string -> probed option
 
-(** Where a release's tarball comes from on the host: downloaded there, or read from the script's input. *)
-type source = Fetched | Piped
+(** The rest of a tarball of [whole] bytes, once the host holds its first [from]. *)
+type piece = { from : int; whole : int }
+
+(** Where a release's tarball comes from on the host: downloaded there, or its rest read from the script's input. *)
+type source = Fetched | Piped of piece
+
+(** Prints how many bytes of the tarball of this [digest] the host holds from earlier tries. *)
+val arrived_script : home:string -> digest:string -> string
 
 (** Installs a release's tarball as a build, after checking it against its SHA-256 [digest]; its manifest is made there.
     It fetches into [work], writes its pid there, and on TERM stops the download and removes [work], so nothing of it stays.
-    A download that breaks goes on from where it was, also in a new [work] after the link to the host was lost. *)
+    What arrived is kept for the next try, whichever way it comes, also after the link to the host was lost. *)
 val release_script : home:string -> work:string -> published:Published.t -> digest:string -> source -> string
 
 (** What an install script said last. *)
-type outcome = Installed | Unfetched  (** The host could not download it. *) | Mismatched  (** It did not match its SHA-256. *)
+type outcome = Installed | Unfetched  (** Not all of it arrived. *) | Mismatched  (** It did not match its SHA-256. *)
 
 val outcome : string -> outcome option
 val json_of_error : error -> Yojson.Safe.t

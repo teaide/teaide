@@ -691,14 +691,26 @@ and install t host =
                             | true -> (
                                 let file = Filename.temp_file "teaide-release-" ".tar.gz" in
                                 Out_channel.with_open_bin file (fun channel -> output_string channel body);
-                                installing Fetched_here (Some (String.length body));
-                                carried_on host @@ fun () ->
-                                let* status, out, err = watched (fed host ~script:(Bundle.release_script ~home ~work ~published ~digest Piped) ("cat " ^ Filename.quote file)) in
-                                Sys.remove file;
-                                match (status, Bundle.outcome out) with
-                                | Exited 0, Some Installed -> settled ()
-                                | Exited 0, Some Mismatched -> mismatched ()
-                                | _ -> failed (out ^ err))))
+                                let whole = String.length body in
+                                installing Fetched_here (Some whole);
+                                let rec sent before =
+                                  carried_on host @@ fun () ->
+                                  let* _, held, _ = run_remote host (Bundle.arrived_script ~home ~digest) in
+                                  let from = min whole (Option.value ~default:0 (int_of_string_opt (String.trim held))) in
+                                  let* status, out, err =
+                                    watched (fed host ~script:(Bundle.release_script ~home ~work ~published ~digest (Piped { from; whole })) (Printf.sprintf "tail -c +%d %s" (from + 1) (Filename.quote file)))
+                                  in
+                                  match (status, Bundle.outcome out) with
+                                  | Exited 0, Some Installed -> settled ()
+                                  | Exited 0, Some Mismatched -> mismatched ()
+                                  | _ when from > before -> sent from
+                                  | _ -> failed (out ^ err)
+                                in
+                                Lwt.finalize
+                                  (fun () -> sent (-1))
+                                  (fun () ->
+                                    Sys.remove file;
+                                    Lwt.return_unit))))
                     | _ -> failed (out ^ err))
                   (fun () ->
                     host.fetching <- None;

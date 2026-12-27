@@ -25,7 +25,7 @@ let tarball ~root ~folder ~files =
   archive
 
 let installed ~home ~published ~digest archive =
-  let script = Node.Bundle.release_script ~home ~work:(home ^ "/versions/.release-pbt") ~published ~digest Piped in
+  let script = Node.Bundle.release_script ~home ~work:(home ^ "/versions/.release-pbt") ~published ~digest (Piped { from = 0; whole = (Unix.stat archive).st_size }) in
   let channel = Unix.open_process_args_in "/bin/sh" [| "/bin/sh"; "-c"; Printf.sprintf "sh -c %s < %s" (Filename.quote script) (Filename.quote archive) |] in
   let out = In_channel.input_all channel in
   ignore (Unix.close_process_in channel);
@@ -69,10 +69,54 @@ let resumed =
       (Node.Bundle.outcome out = Some Installed && taken = size - kept && over = [])
       || Test.fail_reportf "%s; took %d of %d with %d kept; left over: %s" out taken size kept (String.concat ", " over))
 
+(** A release the host cannot download whole, so the rest comes over ssh, which breaks too: how much the host got by
+    itself and after how much each piece breaks, in percent. *)
+type handed = { alone : int; over_ssh : int }
+
+let handed_over =
+  Test.make ~name:"what the host downloaded is kept when the rest comes over a breaking ssh, and each byte is sent once" ~count:(Pbt.count 15)
+    ~print:(fun { alone; over_ssh } -> Printf.sprintf "%d%% alone, then ssh breaks each %d%%" alone over_ssh)
+    Gen.(map2 (fun alone over_ssh -> { alone; over_ssh }) (int_range 0 100) (int_range 20 100))
+    (fun { alone; over_ssh } ->
+      let root = Pbt.temp_dir "teaide-pbt-handed" in
+      let folder = "teaide-1.0.0-linux-amd64" in
+      let noise = String.init 40_000 (fun at -> Char.chr (Hashtbl.hash (at, "noise") land 0xff)) in
+      let archive = tarball ~root ~folder ~files:[ ("bin/teaide", noise); ("bin/teaide-mcp", "mcp"); ("www/index.html", "page"); ("VERSION", "1.0.0") ] in
+      let whole = (Unix.stat archive).st_size and digest = Digestif.SHA256.(to_hex (digest_string (In_channel.with_open_bin archive In_channel.input_all))) in
+      let home = Filename.concat root "home" and bin = Filename.concat root "bin" in
+      let got = whole * alone / 100 in
+      Unix.mkdir bin 0o755;
+      Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o755 (Filename.concat bin "curl") (fun channel ->
+          Printf.fprintf channel "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\n%s > \"$2\"\nexit 28\n"
+            (match got with 0 -> ":" | _ -> Printf.sprintf "head -c %d %s" got (Filename.quote archive)));
+      Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o755 (Filename.concat bin "sleep") (fun channel -> output_string channel "#!/bin/sh\n");
+      let published = Option.get (Node.Published.of_platform ~version:"1.0.0" { os = Linux; machine = X86_64 }) in
+      let ran ?(feed = ":") script =
+        let channel = Unix.open_process_args_in "/bin/sh" [| "/bin/sh"; "-c"; Printf.sprintf "%s | PATH=%s:$PATH sh -c %s 2>&1" feed (Filename.quote bin) (Filename.quote script) |] in
+        let out = In_channel.input_all channel in
+        ignore (Unix.close_process_in channel);
+        out
+      in
+      let script = Node.Bundle.release_script ~home ~work:(home ^ "/versions/.release-pbt") ~published ~digest in
+      let rec sent tries total =
+        let from = int_of_string (String.trim (ran (Node.Bundle.arrived_script ~home ~digest))) in
+        let piece = min (whole - from) (max 1 (whole * over_ssh / 100)) in
+        let out = ran ~feed:(Printf.sprintf "tail -c +%d %s | head -c %d" (from + 1) (Filename.quote archive) piece) (script (Piped { from; whole })) in
+        match Node.Bundle.outcome out with
+        | Some Installed -> total + piece
+        | Some Unfetched when tries > 0 -> sent (tries - 1) (total + piece)
+        | Some (Unfetched | Mismatched) | None -> Test.fail_reportf "not installed: %s" out
+      in
+      let alone_out = ran (script Fetched) in
+      let total = match Node.Bundle.outcome alone_out with Some Installed -> 0 | Some Unfetched -> sent 8 0 | Some Mismatched | None -> Test.fail_reportf "the download said %s" alone_out in
+      let over = List.filter (String.starts_with ~prefix:".release-") (Array.to_list (Sys.readdir (Filename.concat home "versions"))) in
+      (total = whole - got && over = []) || Test.fail_reportf "sent %d of %d with %d there; left over: %s" total whole got (String.concat ", " over))
+
 let () =
   Pbt.run
     [
       resumed;
+      handed_over;
       Test.make ~name:"uname's words, with the space around them, read back as the platform they name" ~count:(Pbt.count 200)
         Gen.(pair platform (quad pad pad pad pad))
         (fun (platform, (a, b, c, d)) ->

@@ -3,7 +3,8 @@ type error = Part_missing of string | Unreadable of { path : string; report : st
 type part = Shell | Packs | Skills
 
 type probed = { platform : (Platform.t, [ `Platform of Platform.error ]) result; version : string option; manifest : string option }
-type source = Fetched | Piped
+type piece = { from : int; whole : int }
+type source = Fetched | Piped of piece
 type outcome = Installed [@name "installed"] | Unfetched [@name "unfetched"] | Mismatched [@name "mismatched"] [@@deriving json] [@@compact_variants]
 
 let folder ~executable part =
@@ -101,10 +102,47 @@ let install_script ~home ~build =
      ]
     @ settled)
 
+let arrived_script ~home ~digest =
+  String.concat "\n"
+    [
+      "most=0";
+      "for old in " ^ home ^ "/versions/.release-*; do";
+      "  [ \"$(cat \"$old/digest\" 2>/dev/null)\" = " ^ digest ^ " ] || continue";
+      "  has=$(wc -c < \"$old/release.tar.gz\" 2>/dev/null || echo 0)";
+      "  if [ \"$has\" -gt \"$most\" ]; then most=$has; fi";
+      "done";
+      "echo $((most))";
+    ]
+
 let release_script ~home ~work ~(published : Published.t) ~digest source =
-  let unfetched = "{ rm -rf \"$work\"; echo " ^ Derived.Word.said outcome_to_json Unfetched ^ "; exit 0; }" in
+  let unfetched = "{ echo " ^ Derived.Word.said outcome_to_json Unfetched ^ "; exit 0; }" in
   let given = function
     | Fetched ->
+        [
+          "trap \"kill \\$fetching 2>/dev/null; rm -rf $work; exit 143\" TERM";
+          "idle=0";
+          "patience=1";
+          "until matches; do";
+          "  before=$(arrived)";
+          "  if command -v curl >/dev/null 2>&1; then curl -fsSL -C - --connect-timeout 15 --speed-limit 1 --speed-time 20 -o \"$archive\" \"$url\" & fetching=$!";
+          "  elif command -v wget >/dev/null 2>&1; then wget -q -c -T 20 -O \"$archive\" \"$url\" & fetching=$!";
+          "  else " ^ unfetched ^ "; fi";
+          "  if wait $fetching; then break; fi";
+          "  if [ \"$(arrived)\" -gt \"$before\" ]; then idle=0; patience=3; else idle=$((idle + 1)); fi";
+          "  [ $idle -lt $patience ] || " ^ unfetched;
+          "  sleep 1";
+          "done";
+        ]
+    | Piped { from; whole } ->
+        [
+          Printf.sprintf "[ \"$(arrived)\" -ge %d ] || %s" from unfetched;
+          (match from with 0 -> ": > \"$archive.kept\"" | _ -> Printf.sprintf "head -c %d \"$archive\" > \"$archive.kept\"" from);
+          "mv \"$archive.kept\" \"$archive\"";
+          "cat >> \"$archive\"";
+          Printf.sprintf "[ \"$(arrived)\" -ge %d ] || %s" whole unfetched;
+        ]
+  in
+  let adopted =
         [
           ": > \"$archive\"";
           "arrived() { wc -c < \"$archive\"; }";
@@ -113,20 +151,7 @@ let release_script ~home ~work ~(published : Published.t) ~digest source =
           "  if [ \"$(wc -c < \"$old/release.tar.gz\" 2>/dev/null || echo 0)\" -gt \"$(arrived)\" ]; then cp \"$old/release.tar.gz\" \"$archive\"; fi";
           "  kill -0 \"$(cat \"$old/pid\" 2>/dev/null)\" 2>/dev/null || rm -rf \"$old\"";
           "done";
-          "trap \"kill \\$fetching 2>/dev/null; rm -rf $work; exit 143\" TERM";
-          "idle=0";
-          "until matches; do";
-          "  before=$(arrived)";
-          "  if command -v curl >/dev/null 2>&1; then curl -fsSL -C - --connect-timeout 15 --speed-limit 1 --speed-time 20 -o \"$archive\" \"$url\" & fetching=$!";
-          "  elif command -v wget >/dev/null 2>&1; then wget -q -c -T 20 -O \"$archive\" \"$url\" & fetching=$!";
-          "  else " ^ unfetched ^ "; fi";
-          "  if wait $fetching; then break; fi";
-          "  if [ \"$(arrived)\" -gt \"$before\" ]; then idle=0; else idle=$((idle + 1)); fi";
-          "  [ $idle -lt 3 ] || " ^ unfetched;
-          "  sleep 1";
-          "done";
         ]
-    | Piped -> [ "cat > \"$archive\"" ]
   in
   String.concat "\n"
     ([
@@ -137,14 +162,14 @@ let release_script ~home ~work ~(published : Published.t) ~digest source =
        "mkdir -p \"$home/versions\"";
        "work=" ^ work;
        "archive=\"$work/release.tar.gz\"";
-       "rm -rf \"$work\"";
+       "if [ -d \"$work\" ]; then mv \"$work\" \"$work-$$\"; fi";
        "mkdir -p \"$work/tree\"";
        "echo $$ > \"$work/pid\"";
        "echo " ^ digest ^ " > \"$work/digest\"";
        "matches() { echo \"" ^ digest ^ "  $archive\" | checksum -c - >/dev/null 2>&1; }";
        "trap \"rm -rf $work; exit 143\" TERM";
      ]
-    @ given source
+    @ adopted @ given source
     @ [
         "matches || { rm -rf \"$work\"; echo " ^ Derived.Word.said outcome_to_json Mismatched ^ "; exit 0; }";
         "tar -x -z -f \"$archive\" -C \"$work/tree\"";
