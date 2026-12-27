@@ -89,31 +89,35 @@ type touch = Reads | May_change
 (** Whether every command it was not asked to let out stays in its sandbox, by its settings with the person's own in them. *)
 type fence = Whole | Gated
 
+(** Who hears the process: nobody, or the running turn, each line and the wire closing. *)
+type ear = Idle | Turn of { line : Derived.Foreign.t -> unit; closed : Problem.t -> unit }
+
 type t = {
   wire : Wire.t;
   touches : (string, touch) Hashtbl.t;  (** The servers' tools by the name Claude Code gives them, as it last listed them. *)
   listed : unit Lwt_condition.t;  (** Signalled when it listed them. *)
   settled : fence Lwt_condition.t;  (** Signalled when it told its settings. *)
-  mutable listener : Derived.Foreign.t -> unit;  (** The running turn's ear for each line. *)
-  mutable closing : Problem.t -> unit;  (** The running turn's ear for the wire closing. *)
+  mutable ear : ear;
   mutable standing : standing;
   gone : Problem.t Lwt.t;  (** Resolves once the wire closed. *)
   mutable total : float;  (** [total_cost_usd] as the process last reported it. *)
 }
 
-let excused wire request_id error =
-  Lwt.catch
-    (fun () -> Wire.send wire (excuse_to_json { type_ = Control_response; response = { subtype = Error_; request_id; error } }))
-    (fun _ -> Lwt.return_unit)
+(** What TeaIDE says to a request of Claude Code: what it rules, or why it cannot. *)
+type said = Ruling of ruling | Excuse of string
 
-let idle wire json =
-  match Derived.Foreign.read unread_of_json json with
-  | Ok { type_ = Control_request; request_id } -> Lwt.async (fun () -> excused wire request_id "Nobody works in this chat now. Ask again in its next turn.")
-  | Ok _ | Error _ -> ()
+let answered wire request_id ~over work =
+  let send said =
+    Wire.send wire
+      (match said with
+      | Ruling response -> reply_to_json { type_ = Control_response; response = { subtype = Success; request_id; response } }
+      | Excuse error -> excuse_to_json { type_ = Control_response; response = { subtype = Error_; request_id; error } })
+  in
+  Owed.answered ~over ~send ~otherwise:(fun lack -> Excuse (Owed.explained lack)) work
 
 let opened wire =
   let gone, go = Lwt.wait () in
-  let t = { wire; touches = Hashtbl.create 16; listed = Lwt_condition.create (); settled = Lwt_condition.create (); listener = idle wire; closing = ignore; standing = Open; gone; total = 0. } in
+  let t = { wire; touches = Hashtbl.create 16; listed = Lwt_condition.create (); settled = Lwt_condition.create (); ear = Idle; standing = Open; gone; total = 0. } in
   let rec read () =
     let* line = Wire.receive wire in
     match line with
@@ -122,9 +126,12 @@ let opened wire =
         let reason = match t.standing with Gone reason -> reason | Open -> Problem.Ended ended in
         t.standing <- Gone reason;
         Lwt.wakeup_later go reason;
-        t.closing reason
+        (match t.ear with Idle -> () | Turn { closed; _ } -> closed reason)
     | Some json ->
-        t.listener json;
+        (match (t.ear, Derived.Foreign.read unread_of_json json) with
+        | Turn { line; _ }, _ -> line json
+        | Idle, Ok { type_ = Control_request; request_id } -> answered wire request_id ~over:Lwt.return_unit (fun () -> Lwt.return (Excuse ""))
+        | Idle, (Ok _ | Error _) -> ());
         read ()
   in
   Lwt.async read;
@@ -137,12 +144,12 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
       let pending = ref 0 and session = ref "" and mark = ref "" and answer = ref Streaming.Reply.empty in
       let results = ref [] and failure = ref None and cost = ref None in
       let finished, finish = Lwt.task () in
+      let over = Lwt.catch (fun () -> Lwt.map ignore (Lwt.protected finished)) (fun _ -> Lwt.return_unit) in
       let settle outcome =
         match Lwt.state finished with
         | Sleep ->
             control None;
-            t.listener <- idle t.wire;
-            t.closing <- ignore;
+            t.ear <- Idle;
             Lwt.wakeup_later finish outcome
         | Return _ | Fail _ -> ()
       in
@@ -157,13 +164,12 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
       in
       let calls = Hashtbl.create 4 and working = Hashtbl.create 4 in
       let ruled ({ request_id; request } : asked) =
-        let answered ruling = Wire.send t.wire (reply_to_json { type_ = Control_response; response = { subtype = Success; request_id; response = ruling } }) in
-        let allowed () = answered { behavior = Allow; input = request.input; message = None } in
-        let refused why = answered { behavior = Deny; input = None; message = Some why } in
+        let allowed = Ruling { behavior = Allow; input = request.input; message = None } in
+        let refused why = Ruling { behavior = Deny; input = None; message = Some why } in
         let name = Option.value ~default:"" request.tool_name in
         match (request.subtype, Own_server.of_wire_name ~arguments:request.input name, servers) with
-        | (Mcp_status | Get_settings), _, _ -> Lwt.return_unit
-        | Can_use_tool, Some { server; _ }, _ when String.equal server Own_server.ours -> allowed ()
+        | (Mcp_status | Get_settings), _, _ -> Lwt.return (Excuse "TeaIDE asks this, and does not answer it.")
+        | Can_use_tool, Some { server; _ }, _ when String.equal server Own_server.ours -> Lwt.return allowed
         | Can_use_tool, Some call, Theirs { asked; _ } -> (
             let known () = Hashtbl.find_opt t.touches name in
             let* touch =
@@ -175,17 +181,18 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
                   Lwt.map known (Duration.timeout (Duration.of_seconds 3.) ~late:() listed)
             in
             match touch with
-            | Some Reads -> allowed ()
+            | Some Reads -> Lwt.return allowed
             | Some May_change | None ->
-                Lwt.bind (asked call)
+                Lwt.map
                   (function
-                    | Own_server.Allowed -> allowed ()
+                    | Own_server.Allowed -> allowed
                     | Declined ->
                         refused
-                          "The person did not allow this call now. Do not make it again in this turn: say in a sentence what it would have done and what is left for them."))
+                          "The person did not allow this call now. Do not make it again in this turn: say in a sentence what it would have done and what is left for them.")
+                  (asked call))
         | Can_use_tool, None, _ -> (
             match (own, Own_tools.of_claude name request.input) with
-            | Shut, _ | Open _, None -> refused "TeaIDE does not give this tool to the chat."
+            | Shut, _ | Open _, None -> Lwt.return (refused "TeaIDE does not give this tool to the chat.")
             | Open { asked; _ }, Some ask ->
                 let* fence =
                   match ask with
@@ -195,12 +202,13 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
                       Duration.timeout (Duration.of_seconds 3.) ~late:Gated told
                   | Command { ground = Outside; _ } | Reading _ | Writing _ | Reaching _ | Page _ | Words _ | Another _ -> Lwt.return Gated
                 in
-                Lwt.bind (match fence with Whole -> Lwt.return Own_server.Allowed | Gated -> asked ask) (function
+                let+ answer = match fence with Whole -> Lwt.return Own_server.Allowed | Gated -> asked ask in
+                (match answer with
                   | Own_server.Allowed ->
                       Option.iter (fun id -> Option.iter (fun (call, _) -> Hashtbl.replace working id (call, Unix.gettimeofday ())) (Hashtbl.find_opt working id)) request.tool_use_id;
-                      allowed ()
+                      allowed
                   | Declined -> refused "The person did not allow this now. Do not try it again in this turn or another way round: say in a sentence what it would have done and what is left for them."))
-        | Can_use_tool, Some _, Kept_off -> refused "TeaIDE does not give this tool to the chat."
+        | Can_use_tool, Some _, Kept_off -> Lwt.return (refused "TeaIDE does not give this tool to the chat.")
       in
       let listed servers =
         List.iter
@@ -253,9 +261,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
               (Option.value ~default:[] content))
           (Derived.Foreign.read carrying_of_json json)
       in
-      t.closing <- (fun reason -> settle (Error reason));
-      t.listener <-
-        (fun json ->
+      let hear json =
           let said = Streaming.Claude_code.events_of json in
           Result.iter
             (fun line ->
@@ -264,14 +270,10 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
               match (Option.bind line.type_ (Derived.Word.read kind_of_json), line) with
               | Some Control_request, _ ->
                   Result.fold
-                    ~ok:(fun (asked : asked) ->
-                      Lwt.async (fun () ->
-                          Lwt.catch
-                            (fun () -> Lwt.pick [ ruled asked; Lwt.map ignore (Lwt.protected t.gone) ])
-                            (function Lwt.Canceled -> Lwt.return_unit | problem -> excused t.wire asked.request_id ("TeaIDE could not answer: " ^ Printexc.to_string problem))))
+                    ~ok:(fun (asked : asked) -> answered t.wire asked.request_id ~over (fun () -> ruled asked))
                     ~error:(fun _ ->
                       Result.iter
-                        (fun ({ request_id; _ } : unread) -> Lwt.async (fun () -> excused t.wire request_id "TeaIDE does not answer this kind of request."))
+                        (fun ({ request_id; _ } : unread) -> answered t.wire request_id ~over (fun () -> Lwt.return (Excuse "TeaIDE does not answer this kind of request.")))
                         (Derived.Foreign.read unread_of_json json))
                     (Derived.Foreign.read asked_of_json json)
               | Some Control_response, _ ->
@@ -323,11 +325,12 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
                       answer := Streaming.Reply.heard !answer event;
                       heard (match event with Composing name -> Composing (Claude.own_tool name) | event -> event))
                     said)
-            (Derived.Foreign.read line_of_json json));
+            (Derived.Foreign.read line_of_json json)
+      in
+      t.ear <- Turn { line = hear; closed = (fun reason -> settle (Error reason)) };
       Lwt.on_cancel finished (fun () ->
           control None;
-          t.listener <- idle t.wire;
-          t.closing <- ignore;
+          t.ear <- Idle;
           Lwt.async (fun () ->
               t.standing <- Gone (Told "The turn was stopped.");
               Wire.close t.wire));

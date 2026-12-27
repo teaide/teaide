@@ -1,0 +1,5 @@
+(test
+ (name pbt_owed)
+ (libraries pbt runtimes lwt lwt.unix qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))

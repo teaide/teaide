@@ -196,16 +196,27 @@ type notice = {
 (** Whether the wire is open, or why it closed. *)
 type standing = Open | Gone of Problem.t
 
+(** Who hears the server: nobody, or the running turn with all that is asked of it. *)
+type ear = Idle | Turn of turn_ear
+
+and turn_ear = {
+  notified : heard -> notice -> unit;
+  asked : Own_server.t -> Own_server.answer Lwt.t;  (** Answers for calls of the person's own servers. *)
+  own : Own_tools.ask -> Own_server.answer Lwt.t;  (** Answers for Codex's own commands and edits. *)
+  closed : Problem.t -> unit;
+  over : unit Lwt.t;  (** Resolves once the turn ended. *)
+}
+
+(** What TeaIDE says to a request of Codex. *)
+type said = Decided of decided | Ruled of ruled | Refused of { code : int; report : string }
+
 type t = {
   wire : Wire.t;
   requests : (int, string * (Derived.Foreign.t, Problem.t) result Lwt.u) Hashtbl.t;
   mutable next : int;
   loaded : (string, unit) Hashtbl.t;
-  mutable listener : heard -> notice -> unit;  (** The running turn's ear for notifications. *)
-  mutable asked : Own_server.t -> Own_server.answer Lwt.t;  (** Who answers for the running turn's calls of the person's own servers. *)
-  mutable own : Own_tools.ask -> Own_server.answer Lwt.t;  (** Who answers for the running turn's own commands and edits. *)
+  mutable ear : ear;
   changing : (string, string list) Hashtbl.t;  (** The paths each edit under way changes, by its item. *)
-  mutable closing : Problem.t -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
   gone : Problem.t Lwt.t;  (** Resolves once the wire closed. *)
 }
@@ -235,9 +246,20 @@ let request t method_ params =
 let opened wire =
   let gone, go = Lwt.wait () in
   let t =
-    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; listener = (fun _ _ -> ()); asked = (fun _ -> Lwt.return Own_server.Declined); own = (fun _ -> Lwt.return Own_server.Declined); changing = Hashtbl.create 4; closing = ignore; standing = Open; gone }
+    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; ear = Idle; changing = Hashtbl.create 4; standing = Open; gone }
   in
-  let refused id ~code report = Lwt.catch (fun () -> Wire.send wire (Json_rpc.to_json Bare (Json_rpc.refusal ~id ~code report))) (fun _ -> Lwt.return_unit) in
+  let answered id ~over work =
+    let send said =
+      let result json = Json_rpc.answer ~id json in
+      Wire.send wire
+        (Json_rpc.to_json Bare
+           (match said with
+           | Decided decided -> result (decided_to_json decided)
+           | Ruled ruled -> result (ruled_to_json ruled)
+           | Refused { code; report } -> Json_rpc.refusal ~id ~code report))
+    in
+    Owed.answered ~over ~send ~otherwise:(fun lack -> Refused { code = -32603; report = Owed.explained lack }) work
+  in
   let rec read () =
     let* line = Wire.receive wire in
     match line with
@@ -248,7 +270,7 @@ let opened wire =
         Hashtbl.iter (fun _ (_, resolve) -> Lwt.wakeup_later resolve (Error reason)) t.requests;
         Hashtbl.reset t.requests;
         Lwt.wakeup_later go reason;
-        t.closing reason
+        (match t.ear with Idle -> () | Turn { closed; _ } -> closed reason)
     | Some json ->
         let* () =
           match Json_rpc.read json with
@@ -268,41 +290,38 @@ let opened wire =
               Lwt.return_unit
           | Some (Notification { method_; params }) ->
               Option.iter
-                (fun heard -> Option.iter (t.listener heard) (Option.bind params (told notice_of_json)))
+                (fun heard -> (match t.ear with Idle -> () | Turn { notified; _ } -> Option.iter (notified heard) (Option.bind params (told notice_of_json))))
                 (Derived.Word.read heard_of_json method_);
               Lwt.return_unit
-          | Some (Request { id; method_; params }) when Option.is_some (Derived.Word.read wanted_of_json method_) ->
-              let until_gone answer = Lwt.pick [ answer; Lwt.map (fun _ -> Own_server.Declined) (Lwt.protected t.gone) ] in
-              let approved ask =
-                Lwt.bind (Option.fold ~none:(Lwt.return Own_server.Declined) ~some:(fun ask -> until_gone (t.own ask)) ask) (fun (answer : Own_server.answer) ->
-                    Wire.send wire
-                      (Json_rpc.to_json Bare
-                         (Json_rpc.answer ~id (decided_to_json { decision = (match answer with Allowed -> Accept | Declined -> Decline) }))))
-              in
-              let ruled action content = Wire.send wire (Json_rpc.to_json Bare (Json_rpc.answer ~id (ruled_to_json { action; content }))) in
-              Lwt.async (fun () ->
-                  Lwt.catch
-                    (fun () ->
-                      let asked = Option.bind params (told approved_of_json) in
+          | Some (Request { id; method_; params }) ->
+              let declined = Ruled { action = Decline; content = None } in
+              (match t.ear with
+              | Idle -> answered id ~over:Lwt.return_unit (fun () -> Lwt.return declined)
+              | Turn { asked; own; over; _ } ->
+                  let approved ask =
+                    Lwt.map
+                      (fun (answer : Own_server.answer) -> Decided { decision = (match answer with Allowed -> Accept | Declined -> Decline) })
+                      (Option.fold ~none:(Lwt.return Own_server.Declined) ~some:own ask)
+                  in
+                  let wanted = Option.bind params (told approved_of_json) in
+                  answered id ~over (fun () ->
                       match (Derived.Word.read wanted_of_json method_, Option.bind params (told elicited_of_json)) with
+                      | None, _ -> Lwt.return (Refused { code = -32601; report = "Codex's own tools are not TeaIDE's; nothing native may change the project." })
                       | Some Command_approval, _ ->
                           approved
-                            (Option.bind asked (fun (asked : approved) ->
+                            (Option.bind wanted (fun (asked : approved) ->
                                  match (asked.network, asked.command) with
                                  | Some { host }, _ -> Some (Own_tools.Reaching host)
                                  | None, Some command -> Some (Command { line = Own_tools.script command; why = Derived.Words.spoken asked.reason; ground = Outside })
                                  | None, None -> None))
                       | Some File_approval, _ ->
-                          approved (Option.bind asked (fun (asked : approved) -> Option.map (fun paths -> Own_tools.Writing paths) (Hashtbl.find_opt t.changing asked.item)))
-                      | (Some Elicitation | None), None -> ruled Decline None
-                      | (Some Elicitation | None), Some { server; about = { tool_name; tool_params; kind = Mcp_tool_call } } ->
-                          Lwt.bind
-                            (until_gone (t.asked { server; tool = tool_name; arguments = tool_params }))
-                            (function Own_server.Allowed -> ruled Accept (Some Empty) | Declined -> ruled Decline None))
-                    (fun problem -> refused id ~code:(-32603) ("TeaIDE could not answer: " ^ Printexc.to_string problem)));
+                          approved (Option.bind wanted (fun (asked : approved) -> Option.map (fun paths -> Own_tools.Writing paths) (Hashtbl.find_opt t.changing asked.item)))
+                      | Some Elicitation, None -> Lwt.return declined
+                      | Some Elicitation, Some { server; about = { tool_name; tool_params; kind = Mcp_tool_call } } ->
+                          Lwt.map
+                            (function Own_server.Allowed -> Ruled { action = Accept; content = Some Empty } | Declined -> declined)
+                            (asked { server; tool = tool_name; arguments = tool_params })));
               Lwt.return_unit
-          | Some (Request { id; _ }) ->
-              refused id ~code:(-32601) "Codex's own tools are not TeaIDE's; nothing native may change the project."
           | Some (Answer _ | Refusal _) | None -> Lwt.return_unit
         in
         read ()
@@ -439,10 +458,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
   in
   let left () =
     control None;
-    t.listener <- (fun _ _ -> ());
-    t.closing <- ignore;
-    t.asked <- (fun _ -> Lwt.return Own_server.Declined);
-    t.own <- (fun _ -> Lwt.return Own_server.Declined)
+    t.ear <- Idle
   in
   let interrupted turn = Lwt.async (fun () -> Lwt.map ignore (request t "turn/interrupt" (interrupt_to_json { thread = thread_id; turn }))) in
   let settle outcome =
@@ -459,11 +475,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
     match !native_turn with Some turn -> notice.thread = Some thread_id && Option.value ~default:turn notice.turn_id = turn | None -> false
   in
   let itemed (notice : notice) hear = Option.iter hear (Option.bind notice.item (told item_of_json)) in
-  t.closing <- (fun reason -> settle (Error reason));
-  t.asked <- (match servers with Kept_off -> fun _ -> Lwt.return Own_server.Declined | Theirs { asked; _ } -> asked);
-  t.own <- (match own with Shut -> fun _ -> Lwt.return Own_server.Declined | Open { asked; _ } -> asked);
-  t.listener <-
-    (fun method_ notice ->
+  let notified method_ notice =
       match method_ with
       | Turn_started when notice.thread = Some thread_id && Option.is_none !native_turn ->
           native_turn := Option.bind notice.turn (fun (turn : progress) -> turn.id)
@@ -565,7 +577,17 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
           | true, _, _ ->
               settle (Error (Problem.Told (Option.value ~default:"Codex did not complete its turn." (Option.bind turn.error (fun (problem : problem) -> problem.message)))))
           | false, _, _ -> ())
-      | _ -> ());
+      | _ -> ()
+  in
+  t.ear <-
+    Turn
+      {
+        notified;
+        asked = (match servers with Kept_off -> fun _ -> Lwt.return Own_server.Declined | Theirs { asked; _ } -> asked);
+        own = (match own with Shut -> fun _ -> Lwt.return Own_server.Declined | Open { asked; _ } -> asked);
+        closed = (fun reason -> settle (Error reason));
+        over = Lwt.catch (fun () -> Lwt.map ignore (Lwt.protected finished)) (fun _ -> Lwt.return_unit);
+      };
   Lwt.on_cancel finished (fun () ->
       left ();
       Option.iter interrupted !native_turn);
