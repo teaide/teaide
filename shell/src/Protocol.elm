@@ -4578,12 +4578,33 @@ privateReadingDecoder =
                         Decode.fail ("unknown private_reading " ++ constructor)
             )
 
+type GithubUse
+    = GithubReads
+    | GithubMayChange
+
+githubUseDecoder : Decode.Decoder GithubUse
+githubUseDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "reads" ->
+                        Decode.succeed GithubReads
+
+                    "may_change" ->
+                        Decode.succeed GithubMayChange
+
+                    _ ->
+                        Decode.fail ("unknown github_use " ++ constructor)
+            )
+
 type TurnCapability
     = CapabilityWeb
     | CapabilityBrowser { origin : String }
     | CapabilityProjects { folder : String }
     | CapabilityServer { server : String, tool : String }
     | CapabilityReading { reading : PrivateReading }
+    | CapabilityGithub { use : GithubUse }
     | CapabilityCalls { used : Int, next : Int }
 
 turnCapabilityDecoder : Decode.Decoder TurnCapability
@@ -4622,6 +4643,13 @@ turnCapabilityDecoder =
                             (Decode.map
                                 (\reading -> CapabilityReading { reading = reading })
                                 (Decode.field "reading" privateReadingDecoder)
+                            )
+
+                    "github" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\use -> CapabilityGithub { use = use })
+                                (Decode.field "use" githubUseDecoder)
                             )
 
                     "calls" ->

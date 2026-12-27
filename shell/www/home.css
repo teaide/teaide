@@ -794,6 +794,17 @@
 }
 .ch-empty { color: var(--ink-gray-30); }
 .ch-decision, .ch-blocked { box-sizing: border-box; padding: 18px; background: var(--ground-gray-90); border-block-start: 2px solid var(--tone-magenta-40); animation: hs-in 0.3s cubic-bezier(0, 0, 0.3, 1); }
+.ch-github { --ch-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill-rule='evenodd' d='M29.88 27.52 17.06 3.56a1.2 1.2 0 0 0-2.12 0L2.12 27.52A1 1 0 0 0 3 29h26a1 1 0 0 0 .88-1.48ZM14.88 11v9h2.25v-9zM16 26a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 16 26Z'/%3E%3C/svg%3E"); container-type: inline-size; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--cds-layer-01); border-radius: 16px; animation: hs-in 0.3s cubic-bezier(0, 0, 0.3, 1); }
+.ch-github > p { margin: 0; }
+.ch-github-label { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--tone-magenta-40); }
+.ch-github-label::before { content: ""; inline-size: 16px; block-size: 16px; background: currentColor; -webkit-mask: var(--ch-alert) center / contain no-repeat; mask: var(--ch-alert) center / contain no-repeat; }
+.ch-github-question { font-size: 16px; line-height: 24px; }
+.ch-github-line { padding: 8px 12px; background: var(--cds-background); border-radius: 8px; font: 13px/20px "IBM Plex Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ch-github-what { font-size: 14px; line-height: 20px; color: var(--cds-text-secondary); }
+.ch-github-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.ch-github-actions > * { block-size: 36px; }
+.ch-github-actions > .hs-secondary { padding: 0 12px; }
+@container (max-width: 420px) { .ch-github-actions { flex-direction: column; } .ch-github-actions > * { block-size: 44px; justify-content: center; } }
 .ch-decision-label { margin: 0 0 6px; font-size: 12px; line-height: 16px; color: var(--tone-magenta-40); }
 .ch-decision-question { margin: 0 0 14px; font-size: 17px; line-height: 26px; overflow-wrap: anywhere; }
 .ch-decision-actions { display: flex; flex-wrap: wrap; gap: 8px; }

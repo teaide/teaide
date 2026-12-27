@@ -1164,7 +1164,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </div>
 </sc-if>
 <sc-if value="{{ rich.repeat }}">
-<!-- A yes that is remembered by what it lets the agent do (?answers=repeat&step=asks|always|changes), draft 2026-12-27: reading GitHub, not the exact words of one command. A command that changes something is always asked. -->
+<!-- A yes that is remembered by what it lets the agent do (?answers=repeat&step=asks|always|changes), approved 2026-12-27: reading GitHub, not the exact words of one command. A command that changes something is always asked. -->
 <div class="ra">
 <p>{{ grant.lead }}</p>
 <sc-if value="{{ grant.asks }}"><section class="ra-decision" aria-label="Needs you: run a command">
@@ -1844,7 +1844,7 @@ class Component extends DCLogic {
       grant: (() => {
         const changes = s.gtStep === 'changes', asks = s.gtStep !== 'always';
         return { asks, reads: !changes, went: !asks, lead: changes ? 'I will leave this comment on the pull request.' : 'I look at the pull request and its checks.', question: 'Run this on GitHub as you?',
-          command: changes ? 'gh pr comment 418 --body "The cart test still expects the old total."' : 'gh pr view 418', what: changes ? 'It changes something on GitHub, so I ask every time.' : 'It only reads. It runs outside the project sandbox, signed in as you.', once: () => set({ gtStep: 'always' }), always: () => set({ gtStep: 'always' }) };
+          command: changes ? 'gh pr comment 418 --body "The cart test still expects the old total."' : 'gh pr view 418', what: changes ? 'It can change something on GitHub, so I ask every time.' : 'It only reads. It runs outside the project sandbox, signed in as you.', once: () => set({ gtStep: 'always' }), always: () => set({ gtStep: 'always' }) };
       })(),
       nowRun: (() => {
         const step = s.lvStep, tests = step === 'output', ran = Math.floor(((s.lvEnd ?? Date.now()) - s.lvBegan) / 1000);

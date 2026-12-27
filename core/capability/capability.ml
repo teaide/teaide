@@ -27,12 +27,13 @@ module Origin = struct
   let to_string t = t
 end
 
-type t = Web | Browser of Origin.t | Projects of string | Server of { server : string; tool : string }
+type t = Web | Browser of Origin.t | Projects of string | Server of { server : string; tool : string } | Github
 
-let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin | Projects folder -> "projects under " ^ folder | Server { server; tool } -> tool ^ " of the MCP server " ^ server
+let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin | Projects folder -> "projects under " ^ folder | Server { server; tool } -> tool ^ " of the MCP server " ^ server | Github -> "reading GitHub"
 
 let to_protocol : t -> Protocol.turn_capability = function
   | Web -> Capability_web | Browser origin -> Capability_browser { origin } | Projects folder -> Capability_projects { folder } | Server { server; tool } -> Capability_server { server; tool }
+  | Github -> Capability_github { use = Github_reads }
 
 module Url = struct
   type t = { text : string; rest : string }
@@ -154,7 +155,7 @@ let reach standing tool =
   | Browse { origin = None; _ } ->
       Option.fold ~none:(Error (Not_any_page)) ~some:(fun _ -> Ok (Allowed tool))
         (List.find_opt
-           (function Browser _, (Once | Always_here) -> true | Browser _, Refused | (Web | Projects _ | Server _), _ -> false)
+           (function Browser _, (Once | Always_here) -> true | Browser _, Refused | (Web | Projects _ | Server _ | Github), _ -> false)
            (List.map (fun capability -> (capability, Once)) standing.remembered @ standing.answers))
 
 let allowed (Allowed tool) = tool
@@ -172,6 +173,8 @@ let explained = function
   | Put_off (Projects folder) -> "the person did not allow project search under " ^ folder
   | Not_requested (Server _ as tool) -> "the person is asked before " ^ shown tool ^ " runs"
   | Put_off (Server _ as tool) -> "the person did not allow " ^ shown tool ^ " now"
+  | Not_requested Github -> "the person is asked before a command reads GitHub as them"
+  | Put_off Github -> "the person did not allow reading GitHub now"
   | Not_any_page ->
       "this turn has no page to act on: call Capabilities.request with the capability browser and why = <the page's origin, such as \"127.0.0.1:3000\">, then BrowserTools.open { url = ... }"
 
@@ -183,6 +186,9 @@ module Remembered = struct
   module Wire = struct
     open Jsonkit.Primitives
     open Derived.Lenient
+
+    (** A capability kept by its name alone. *)
+    type named = Web [@name "web"] | Github [@name "github"] [@@deriving json] [@@compact_variants]
 
     type tool = { server : string; tool : string } [@@deriving json]
     type place = { place : string option; [@option] capabilities : string list option; [@option] servers : tool list option [@option] [@drop_default] } [@@deriving json]
@@ -202,11 +208,12 @@ module Remembered = struct
                     Some
                       ( place,
                         List.filter_map
-                          (function
-                            | "web" -> Some Web
-                            | name when String.starts_with ~prefix:"browser:" name ->
-                                Option.map (fun origin -> Browser origin) (Origin.of_string (String.sub name 8 (String.length name - 8)))
-                            | _ -> None)
+                          (fun name ->
+                            match (Derived.Word.read Wire.named_of_json name, String.starts_with ~prefix:"browser:" name) with
+                            | Some Web, _ -> Some Web
+                            | Some Github, _ -> Some Github
+                            | None, true -> Option.map (fun origin -> Browser origin) (Origin.of_string (String.sub name 8 (String.length name - 8)))
+                            | None, false -> None)
                           named
                         @ List.map (fun ({ server; tool } : Wire.tool) -> Server { server; tool }) (Option.value ~default:[] entry.servers) )
                 | _ -> None)
@@ -242,9 +249,9 @@ module Remembered = struct
         (fun (place, kept) : Wire.place ->
           {
             place = Some place;
-            capabilities = Some (List.filter_map (function Web -> Some "web" | Browser origin -> Some ("browser:" ^ origin) | Projects _ | Server _ -> None) kept);
+            capabilities = Some (List.filter_map (function Web -> Some (Derived.Word.said Wire.named_to_json Web) | Github -> Some (Derived.Word.said Wire.named_to_json Github) | Browser origin -> Some ("browser:" ^ origin) | Projects _ | Server _ -> None) kept);
             servers =
-              (match List.filter_map (function Server { server; tool } -> Some ({ server; tool } : Wire.tool) | Web | Browser _ | Projects _ -> None) kept with
+              (match List.filter_map (function Server { server; tool } -> Some ({ server; tool } : Wire.tool) | Web | Browser _ | Projects _ | Github -> None) kept with
               | [] -> None
               | _ :: _ as tools -> Some tools);
           })

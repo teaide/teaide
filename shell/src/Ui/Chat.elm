@@ -1398,6 +1398,34 @@ thread shown =
                                     ]
                                 )
 
+                        Protocol.CapabilityGithub github ->
+                            let
+                                ( what, always ) =
+                                    case github.use of
+                                        Protocol.GithubReads ->
+                                            ( "It only reads. It runs outside the project sandbox, signed in as you."
+                                            , [ button "hs-secondary" { label = "Always allow reading GitHub", onPress = asked.answer Protocol.CapabilityAlways } ]
+                                            )
+
+                                        Protocol.GithubMayChange ->
+                                            ( "It can change something on GitHub, so I ask every time.", [] )
+                            in
+                            Html.section [ class "ch-github", placed, attribute "aria-label" "Needs you: run a command", attribute "data-capability" "github" ]
+                                (List.concat
+                                    [ [ Html.p [ class "ch-github-label" ] [ Html.text "Needs you" ]
+                                      , Html.p [ class "ch-github-question" ] [ Html.text asked.why ]
+                                      ]
+                                    , Maybe.withDefault [] (Maybe.map (\line -> [ Html.code [ class "ch-github-line" ] [ Html.text line ] ]) asked.command)
+                                    , [ Html.p [ class "ch-github-what" ] [ Html.text what ]
+                                      , Html.div [ class "ch-github-actions", attribute "role" "group", attribute "aria-label" asked.why ]
+                                            (button "hs-primary" { label = "Run it", onPress = asked.answer Protocol.CapabilityOnce }
+                                                :: always
+                                                ++ [ button "hs-ghost" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow } ]
+                                            )
+                                      ]
+                                    ]
+                                )
+
                         Protocol.CapabilityCalls calls ->
                             drawn ( at, Filed { text = "Paused: used its " ++ String.fromInt calls.used ++ " calls. Continue?", keep = Just { label = "Continue", onPress = asked.answer Protocol.CapabilityOnce } } )
 

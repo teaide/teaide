@@ -1042,6 +1042,7 @@ let protocol =
         };
         { name = "run_reply"; cases = [ named "allowed" "run_allowed" []; named "not_now" "run_not_now" [] ] };
         { name = "private_reading"; cases = [ named "runs" "reading_runs" []; named "opens" "reading_opens" [] ] };
+        { name = "github_use"; cases = [ named "reads" "github_reads" []; named "may_change" "github_may_change" [] ] };
         {
           name = "turn_capability";
           cases =
@@ -1051,6 +1052,7 @@ let protocol =
               named "projects" "capability_projects" [ field "folder" String ];
               named "server" "capability_server" [ field "server" String; field "tool" String ];
               named "reading" "capability_reading" [ field "reading" (Variant "private_reading") ];
+              named "github" "capability_github" [ field "use" (Variant "github_use") ];
               named "calls" "capability_calls" [ field "used" Int; field "next" Int ];
             ];
         };

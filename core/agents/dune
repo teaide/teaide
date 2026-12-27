@@ -4,6 +4,7 @@
  (libraries
   chat_files
   checkout_shell
+  shell_grant
   duration
   exit_status
   baseline

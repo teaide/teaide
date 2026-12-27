@@ -484,3 +484,179 @@ let covered ~granted call =
   | Programs (first, rest) -> (
       let given = List.concat_map (function Programs (program, more) -> program :: more | Exact _ -> []) granted in
       match List.for_all (fun program -> List.mem program given) (first :: rest) with true -> Some call | false -> None)
+
+module Github = struct
+  type t = Reads | May_change
+
+  type group =
+    | Pr [@name "pr"]
+    | Issue [@name "issue"]
+    | Run [@name "run"]
+    | Workflow [@name "workflow"]
+    | Release [@name "release"]
+    | Repo [@name "repo"]
+    | Label [@name "label"]
+    | Gist [@name "gist"]
+    | Project [@name "project"]
+    | Discussion [@name "discussion"]
+    | Ruleset [@name "ruleset"]
+    | Cache [@name "cache"]
+    | Variable [@name "variable"]
+    | Search [@name "search"]
+    | Api [@name "api"]
+  [@@deriving of_json] [@@compact_variants]
+
+  (** What a group of gh does that only reads. *)
+  type verb =
+    | View [@name "view"]
+    | List [@name "list"]
+    | Diff [@name "diff"]
+    | Checks [@name "checks"]
+    | Status [@name "status"]
+    | Watch [@name "watch"]
+    | Check [@name "check"]
+    | Item_list [@name "item-list"]
+    | Field_list [@name "field-list"]
+    | Code [@name "code"]
+    | Commits [@name "commits"]
+    | Issues [@name "issues"]
+    | Prs [@name "prs"]
+    | Repos [@name "repos"]
+  [@@deriving of_json] [@@compact_variants]
+
+  (** An option of [gh api] which a request that only reads may take. *)
+  type api_option =
+    | Method [@name "-X"]
+    | Method_named [@name "--method"]
+    | Header [@name "-H"]
+    | Header_named [@name "--header"]
+    | Field [@name "-f"]
+    | Field_named [@name "--raw-field"]
+    | Jq_filter [@name "-q"]
+    | Jq_named [@name "--jq"]
+    | Template [@name "-t"]
+    | Template_named [@name "--template"]
+    | Cache_for [@name "--cache"]
+    | Include [@name "-i"]
+    | Include_named [@name "--include"]
+    | Paginate [@name "--paginate"]
+    | Slurp [@name "--slurp"]
+    | Silent [@name "--silent"]
+  [@@deriving of_json] [@@compact_variants]
+
+  type http = Get [@name "GET"] [@@deriving of_json] [@@compact_variants]
+
+  (** A program that may stand beside gh: it writes nothing and opens no file, only what gh printed. *)
+  type beside = Gh [@name "gh"] | Cd [@name "cd"] | Echo [@name "echo"] | Head [@name "head"] | Tail [@name "tail"] | Wc [@name "wc"] | Grep [@name "grep"] | Jq [@name "jq"]
+  [@@deriving of_json] [@@compact_variants]
+
+  (** What one simple command of the line is. *)
+  type part = Reading | Changing | Harmless | Foreign
+
+  let of_command text =
+    let shaped pattern = Re.execp (Re.compile (Re.whole_string (Re.Perl.re ~opts:[ `Dotall ] pattern))) in
+    let holds pattern = Re.execp (Re.compile (Re.Perl.re pattern)) in
+    let away arg =
+      let bare =
+        match (shaped "--[a-z-]+=.*" arg, shaped "-R.+" arg) with
+        | true, _ ->
+            let at = String.index arg '=' + 1 in
+            String.sub arg at (String.length arg - at)
+        | false, true -> String.sub arg 2 (String.length arg - 2)
+        | false, false -> arg
+      in
+      let github = holds "^(?:https://github\\.com/|git@github\\.com:|github\\.com/)" bare in
+      holds "^(?:[A-Za-z+]+://|[^/\\s]+@|[^/\\s]*[.:][^/\\s]*/[^/\\s]+/[^/\\s]+$)" bare && not github
+    in
+    let all kept literals = match List.for_all kept literals with true -> Harmless | false -> Foreign in
+    let rec grep = function
+      | [ pattern ] when not (shaped "-.*" pattern) -> Harmless
+      | context :: count :: rest when shaped "-[A-Za-z]*[ABCm]" context && (not (shaped "-.*[efrRdD].*" context)) && shaped "[0-9]+" count -> grep rest
+      | flags :: rest when shaped "-[A-Za-z]+[0-9]*" flags && not (shaped "-.*(?:[efrRdD].*|[ABCm])" flags) -> grep rest
+      | _ -> Foreign
+    in
+    let api args =
+      let rec read ~methods ~fields ~endpoints = function
+        | [] -> (
+            match (endpoints, methods, fields) with
+            | [ endpoint ], methods, fields
+              when (not (holds "://" endpoint))
+                   && List.for_all (fun given -> Option.is_some (Derived.Word.read http_of_json given)) methods
+                   && (fields = [] || methods <> []) ->
+                Reading
+            | _ -> Changing)
+        | arg :: rest when shaped "-.+" arg -> (
+            let name, attached =
+              match (String.index_opt arg '=', shaped "-[^-].+" arg) with
+              | _, true -> (String.sub arg 0 2, Some (String.sub arg 2 (String.length arg - 2)))
+              | Some at, false -> (String.sub arg 0 at, Some (String.sub arg (at + 1) (String.length arg - at - 1)))
+              | None, false -> (arg, None)
+            in
+            match (Derived.Word.read api_option_of_json name, attached, rest) with
+            | Some (Include | Include_named | Paginate | Slurp | Silent), None, rest -> read ~methods ~fields ~endpoints rest
+            | Some option, Some value, rest | Some option, None, value :: rest -> (
+                match option with
+                | Method | Method_named -> read ~methods:(value :: methods) ~fields ~endpoints rest
+                | Field | Field_named -> read ~methods ~fields:(value :: fields) ~endpoints rest
+                | Header | Header_named when shaped "[Aa]ccept:.*" value -> read ~methods ~fields ~endpoints rest
+                | Jq_filter | Jq_named | Template | Template_named | Cache_for -> read ~methods ~fields ~endpoints rest
+                | Header | Header_named | Include | Include_named | Paginate | Slurp | Silent -> Changing)
+            | Some _, None, [] | None, _, _ -> Changing)
+        | endpoint :: rest -> read ~methods ~fields ~endpoints:(endpoint :: endpoints) rest
+      in
+      read ~methods:[] ~fields:[] ~endpoints:[] args
+    in
+    let gh words =
+      let literals = List.map (function [ Command.Literal arg ] -> Some arg | _ -> None) words in
+      match literals with
+      | Some group :: args -> (
+          match (Derived.Word.read group_of_json group, List.for_all Option.is_some args, List.filter_map Fun.id args) with
+          | None, _, _ -> Foreign
+          | Some Api, true, args -> api args
+          | Some group, true, verb :: args -> (
+              let opens = match (group, verb) with Run, "list" -> holds "^--web" | _ -> holds "^(?:--web|-[A-Za-z]*w)" in
+              match (List.exists (fun arg -> opens arg || away arg) args, group, Derived.Word.read verb_of_json verb) with
+              | false, Pr, Some (View | List | Diff | Checks | Status)
+              | false, Issue, Some (View | List | Status)
+              | false, Run, Some (View | List | Watch)
+              | false, (Workflow | Release | Repo | Gist | Discussion), Some (View | List)
+              | false, Project, Some (View | List | Item_list | Field_list)
+              | false, Ruleset, Some (View | List | Check)
+              | false, (Label | Cache | Variable), Some List
+              | false, Search, Some (Code | Commits | Issues | Prs | Repos) ->
+                  Reading
+              | _ -> Changing)
+          | Some _, _, _ -> Changing)
+      | None :: _ | [] -> Foreign
+    in
+    let part (simple : Command.simple) =
+      let quiet =
+        List.for_all
+          (function Command.Dup _ | File { target = Write | Append; word = [ Literal "/dev/null" ]; _ } -> true | File _ -> false)
+          simple.redirects
+      in
+      match simple with
+      | { assigns = []; words = [ Literal program ] :: args; _ } when quiet -> (
+          let literals = List.filter_map (function [ Command.Literal arg ] -> Some arg | _ -> None) args in
+          match (Derived.Word.read beside_of_json program, List.compare_lengths literals args) with
+          | Some Gh, _ -> gh args
+          | None, _ -> Foreign
+          | Some _, unread when unread <> 0 -> Foreign
+          | Some Echo, _ -> Harmless
+          | Some Cd, _ -> ( match literals with [ folder ] when not (shaped "-.*" folder) -> Harmless | _ -> Foreign)
+          | Some (Head | Tail), _ -> all (shaped "-[A-Za-z]*[+-]?[0-9]*|[+-]?[0-9]+") literals
+          | Some Wc, _ -> all (shaped "-[A-Za-z]+") literals
+          | Some Grep, _ -> grep literals
+          | Some Jq, _ -> (
+              match List.partition (shaped "-[rcsSeMCj]+") literals with
+              | _, [ filter ] when not (holds "^-|\\b(?:import|include)\\b" filter) -> Harmless
+              | _ -> Foreign))
+      | _ -> Foreign
+    in
+    Option.bind (Command.parse text) (fun (command : Command.t) ->
+        let parts = List.map part (command.first :: List.map snd command.rest) in
+        match (List.mem Foreign parts, List.mem Changing parts, List.mem Reading parts) with
+        | true, _, _ | false, false, false -> None
+        | false, true, _ -> Some May_change
+        | false, false, true -> Some Reads)
+end

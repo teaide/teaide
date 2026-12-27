@@ -4961,17 +4961,33 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     (replied (Capability_reading { reading }) ~why:(question shown) (Some shown))
                 in
                 let web shown = Lwt_mutex.with_lock one_server_call @@ fun () -> permitted Web ~why:shown None in
-                match ask with
-                | Command { line; why; ground } ->
+                let github line =
+                  let ours path = Checkout_shell.place checkout path = Outside in
+                  match
+                    List.find_opt Sys.file_exists
+                      (List.map (fun folder -> Filename.concat folder "gh") (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))))
+                  with
+                  | Some gh when (not (Filename.is_relative gh)) && ours gh && ours (Unix.realpath gh) -> Shell_grant.Github.of_command line
+                  | Some _ | None -> None
+                in
+                let as_you = "Run this on GitHub as you?" in
+                match (ask, match ask with Command { line; _ } -> github line | _ -> None) with
+                | Command { line; _ }, Some Reads -> Lwt_mutex.with_lock one_server_call @@ fun () -> permitted Github ~why:as_you (Some line)
+                | Command { line; _ }, Some May_change ->
+                    Lwt_mutex.with_lock one_server_call @@ fun () ->
+                    Lwt.map
+                      (function Capability.Once | Always_here -> Runtimes.Own_server.Allowed | Refused -> Declined)
+                      (replied (Capability_github { use = Github_may_change }) ~why:as_you (Some line))
+                | Command { line; why; ground }, None ->
                     let asking = match ground with Outside -> Printf.sprintf "Run %s outside the project's sandbox?%s" | Unsettled -> Printf.sprintf "Run %s? Your Claude Code settings ask first, or let it out of the sandbox.%s" in
                     once Reading_runs
                       (fun shown -> asking shown (Option.fold ~none:"" ~some:(fun why -> " The agent says: " ^ Integration.Hub.clipped why 300) why))
                       line
-                | Reading path -> once Reading_opens (Printf.sprintf "Let the agent read %s?") path
-                | Reaching host -> once Reading_opens (Printf.sprintf "Let the agent's command reach %s on the network?") host
-                | Page shown | Words shown -> web shown
-                | Another { tool; given } -> once Reading_opens (Printf.sprintf "Let the agent use its tool %s?") (Option.fold ~none:tool ~some:(fun given -> tool ^ " " ^ given) given)
-                | Writing paths -> (
+                | Reading path, _ -> once Reading_opens (Printf.sprintf "Let the agent read %s?") path
+                | Reaching host, _ -> once Reading_opens (Printf.sprintf "Let the agent's command reach %s on the network?") host
+                | (Page shown | Words shown), _ -> web shown
+                | Another { tool; given }, _ -> once Reading_opens (Printf.sprintf "Let the agent use its tool %s?") (Option.fold ~none:tool ~some:(fun given -> tool ^ " " ^ given) given)
+                | Writing paths, _ -> (
                     let placed place = List.filter (fun path -> Checkout_shell.place checkout path = place) paths in
                     match (paths, placed Outside, placed Setting) with
                     | _ :: _, [], [] ->

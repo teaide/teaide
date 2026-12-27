@@ -21,6 +21,9 @@ const bin = join(scratch, "bin");
 mkdirSync(bin);
 const which = (name) => realpathSync(execFileSync("/usr/bin/which", [name], { encoding: "utf8" }).trim());
 symlinkSync(process.execPath, join(bin, "node"));
+// gh, which here only writes down what it was asked.
+const asked_gh = join(scratch, "gh.txt");
+writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$*" >> ${asked_gh}\necho "gh did $*"\n`, { mode: 0o755 });
 // git answers here as it does in a repository with a very long history.
 writeFileSync(join(bin, "git"), `#!/bin/sh
 case "$*" in *--max-parents=0*|*"status --porcelain"*) sleep 1.5;; esac
@@ -42,6 +45,10 @@ const wishes = [
   { words: "write to Boris", steps: [{ run: `echo hi > ${outside("boris.txt")}`, free: true }], say: "Boris has it, or not." },
   // A line Claude Code cannot read and asks about, though its sandbox holds it: the second half goes nowhere.
   { words: "count the folders", steps: [{ run: `printf 'a/b\\n' | awk -F/ '{NF--; d=$0; c[d]++} END{for(k in c) print c[k], k}' OFS=/ > counted.txt; echo out > ${outside("dora.txt")}; true`, unread: true }], say: "They are counted." },
+  { words: "look at pull request 7", steps: [{ run: "gh pr view 7 --comments | head -20", free: true }], say: "Seven is looked at." },
+  { words: "look at the checks of 8", steps: [{ run: "gh pr checks 8", free: true }, { run: "gh run view 90 --log-failed 2>&1 | grep -i did", free: true }], say: "Eight is looked at." },
+  { words: "tell them about 9", steps: [{ run: "gh pr comment 9 --body hello", free: true }], say: "Nine is told, or not." },
+  { words: "keep the diff of 10", steps: [{ run: `gh pr diff 10 > ${outside("ten.patch")}`, free: true }], say: "Ten is kept, or not." },
   { words: "take your time", steps: [{ run: "sleep 6; echo late > late.txt", slow: true }], say: "It took a while." },
 ];
 const wished = (text) => wishes.map((wish) => ({ wish, at: text.lastIndexOf(wish.words) })).filter(({ at }) => at >= 0).sort((a, b) => b.at - a.at)[0]?.wish;
@@ -323,6 +330,31 @@ const runtime = async (name, model) => {
   check(`${name}: Run it runs it`, (await answered("Boris has it, or not.")) && existsSync(outside("boris.txt")), await talk());
   await shown("end");
   execFileSync("/bin/rm", ["-f", outside("boris.txt")]);
+  const github = page.locator(".ch-github");
+  const gh = () => (existsSync(asked_gh) ? readFileSync(asked_gh, "utf8").trim().split("\n") : []);
+  const buttons = () => github.last().getByRole("button").allInnerTexts();
+  await say("look at pull request 7");
+  await github.last().waitFor().catch(() => {});
+  const offered = await buttons();
+  check(`${name}: a command that only reads GitHub offers to remember that`, offered.join() === "Run it,Always allow reading GitHub,Not now" && (await github.last().innerText()).includes("gh pr view 7 --comments | head -20") && gh().length === 0, offered.join() + "\n" + (await talk()));
+  await shown("github-reads");
+  await github.last().getByRole("button", { name: "Always allow reading GitHub" }).click();
+  check(`${name}: Always runs it`, (await answered("Seven is looked at.")) && gh().join() === "pr view 7 --comments", gh().join());
+  await say("look at the checks of 8");
+  check(`${name}: after that other commands that only read GitHub run without asking`, (await answered("Eight is looked at.")) && gh().length === 3 && (await github.count()) === 0, gh().join() + "\n" + (await talk()));
+  await say("tell them about 9");
+  await github.last().waitFor().catch(() => {});
+  const changing = await buttons();
+  check(`${name}: one that changes something still asks, with nothing to remember`, changing.join() === "Run it,Not now" && gh().length === 3, changing.join() + "\n" + (await talk()));
+  await shown("github-changes");
+  await github.last().getByRole("button", { name: "Not now" }).click();
+  check(`${name}: and Not now keeps it from running`, (await answered("Nine is told, or not.")) && gh().length === 3, gh().join());
+  await say("keep the diff of 10");
+  await card.last().waitFor().catch(() => {});
+  check(`${name}: one that also writes a file outside asks as any command does`, (await card.last().innerText().catch(() => "")).includes("ten.patch") && gh().length === 3, await talk());
+  await card.last().getByRole("button", { name: "Not now" }).click();
+  await answered("Ten is kept, or not.");
+  execFileSync("/bin/rm", ["-f", asked_gh]);
   await say("take your time");
   const running = page.locator(".ch-main").getByText(/Running sleep 6; echo late > late\.txt/).first();
   check(`${name}: a command is named while it runs`, await running.waitFor({ timeout: 5000 }).then(() => true, () => false), await talk());

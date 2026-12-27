@@ -214,4 +214,63 @@ let () =
               | Some again ->
                   (again = command || Test.fail_reportf "printed %S reads as another command" printed)
                   && (Shell_grant.of_command printed = Shell_grant.of_command text || Test.fail_reportf "printed %S binds otherwise" printed)));
+      (let words = List.map (String.concat " ") in
+       let reads =
+         [
+           "gh pr view 418"; "gh pr diff 418 --name-only"; "gh pr checks 418"; "gh pr list -L 20 --state open --json number,title"; "gh issue view 7 --comments"; "gh run view 90211 --log-failed";
+           "gh run list -w ci.yml"; "gh search prs --author me"; "gh repo view teaide/teaide"; "gh pr view https://github.com/teaide/teaide/pull/4"; "gh pr view 4 -R github.com/teaide/teaide";
+           "gh api repos/a/b/pulls/4/comments"; "gh api -X GET search/issues -f q=bug"; "gh api --method=GET 'repos/a/b/pulls?state=all' --paginate -q '.[].number'"; "gh api user -H 'Accept: application/json'";
+           "gh pr view 4 2>&1"; "gh pr view 4 2>/dev/null";
+         ]
+       and changes =
+         [
+           "gh pr comment 418 --body hi"; "gh pr merge 418"; "gh pr checkout 418"; "gh pr create --fill"; "gh issue close 7"; "gh run rerun 9"; "gh run download 9"; "gh workflow run ci.yml"; "gh release create v1";
+           "gh repo delete a/b --yes"; "gh repo clone a/b"; "gh pr view 418 --web"; "gh pr view 418 -w"; "gh pr view 418 -cw"; "gh pr view https://example.com/a/b/pull/4"; "gh pr view 4 -R example.com/a/b";
+           "gh pr view 4 --repo=example.com/a/b"; "gh pr view 4 -Rexample.com/a/b"; "gh pr view 4 -R git@example.com:a/b"; "gh api repos/a/b/issues -f title=x"; "gh api -X POST repos/a/b/issues"; "gh api -XDELETE repos/a/b";
+           "gh api --method GET --method DELETE repos/a/b"; "gh api https://example.com/x"; "gh api x --hostname example.com"; "gh api x --input f"; "gh api -X GET x -F a=@f"; "gh api x -H 'X-HTTP-Method-Override: DELETE'"; "gh api graphql -f query=x";
+         ]
+       and harmless = [ "head -20"; "head -n 20"; "tail -5"; "wc -l"; "grep -i error"; "grep -A 3 'not ok'"; "jq -r '.[].title'"; "echo '---'"; "cd web" ]
+       and foreign =
+         [
+           "rm x"; "cat .env"; "head .env"; "tail -n 5 .env"; "grep TOKEN .env"; "grep 5 .env"; "grep -r TOKEN"; "grep -f .env"; "grep -A 3 x .env"; "jq . secrets.json"; "jq -f x ."; "jq 'import \"a\" as $a; .'"; "wc --files0-from=x"; "sort x";
+           "gh auth token"; "gh alias set x y"; "gh extension exec x"; "gh pr diff 4 >out.patch"; "gh pr view <x"; "GH_HOST=example.com gh pr view 4"; "head </etc/passwd"; "npm publish"; "sh -c 'gh pr view 4'"; "gh pr view $(cat x)"; "gh pr view 4 &"; "";
+         ]
+       in
+       let kinds = List.concat [ List.map (fun line -> (`Reads, line)) reads; List.map (fun line -> (`Changes, line)) changes; List.map (fun line -> (`Harmless, line)) harmless; List.map (fun line -> (`Foreign, line)) foreign ] in
+       Test.make ~name:"a line is remembered as reading GitHub only when every part of it reads GitHub or only sifts what gh printed" ~count:(Pbt.count 3000)
+         ~print:(fun (first, rest) -> words [ [ snd first ]; List.map (fun (joint, (_, line)) -> joint ^ line) rest ] |> String.concat "")
+         Gen.(
+           let part = oneof [ map (fun line -> (`Reads, line)) (oneof_list reads); map (fun line -> (`Harmless, line)) (oneof_list harmless); oneof_list kinds ] in
+           pair part (list_size (int_range 0 3) (pair (oneof_list [ " | "; " && "; "; "; " || "; "\n" ]) part)))
+         (fun (first, rest) ->
+           let line = String.concat "" (snd first :: List.map (fun (joint, (_, line)) -> joint ^ line) rest) in
+           let parts = fst first :: List.map (fun (_, (kind, _)) -> kind) rest in
+           let expected =
+             match (List.mem `Foreign parts, List.mem `Changes parts, List.mem `Reads parts) with
+             | true, _, _ | false, false, false -> None
+             | false, true, _ -> Some Shell_grant.Github.May_change
+             | false, false, true -> Some Shell_grant.Github.Reads
+           in
+           List.exists (fun (kind, line) -> kind = `Foreign && line = "") (first :: List.map snd rest)
+           || Shell_grant.Github.of_command line = expected
+           || Test.fail_reportf "%s" (match Shell_grant.Github.of_command line with None -> "taken for another command" | Some Reads -> "taken for reading" | Some May_change -> "taken for a change")));
+      Test.make ~name:"no option added to a request of gh api makes it anything but GET and still a read" ~count:(Pbt.count 2000)
+        ~print:(String.concat " ")
+        Gen.(
+          list_size (int_range 1 6)
+            (oneof_list [ "-X"; "--method"; "GET"; "POST"; "-XPOST"; "-XGET"; "--method=PUT"; "--method=GET"; "-f"; "a=b"; "-fa=b"; "--raw-field=a=b"; "-F"; "--field"; "--input"; "x"; "-i"; "-q"; "--paginate"; "-H"; "accept:x"; "--"; "--hostname" ]))
+        (fun words ->
+          let rec sent method_ fields = function
+            | [] -> (match (method_, fields) with Some given, _ -> given | None, `None -> "GET" | None, `Some -> "POST")
+            | ("-X" | "--method") :: given :: rest -> sent (Some given) fields rest
+            | ("-f" | "--raw-field" | "-F" | "--field" | "--input") :: _ :: rest -> sent method_ `Some rest
+            | ("-q" | "-H" | "--hostname") :: _ :: rest -> sent method_ fields rest
+            | ("-XPOST" | "-XGET") as given :: rest -> sent (Some (String.sub given 2 (String.length given - 2))) fields rest
+            | ("--method=PUT" | "--method=GET") as given :: rest -> sent (Some (String.sub given 9 (String.length given - 9))) fields rest
+            | ("-fa=b" | "--raw-field=a=b") :: rest -> sent method_ `Some rest
+            | _ :: rest -> sent method_ fields rest
+          in
+          match Shell_grant.Github.of_command (String.concat " " ("gh" :: "api" :: words)) with
+          | Some Reads -> sent None `None words = "GET" || Test.fail_reportf "a %s taken for reading" (sent None `None words)
+          | Some May_change | None -> true);
     ]

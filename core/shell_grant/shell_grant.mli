@@ -28,3 +28,13 @@ val of_command : string -> t
 
 (** The binding of a call that standing grants of this project answer, if they do. *)
 val covered : granted:t list -> t -> t option
+
+(** A command that works on GitHub with [gh], signed in as the person, outside the project's sandbox. *)
+module Github : sig
+  type t =
+    | Reads  (** It only reads GitHub, and touches nothing on this computer but what gh printed. *)
+    | May_change  (** It works on GitHub, and is not known to only read. *)
+
+  (** [None] for a line that does anything else too, or that {!Command} does not read. *)
+  val of_command : string -> t option
+end
