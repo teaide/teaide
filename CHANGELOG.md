@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.18 · 2026-12-27
+
+- **Chats work with Claude Code's and Codex's own tools.** They edit and run commands as they do in your terminal, inside their own sandbox. Anything outside the project asks you first.
+- **Your own MCP servers work in chats.** A call that changes something asks first.
+- **Share with your company only.** Prove your domain once, and a link opens only for people who sign in with a work account there.
+- **One search for everything,** by a button or ⌘K.
+- **Approving is a button,** never a word to type. A suggested change has its own: Make this change.
+- **A chat opens at its end** and follows the answer.
+- **No more autocorrect** in the message field, on a computer or a phone.
+- **Long lines in a diff keep their colour** to the end.
+- **Home no longer freezes** while one widget waits for an answer, and Share shows at once on a first start.
+- **Projects nobody uses rest** after ten minutes and wake when you open them.
+- **Clearer errors** when an install on a server fails, or when Claude Code is too old for the chosen model.
+- **The chat you press is the chat that opens,** even if the list changes at that moment.
+- **A project that can't open says so in its own chat,** never in another one.
+
 ## 0.1.17 · 2026-12-26
 
 - **Ask a chat for the diff and get the diff.** A button under the answer opens everything not yet committed in the branch the chat works in, file by file. Before, Changes held only what the chat's own agents had edited, so a chat in a branch you already worked on showed nothing.
