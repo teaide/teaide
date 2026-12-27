@@ -252,10 +252,10 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 .w-face-mark-sm { --w-face-size: var(--cds-spacing-06); }
 /* People's warm hues (Widget.Warm), from Carbon's palette: 40s on the dark theme, 70s on g10, each under dark or white
    text as the theme's inverse text is, as the agents' tag colours are. */
-:root { --w-warm-orange: #ff832b; --w-warm-rose: #ff7eb6; --w-warm-coral: #ff8389; --w-warm-gold: #f1c21b; --w-warm-clay: #ada8a8; }
+:root { --w-warm-orange: var(--tone-orange-40); --w-warm-rose: var(--tone-magenta-40); --w-warm-coral: var(--tone-red-40); --w-warm-gold: var(--tone-yellow-30); --w-warm-clay: #ada8a8; }
 /* Agents' cool hues from Carbon's palette (cyan 30, teal 40, blue 50, purple 40; 60-70 on g10): saturated and apart
    in lightness, so four agents tell apart at a glance, where the tag colours (20s) read as one pale wash. */
-:root { --w-cool-cyan: #82cfff; --w-cool-teal: #08bdba; --w-cool-blue: #4589ff; --w-cool-purple: #be95ff; --w-cool-gray: #a2a9b0; }
+:root { --w-cool-cyan: var(--tone-cyan-30); --w-cool-teal: var(--tone-teal-40); --w-cool-blue: var(--tone-blue-50); --w-cool-purple: var(--tone-purple-40); --w-cool-gray: #a2a9b0; }
 .w-face-mark[data-being="person"] { border-radius: 50%; }
 .w-face-circle { display: grid; place-items: center; box-sizing: border-box; inline-size: var(--w-face-size); block-size: var(--w-face-size); border-radius: 50%; background: var(--w-face-hue, var(--w-warm-orange)); color: var(--cds-text-inverse); font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 600; line-height: 1; letter-spacing: 0; }
 .w-face-mark-sm > .w-face-circle { font-size: var(--cds-label-01-font-size, 0.75rem); }
