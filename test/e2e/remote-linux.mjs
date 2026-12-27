@@ -5,7 +5,7 @@
 // once the host has curl, it downloads the tarball itself; each time the build lands in <remote home>/versions/<build>,
 // the remote daemon starts and a project opens, and its page answers through the loopback port; its terminal asks before
 // anything runs from the project and opens once allowed. A second connect finds
-// the version there and installs nothing; another version there with no release to replace it is refused by name; a tarball that does not match SHA256SUMS is refused.
+// the version there and installs nothing; a download that breaks goes on from where it broke, over ssh when its line is gone; another version there with no release to replace it is refused by name; a tarball that does not match SHA256SUMS is refused.
 // Every ssh file is a scratch one (--ssh-config, its own key and known_hosts); the container is removed at the end.
 // Usage: node remote-linux.mjs [build dir] [tarball]   (dist/teaide-<VERSION>-linux-arm64.tar.gz by default: `make linux`)
 import "./lifetime.mjs";
@@ -61,6 +61,17 @@ const serving = spawn(
      const server = createServer((request, response) => {
        const path = join(served, decodeURIComponent(new URL(request.url, "http://x").pathname));
        appendFileSync(log, JSON.stringify({ method: request.method, path: request.url, from: request.socket.remoteAddress.replace(/^::ffff:/, "") }) + "\\n");
+       const line = /^\\/(broken|gone)\\/(.*)$/.exec(new URL(request.url, "http://x").pathname);
+       if (line) {
+         const whole = readFileSync(join(served, "good", line[2]));
+         const host = /^curl\\//.test(request.headers["user-agent"] ?? "");
+         if (!line[2].endsWith(".tar.gz") || request.method === "HEAD" || !host) return response.writeHead(200, { "content-length": whole.length }).end(request.method === "HEAD" ? undefined : whole);
+         const from = Number(/bytes=(\\d+)-/.exec(request.headers.range ?? "")?.[1] ?? 0);
+         const given = line[1] === "gone" && from > 0 ? 0 : Math.min(whole.length - from, Math.ceil(whole.length / 3));
+         appendFileSync(log, JSON.stringify({ line: line[1], from, given }) + "\\n");
+         response.writeHead(from > 0 ? 206 : 200, { "content-length": whole.length - from, ...(from > 0 ? { "content-range": \`bytes \${from}-\${whole.length - 1}/\${whole.length}\` } : {}) });
+         return response.write(whole.subarray(from, from + given), () => setTimeout(() => (from + given === whole.length ? response.end() : request.socket.destroy()), 300));
+       }
        if (!path.startsWith(served + "/") || !existsSync(path)) return response.writeHead(404).end("not found");
        response.writeHead(200, { "content-type": "application/octet-stream" }).end(readFileSync(path));
      });
@@ -200,6 +211,15 @@ try {
     installing(there).join(" | "),
   );
   check("the tarball was downloaded once more, by the host alone", tarballs(() => true) - fetchedBefore === 1, `${tarballs(() => true) - fetchedBefore}`);
+
+  const size = readFileSync(tarball).length;
+  const sent = (line) => fetched().filter((entry) => entry.line === line && entry.given > 0);
+  const broken = connect("broken", `http://${reachable}:${port}/broken`, ".teaide-broken");
+  check("a line that breaks twice on the way: it connects and opens the project", broken.status === 0 && opened(broken) && answers(opened(broken)), `exit ${broken.status}: ${broken.stderr.trim().slice(-600)}`);
+  check("and no byte the host has is sent again", sent("broken").length === 3 && sent("broken").reduce((sum, each) => sum + each.given, 0) === size, JSON.stringify(sent("broken")));
+  const gone = connect("gone", `http://${reachable}:${port}/gone`, ".teaide-gone");
+  check("a line that breaks for good: the rest comes from this machine and the project opens", gone.status === 0 && opened(gone) && answers(opened(gone)), `exit ${gone.status}: ${gone.stderr.trim().slice(-600)}`);
+  check("the host kept the third it had", sent("gone").length === 1 && installing(gone).some((line) => line.includes("downloaded here")), JSON.stringify([sent("gone"), installing(gone)]));
 
   const bad = connect("bad", `http://${reachable}:${port}/bad`, ".teaide-bad");
   check(
