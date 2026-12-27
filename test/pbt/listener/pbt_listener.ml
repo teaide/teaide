@@ -333,6 +333,39 @@ let owners_own =
       && (guest_owned = [] || Test.fail_report "a guest's call went the owner's own way")
       && (held_owned = [] || Test.fail_report "a held guest's call went the owner's own way"))
 
+let whole =
+  Test.make ~name:"a page that asks for the log again while an answer is still on its way gets every message whole, then the log to its end" ~count:(Pbt.count 8)
+    ~print:Print.(pair int (list int))
+    Gen.(pair (int_range 20 40) (list_size (int_range 1 6) (int_range 0 30)))
+    (fun (events, pauses) ->
+      Lwt_main.run
+        (let* core = started [] in
+         List.iter
+           (fun at ->
+             ignore
+               (Log.append core.log ~session
+                  (Question_answered { question = Question_id (string_of_int at); answer = String.make 120_000 'x' ^ "я"; sources = []; tokens = 1; cost_usd = None })))
+           (List.init events Fun.id);
+         let* _, socket = opened core (token core Owner) in
+         let* () =
+           Lwt_list.iter_s (fun pause -> Lwt.bind (send socket (Log_since { seq = 0 })) (fun () -> Lwt_unix.sleep (float_of_int pause /. 1000.))) pauses
+         in
+         let* () = send socket (Log_since { seq = 0 }) in
+         let* () = Lwt_unix.sleep 0.05 in
+         let asked = 1 + List.length pauses in
+         let rec read seen =
+           Lwt.bind (heard socket) (function
+             | Heard (Logged event) when event.seq = Log.last core.log -> Lwt.return (List.rev (event.seq :: seen))
+             | Heard (Logged event) -> read (event.seq :: seen)
+             | Heard (Replied _) -> read seen
+             | Closed | Silent -> Lwt.return (List.rev seen))
+         in
+         let* seen = read [] in
+         let* () = closed socket in
+         let wanted = List.map (fun (event : Protocol.event) -> event.seq) (Log.since core.log 0) in
+         let tail = List.filteri (fun at _ -> at >= List.length seen - List.length wanted) seen in
+         Lwt.return (tail = wanted || Test.fail_reportf "asked %d times, read %d messages, the last run is not the log" asked (List.length seen))))
+
 let unit name check = Test.make ~name ~count:1 (Gen.pure ()) (fun () -> Lwt_main.run (check ()))
 
 let units =
@@ -437,4 +470,4 @@ let media_sides =
           || Test.fail_reportf "%s %s; %s %s" found location fine said
       | (found, _, _), (fine, _, said) -> Test.fail_reportf "%s; %s %s" found fine said)
 
-let () = Pbt.run (units @ [ owner_all; project_guest; chat_guest; returning; stops; owners_own; media_sides ])
+let () = Pbt.run (units @ [ owner_all; project_guest; chat_guest; returning; stops; owners_own; media_sides; whole ])

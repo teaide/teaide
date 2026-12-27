@@ -1079,7 +1079,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
           Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "out") ];
           Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "out") ];
           Lwt.catch
-            (fun () -> Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output)
+            (fun () -> Lwt.protected (Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output))
             (function Unix.Unix_error _ | Lwt_io.Channel_closed _ -> Lwt.return_unit | other -> Lwt.reraise other)
         in
         let inbound frame =
