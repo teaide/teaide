@@ -30,7 +30,8 @@ val probed : string -> probed option
 type source = Fetched | Piped
 
 (** Installs a release's tarball as a build, after checking it against its SHA-256 [digest]; its manifest is made there.
-    It fetches into [work], writes its pid there, and on TERM stops the download and removes [work], so nothing of it stays. *)
+    It fetches into [work], writes its pid there, and on TERM stops the download and removes [work], so nothing of it stays.
+    A download that breaks goes on from where it was, also in a new [work] after the link to the host was lost. *)
 val release_script : home:string -> work:string -> published:Published.t -> digest:string -> source -> string
 
 (** What an install script said last. *)
