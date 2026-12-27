@@ -301,7 +301,7 @@ let folder_servers () =
   let settings servers = Option.fold ~none:`Null ~some:Yojson.Basic.from_string (List.assoc_opt "--settings" (pairs (argv servers))) in
   (field "disabledMcpjsonServers" (settings (Theirs_barring [ "db" ])) = `List [ `String "db" ] || Test.fail_report "an untrusted folder's server may start")
   && (field "ask" (field "permissions" (settings (Theirs_barring []))) = `List [ `String "mcp__*" ] || Test.fail_report "an untrusted folder's settings may allow a call")
-  && (field "permissions" (settings Theirs) = `Null || Test.fail_report "the person's own rules do not hold")
+  && (field "permissions" (settings Theirs) = `Assoc [ ("ask", `List []); ("defaultMode", `String "default") ] || Test.fail_report "the person's own rules do not hold, or their settings may let every call through")
   && ((not (List.mem "--strict-mcp-config" (argv Theirs))) && List.mem "--permission-prompt-tool" (argv Theirs) || Test.fail_report "their servers are off, or nobody answers for them")
   && (not (List.mem "--permission-prompt-tool" (argv Ours_only)) || Test.fail_report "a process with TeaIDE's server alone asks")
 
