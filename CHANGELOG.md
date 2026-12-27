@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.20 · 2026-12-27
+
+- **A light theme.** Choose Dark, Light or Like this computer in Edit home.
+- **Big repositories: far fewer git runs, and finished ones never pile up.** They could freeze a chat and its Stop button.
+- **A chat names the command it is running.**
+- **An install on a server goes on from where the line broke,** not from the start.
+
 ## 0.1.19 · 2026-12-27
 
 - **A chat cut off when TeaIDE closed says it was stopped,** and you can go on in it. Before, it showed Working for good and took no messages.
