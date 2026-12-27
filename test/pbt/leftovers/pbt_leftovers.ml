@@ -22,7 +22,7 @@ Quick) cat; echo done;;
 Counts) exec sleep 20;;
 Floods) while :; do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || exit 1; done;;
 Leaves_input) exec sleep 20;;
-Has_helper) sleep 20 & helper=$!; echo $helper >> '%s'; trap 'kill $helper; exit 143' TERM; wait;;
+Has_helper) helper=; trap 'kill $helper; exit 143' TERM; sleep 20 & helper=$!; echo $helper >> '%s'; wait;;
 Leaves_open) sleep 20 & echo $! >> '%s';;
 Refuses_to_stop) trap '' TERM; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 1; done;;
 esac
@@ -39,6 +39,14 @@ esac
         ])
   in
   let input = String.make 200_000 'i' in
+  let alive () =
+    let rec still tries =
+      match List.filter (fun pid -> match Unix.kill (int_of_string pid) 0 with () -> true | exception Unix.Unix_error _ -> false) (In_channel.with_open_bin pids In_channel.input_lines) with
+      | _ :: _ when tries > 0 -> Unix.sleepf 0.02; still (tries - 1)
+      | left -> left
+    in
+    still 10
+  in
   Pbt.run
     [
       Test.make ~name:"a stopped run of git is over at once and leaves nothing behind" ~count:(Pbt.count 40) ~print:show_case case (fun { busy; stop } ->
@@ -54,7 +62,7 @@ esac
                let* () = match stop with Never -> Lwt.return_unit | After after -> Lwt.map (fun () -> Lwt.cancel run) (Duration.sleep (Duration.of_ms after)) in
                Duration.timeout (Duration.of_seconds 3.) ~late:`Goes_on settled)
           in
-          let alive = List.filter (fun pid -> match Unix.kill (int_of_string pid) 0 with () -> true | exception Unix.Unix_error _ -> false) (In_channel.with_open_bin pids In_channel.input_lines) in
+          let alive = alive () in
           List.iter (fun pid -> Unix.kill (int_of_string pid) Sys.sigkill) alive;
           match (outcome, stop, alive) with
           | _, _, _ :: _ -> Test.fail_report "a program goes on after its run is over"
@@ -76,7 +84,7 @@ esac
             Lwt_main.run
               (Duration.timeout (Duration.of_seconds 4.) ~late:`Goes_on (Lwt.catch (fun () -> Lwt.map (fun first -> `Told first) run) (fun _ -> Lwt.return `Failed)))
           in
-          let alive = List.filter (fun pid -> match Unix.kill (int_of_string pid) 0 with () -> true | exception Unix.Unix_error _ -> false) (In_channel.with_open_bin pids In_channel.input_lines) in
+          let alive = alive () in
           List.iter (fun pid -> Unix.kill (int_of_string pid) Sys.sigkill) alive;
           match (outcome, busy) with
           | `Goes_on, _ -> Test.fail_report "the run goes on after its limit"

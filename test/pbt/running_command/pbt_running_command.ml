@@ -76,12 +76,13 @@ let () =
           let folder = Filename.temp_dir "teaide-pbt-running-" "" in
           let out = Filename.concat folder "out" in
           let script name seconds = Printf.sprintf "%s %s echo %s; sleep %d; sleep %d" stubborn (String.concat " " (List.init helpers (fun _ -> Printf.sprintf "sleep %d &" seconds))) name seconds seconds in
-          let agent = Printf.sprintf "set -m; sh -c %s >%s & sh -c %s >/dev/null & wait" (Filename.quote (script "wanted" 31)) (Filename.quote out) (Filename.quote (script "other" 32)) in
+          let apart = "perl -e 'setpgrp; exec @ARGV'" in
+          let agent = Printf.sprintf "%s sh -c %s >%s & %s sh -c %s >/dev/null & wait" apart (Filename.quote (script "wanted" 31)) (Filename.quote out) apart (Filename.quote (script "other" 32)) in
           let pid = Unix.create_process "/bin/sh" [| "sh"; "-c"; agent |] Unix.stdin Unix.stdout Unix.stderr in
           Fun.protect
             ~finally:(fun () ->
               let rows = Lwt_main.run (Running_command.processes ()) in
-              List.iter (fun (each : Running_command.process) -> if each.parent = pid && each.group <> pid then try Unix.kill (-each.group) Sys.sigkill with Unix.Unix_error _ -> ()) rows;
+              List.iter (fun (each : Running_command.process) -> if each.parent = pid && each.group = each.pid then try Unix.kill (-each.group) Sys.sigkill with Unix.Unix_error _ -> ()) rows;
               Unix.kill pid Sys.sigkill;
               let rec reaped () = match Unix.waitpid [] pid with _ -> () | exception Unix.Unix_error (EINTR, _, _) -> reaped () | exception Unix.Unix_error (ECHILD, _, _) -> () in
               reaped ())
