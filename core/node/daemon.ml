@@ -104,7 +104,6 @@ type host = {
   remote : Cli.remote;
   key : string;
   ssh : Ssh.t;
-  session : string;
   mutable link : (Control.request, (Yojson.Safe.t, Yojson.Safe.t) result) Link.t option;  (** [None] while idle. *)
   waiters : (int, (Yojson.Safe.t, Yojson.Safe.t) result Lwt.u) Hashtbl.t;
   mutable channel : Lwt_process.process option;
@@ -653,7 +652,7 @@ and install t host =
                   | Ok _ -> mismatched ()
                   | Error error -> Lwt.return_error error
                 in
-                let work = Printf.sprintf "%s/versions/.release-%s" home (String.sub Digestif.SHA256.(to_hex (digest_string (host.session ^ string_of_float (Unix.gettimeofday ())))) 0 12) in
+                let work = Printf.sprintf "%s/versions/.release-%s" home (String.sub Digestif.SHA256.(to_hex (digest_string (host.key ^ string_of_float (Unix.gettimeofday ())))) 0 12) in
                 let installing (carried : Installing.carried) whole =
                   host.joining <- Some (Installing { release = { version = Version.number; platform = Platform.said platform; carried }; moved = Option.map (fun whole -> { Joining.arrived = 0; whole = Some whole }) whole })
                 in
@@ -782,16 +781,21 @@ and channel t host upgrade =
       let* () = Duration.sleep (Duration.of_ms 500) in
       channel t host `Settled
   | Some _ ->
-      let* () = Lwt_io.write_line process#stdin (Yojson.Basic.to_string (session_to_json { session = host.session })) in
+      let* () =
+        Option.fold ~none:Lwt.return_unit
+          ~some:(fun link -> Lwt_io.write_line process#stdin (Yojson.Basic.to_string (session_to_json { session = Link.session link })))
+          host.link
+      in
       let* () = Lwt_io.flush process#stdin in
       host.channel <- Some process;
       let rec listen () =
         Lwt.bind (Lwt_io.read_line_opt process#stdout) (function
           | None -> Lwt.return_unit
           | Some line ->
-              (match Result.bind (try Ok (Yojson.Safe.from_string line) with Yojson.Json_error report -> Error (`Control (Control.Malformed report))) Control.answer_of_json with
-              | Ok { answered; outcome } -> Option.iter (fun id -> step t host (Link.Answered { id; response = outcome })) (int_of_string_opt answered)
-              | Error (`Control _) -> ());
+              (match (Result.bind (try Ok (Yojson.Safe.from_string line) with Yojson.Json_error report -> Error (`Control (Control.Malformed report))) Control.answer_of_json, host.channel) with
+              | Ok { answered; outcome }, Some current when current == process ->
+                  Option.iter (fun id -> step t host (Link.Answered { id; response = outcome })) (int_of_string_opt answered)
+              | (Ok _ | Error (`Control _)), (Some _ | None) -> ());
               listen ())
       in
       Lwt.async (fun () ->
@@ -807,20 +811,13 @@ and channel t host upgrade =
       Lwt.return_ok ()
 
 let ask t host request =
-  let link =
-    match host.link with
-    | Some link when (match Link.state link with Closed _ -> `Closed | Down _ | Dialing _ | Up -> `Open) = `Open -> link
-    | Some _ | None ->
-        let link, actions = Link.create () in
-        host.link <- Some link;
-        perform t host actions;
-        Option.value ~default:link host.link
-  in
+  let session () = Digestif.SHA256.(to_hex (digest_string (Printf.sprintf "%s%f%d" host.key (Unix.gettimeofday ()) (Unix.getpid ())))) in
+  let link, opening = Link.standing host.link ~session in
   let link, id, actions = Link.ask link request in
   host.link <- Some link;
   let answer, resolver = Lwt.wait () in
   Hashtbl.replace host.waiters id resolver;
-  perform t host actions;
+  perform t host (opening @ actions);
   answer
 
 let proxied t host project =
@@ -894,7 +891,6 @@ let made t (remote : Cli.remote) =
     remote;
     key;
     ssh = Ssh.make remote ~control;
-    session = Digestif.SHA256.(to_hex (digest_string (key ^ string_of_float (Unix.gettimeofday ()) ^ string_of_int (Unix.getpid ()))));
     link = None;
     waiters = Hashtbl.create 8;
     channel = None;

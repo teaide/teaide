@@ -283,7 +283,7 @@ let link_property () =
     ~print:(fun events -> String.concat " " (List.map print events))
     events
     (fun events ->
-      let link, actions = Node.Link.create () in
+      let link, actions = Node.Link.create ~session:"s" in
       let wire = Queue.create () and back = Queue.create () in
       let executed = Hashtbl.create 16 and answers = Hashtbl.create 16 and delivered = Hashtbl.create 16 in
       let asked = ref [] and last = ref None in
@@ -360,6 +360,90 @@ let link_property () =
       && List.for_all (fun (id, request) -> Hashtbl.find_opt delivered id = Some 1 && Hashtbl.find_opt executed request = Some 1) !asked
       && Hashtbl.length delivered = List.length !asked)
 
+let link_again () =
+  let print = function `Ask -> "ask" | `Connect -> "connect" | `Drop -> "drop" | `Give_up -> "give up" | `Forget -> "forget" | `Serve -> "serve" | `Answer -> "answer" in
+  Test.make ~name:"a call is answered once, by its own answer or by why its link closed, whatever links came before it" ~count:(Pbt.count 500)
+    ~print:Print.(list print)
+    Gen.(list_size (int_range 0 40) (oneof_weighted [ (5, pure `Ask); (4, pure `Connect); (2, pure `Drop); (2, pure `Give_up); (1, pure `Forget); (5, pure `Serve); (5, pure `Answer) ]))
+    (fun events ->
+      let sessions = ref 0 and calls = ref 0 in
+      let session () =
+        incr sessions;
+        Printf.sprintf "s%d" !sessions
+      in
+      let held = ref None and remembered = Hashtbl.create 16 and waiting = Hashtbl.create 16 and answered = Hashtbl.create 16 in
+      let wire = Queue.create () and back = Queue.create () in
+      let perform =
+        List.iter (function
+          | Node.Link.Transmit { id; request } -> Option.iter (fun link -> Queue.push (Node.Link.session link, id, request) wire) !held
+          | Deliver { id; response } ->
+              Option.iter
+                (fun call ->
+                  Hashtbl.remove waiting id;
+                  if response <> "closed" && response <> "did " ^ call then Test.fail_reportf "%s was told %S" call response;
+                  if Hashtbl.mem answered call then Test.fail_reportf "%s was answered twice" call;
+                  Hashtbl.replace answered call response)
+                (Hashtbl.find_opt waiting id)
+          | Dial _ -> ())
+      in
+      let step event =
+        Option.iter
+          (fun link ->
+            let link, actions = Node.Link.step link event in
+            held := Some link;
+            perform actions)
+          !held
+      in
+      let cut () =
+        Queue.clear wire;
+        Queue.clear back
+      in
+      let connect () =
+        match Option.map Node.Link.state !held with
+        | Some (Down _) ->
+            step Dialed;
+            step Opened
+        | Some (Dialing _) -> step Opened
+        | Some (Up | Closed _) | None -> ()
+      in
+      let serve () =
+        Option.iter
+          (fun (session, id, request) ->
+            let key = (session, id) in
+            if not (Hashtbl.mem remembered key) then Hashtbl.replace remembered key ("did " ^ request);
+            Queue.push (id, Hashtbl.find remembered key) back)
+          (Queue.take_opt wire)
+      in
+      let answer () = Option.iter (fun (id, response) -> step (Node.Link.Answered { id; response })) (Queue.take_opt back) in
+      let act = function
+        | `Ask ->
+            incr calls;
+            let call = Printf.sprintf "call-%d" !calls in
+            let link, opening = Node.Link.standing !held ~session in
+            let link, id, actions = Node.Link.ask link call in
+            held := Some link;
+            Hashtbl.replace waiting id call;
+            perform (opening @ actions)
+        | `Connect -> connect ()
+        | `Drop ->
+            cut ();
+            step Dropped
+        | `Give_up ->
+            cut ();
+            step (Abandoned "closed")
+        | `Forget ->
+            cut ();
+            step (Abandoned "closed");
+            held := None
+        | `Serve -> serve ()
+        | `Answer -> answer ()
+      in
+      List.iter act events;
+      connect ();
+      while not (Queue.is_empty wire) do serve () done;
+      while not (Queue.is_empty back) do answer () done;
+      Hashtbl.length answered = !calls)
+
 let link_abandoned () =
   Test.make ~name:"an abandoned link answers every waiting and later call once, with the failure" ~count:(Pbt.count 200)
     Gen.(pair (int_range 0 6) (int_range 0 6))
@@ -374,7 +458,7 @@ let link_abandoned () =
           actions;
         link
       in
-      let link, actions = Node.Link.create () in
+      let link, actions = Node.Link.create ~session:"s" in
       let link = run link actions in
       let ask (link, ids) _ =
         let link, id, actions = Node.Link.ask link "call" in
@@ -562,6 +646,7 @@ let () =
       registry_property ();
       link_property ();
       link_abandoned ();
+      link_again ();
       (let project =
          Gen.map3
            (fun path branch activity -> Node.Recent.make ~path ~branch ~activity)

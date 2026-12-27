@@ -6,9 +6,12 @@ type ('request, 'response) action =
   | Dial of { attempt : int; after : Duration.t }
 
 type 'response event = Dialed | Opened | Dropped | Answered of { id : int; response : 'response } | Abandoned of 'response
-type ('request, 'response) t = { state : 'response state; next : int; pending : (int * 'request) list }
+type ('request, 'response) t = { session : string; state : 'response state; next : int; pending : (int * 'request) list }
 
-let create () = ({ state = Down { attempt = 0 }; next = 1; pending = [] }, [ Dial { attempt = 0; after = Duration.zero } ])
+let create ~session = ({ session; state = Down { attempt = 0 }; next = 1; pending = [] }, [ Dial { attempt = 0; after = Duration.zero } ])
+
+let standing held ~session =
+  match held with Some ({ state = Down _ | Dialing _ | Up; _ } as t) -> (t, []) | Some { state = Closed _; _ } | None -> create ~session:(session ())
 
 let ask t request =
   let id = t.next in
@@ -36,3 +39,4 @@ let step t event =
 
 let state t = t.state
 let pending t = List.map fst t.pending
+let session t = t.session
