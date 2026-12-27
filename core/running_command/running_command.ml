@@ -41,7 +41,7 @@ let find ~runtime ~line ~ago processes =
   in
   let named = List.filter (fun each -> holds (bare each.line)) leaders in
   let spoken text = List.filter (fun word -> String.length word > 0) (List.map bare (List.concat_map (String.split_on_char ';') (List.concat_map (String.split_on_char '&') (String.split_on_char ' ' text)))) in
-  let left_by_shell each = Option.fold ~none:false ~some:(fun last -> List.mem last (spoken line)) (List.nth_opt (List.rev (spoken each.line)) 0) in
+  let left_by_shell each = List.exists (fun last -> List.mem last (spoken line)) (List.take 1 (List.rev (spoken each.line))) in
   let recent = List.filter (fun each -> Duration.compare each.age (Duration.add ago (Duration.of_seconds 2.)) <= 0) in
   match (recent named, recent leaders) with
   | [ only ], _ -> Some only.group

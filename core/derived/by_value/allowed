@@ -39,3 +39,4 @@ core/running_command/running_command.ml strings ps's table and lsof's answer, sp
 core/running_command/running_command.ml chars a command line as ps prints it, without the quotes a shell takes off
 core/pull_review/pull_link.ml chars the characters GitHub takes in an owner's and a repository's name, and the separators of an address
 core/projects/pull_checkout.ml strings git remote -v's output, and the two names people give a repository's main remote
+core/pull_review/pull_places.ml strings git diff's hunk header, @@ -1,3 +1,7 @@

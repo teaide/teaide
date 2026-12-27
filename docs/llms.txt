@@ -2588,6 +2588,78 @@ look : String -> Task Problem (Maybe Command)
 skip : String -> String -> Task Problem ()
 ```
 
+### Review
+
+A chat's review of a pull request, as the person running the widget: `Review.history GotSteps` (the pull request opened, comments written, removed and suggested, the review sent), `Review.comment chat { path, line } text`, `Review.edit`, `Review.remove`, and `Review.send chat answer words`, which sends one review to GitHub under the person's name. Every change asks the person first. It needs `"review": "reads"` or `"review": "acts"` in app.json's rights.modules.
+
+```elm
+module Review exposing (Answer(..), Author(..), Change(..), Chat(..), Line(..), Problem(..), Pull, Remark, Step, comment, edit, history, remove, send)
+
+{-| A chat by its id: a goal's, or a thread's.
+-}
+type Chat
+    = Goal String
+    | Thread String
+
+{-| A line of a file as it was before the pull request, or as the pull request leaves it.
+-}
+type Line
+    = Before Int
+    | After Int
+
+type Author
+    = Person
+    | Model String
+
+type Answer
+    = OnlyComment
+    | Approve
+    | AskForChanges
+
+type alias Remark =
+    { id : String, by : Author, path : String, line : Line, text : String }
+
+type alias Pull =
+    { repository : String, number : Int, title : String, author : String, base : String, head : String, url : String }
+
+{-| What a step did to the review.
+-}
+type Change
+    = Opened Pull
+    | Commented Remark
+    | Removed String
+    | Suggested Answer String
+    | Sent Answer String
+
+{-| One step: its place among all steps, the chat, and what it did.
+-}
+type alias Step =
+    { at : Int, chat : Chat, change : Change }
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NoPullRequest
+    | NothingToSend
+    | AlreadySent
+    | NotOnALineOfTheDiff
+    | NotAllowed
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+comment : Chat -> { path : String, line : Line } -> String -> Task Problem ()
+
+edit : Chat -> String -> { path : String, line : Line } -> String -> Task Problem ()
+
+remove : Chat -> String -> Task Problem ()
+
+send : Chat -> Answer -> String -> Task Problem ()
+
+history : (List Step -> msg) -> Sub msg
+```
+
 ### Spend
 
 What a room's agents spent: `Spend.read conversation` as a task, one line per paying person and agent with its tokens and cost. It needs `"spend": "reads"` in app.json's rights.modules.
