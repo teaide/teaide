@@ -24,11 +24,6 @@ external on_window : string -> (unit -> unit) -> unit = "addEventListener"
 external found : string -> meta Js.Nullable.t = "querySelector" [@@mel.scope "document"]
 external paint : meta -> string -> unit = "content" [@@mel.set]
 
-type event
-
-external changed : string -> event = "Event" [@@mel.new]
-external tell : event -> bool = "dispatchEvent"
-
 let name = "teaide-look"
 let light = media "(prefers-color-scheme: light)"
 
@@ -43,13 +38,13 @@ let chosen () =
 let show () =
   let theme, ground =
     match (chosen (), matches light) with
-    | `light, _ | `system, true -> ("g10", "#f0f0f0")
-    | `dark, _ | `system, false -> ("g100", "#161616")
+    | `light, _ | `system, true -> (Theme.carbon Light, "#f0f0f0")
+    | `dark, _ | `system, false -> (Theme.carbon Dark, "#161616")
   in
   Option.iter (fun meta -> paint meta ground) (Js.Nullable.toOption (found "meta[name=theme-color]"));
   if Js.Nullable.toOption (dressed root "data-theme") <> Some theme then begin
     dress root "data-theme" theme;
-    ignore (tell (changed name))
+    Theme.tell ()
   end
 
 let keep choice =

@@ -643,7 +643,7 @@
 .ra-lines li[data-line="added"] { --ra-tone: var(--cds-support-success); }
 .ra-lines li[data-line="removed"] { --ra-tone: var(--cds-text-error); }
 .ra-lines li:is([data-line="added"], [data-line="removed"]) { box-shadow: inset 3px 0 var(--ra-tone); background: color-mix(in srgb, var(--ra-tone) 13%, var(--cds-layer-01)); }
-.ra-lines mark { padding-block: 1px; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; color: inherit; background: color-mix(in srgb, var(--ra-tone) 28%, transparent); }
+.ra-lines mark { padding-block: 1px; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; color: inherit; background: color-mix(in srgb, var(--ra-tone) var(--x-word-tint, 28%), transparent); }
 .ra-lines mark:has(+ mark) { border-start-end-radius: 0; border-end-end-radius: 0; }
 .ra-lines mark + mark { border-start-start-radius: 0; border-end-start-radius: 0; }
 .w-markdown .ra-head .ra-file { font-size: 12px; line-height: 16px; }

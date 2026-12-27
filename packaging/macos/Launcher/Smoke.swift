@@ -110,6 +110,13 @@ enum Smoke {
                 !items.contains { $0.action == entry.1 && $0.keyEquivalent == entry.2 && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == entry.3 }
             }
             checks.append(("⌘Q, ⌘W, the Edit menu and full screen are in the menus", missing.isEmpty ? .passed("") : .failed("missing: " + missing.map(\.0).joined(separator: ", "))))
+            let painted = { (ground: String, appearance: NSAppearance.Name) async -> Outcome in
+                _ = await ask("document.querySelector('meta[name=theme-color]').content = '\(ground)'; return 'set'")
+                for _ in 0..<25 where shown.window.appearance?.name != appearance { try? await Task.sleep(nanoseconds: 200_000_000) }
+                return shown.window.appearance?.name == appearance ? .passed(ground) : .failed("\(ground): \(shown.window.appearance?.name.rawValue ?? "none")")
+            }
+            checks.append(("the window turns light with the page", await painted("#f0f0f0", .aqua)))
+            checks.append(("and dark again", await painted("#161616", .darkAqua)))
             checks.append(("the window can go full screen", shown.window.collectionBehavior.contains(.fullScreenPrimary) ? .passed("") : .failed("no .fullScreenPrimary")))
 
             let projectPort: String? = await {

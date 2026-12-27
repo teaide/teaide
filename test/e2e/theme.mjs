@@ -34,8 +34,24 @@ for (const file of ["src/billing/refund.ml", "test/billing/refund_test.ml", "src
 execFileSync("git", ["-C", project, "init", "-q", "-b", "main"]);
 execFileSync("git", ["-C", project, "add", "."]);
 execFileSync("git", ["-C", project, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "-m", "Fixture"]);
+const drawn = {
+  "Why is refund slow?": `One line rounds twice:
+
+\`\`\`suggestion src/billing/refund.ml
+-  let resolution = Some (Time.minutes 1) in
++  let resolution = Some resolution in
+\`\`\`
+
+\`\`\`chart Refund latency · ms, last hour
+time, p95, p50
+13:25, 300, 120
+14:05, 320, 125
+14:25, 690, 270
+limit SLO 500
+\`\`\``,
+};
 const replay = join(scratch, "replay.json");
-written(replay, JSON.stringify({ questions: [{ question: "quarterly invoice export", turns: Array.from({ length: 4 }, () => ({ reply: "There is no invoice export yet." })) }] }));
+written(replay, JSON.stringify({ questions: [...Object.entries(drawn).map(([question, reply]) => ({ question, turns: Array.from({ length: 3 }, () => ({ reply })) })), { question: "quarterly invoice export", turns: Array.from({ length: 4 }, () => ({ reply: "There is no invoice export yet." })) }] }));
 const model = JSON.stringify({ provider: "replay", script: replay });
 written(join(project, ".teaide", "model.json"), model);
 written(join(state, "launcher", ".teaide", "model.json"), model);
@@ -126,6 +142,7 @@ try {
   await readable(page, "Home, dark");
   check("and no switch stands on Home itself", (await page.locator(".hs-looks").count()) === 0);
   await page.locator("[data-edit-home]").first().click();
+  await page.locator(".hs-looks [role=radio]").nth(2).waitFor({ timeout: 10000 });
   const words = await page.locator(".hs-looks [role=radio]").evaluateAll((all) => all.map((each) => [each.textContent, each.getAttribute("aria-checked")].join(" ")));
   check("Edit home offers the three, the current one marked", words.join(", ") === "Dark true, Light false, Like this computer false", words.join(", "));
   await picks(page, "Light");
@@ -150,6 +167,20 @@ try {
   await page.locator(".ch-new").first().waitFor({ timeout: 20000 });
   await readable(page, "Chats, light");
   await shoot(page, "chats-1440");
+  await page.getByRole("button", { name: "New chat in api", exact: true }).click();
+  await page.locator("#ch-say").fill(Object.keys(drawn)[0]);
+  await page.locator("#ch-say").press("Enter");
+  const change = page.locator(".ra-lines mark").first();
+  await change.waitFor({ timeout: 20000 });
+  await page.locator(".ra-chart svg path.line").first().waitFor({ timeout: 20000 });
+  await readable(page, "A change and a chart in an answer, light");
+  const chart = () => page.locator(".ra-chart [data-carbon-theme], .ra-chart.cds--chart-holder").first().getAttribute("data-carbon-theme");
+  check("the chart is drawn in the light theme", (await chart()) === "g10", String(await chart()));
+  await page.evaluate(() => TeaideLook.choose("dark"));
+  check("and drawn again in the dark one at once", await page.waitForFunction(() => document.querySelector(".ra-chart [data-carbon-theme]")?.dataset.carbonTheme === "g100", null, { timeout: 5000 }).then(() => true, () => false), String(await chart()));
+  await page.evaluate(() => TeaideLook.choose("light"));
+  await themed(page, "g10");
+  await shoot(page, "answer-1440");
   await page.keyboard.press("Meta+k");
   await page.locator(".fd").waitFor({ timeout: 10000 });
   await readable(page, "Search, light");
@@ -160,6 +191,19 @@ try {
   await page.locator(".ed").first().waitFor({ timeout: 20000 });
   await readable(page, "Editor, light");
   await shoot(page, "editor-1440");
+  await page.locator("[data-home], .hs-appbar .hs-app-home, .hs-bar-button").first().click();
+
+  await page.locator('.hs-dock [data-dock="view:terminal"]').first().click();
+  await page.locator(".xterm-rows").first().waitFor({ timeout: 30000 });
+  const ground = (colour) =>
+    page.waitForFunction((wanted) => [...document.querySelectorAll(".xterm-scrollable-element")].some((node) => getComputedStyle(node).backgroundColor === wanted), colour, { timeout: 5000 }).then(() => true, () => false);
+  const inked = () => page.locator(".xterm-rows").first().evaluate((rows) => getComputedStyle(rows).color);
+  check("a terminal is light with the page", (await ground("rgb(255, 255, 255)")) && (await inked()) === "rgb(22, 22, 22)", await inked());
+  await shoot(page, "terminal-1440");
+  await page.evaluate(() => TeaideLook.choose("dark"));
+  check("and an open one turns dark at once", (await ground("rgb(22, 22, 22)")) && (await inked()) === "rgb(244, 244, 244)", await inked());
+  await page.evaluate(() => TeaideLook.choose("light"));
+  await themed(page, "g10");
   await page.locator("[data-home], .hs-appbar .hs-app-home, .hs-bar-button").first().click();
 
   await page.locator("[data-edit-home]").first().click();
@@ -187,6 +231,7 @@ try {
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {
   console.error(error);
+  for (const context of browser.contexts()) for (const [at, page] of context.pages().entries()) if (shots) await page.screenshot({ path: join(shots, `theme-failed-${at}.png`) }).catch(() => {});
   check("the run finished", false, String(error));
 } finally {
   await browser.close();

@@ -64,6 +64,7 @@
   @include theme.theme(themes.$g10);
   --cds-support-success: #0e6027;
   --cds-support-error: #a2191f;
+  --cds-text-error: #a2191f;
   --x-word-tint: 18%;
   @each $token in (annotation, class-name, namespace, self, tag, tag-name, type, type-name, type-operator) {
     --cds-syntax-#{$token}: #005d5d;

@@ -17,7 +17,8 @@ external define : string -> string array -> (host -> instance) -> unit = "define
 [@@mel.module "@teaide/facades/define"]
 
 external create : host -> (string -> unit) -> (int -> unit) -> view = "create" [@@mel.module "@teaide/facades/terminal"]
-external pane : view -> (Js.Json.t -> unit) -> pane = "pane" [@@mel.module "@teaide/facades/terminal"]
+external pane : view -> Terminal_colours.t -> (Js.Json.t -> unit) -> pane = "pane" [@@mel.module "@teaide/facades/terminal"]
+external paint : pane -> Terminal_colours.t -> unit = "paint" [@@mel.module "@teaide/facades/terminal"]
 external fresh : pane -> unit = "fresh" [@@mel.module "@teaide/facades/terminal"]
 external join : pane -> string -> unit = "join" [@@mel.module "@teaide/facades/terminal"]
 external again : pane -> string option -> unit = "again" [@@mel.module "@teaide/facades/terminal"]
@@ -141,8 +142,8 @@ type command = Add | Divide | Clear | Close
 (** A tab: one pane, or two side by side; panes are named by key. *)
 type tab = Single of int | Split of { left : int; right : int; focus : side }
 
-(** What a connected element shows: its panes by key, its tabs, the active one, and the next key. *)
-type model = { view : view; place : string; panes : (int * (pane * link)) list; tabs : tab list; active : int; next : int }
+(** What a connected element shows: how it follows the theme, its panes by key, its tabs, the active one, and the next key. *)
+type model = { view : view; following : Theme.following; place : string; panes : (int * (pane * link)) list; tabs : tab list; active : int; next : int }
 
 (** The element's state: what it waits to show while detached, or what it shows. *)
 type state = Detached of { place : string; session : string option } | Shown of model
@@ -185,7 +186,7 @@ let () =
             model
       and added model link =
         let key = model.next in
-        let view = pane model.view (fun json -> Option.iter (heard key) (Event.of_json json)) in
+        let view = pane model.view (Terminal_colours.shown ()) (fun json -> Option.iter (heard key) (Event.of_json json)) in
         (match link with Joining id -> join view id | Opening -> fresh view | Waiting _ | Live _ | Ended _ | Broken -> ());
         ({ model with panes = model.panes @ [ (key, (view, link)) ]; next = key + 1 }, key)
       and opened model link =
@@ -300,6 +301,9 @@ let () =
               (List.nth_opt model.tabs model.active)
       in
       let picked index = match !state with Detached _ -> () | Shown model -> ignore (shown { model with active = index }) in
+      let repainted () =
+        match !state with Detached _ -> () | Shown model -> List.iter (fun (_, (view, _)) -> paint view (Terminal_colours.shown ())) model.panes
+      in
       let attached model session =
         match List.find_opt (fun (_, (_, link)) -> id_of link = Some session) model.panes with
         | Some (key, _) -> shown { model with active = Option.value ~default:model.active (List.find_index (fun tab -> List.mem key (keys tab)) model.tabs) }
@@ -324,7 +328,7 @@ let () =
                           let model, right = added model (Joining right) in
                           { model with tabs = model.tabs @ [ Split { left; right; focus = Left } ] }
                       | [] -> model)
-                    { view = create host pressed picked; place; panes = []; tabs = []; active = 0; next = 0 }
+                    { view = create host pressed picked; following = Theme.follow repainted; place; panes = []; tabs = []; active = 0; next = 0 }
                     (Option.fold ~none:[] ~some:(fun (kept : Kept.t) -> kept.tabs) kept)
                 in
                 let model = { model with active = Option.fold ~none:0 ~some:(fun (kept : Kept.t) -> kept.active) kept } in
@@ -336,6 +340,7 @@ let () =
             | Shown model ->
                 List.iter (fun (_, (view, _)) -> dispose view) model.panes;
                 destroy model.view;
+                Theme.leave model.following;
                 state := Detached { place = model.place; session = None });
         place =
           (fun [@u] json ->

@@ -101,24 +101,32 @@ end = struct
 end
 
 (** The chart exists while the element is attached; the last plot survives detaching. *)
-type state = Detached of Plot.t option | Attached of { chart : chart; shown : Plot.t }
+type state = Detached of Plot.t option | Attached of { chart : chart; shown : Plot.t; following : Theme.following }
 
 let () =
   define "x-chart" [| "plot" |] (fun host ->
       let state = ref (Detached None) in
-      let made plot = create host (Plot.kind plot) (Plot.title plot) (Plot.rows plot) (Plot.marks plot) (Plot.look plot) in
+      let dressed plot =
+        Js.Json.object_
+          (Js.Dict.fromList
+             (("theme", Js.Json.string (Theme.carbon (Theme.shown ()))) :: Option.fold ~none:[] ~some:(fun look -> Array.to_list (Js.Dict.entries look)) (Js.Json.decodeObject (Plot.look plot))))
+      in
+      let made plot = create host (Plot.kind plot) (Plot.title plot) (Plot.rows plot) (Plot.marks plot) (dressed plot) in
+      let redrawn chart plot = update chart (Plot.title plot) (Plot.rows plot) (Plot.marks plot) (dressed plot) in
+      let repainted () = match !state with Detached _ -> () | Attached { chart; shown; _ } -> redrawn chart shown in
       {
         connected =
           (fun [@u] () ->
             match !state with
             | Attached _ -> ()
-            | Detached plot -> Option.iter (fun plot -> state := Attached { chart = made plot; shown = plot }) plot);
+            | Detached plot -> Option.iter (fun plot -> state := Attached { chart = made plot; shown = plot; following = Theme.follow repainted }) plot);
         disconnected =
           (fun [@u] () ->
             match !state with
             | Detached _ -> ()
-            | Attached { chart; shown } ->
+            | Attached { chart; shown; following } ->
                 destroy chart;
+                Theme.leave following;
                 state := Detached (Some shown));
         plot =
           (fun [@u] json ->
@@ -126,16 +134,16 @@ let () =
               (fun plot ->
                 match !state with
                 | Detached _ -> state := Detached (Some plot)
-                | Attached { chart; shown } ->
+                | Attached { chart; shown; following } ->
                     Option.iter
                       (fun fresh ->
                         match Plot.same_kind shown fresh with
                         | Some fresh ->
-                            update chart (Plot.title fresh) (Plot.rows fresh) (Plot.marks fresh) (Plot.look fresh);
-                            state := Attached { chart; shown = fresh }
+                            redrawn chart fresh;
+                            state := Attached { chart; shown = fresh; following }
                         | None ->
                             destroy chart;
-                            state := Attached { chart = made fresh; shown = fresh })
+                            state := Attached { chart = made fresh; shown = fresh; following })
                       (Plot.changed shown plot))
               (Plot.of_json json));
       })
