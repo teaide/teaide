@@ -86,9 +86,9 @@ const scenarios = [
   { words: "Are you there", steps: [], done: "Yes, in the pull request's folder." },
 ];
 const started = join(scratch, "started.jsonl");
-writeFileSync(join(bin, "claude"), `#!/bin/sh
-"${process.execPath}" -e 'require("node:fs").appendFileSync("${started}", JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(1) }) + "\\n")' -- "$@"
-FAKE_NATIVE_WIDGETS='${JSON.stringify(scenarios).replaceAll("'", "'\\''")}' exec "${process.execPath}" "${join(here, "fake-claude-work.mjs")}" "$@"
+for (const runtime of ["claude", "codex"]) writeFileSync(join(bin, runtime), `#!/bin/sh
+"${process.execPath}" -e 'require("node:fs").appendFileSync("${started}", JSON.stringify({ runtime: "${runtime}", cwd: process.cwd(), args: process.argv.slice(1) }) + "\\n")' -- "$@"
+FAKE_NATIVE_WIDGETS='${JSON.stringify(scenarios).replaceAll("'", "'\\''")}' exec "${process.execPath}" "${join(here, `fake-${runtime}-work.mjs`)}" "$@"
 `, { mode: 0o755 });
 
 const env = {
@@ -152,6 +152,7 @@ try {
   check("the bar says what waits and offers to send it", /^3 files · \+\d+ −\d+ into master · 3 comments, not sent yet\s*Send review…$/.test((await bar.innerText()).replace(/\n/g, " ")), await bar.innerText());
   check("Changes names the pull request and lists its files with their comments, with nothing to accept or discard",
     /^#212 Check both branches of a UNION · by mira$/.test(await surface.locator(".ed-sub").innerText()) && (await list.count()) === 3 && (await surface.locator(".ed-cf-said").count()) === 3 && (await surface.locator("[data-rule], [data-rule-all], .ed-trust").count()) === 0, await surface.locator(".ed-side").innerText());
+  check("a comment is as wide as what is seen, however long the lines are", await surface.locator(".ed-remark").evaluate((note) => note.getBoundingClientRect().width <= note.parentElement.clientWidth));
   await shot("pull-1440");
 
   const open = (path) => surface.locator(`.ed-cf-row[data-file="${path}"] .ed-cf`).click();
@@ -160,6 +161,13 @@ try {
   await at("lib/schema.ml", "List.map2").locator("[data-comment]").click();
   const box = page.locator("#ed-comment");
   await until(() => box.evaluate((area) => area === document.activeElement), "the comment box takes the keys");
+  await box.press("Escape");
+  await box.waitFor({ state: "detached" });
+  check("Esc puts the box away and stays on the diff", (await surface.locator(".ed-dl").count()) > 0);
+  await at("lib/schema.ml", "List.map2").locator("code").click();
+  await surface.focus();
+  await page.keyboard.press("c");
+  await box.waitFor();
   await box.fill("Which type wins when they differ?");
   await shot("pull-comment-1440");
   await surface.getByRole("button", { name: "Add to review", exact: true }).click();
@@ -204,11 +212,29 @@ try {
   await say.fill(scenarios[1].words);
   await say.press("Enter");
   await thread.getByText(scenarios[1].done, { exact: true }).waitFor({ timeout: 60000 });
-  const runs = lines(started).filter((run) => run.args[run.args.indexOf("--setting-sources") + 1] !== "" && run.args.includes("--setting-sources"));
+  const runs = lines(started).filter((run) => run.runtime === "claude" && run.args[run.args.indexOf("--setting-sources") + 1] !== "" && run.args.includes("--setting-sources"));
   const sources = (run) => run.args[run.args.indexOf("--setting-sources") + 1];
   const [first, last] = [runs[0], runs.at(-1)];
   check("the first turn worked in the project, with its settings", first.cwd === project && sources(first) === "user,project,local", JSON.stringify([first.cwd, sources(first)]));
   check("the next works in the pull request's folder, and nothing there sets up the agent", last.cwd !== project && git(last.cwd, "rev-parse", "HEAD") === commit && sources(last) === "user", JSON.stringify([last.cwd, sources(last)]));
+
+  const second = join(scratch, "codex-sqlgg");
+  git(scratch, "clone", "-q", project, second);
+  git(second, "remote", "set-url", "origin", "git@github.com:acme/sqlgg.git");
+  git(second, "config", "core.sshCommand", join(bin, "ssh-github"));
+  put(second, ".teaide/model.json", JSON.stringify({ provider: "codex", model: "gpt-fake" }));
+  const other = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  await other.goto(JSON.parse(invoke(["open", second, "--json"])).project.url);
+  await other.locator('.hs-dock [data-dock="view:threads"]').click();
+  await other.getByRole("button", { name: "New chat in codex-sqlgg", exact: true }).click();
+  for (const { words, done } of scenarios) {
+    await other.locator("#ch-say").fill(words);
+    await other.locator("#ch-say").press("Enter");
+    await other.locator(".ch-thread").getByText(done, { exact: true }).waitFor({ timeout: 60000 });
+  }
+  const servers = lines(started).filter((run) => run.runtime === "codex" && run.args.includes("app-server")).map((run) => run.args.find((arg) => arg.startsWith("projects=")));
+  check("Codex too starts anew in the pull request's folder and is told not to trust it", servers.at(-1)?.endsWith('={trust_level="untrusted"}}') && servers[0] === undefined, JSON.stringify(servers));
+  await other.close();
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce", isMobile: true, hasTouch: true });
   phone.on("pageerror", (error) => errors.push(String(error)));
@@ -221,6 +247,7 @@ try {
   await phone.locator("#ed .ed-review").waitFor();
   await shot("pull-list-390", phone);
   await phone.locator(".ed-cf").first().click();
+  check("on a phone a long line takes the room it needs, and hides no other", await phone.locator("#ed .ed-dl").evaluateAll((rows) => rows.length > 0 && rows.every((row) => row.scrollHeight <= row.clientHeight + 1)));
   const narrow = phone.locator("#ed .ed-dl").nth(3);
   await narrow.click();
   await narrow.locator("[data-comment]").click();

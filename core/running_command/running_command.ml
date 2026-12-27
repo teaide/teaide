@@ -35,16 +35,18 @@ let find ~runtime ~line ~ago processes =
   let leaders = List.filter (fun each -> each.pid = each.group && Some each.group <> own) (under runtime) in
   let bare text = String.concat "" (String.fold_right (fun char kept -> match char with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> String.make 1 char :: kept | _ -> kept) text []) in
   let words = bare line in
-  let named =
-    let holds text =
-      let width = String.length words in
-      width > 0 && List.exists (fun at -> String.equal (String.sub text at width) words) (List.init (max 0 (String.length text - width + 1)) Fun.id)
-    in
-    List.filter (fun each -> holds (bare each.line)) leaders
+  let holds text =
+    let width = String.length words in
+    width > 0 && List.exists (fun at -> String.equal (String.sub text at width) words) (List.init (max 0 (String.length text - width + 1)) Fun.id)
   in
+  let named = List.filter (fun each -> holds (bare each.line)) leaders in
+  let spoken text = List.filter (fun word -> String.length word > 0) (List.map bare (List.concat_map (String.split_on_char ';') (List.concat_map (String.split_on_char '&') (String.split_on_char ' ' text)))) in
+  let left_by_shell each = Option.fold ~none:false ~some:(fun last -> List.mem last (spoken line)) (List.nth_opt (List.rev (spoken each.line)) 0) in
   let recent = List.filter (fun each -> Duration.compare each.age (Duration.add ago (Duration.of_seconds 2.)) <= 0) in
   match (recent named, recent leaders) with
-  | [ only ], _ | [], [ only ] -> Some only.group
+  | [ only ], _ -> Some only.group
+  | [], [ only ] when left_by_shell only -> Some only.group
+  | [], [ _ ] -> None
   | [], ([] | _ :: _ :: _) | _ :: _ :: _, _ -> None
 
 let output command =

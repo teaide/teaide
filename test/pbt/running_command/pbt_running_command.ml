@@ -43,6 +43,12 @@ let () =
               let group = List.filter (fun (each : Running_command.process) -> Running_command.Pulse.(state ~now:0. (seen ~now:0. ~written:0 found [ each ] (first ~now:0.))) <> Over) rows in
               let rec from_runtime pid = pid = runtime || Option.fold ~none:false ~some:(fun (each : Running_command.process) -> from_runtime each.parent) (List.find_opt (fun (each : Running_command.process) -> each.pid = pid) rows) in
               group <> [] && List.for_all (fun (each : Running_command.process) -> each.pid <> runtime && from_runtime each.pid) (List.filter (fun (each : Running_command.process) -> each.pid = each.group) group));
+      Test.make ~name:"another command that runs alone is never taken for one that has not begun" ~count:(Pbt.count 300) ~print:Print.(pair string string)
+        Gen.(pair (map (fun words -> "make wanted " ^ words) (string_size ~gen:(char_range 'a' 'm') (int_range 1 8))) (map (fun words -> "sh -c watch " ^ words) (string_size ~gen:(char_range 'n' 'z') (int_range 1 8))))
+        (fun (line, other) ->
+          let row pid parent line = { Running_command.pid; parent; group = pid; age = Duration.zero; spent = Duration.zero; line } in
+          let find rows = Running_command.find ~runtime ~line ~ago:Duration.zero (row runtime 1 "claude" :: rows) in
+          find [ row 101 runtime other ] = None && find [ row 101 runtime other; row 102 runtime ("sh -c " ^ line) ] <> None);
       Test.make ~name:"a command is idle only after half a minute without output or work" ~count:(Pbt.count 300)
         Gen.(list_size (int_range 1 30) (triple (int_range 1 20) (int_range 0 1) (int_range 0 1)))
         (fun looks ->

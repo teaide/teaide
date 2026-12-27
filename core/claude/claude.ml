@@ -160,6 +160,7 @@ module Repository = struct
 end
 
 type sources = Persons_own | Folders_too
+type source = User [@name "user"] | Project [@name "project"] | Local [@name "local"] [@@deriving to_json] [@@compact_variants]
 type servers = Ours_only | Theirs | Theirs_barring of string list
 type hands = Skills_only | Its_own of { secret : string list; fixed : string list }
 
@@ -216,7 +217,7 @@ let live t ~folder ~settings ~environment ~system ~servers ~hands ~tools:(comman
      :: [
           "-p";
           "--setting-sources";
-          (match settings with Persons_own -> "user" | Folders_too -> "user,project,local");
+          String.concat "," (List.map (fun source -> Derived.Word.said source_to_json source) (match settings with Persons_own -> [ User ] | Folders_too -> [ User; Project; Local ]));
           "--settings";
           Yojson.Basic.to_string
             (settings_to_json

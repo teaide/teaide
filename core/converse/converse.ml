@@ -921,17 +921,16 @@ let commits (pull : Protocol.pulled) : Projects.Pull_checkout.commits = { from =
 let misplaced path line = Protocol.Remark_misplaced { path; line = (match (line : Protocol.pull_line) with Old_line { line } | New_line { line } -> line) }
 
 let remarked t session remark ~path ~line text =
-  let text = String.trim text in
   let settled =
     Result.bind (review_of t session) (fun (review : Pull_review.t) ->
-        Result.bind (match text with "" -> Error Protocol.Remark_empty | _ -> Ok ()) (fun () ->
+        Result.bind (Option.to_result ~none:Protocol.Remark_empty (Derived.Words.spoken (Some text))) (fun text ->
             match List.find_opt (fun (known : Protocol.pull_remark) -> Some known.remark = remark) review.remarks with
             | Some { standing = Remark_sent; _ } -> Error Protocol.Remark_settled
-            | Some { standing = Remark_unsent; _ } | None -> Ok review))
+            | Some { standing = Remark_unsent; _ } | None -> Ok (review, text)))
   in
   match settled with
   | Error problem -> Lwt.return_error problem
-  | Ok review ->
+  | Ok (review, text) ->
       let+ places = Projects.Pull_checkout.places t.this (commits review.pull) path in
       Option.fold
         ~none:(Error (misplaced path line))

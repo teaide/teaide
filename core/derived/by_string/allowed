@@ -12,3 +12,6 @@ core/node/linguist.ml other programs' file names: the extensions languages give 
 core/machines/resolved.ml ssh -G's output: its keywords (user, hostname, port, proxyjump, identityfile), its none, and ~ for the home folder in a path
 core/node/surroundings.ml a path as a shell writes it: ~ for the home folder, and the dot that hides a name
 core/running_command/running_command.ml ps's table: the first group of a clock like 2-03:04:05
+core/pull_review/pull_link.ml git remotes' addresses and GitHub's links: their schemes, their pull part, and the dots no name may be
+core/pull_review/pull_places.ml git diff's hunk header, @@ -1,3 +1,7 @@
+core/projects/pull_checkout.ml git remote -v's output, and the two names people give a repository's main remote

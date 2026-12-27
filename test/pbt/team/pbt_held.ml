@@ -149,7 +149,7 @@ let narrowed =
       && kept_paths (Team.Asks.narrowed held Chat_tree (Protocol.chat_tree_to_json tree :> Yojson.Safe.t)) = List.filter (fun path -> List.mem path model.touched) files
       &&
       let change standing : Protocol.chat_change = { diff = Diff_id "d"; file = "f"; status = Change_added; before = ""; after = "mine"; standing } in
-      let changes files : Protocol.chat_changes = { session = Goal_session { goal = Goal_id "g1" }; files; review = Edits_asked } in
+      let changes files : Protocol.chat_changes = { session = Goal_session { goal = Goal_id "g1" }; files; review = Edits_asked; pull = None } in
       let agents = List.map change [ Protocol.Change_undecided; Change_accepted; Change_discarded ] in
       Protocol.chat_changes_parsed
         (Team.Asks.narrowed held Chat_changes (Protocol.chat_changes_to_json (changes (agents @ [ change Change_uncommitted ])) :> Yojson.Safe.t))

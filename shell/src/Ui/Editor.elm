@@ -488,7 +488,7 @@ commentBox shown =
         [ Html.textarea
             [ id "ed-comment"
             , attribute "aria-label" "Comment on this line"
-            , attribute "rows" "3"
+            , attribute "rows" "2"
             , property "value" (Json.Encode.string shown.text)
             , Html.Events.onInput shown.onInput
             ]

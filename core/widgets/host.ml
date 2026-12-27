@@ -383,6 +383,13 @@ let hosted =
       Device.hosted ~name:"Running" ~source:Library.running
         ~calls:
           [ ("running.look", Value.Pure); ("running.skip", Value.Irreversible { question = "end the command this chat's agent runs now"; declined = Value.V_string "declined" }) ];
+      Device.hosted ~name:"Review" ~source:Library.review
+        ~calls:
+          [
+            ("review.remark", Value.Irreversible { question = "put a comment in your review of this chat's pull request"; declined = Value.V_string "declined" });
+            ("review.drop", Value.Irreversible { question = "take a comment out of your review of this chat's pull request"; declined = Value.V_string "declined" });
+            ("review.send", Value.Irreversible { question = "send your review of this chat's pull request to GitHub, under your name"; declined = Value.V_string "declined" });
+          ];
       Device.hosted ~name:"Bars" ~source:Library.bars
         ~calls:[ ("bars.place", Value.Irreversible { question = "put an app in the app bar, or take it out of it"; declined = Value.V_string "declined" }) ];
       Device.hosted ~name:"Spend" ~source:Library.spend ~calls:[ ("spend.read", Value.Pure) ];

@@ -127,8 +127,8 @@ let between root ~from ~until =
   let* named = git root [ "diff"; "--name-only"; "--no-renames"; "--ignore-submodules=all"; "-z"; from; until ] in
   let every = listed named in
   let paths = List.take most_files every in
-  let* before = committed root (List.map (fun path -> from ^ ":" ^ path) paths) in
-  let* after = committed root (List.map (fun path -> until ^ ":" ^ path) paths) in
+  let* before = committed root (List.map (Printf.sprintf "%s:%s" from) paths) in
+  let* after = committed root (List.map (Printf.sprintf "%s:%s" until) paths) in
   Lwt.return
     ( List.map2
         (fun file (before, after) : Protocol.chat_change ->

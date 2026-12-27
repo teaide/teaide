@@ -51,7 +51,7 @@ let checks states : Protocol.pull_checks =
   let failed, running =
     List.fold_left
       (fun (failed, running) state ->
-        match Derived.read state_of_json (`String state) with
+        match Derived.read state_of_json (string_to_json state :> Yojson.Safe.t) with
         | Ok (Success | Neutral | Skipped) -> (failed, running)
         | Ok (Failure | Error_ | Cancelled | Timed_out | Action_required | Startup_failure) -> (failed + 1, running)
         | Error _ -> (failed, running + 1))
@@ -88,7 +88,7 @@ let gh ?(input = "") arguments =
                     (function
                       | Unix.WEXITED 0 -> Ok out
                       | WEXITED _ | WSIGNALED _ | WSTOPPED _ ->
-                          Error (`Github (Refused (match (String.trim err, String.trim out) with "", "" -> "gh stopped without a word." | "", said | said, _ -> said))))
+                          Error (`Github (Refused (Option.value ~default:"gh stopped without a word." (List.find_map Derived.Words.spoken [ Some err; Some out ])))))
                     process#status)))
         (function Lwt.Canceled as stopped -> Lwt.fail stopped | problem -> Lwt.return_error (`Github (Refused (Printexc.to_string problem)))))
     program
@@ -114,7 +114,7 @@ let told repository number =
                     checks
                       (List.map
                          (fun (check : Read.check) ->
-                           Option.value ~default:"" (List.find_map (fun said -> Option.bind said (function "" -> None | said -> Some said)) [ check.conclusion; check.state; check.status ]))
+                           Option.value ~default:"" (List.find_map Derived.Words.spoken [ check.conclusion; check.state; check.status ]))
                          (Option.value ~default:[] found));
                 })
             (Derived.parsed Read.pull_of_json out)))

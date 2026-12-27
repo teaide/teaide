@@ -48,10 +48,10 @@ type alias Letter =
     { answer : Protocol.ReviewAnswer, words : String, sending : Ui.Editor.Sending }
 
 
-{-| The diff row picked by a click: its place in the diff and the file line it opens.
+{-| The diff row picked by a click: its place in the diff, the file line it opens, and the line of the pull request a comment on it stands on.
 -}
 type alias Picked =
-    { key : String, line : Int }
+    { key : String, line : Int, at : Maybe Protocol.PullLine }
 
 
 {-| The views and panels shown, the diff's layout, the hunk j and k stand on, the picked row, what the checkout's tree, the latest search (by its number) and the files read answered, the comment being written, the review being sent, and the stamp that scrolls the file to its line.
@@ -118,7 +118,7 @@ type alias Context =
     { session : Protocol.SessionRef, changes : List Protocol.ChatChange, pull : Maybe Protocol.PullReview, delivery : Maybe Protocol.ChatDelivery, review : Protocol.EditsReview, place : Ui.Editor.Place, title : String, base : String, device : Device, reach : Reach }
 
 
-{-| What the person did on the surface: a rail item, the place switcher (it shows the place's changes), hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, ruled a file or every file still open, chose to review the chat's edits or trust them, commented on a line (wrote, cancelled, asked the agent, added it to the review), edited or removed a comment, or opened the review to send it, answered, wrote its words, put it off or sent it.
+{-| What the person did on the surface: a rail item, the place switcher (it shows the place's changes), hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, ruled a file or every file still open, chose to review the chat's edits or trust them, commented on a line or on the picked one (wrote, cancelled, asked the agent, added it to the review), edited or removed a comment, or opened the review to send it, answered, wrote its words, put it off or sent it.
 -}
 type Msg
     = Railed Panel
@@ -140,6 +140,7 @@ type Msg
     | RuledAll Protocol.FileRuling
     | Chose Protocol.EditsChoice
     | Commented { path : String, line : Protocol.PullLine }
+    | CommentedPicked
     | Noted String
     | Unnoted
     | AskedAgent
@@ -600,6 +601,21 @@ update msg context model =
 
         Commented at ->
             ( Just { model | note = Just { path = at.path, line = at.line, remark = Nothing, text = "", sending = Ui.Editor.Writing } }, [] )
+
+        CommentedPicked ->
+            case ( Trail.now model.trail, context.pull ) of
+                ( DiffOf found, Just _ ) ->
+                    ( Just
+                        (Maybe.withDefault model
+                            (Maybe.map (\at -> { model | note = Just { path = found.path, line = at, remark = Nothing, text = "", sending = Ui.Editor.Writing } })
+                                (Maybe.withDefault (Maybe.andThen (Maybe.map (\line -> Protocol.NewLine { line = line }) << firstChanged) (List.head (List.drop model.hunk hunks))) (Maybe.map .at model.picked))
+                            )
+                        )
+                    , []
+                    )
+
+                _ ->
+                    ( Just model, [] )
 
         Noted text ->
             ( Just { model | note = Maybe.map (\note -> { note | text = text }) model.note }, [] )
@@ -1291,7 +1307,7 @@ view context model =
                                     target hunk index
 
                                 made number kind text =
-                                    { number = number, kind = kind, text = text, looking = lookingAt key, onPick = PickedRow { key = key, line = at }, onOpen = OpenedAt at, onComment = commentOn line }
+                                    { number = number, kind = kind, text = text, looking = lookingAt key, onPick = PickedRow { key = key, line = at, at = List.head (spots line) }, onOpen = OpenedAt at, onComment = commentOn line }
                             in
                             case ( line, side ) of
                                 ( Unified.Same old _ text, Before ) ->
@@ -1330,7 +1346,7 @@ view context model =
                                         , kind = kind
                                         , text = text
                                         , looking = lookingAt key
-                                        , onPick = PickedRow { key = key, line = target hunk index }
+                                        , onPick = PickedRow { key = key, line = target hunk index, at = List.head (spots line) }
                                         , onOpen = OpenedAt (target hunk index)
                                         , onComment = commentOn line
                                         }
@@ -1452,7 +1468,7 @@ view context model =
                                             (Unified.hunks change.before change.after)
                                         )
                                 }
-                           , Ui.Editor.hints [ "j k hunks", "← → files", "↵ open file at this line", "⌘D file", escHint ]
+                           , Ui.Editor.hints (List.filterMap identity [ Just "j k hunks", Just "← → files", Just "↵ open file at this line", Just "⌘D file", Maybe.map (\_ -> "c comment") reviewing, Just escHint ])
                            ]
 
                 ( DiffOf found, Nothing ) ->
@@ -1539,6 +1555,14 @@ view context model =
 
                             ( "k", Alone, ( OnSurface, DiffOf _ ) ) ->
                                 Decode.succeed ( Stepped Trail.Up, True )
+
+                            ( "c", Alone, ( OnSurface, DiffOf _ ) ) ->
+                                case Maybe.map .standing current of
+                                    Just Protocol.ChangePulled ->
+                                        Decode.succeed ( CommentedPicked, True )
+
+                                    _ ->
+                                        Decode.fail "nothing to comment on"
 
                             ( "arrowright", Alone, ( OnSurface, DiffOf _ ) ) ->
                                 Decode.succeed ( Turned Trail.Down, True )

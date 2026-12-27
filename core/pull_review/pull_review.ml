@@ -41,11 +41,11 @@ module Outgoing = struct
   type t = { pull : Protocol.pulled; answer : Protocol.review_answer; words : string; remarks : Protocol.pull_remark list }
 
   let of_review review ~answer ~words =
-    let words = String.trim words and remarks = unsent review in
+    let words = Derived.Words.spoken (Some words) and remarks = unsent review in
     match ((answer : Protocol.review_answer), words, remarks) with
-    | Review_comment, "", [] | Review_changes, "", _ -> Error `Nothing_said
+    | Review_comment, None, [] | Review_changes, None, _ -> Error `Nothing_said
     | _, _, [] when (match review.standing with Review_sent sent -> sent.answer = answer | Review_drafted -> false) -> Error `Nothing_said
-    | (Review_approve | Review_comment | Review_changes), _, _ -> Ok { pull = review.pull; answer; words; remarks }
+    | (Review_approve | Review_comment | Review_changes), _, _ -> Ok { pull = review.pull; answer; words = Option.value ~default:"" words; remarks }
 
   let pull t = t.pull
   let answer t = t.answer

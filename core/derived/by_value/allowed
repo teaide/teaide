@@ -37,3 +37,5 @@ cloud/wire/domain.ml chars DNS's own rule for a label: letters, digits and hyphe
 cloud/server/directory.ml strings DNS's presentation of a TXT record, its texts in quotes
 core/running_command/running_command.ml strings ps's table and lsof's answer, split into their columns
 core/running_command/running_command.ml chars a command line as ps prints it, without the quotes a shell takes off
+core/pull_review/pull_link.ml chars the characters GitHub takes in an owner's and a repository's name, and the separators of an address
+core/projects/pull_checkout.ml strings git remote -v's output, and the two names people give a repository's main remote

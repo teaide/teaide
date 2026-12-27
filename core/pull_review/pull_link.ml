@@ -33,11 +33,11 @@ module Repository = struct
         | _ -> None)
 
   let same one another =
-    let equal a b = String.equal (String.lowercase_ascii a) (String.lowercase_ascii b) in
-    match (equal one.owner another.owner && equal one.name another.name, equal one.host another.host) with
-    | true, true -> `Same
-    | true, false -> `Same_by_alias
-    | false, _ -> `Another
+    let apart one another = Int.abs (String.compare (String.lowercase_ascii one) (String.lowercase_ascii another)) in
+    match (apart one.owner another.owner + apart one.name another.name, apart one.host another.host) with
+    | 0, 0 -> `Same
+    | 0, _ -> `Same_by_alias
+    | _ -> `Another
 
   let path { owner; name; _ } = owner ^ "/" ^ name
   let full t = t.host ^ "/" ^ path t

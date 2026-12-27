@@ -45,6 +45,9 @@ Generated from the protocol (`Mcp_api.Call`), by widget library module:
 | | `queue__remove` | `{"session": ["thread", {"conversation": "c2"}], "number": 418}` |
 | Running | `running__look` | `{"question": "k3"}` (the command the agent runs now, or none) |
 | | `running__skip` | `{"question": "k3", "command": "toolu_01"}` (ends that command alone) |
+| Review | `review__remark` | `{"session": ["thread", {"conversation": "c2"}], "path": "lib/schema.ml", "line": ["new_line", {"line": 16}], "text": "Return an error here."}` (kept in the review, not sent) |
+| | `review__drop` | `{"session": ["thread", {"conversation": "c2"}], "remark": "r41"}` |
+| | `review__send` | `{"session": ["thread", {"conversation": "c2"}], "answer": "review_approve", "words": "Good fix."}` (to GitHub, under the person's name) |
 | Spend | `spend__read` | `{"conversation": "c1"}` (tokens and cost per paying person and agent) |
 | Plan | `plan__read` | `{"conversation": "c1"}` (tasks, claims with their leases, the next lease) |
 | | `plan__write` | `{"conversation": "c1", "title": "Write the parser"}` |

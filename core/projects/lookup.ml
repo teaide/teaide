@@ -388,9 +388,9 @@ let resolved scope ~projects asked =
              comments =
                List.map
                  (fun ({ path; line; side; text } : commenting) ->
-                   let line = Derived.Number.value ~default:0 (Some line) and path = Derived.Words.said path in
+                   let line = Derived.Number.value ~default:0 (Some line) in
                    {
-                     path = (if String.starts_with ~prefix:"./" path then String.sub path 2 (String.length path - 2) else path);
+                     path = Derived.Words.said path;
                      line = (match side with Some Before -> Protocol.Old_line { line } | Some After | None -> New_line { line });
                      text = Derived.Words.said text;
                    })

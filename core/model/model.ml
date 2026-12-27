@@ -791,7 +791,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
           in
           let distrusted =
             match way with
-            | `Chat { servers = Theirs { folder = Strangers; _ }; _ } -> [ "-c"; Printf.sprintf "projects={%s={trust_level=\"untrusted\"}}" (Yojson.Basic.to_string (`String cwd)) ]
+            | `Chat { servers = Theirs { folder = Strangers; _ }; _ } -> [ "-c"; Printf.sprintf "projects={%s={trust_level=\"untrusted\"}}" (Yojson.Basic.to_string (string_to_json cwd)) ]
             | `Chat _ | `Helper _ -> []
           in
           let opened () = Runtimes.Codex_server.opened (Runtimes.Wire.spawned ~cwd ~name:"codex" "codex" ("app-server" :: disabled @ distrusted)) in

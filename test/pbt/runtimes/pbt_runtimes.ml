@@ -154,7 +154,7 @@ let pairs argv =
   paired argv
 
 let claude = Claude.of_args ~program:"claude" [ "--model"; "claude-opus-5-5" ]
-let live ?(claude = claude) ?(servers = Claude.Ours_only) ?(hands = Claude.Skills_only) session = Claude.live claude ~servers ~hands ~folder:"/tmp/prompts" ~environment:[| "PATH=/bin"; "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" |] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session
+let live ?(claude = claude) ?(servers = Claude.Ours_only) ?(hands = Claude.Skills_only) ?(settings = Claude.Folders_too) session = Claude.live claude ~settings ~servers ~hands ~folder:"/tmp/prompts" ~environment:[| "PATH=/bin"; "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" |] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session
 let opening = Claude.Opening (Option.get (Native_session.Id.of_string "cccccccc-2222-4333-8444-555555555555"))
 
 let flags_as_recorded () =

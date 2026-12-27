@@ -231,6 +231,9 @@ let () =
           chat_place = (fun ~session:_ ~change:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.place" } }));
           chat_delete = (fun ~conversation:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "conversation.set" } }));
           chat_edits = (fun ~session:_ ~choice:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.edits_choose" } }));
+          review_remark = (fun ~session:_ ~remark:_ ~path:_ ~line:_ ~text:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "review.remark" } }));
+          review_drop = (fun ~session:_ ~remark:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "review.drop" } }));
+          review_send = (fun ~session:_ ~answer:_ ~words:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "review.send" } }));
           worktree_retire = (fun ~path:_ ~work:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "worktree.retire" } }));
           widget_create =
             (fun ~name ~integration ~tool ~arguments ->
