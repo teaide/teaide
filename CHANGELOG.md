@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.21 · 2026-12-27
+
+- **See what your agent runs right now.** A chat shows the command's last lines, how long it has run, and whether it is working or doing nothing.
+- **Skip this command** ends only that command. The agent goes on without it.
+- **The seconds in a chat are true,** even after its window was covered.
+- **Two messages sent close together no longer start two answers.** The second joins the first or waits for it.
+- **A chat shows every permission it waits for,** and a card goes away when the agent that asked was stopped.
+- **After a lost SSH connection, a new one never gets an old one's answers.**
+- **A slow git in one worktree no longer holds up an agent's list of worktrees.**
+
 ## 0.1.20 · 2026-12-27
 
 - **A light theme.** Choose Dark, Light or Like this computer in Edit home.
