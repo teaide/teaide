@@ -26,8 +26,10 @@ let key = function Repository { common; _ } -> common | Folder { path; _ } | Gen
 let name = function Repository { name; _ } | Folder { name; _ } -> name | General _ -> "General"
 let folder = function Repository { common; main; _ } -> Option.value ~default:common main | Folder { path; _ } | General { path } -> path
 
-let checkouts = function
-  | Repository { common; _ } -> Checkout.listed common
+let checkouts =
+  let listed = Latest.create () in
+  function
+  | Repository { common; _ } -> Latest.read listed common (fun () -> Checkout.listed common)
   | Folder { path; _ } | General { path } -> Lwt.return_ok [ Checkout.unversioned path ]
 
 let kind : t -> Protocol.project_kind = function

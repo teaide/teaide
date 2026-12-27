@@ -519,7 +519,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
                 Option.iter (fun id -> activity := (id, work) :: List.remove_assoc id !activity; busy ()) item.id
               in
               match item.type_ with
-              | Command_execution -> began Running_command
+              | Command_execution -> began (Running_command (Own_tools.script (Option.value ~default:"a command" item.command)))
               | Mcp_tool_call -> began (Calling_integration item.tool)
               | File_change -> Option.iter (fun id -> Hashtbl.replace t.changing id (List.map (fun (changed : changed) -> changed.path) (Option.value ~default:[] item.changes))) item.id
               | Web_search -> began Searching_web

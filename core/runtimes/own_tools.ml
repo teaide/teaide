@@ -97,6 +97,12 @@ let script line =
          | (Some _ as plain), _, _ | None, None, plain -> plain
          | None, Some quoted, _ -> Some (unescaped quoted)))
 
+let doing { tool; input } =
+  match tool with
+  | Bash -> Option.map (fun line -> Streaming.Event.Running_command line) input.command
+  | Web_fetch | Web_search -> Some Searching_web
+  | Read | Edit | Write | Notebook_edit | Network -> None
+
 (** What Claude Code tells of a finished call beside the words the model reads. *)
 
 type shown = { lines : int option [@key "numLines"] [@option] } [@@deriving of_json]

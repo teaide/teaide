@@ -1,0 +1,3 @@
+(test
+ (name pbt_children)
+ (libraries pbt children git_program duration lwt lwt.unix threads.posix unix qcheck-core))

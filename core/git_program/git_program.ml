@@ -23,8 +23,8 @@ let run ?cwd ?(env = []) ?(input = "") arguments =
       let environment = Array.append (Array.of_list (List.map (fun (key, value) -> key ^ "=" ^ value) env)) (Unix.environment ()) in
       Lwt.map Result.ok
         (Lwt_process.with_process_full ?cwd ~env:environment (program, Array.of_list ("git" :: arguments)) (fun process ->
-             let* () = Lwt.finalize (fun () -> Lwt_io.write process#stdin input) (fun () -> Lwt_io.close process#stdin) in
-             let* out, err = Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) in
+             let given = Lwt.finalize (fun () -> Lwt_io.write process#stdin input) (fun () -> Lwt_io.close process#stdin) in
+             let* (), (out, err) = Lwt.both given (Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr)) in
              Lwt.map (fun status -> { status; out; err }) process#status))
 
 let read ~input ~errors arguments consume =

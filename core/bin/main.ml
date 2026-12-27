@@ -1147,6 +1147,7 @@ let () =
                    Lwt.async (fun () -> Lwt.map (fun () -> exit (Exit_status.code (Exit_status.of_unix (WSIGNALED signal)))) (Runtimes.Wire.end_all ()))))
           in
           List.iter ending [ Sys.sigterm; Sys.sigint; Sys.sighup ];
+          Lwt.async Children.collected;
           Lwt_main.run
             (let notifier =
                 {

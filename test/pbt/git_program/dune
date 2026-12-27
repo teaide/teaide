@@ -5,5 +5,5 @@
   (glob_files_rec %{project_root}/integrations/**.ml))
  (action
   (run %{test} %{project_root}))
- (libraries pbt git_program unix qcheck-core)
+ (libraries pbt git_program duration lwt lwt.unix unix qcheck-core)
  (preprocess (pps ppx_deriving.show)))

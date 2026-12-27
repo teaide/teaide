@@ -4034,10 +4034,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                    && (transport = Native || not (List.exists (fun line -> String.starts_with ~prefix:"```" (String.trim line)) (String.split_on_char '\n' text))) ->
                 progressed "Receiving the model's reply";
                 append t (Question_message { question; text; item })
-            | Streamed (Native_activity (Some Running_command)) -> progressed "Codex is running a command"
+            | Streamed (Thinking _) -> progressed "Thinking"
+            | Streamed (Native_activity (Some (Running_command line))) ->
+                progressed ("Running " ^ Integration.Hub.clipped (String.concat " " (List.filter_map Derived.Words.spoken (List.map Option.some (String.split_on_char '\n' line)))) 100)
             | Streamed (Native_activity (Some (Calling_integration tool))) ->
-                progressed (Option.fold ~none:"Codex is using an integration" ~some:(fun name -> "Codex is calling " ^ name) tool)
-            | Streamed (Native_activity (Some Searching_web)) -> progressed "Codex is searching the web"
+                progressed (Option.fold ~none:"Using an integration" ~some:(fun name -> "Calling " ^ name) tool)
+            | Streamed (Native_activity (Some Searching_web)) -> progressed "Searching the web"
             | Streamed (Native_activity None) -> progressed (awaiting_model ())
             | Streamed (Composing name) ->
                 Option.iter

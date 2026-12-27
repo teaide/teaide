@@ -1,0 +1,3 @@
+(test
+ (name pbt_latest)
+ (libraries pbt latest lwt lwt.unix qcheck-core))

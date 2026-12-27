@@ -432,7 +432,7 @@ try {
   assert.equal((await ran.locator("pre").innerText()).trim(), "README.md");
   assert.doesNotMatch(await conversation.innerText(), /[◐✓▲✕]/);
   const activity = readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
-  assert.ok(activity.some(event => event.kind === "question.step" && event.payload.description === "Codex is running a command"));
+  assert.ok(activity.some(event => event.kind === "question.step" && event.payload.description === "Running git ls-files"));
   assert.equal(await conversation.getByText("The project contains README.md.", { exact: true }).count(), 0);
   const correction = "Focus on the README only.";
   await draft.fill(correction);

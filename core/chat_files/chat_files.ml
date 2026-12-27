@@ -68,9 +68,6 @@ let staged t =
       | Change_added | Change_modified -> Code.Search.Written { path = change.file; text = change.after })
     t.changes
 
-(** Readings of one checkout: one at a time, and the one that has not begun yet, for all who ask meanwhile. *)
-type readings = { turn : Lwt_mutex.t; mutable ahead : Protocol.chat_change list Lwt.t option }
-
 let differing root =
   let ( let* ) = Lwt.bind in
   let most_files = 300 and most_text = 524_288 in
@@ -131,26 +128,9 @@ let differing root =
   Lwt.return (List.rev changes)
 
 let uncommitted =
-  let checkouts : (string, readings) Hashtbl.t = Hashtbl.create 4 in
-  let read root =
-    let readings =
-      Option.value ~default:{ turn = Lwt_mutex.create (); ahead = None } (Hashtbl.find_opt checkouts root)
-    in
-    Hashtbl.replace checkouts root readings;
-    let queued () =
-      let found =
-        Lwt.bind (Lwt.pause ()) (fun () ->
-            Lwt_mutex.with_lock readings.turn (fun () ->
-                readings.ahead <- None;
-                differing root))
-      in
-      readings.ahead <- Some found;
-      found
-    in
-    Lwt.protected (Option.fold ~none:queued ~some:Fun.const readings.ahead ())
-  in
+  let checkouts = Latest.create () in
   fun t ->
     let told_whole (change : Protocol.chat_change) =
       List.exists (fun (own : Protocol.chat_change) -> String.equal own.file change.file && String.equal own.before change.before) t.changes
     in
-    Lwt.map (List.filter (fun change -> not (told_whole change))) (read t.root)
+    Lwt.map (List.filter (fun change -> not (told_whole change))) (Latest.read checkouts t.root (fun () -> differing t.root))

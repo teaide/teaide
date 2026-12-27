@@ -324,7 +324,9 @@ const runtime = async (name, model) => {
   await shown("end");
   execFileSync("/bin/rm", ["-f", outside("boris.txt")]);
   await say("take your time");
-  await page.waitForTimeout(3500);
+  const running = page.locator(".ch-main").getByText(/Running sleep 6; echo late > late\.txt/).first();
+  check(`${name}: a command is named while it runs`, await running.waitFor({ timeout: 5000 }).then(() => true, () => false), await talk());
+  await page.waitForTimeout(1500);
   execFileSync(core, ["daemon", "stop"], { env: homes.at(-1), stdio: "ignore", timeout: 15000 });
   await page.waitForTimeout(7000);
   check(`${name}: what it was running ends with TeaIDE`, file("late.txt") === undefined, String(file("late.txt")));

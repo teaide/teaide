@@ -1,7 +1,7 @@
 (** One thing a model's streamed reply carried, parsed at the boundary: from [claude -p --output-format stream-json] or
     from the Messages API's server-sent events. *)
 
-type native_activity = Running_command | Calling_integration of string option | Searching_web
+type native_activity = Running_command of string | Calling_integration of string option | Searching_web
 
 (** A finished step of a tool the runtime brings itself. *)
 type own_step =

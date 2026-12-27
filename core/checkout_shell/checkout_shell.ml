@@ -1,9 +1,9 @@
 open Lwt.Syntax
 
-let git folder arguments =
+let git ?input folder arguments =
   Lwt.map
     (function Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> Some out | Ok _ | Error (`Git_program _) -> None)
-    (Git_program.run ~env:[ ("GIT_OPTIONAL_LOCKS", "0") ] ([ "-C"; folder; "-c"; "core.fsmonitor=" ] @ arguments))
+    (Git_program.run ?input ~env:[ ("GIT_OPTIONAL_LOCKS", "0") ] ([ "-C"; folder; "-c"; "core.fsmonitor=" ] @ arguments))
 
 let split separator out = List.filter (fun part -> String.length part > 0) (String.split_on_char separator out)
 
@@ -140,34 +140,62 @@ module Before = struct
     in
     Lwt.map (Option.map (fun paths -> snd (List.fold_left kept (most_of_all, []) paths))) (differing checkout)
 
-  let changes (checkout : Checkout.t) (t : t) =
-    let committed path =
-      let name = Printf.sprintf "%s:%s%s" checkout.head checkout.prefix path in
-      let* size = git checkout.folder [ "cat-file"; "-s"; name ] in
-      Option.fold ~none:(Lwt.return Absent)
-        ~some:(fun size ->
-          match int_of_string_opt (String.trim size) with
-          | None -> Lwt.return Unreadable
-          | Some size when size > most_of_one -> Lwt.return Unreadable
-          | Some _ -> Lwt.map (Option.fold ~none:Unreadable ~some:(fun text -> Held text)) (git checkout.folder [ "cat-file"; "--filters"; name ]))
-        size
+  (** A committed file as git stores it. *)
+  type stored = { path : string; blob : string; size : int }
+
+  let committed (checkout : Checkout.t) paths =
+    let lines each items = String.concat "" (List.map (fun item -> each item ^ "\n") items) in
+    let asked = List.filter (fun path -> not (String.contains path '\n')) paths in
+    let* found = git ~input:(lines (fun path -> Printf.sprintf "%s:%s%s" checkout.head checkout.prefix path) asked) checkout.folder [ "cat-file"; "--batch-check=%(objectname) %(objectsize)" ] in
+    let stored path line = Scanf.sscanf_opt line "%s %d%!" (fun blob size -> { path; blob; size }) in
+    let fits (room, kept) file = if file.size > min room most_of_one then (room, kept) else (room - file.size, file :: kept) in
+    let told found =
+      let found = List.filteri (fun at _ -> at < List.length asked) (String.split_on_char '\n' found) in
+      if List.compare_lengths found asked <> 0 then Lwt.return_none
+      else
+        let known = List.filter_map Fun.id (List.map2 stored asked found) in
+        let held = List.rev (snd (List.fold_left fits (most_of_all, []) known)) in
+        let mark = Printf.sprintf "teaide-%s" (Digest.to_hex (Digest.string (String.concat " " (string_of_float (Unix.gettimeofday ()) :: List.map (fun file -> file.blob) held)))) in
+        let+ texts =
+          match held with
+          | [] -> Lwt.return_some ""
+          | _ :: _ ->
+              git ~input:(lines (fun file -> Printf.sprintf "%s %s%s\n%s %s" file.blob checkout.prefix file.path mark mark) held) checkout.folder [ "cat-file"; "--filters"; "--batch=" ]
+        in
+        Option.bind texts (fun texts ->
+            let parted = List.map (fun text -> String.sub text 1 (String.length text - 1)) (Re.split (Re.compile (Re.str (Printf.sprintf "\n%s missing\n" mark))) texts) in
+            if List.compare_lengths parted held <> 0 then None
+            else
+              let sides = Hashtbl.create 64 in
+              List.iter (fun path -> if String.contains path '\n' then Hashtbl.replace sides path Unreadable) paths;
+              List.iter (fun file -> Hashtbl.replace sides file.path Unreadable) known;
+              List.iter2 (fun file text -> Hashtbl.replace sides file.path (Held text)) held parted;
+              Some (fun path -> Option.value ~default:Absent (Hashtbl.find_opt sides path)))
     in
+    Option.fold ~none:Lwt.return_none ~some:told found
+
+  let changes (checkout : Checkout.t) (t : t) =
+    let earlier = Hashtbl.create 64 in
+    List.iter (fun (path, side) -> Hashtbl.replace earlier path side) t;
     let* now = differing checkout in
-    Option.fold ~none:Lwt.return_none
-      ~some:(fun now ->
-        Lwt.map Option.some
-          (Lwt_list.filter_map_s
-             (fun path ->
-               let after = side ~room:most_of_one checkout.folder path in
-               let+ before = match after with Unreadable -> Lwt.return Unreadable | Absent | Held _ -> Option.fold ~none:(committed path) ~some:Lwt.return (List.assoc_opt path t) in
-               match (Tools.Path.of_string path, before, after) with
-               | Error (`Tools _), _, _ | _, Unreadable, _ | _, _, Unreadable | _, Absent, Absent -> None
-               | _, Held before, Held after when String.equal before after -> None
-               | Ok path, Held before, Held after -> Some { Tools.path; before = Some before; after = Some after }
-               | Ok path, Held before, Absent -> Some { path; before = Some before; after = None }
-               | Ok path, Absent, Held after -> Some { path; before = None; after = Some after })
-             (List.sort_uniq String.compare (now @ List.map fst t))))
-      now
+    let compared now =
+      let after = List.map (fun path -> (path, side ~room:most_of_one checkout.folder path)) (List.sort_uniq String.compare (now @ List.map fst t)) in
+      let asked = List.filter_map (fun (path, after) -> match (after, Hashtbl.mem earlier path) with Unreadable, _ | _, true -> None | (Absent | Held _), false -> Some path) after in
+      Lwt.map
+        (Option.map (fun committed ->
+             List.filter_map
+               (fun (path, after) ->
+                 let before = match after with Unreadable -> Unreadable | Absent | Held _ -> Option.value ~default:(committed path) (Hashtbl.find_opt earlier path) in
+                 match (Tools.Path.of_string path, before, after) with
+                 | Error (`Tools _), _, _ | _, Unreadable, _ | _, _, Unreadable | _, Absent, Absent -> None
+                 | _, Held before, Held after when String.equal before after -> None
+                 | Ok path, Held before, Held after -> Some { Tools.path; before = Some before; after = Some after }
+                 | Ok path, Held before, Absent -> Some { path; before = Some before; after = None }
+                 | Ok path, Absent, Held after -> Some { path; before = None; after = Some after })
+               after))
+        (match asked with [] -> Lwt.return_some (fun _ -> Absent) | _ :: _ -> committed checkout asked)
+    in
+    Option.fold ~none:Lwt.return_none ~some:compared now
 end
 
 let real path = match Unix.realpath path with path -> Some path | exception Unix.Unix_error _ -> None

@@ -22,6 +22,12 @@ let () =
         (dir, held))
       folders
   in
+  let empty =
+    lazy
+      (let folder = Filename.temp_dir "pbt-git-empty-" "" in
+       ignore (Lwt_main.run (Git_program.run [ "init"; "-q"; "--bare"; folder ]));
+       folder)
+  in
   let spawns root =
     let rec sources dir =
       match Sys.readdir dir with
@@ -63,6 +69,14 @@ let () =
           | Error (`Git_program Git_program.Not_installed), None -> true
           | Ok found, None -> Test.fail_reportf "found %s on a PATH with no runnable git" found
           | Error _, Some wanted -> Test.fail_reportf "missed %s" wanted);
+      Test.make ~name:"git answers a question of any length" ~count:(Pbt.count 8) ~print:Print.int (Gen.int_range 1 20_000) (fun lines ->
+          let input = String.concat "" (List.init lines (Printf.sprintf "no-such-object-of-this-repository-%d\n")) in
+          match
+            Lwt_main.run (Duration.timeout (Duration.of_seconds 10.) ~late:None (Lwt.map Option.some (Git_program.run ~input [ "-C"; Filename.get_temp_dir_name (); "--git-dir=" ^ Lazy.force empty; "cat-file"; "--batch-check" ])))
+          with
+          | Some (Ok { out; _ }) -> List.length (String.split_on_char '\n' out) = lines + 1 || Test.fail_report "lines are missing"
+          | Some (Error _) -> Test.fail_report "git is not here"
+          | None -> Test.fail_report "git and TeaIDE wait for each other");
       Test.make ~name:"only core/git_program starts git" ~count:1 Gen.unit (fun () ->
           match spawns Sys.argv.(1) with [] -> true | found -> Test.fail_reportf "git started outside core/git_program at %s" (String.concat ", " found));
     ]

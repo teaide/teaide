@@ -59,6 +59,13 @@ type success = Success [@name "success"] [@@deriving to_json] [@@compact_variant
 type ruled = { subtype : success; request_id : string; response : ruling } [@@deriving to_json]
 type reply = { type_ : kind; [@key "type"] response : ruled } [@@deriving to_json]
 
+(** A request of Claude Code TeaIDE has no answer to: it is told so, as it waits for a reply to each. *)
+
+type unread = { request_id : string } [@@deriving of_json]
+type failure = Error_ [@name "error"] [@@deriving to_json] [@@compact_variants]
+type unanswered = { subtype : failure; request_id : string; error : string } [@@deriving to_json]
+type excuse = { type_ : kind; [@key "type"] response : unanswered } [@@deriving to_json]
+
 (** A tool call in an assistant's message, or its answer in the message after it. *)
 type piece_kind = Tool_use [@name "tool_use"] | Tool_result [@name "tool_result"] [@@deriving of_json] [@@compact_variants]
 
@@ -205,6 +212,10 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
           | Some { enabled = Some true; excluded = None | Some [] } when List.for_all elsewhere asks -> Whole
           | Some _ | None -> Gated)
       in
+      let busy () =
+        let latest = Hashtbl.fold (fun _ (call, began) latest -> Option.fold ~none:latest ~some:(fun doing -> max latest (began, Some doing)) (Own_tools.doing call)) working (0., None) in
+        heard (Streaming.Event.Native_activity (snd latest))
+      in
       let traced json =
         Result.iter
           (fun ({ message = { content }; detail } : carrying) ->
@@ -213,13 +224,14 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
                 match (piece.type_, piece.id, Option.bind piece.name (Own_server.of_wire_name ~arguments:None), piece.answered) with
                 | Tool_use, Some id, Some call, _ when not (String.equal call.server Own_server.ours) -> Hashtbl.replace calls id call
                 | Tool_use, Some id, None, _ ->
-                    Option.iter (fun call -> Hashtbl.replace working id (call, Unix.gettimeofday ())) (Option.bind piece.name (fun name -> Own_tools.called name piece.input))
+                    Option.iter (fun call -> Hashtbl.replace working id (call, Unix.gettimeofday ()); busy ()) (Option.bind piece.name (fun name -> Own_tools.called name piece.input))
                 | Tool_result, _, _, Some id ->
                     Option.iter
                       (fun (call, began) ->
                         Hashtbl.remove working id;
                         let said = Option.fold ~none:"" ~some:Own_server.said piece.content in
-                        List.iter heard (Own_tools.ended call ~seconds:(Unix.gettimeofday () -. began) ~said ~detail))
+                        List.iter heard (Own_tools.ended call ~seconds:(Unix.gettimeofday () -. began) ~said ~detail);
+                        busy ())
                       (Hashtbl.find_opt working id);
                     Option.iter
                       (fun ({ server; tool; arguments = _ } : Own_server.t) ->
@@ -241,8 +253,21 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
               traced json;
               match (Option.bind line.type_ (Derived.Word.read kind_of_json), line) with
               | Some Control_request, _ ->
-                  Result.iter
-                    (fun asked -> Lwt.async (fun () -> Lwt.catch (fun () -> Lwt.pick [ ruled asked; Lwt.map ignore (Lwt.protected t.gone) ]) (fun _ -> Lwt.return_unit)))
+                  let excused request_id error =
+                    Lwt.catch
+                      (fun () -> Wire.send t.wire (excuse_to_json { type_ = Control_response; response = { subtype = Error_; request_id; error } }))
+                      (fun _ -> Lwt.return_unit)
+                  in
+                  Result.fold
+                    ~ok:(fun (asked : asked) ->
+                      Lwt.async (fun () ->
+                          Lwt.catch
+                            (fun () -> Lwt.pick [ ruled asked; Lwt.map ignore (Lwt.protected t.gone) ])
+                            (function Lwt.Canceled -> Lwt.return_unit | problem -> excused asked.request_id ("TeaIDE could not answer: " ^ Printexc.to_string problem))))
+                    ~error:(fun _ ->
+                      Result.iter
+                        (fun ({ request_id } : unread) -> Lwt.async (fun () -> excused request_id "TeaIDE does not answer this kind of request."))
+                        (Derived.Foreign.read unread_of_json json))
                     (Derived.Foreign.read asked_of_json json)
               | Some Control_response, _ ->
                   Result.iter

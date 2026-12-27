@@ -1,0 +1,5 @@
+(library
+ (name children)
+ (public_name teaide.children)
+ (wrapped false)
+ (libraries duration lwt lwt.unix))

@@ -453,7 +453,7 @@ try {
       if (test.provider === "claude")
         assert.equal(await page.locator(".ch-thread").getByText(interim).count(), 1);
       if (test.provider === "codex")
-        assert.ok(statuses.indexOf("Codex is calling widget__build") >= 0, statuses.join("\n"));
+        assert.ok(statuses.indexOf("Calling widget__build") >= 0, statuses.join("\n"));
       const ready = events().filter((event) => event.kind === "question.widget");
       if (test.rejected) {
         assert.equal(ready.length, 0);

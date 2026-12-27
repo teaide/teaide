@@ -503,6 +503,29 @@ let claude_offers () =
           { model = "claude-opus-8"; name = "Opus 8"; age = Older };
         ]
 
+let claude_waits () =
+  let wire =
+    Runtimes.Wire.taped
+      [
+        To (foreign {|{"type":"user"}|});
+        From (foreign {|{"type":"user","isReplay":true,"session_id":"s1","uuid":"u1"}|});
+        From (foreign {|{"type":"control_request","request_id":"new-1","request":{"subtype":"a_kind_of_tomorrow","choices":[1]}}|});
+        To (foreign {|{"type":"control_response","response":{"subtype":"error","request_id":"new-1"}}|});
+        From (foreign {|{"type":"assistant","uuid":"m1","session_id":"s1","message":{"model":"m","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr view 7"}}]}}|});
+        From (foreign {|{"type":"user","session_id":"s1","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"open"}]},"tool_use_result":{"stdout":"open"}}|});
+        From (foreign {|{"type":"assistant","uuid":"m2","session_id":"s1","message":{"model":"m","content":[{"type":"text","text":"It is open."}]}}|});
+        From (foreign {|{"type":"result","subtype":"success","is_error":false,"session_id":"s1","total_cost_usd":0,"result":"It is open.","usage":{"input_tokens":1,"output_tokens":1}}|});
+      ]
+  in
+  let activity = ref [] in
+  let heard = function Streaming.Event.Native_activity state -> activity := state :: !activity | _ -> () in
+  match Lwt_main.run (Lwt_unix.with_timeout 5. (fun () -> Runtimes.Claude_live.turn (Runtimes.Claude_live.opened wire) (said "go") ~heard ~control:ignore)) with
+  | exception Lwt_unix.Timeout -> Test.fail_report "Claude Code still waits for an answer"
+  | Error report -> Test.fail_reportf "the turn failed: %s" (Runtimes.Problem.words report)
+  | Ok turned ->
+      (Streaming.Reply.text turned.reply = "It is open." || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
+      && (List.rev !activity = [ Some (Running_command "gh pr view 7"); None ] || Test.fail_report "the command was not heard while it ran")
+
 let codex_offers () =
   let wire =
     Runtimes.Wire.taped
@@ -548,6 +571,7 @@ let () =
   Pbt.run
    ([
       once "Claude Code is asked for its models without a message to any: its default first, each by its name" claude_offers;
+      once "Claude Code gets an answer to a request TeaIDE does not know, and a command is heard while it runs" claude_waits;
       once "Codex is asked for its models page by page: its default first, hidden ones left out" codex_offers;
       each_model_once;
       once "Codex tape: start a kept thread with the person's MCP servers off, a second turn on it without resuming, each turn's own usage" codex_start;

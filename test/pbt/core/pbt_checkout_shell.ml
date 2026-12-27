@@ -76,6 +76,33 @@ let () =
             | Recorded changes -> List.sort compare (List.map (fun (change : Tools.change) -> ((change.path :> string), change.before, change.after)) changes) = List.sort compare changed
           in
           told first && told second && Lwt_main.run (Checkout_shell.Watched.changed watched) = Recorded []);
+      Test.make ~name:"a change of any number of files is told whole, with a handful of git's runs" ~count:(Pbt.count 4) ~print:Print.int (Gen.int_range 200 1200)
+        (fun many ->
+          let dir = project () and bin = Filename.temp_dir "teaide-pbt-git-" "" in
+          let runs = Filename.concat bin "runs" and path = Sys.getenv "PATH" in
+          let all what = Printf.sprintf "for i in $(seq 1 %d); do printf '%s %%s\\n\\n' $i > \"many $i.txt\"; done" many what in
+          sh dir (all "old" ^ " && printf '*.txt text eol=crlf\\n' > .gitattributes && git add -A && git commit -qm many");
+          let git = Result.get_ok (Git_program.located (Some path)) in
+          Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o755 (Filename.concat bin "git") (fun channel ->
+              Printf.fprintf channel "#!/bin/sh\necho run >> '%s'\nexec '%s' \"$@\"\n" runs git);
+          let watched = Lwt_main.run (Lwt.bind (Checkout_shell.Checkout.of_folder dir) (fun checkout -> Checkout_shell.Watched.of_checkout (Option.get checkout))) in
+          sh dir (all "new");
+          Unix.putenv "PATH" (bin ^ ":" ^ path);
+          let told = Fun.protect ~finally:(fun () -> Unix.putenv "PATH" path) (fun () -> Lwt_main.run (Checkout_shell.Watched.changed watched)) in
+          let started = List.length (In_channel.with_open_bin runs In_channel.input_lines) in
+          (started <= 8 || Test.fail_reportf "git ran %d times for %d files" started many)
+          &&
+          match told with
+          | Untold -> Test.fail_report "git did not answer"
+          | Recorded changes ->
+              let number (change : Tools.change) = Scanf.sscanf (change.path :> string) "many %d.txt" Fun.id in
+              List.sort compare (List.map number changes) = List.init many succ
+              && List.for_all
+                   (fun (change : Tools.change) ->
+                     let number = number change in
+                     change.before = Some (Printf.sprintf "old %d\r\n\r\n" number) && change.after = Some (Printf.sprintf "new %d\n\n" number)
+                     || Test.fail_reportf "%s is told wrong: %S" (change.path :> string) (Option.value ~default:"" change.before))
+                   changes);
       case "a watcher looks past a commit" (fun () ->
           let dir = project () in
           let watched = Lwt_main.run (Lwt.bind (Checkout_shell.Checkout.of_folder dir) (fun checkout -> Checkout_shell.Watched.of_checkout (Option.get checkout))) in
