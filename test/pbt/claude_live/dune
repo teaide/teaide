@@ -1,0 +1,5 @@
+(test
+ (name pbt_claude_live)
+ (libraries pbt runtimes streaming derived duration teagent.llm lwt lwt.unix unix yojson qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))

@@ -61,7 +61,7 @@ type reply = { type_ : kind; [@key "type"] response : ruled } [@@deriving to_jso
 
 (** A request of Claude Code TeaIDE has no answer to: it is told so, as it waits for a reply to each. *)
 
-type unread = { request_id : string } [@@deriving of_json]
+type unread = { type_ : kind; [@key "type"] request_id : string } [@@deriving of_json]
 type failure = Error_ [@name "error"] [@@deriving to_json] [@@compact_variants]
 type unanswered = { subtype : failure; request_id : string; error : string } [@@deriving to_json]
 type excuse = { type_ : kind; [@key "type"] response : unanswered } [@@deriving to_json]
@@ -101,9 +101,19 @@ type t = {
   mutable total : float;  (** [total_cost_usd] as the process last reported it. *)
 }
 
+let excused wire request_id error =
+  Lwt.catch
+    (fun () -> Wire.send wire (excuse_to_json { type_ = Control_response; response = { subtype = Error_; request_id; error } }))
+    (fun _ -> Lwt.return_unit)
+
+let idle wire json =
+  match Derived.Foreign.read unread_of_json json with
+  | Ok { type_ = Control_request; request_id } -> Lwt.async (fun () -> excused wire request_id "Nobody works in this chat now. Ask again in its next turn.")
+  | Ok _ | Error _ -> ()
+
 let opened wire =
   let gone, go = Lwt.wait () in
-  let t = { wire; touches = Hashtbl.create 16; listed = Lwt_condition.create (); settled = Lwt_condition.create (); listener = ignore; closing = ignore; standing = Open; gone; total = 0. } in
+  let t = { wire; touches = Hashtbl.create 16; listed = Lwt_condition.create (); settled = Lwt_condition.create (); listener = idle wire; closing = ignore; standing = Open; gone; total = 0. } in
   let rec read () =
     let* line = Wire.receive wire in
     match line with
@@ -131,7 +141,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
         match Lwt.state finished with
         | Sleep ->
             control None;
-            t.listener <- ignore;
+            t.listener <- idle t.wire;
             t.closing <- ignore;
             Lwt.wakeup_later finish outcome
         | Return _ | Fail _ -> ()
@@ -253,20 +263,15 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
               traced json;
               match (Option.bind line.type_ (Derived.Word.read kind_of_json), line) with
               | Some Control_request, _ ->
-                  let excused request_id error =
-                    Lwt.catch
-                      (fun () -> Wire.send t.wire (excuse_to_json { type_ = Control_response; response = { subtype = Error_; request_id; error } }))
-                      (fun _ -> Lwt.return_unit)
-                  in
                   Result.fold
                     ~ok:(fun (asked : asked) ->
                       Lwt.async (fun () ->
                           Lwt.catch
                             (fun () -> Lwt.pick [ ruled asked; Lwt.map ignore (Lwt.protected t.gone) ])
-                            (function Lwt.Canceled -> Lwt.return_unit | problem -> excused asked.request_id ("TeaIDE could not answer: " ^ Printexc.to_string problem))))
+                            (function Lwt.Canceled -> Lwt.return_unit | problem -> excused t.wire asked.request_id ("TeaIDE could not answer: " ^ Printexc.to_string problem))))
                     ~error:(fun _ ->
                       Result.iter
-                        (fun ({ request_id } : unread) -> Lwt.async (fun () -> excused request_id "TeaIDE does not answer this kind of request."))
+                        (fun ({ request_id; _ } : unread) -> Lwt.async (fun () -> excused t.wire request_id "TeaIDE does not answer this kind of request."))
                         (Derived.Foreign.read unread_of_json json))
                     (Derived.Foreign.read asked_of_json json)
               | Some Control_response, _ ->
@@ -321,7 +326,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
             (Derived.Foreign.read line_of_json json));
       Lwt.on_cancel finished (fun () ->
           control None;
-          t.listener <- ignore;
+          t.listener <- idle t.wire;
           t.closing <- ignore;
           Lwt.async (fun () ->
               t.standing <- Gone (Told "The turn was stopped.");

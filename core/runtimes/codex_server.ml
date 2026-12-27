@@ -218,7 +218,7 @@ let request t method_ params =
   | Open ->
       t.next <- t.next + 1;
       let id = t.next in
-      let result, resolve = Lwt.wait () in
+      let result, resolve = Lwt.task () in
       Hashtbl.replace t.requests id (method_, resolve);
       Lwt.catch
         (fun () ->
@@ -226,14 +226,18 @@ let request t method_ params =
           result)
         (fun problem ->
           Hashtbl.remove t.requests id;
-          let told = Problem.Told (match problem with Failure report -> report | problem -> Printexc.to_string problem) in
-          Lwt.map Result.error (Duration.timeout (Duration.of_seconds 4.) ~late:told (Lwt.protected t.gone)))
+          match problem with
+          | Lwt.Canceled -> Lwt.fail problem
+          | problem ->
+              let told = Problem.Told (match problem with Failure report -> report | problem -> Printexc.to_string problem) in
+              Lwt.map Result.error (Duration.timeout (Duration.of_seconds 4.) ~late:told (Lwt.protected t.gone)))
 
 let opened wire =
   let gone, go = Lwt.wait () in
   let t =
     { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; listener = (fun _ _ -> ()); asked = (fun _ -> Lwt.return Own_server.Declined); own = (fun _ -> Lwt.return Own_server.Declined); changing = Hashtbl.create 4; closing = ignore; standing = Open; gone }
   in
+  let refused id ~code report = Lwt.catch (fun () -> Wire.send wire (Json_rpc.to_json Bare (Json_rpc.refusal ~id ~code report))) (fun _ -> Lwt.return_unit) in
   let rec read () =
     let* line = Wire.receive wire in
     match line with
@@ -295,14 +299,10 @@ let opened wire =
                           Lwt.bind
                             (until_gone (t.asked { server; tool = tool_name; arguments = tool_params }))
                             (function Own_server.Allowed -> ruled Accept (Some Empty) | Declined -> ruled Decline None))
-                    (fun _ -> Lwt.return_unit));
+                    (fun problem -> refused id ~code:(-32603) ("TeaIDE could not answer: " ^ Printexc.to_string problem)));
               Lwt.return_unit
           | Some (Request { id; _ }) ->
-              Lwt.catch
-                (fun () ->
-                  Wire.send wire
-                    (Json_rpc.to_json Bare (Json_rpc.refusal ~id ~code:(-32601) "Codex's own tools are not TeaIDE's; nothing native may change the project.")))
-                (fun _ -> Lwt.return_unit)
+              refused id ~code:(-32601) "Codex's own tools are not TeaIDE's; nothing native may change the project."
           | Some (Answer _ | Refusal _) | None -> Lwt.return_unit
         in
         read ()
@@ -437,12 +437,18 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
     answer := Streaming.Reply.heard !answer event;
     heard event
   in
+  let left () =
+    control None;
+    t.listener <- (fun _ _ -> ());
+    t.closing <- ignore;
+    t.asked <- (fun _ -> Lwt.return Own_server.Declined);
+    t.own <- (fun _ -> Lwt.return Own_server.Declined)
+  in
+  let interrupted turn = Lwt.async (fun () -> Lwt.map ignore (request t "turn/interrupt" (interrupt_to_json { thread = thread_id; turn }))) in
   let settle outcome =
     match Lwt.state finished with
     | Sleep ->
-        control None;
-        t.listener <- (fun _ _ -> ());
-        t.closing <- ignore;
+        left ();
         Lwt.wakeup_later finish outcome
     | Return _ | Fail _ -> ()
   in
@@ -561,12 +567,8 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
           | false, _, _ -> ())
       | _ -> ());
   Lwt.on_cancel finished (fun () ->
-      control None;
-      t.listener <- (fun _ _ -> ());
-      t.closing <- ignore;
-      Option.iter
-        (fun turn -> Lwt.async (fun () -> Lwt.map ignore (request t "turn/interrupt" (interrupt_to_json { thread = thread_id; turn }))))
-        !native_turn);
+      left ();
+      Option.iter interrupted !native_turn);
   let started =
     match operation with
     | Prompt { text; images } -> request t "turn/start" (prompt_to_json { thread = thread_id; input = input ~images text; effort = settings.effort })
@@ -580,10 +582,12 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
               match Option.bind (Option.bind (told begun_of_json started) (fun begun -> begun.turn)) (fun (turn : progress) -> turn.id) with
               | None -> settle (Error (Problem.Told "Codex did not identify its turn."))
               | Some turn_id -> (
+                  let unknown = Option.is_none !native_turn in
                   native_turn := Some turn_id;
-                  match operation with
-                  | Review_working_tree -> ()
-                  | Prompt _ ->
+                  match (Lwt.state finished, operation) with
+                  | Fail _, _ -> if unknown then interrupted turn_id
+                  | Return _, _ | Sleep, Review_working_tree -> ()
+                  | Sleep, Prompt _ ->
                       control
                         (Some
                            (fun text ->
