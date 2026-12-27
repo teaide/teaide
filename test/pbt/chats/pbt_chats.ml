@@ -236,6 +236,44 @@ let () =
           List.for_all
             (fun (row : chat_row) -> match row.state with Chat_needs_consent { question = asked; _ } -> waits && asked = question | _ -> not waits)
             (Chats.rows (Chats.of_events events [ thread_of 0 [ Says ] ])));
+      Test.make ~name:"chats: while a turn waits on any of the person's answers its chat asks for one of them, and answering what it asks ends every wait" ~count
+        ~print:Print.(list (option int))
+        Gen.(list_size (int_range 1 15) (option ~ratio:0.6 nat_small))
+        (fun steps ->
+          let open Protocol in
+          let conversation = Conversation_id (Chat.Ulid.to_string (ulid 1)) and question = Question_id "q1" in
+          let logged = ref [] in
+          let log body = logged := !logged @ [ { seq = List.length !logged; ts = 2000. +. float_of_int (List.length !logged); session = Session_id "s"; body } ] in
+          let asks () =
+            List.filter
+              (fun ask -> not (List.exists (fun event -> match event.body with Capability_answered { ask = answered; _ } -> answered = ask | _ -> false) !logged))
+              (List.filter_map (fun event -> match event.body with Capability_asked { ask; _ } -> Some ask | _ -> None) !logged)
+          in
+          let answered ask = log (Capability_answered { ask; answer = Capability_once }) in
+          let shown () =
+            List.find_map (fun (row : chat_row) -> match row.state with Chat_needs_capability { ask; _ } -> Some ask | _ -> None)
+              (Chats.rows (Chats.of_events !logged [ thread_of 1 [ Says ] ]))
+          in
+          let right () =
+            match (shown (), asks ()) with
+            | None, [] -> true
+            | Some ask, open_ when List.mem ask open_ -> true
+            | None, _ :: _ -> Test.fail_report "the turn waits and its chat does not say on what"
+            | Some _, _ -> Test.fail_report "the chat asks what is answered"
+          in
+          log (Question_asked { question; text = "why?"; items = []; conversation = Some conversation; turn = Some (Chat.Ulid.to_string (ulid 2)) });
+          let rec through () = match shown () with None -> right () | Some ask -> right () && (answered ask; through ()) in
+          List.for_all
+            (fun step ->
+              (match (step, asks ()) with
+              | Some at, (_ :: _ as open_) -> answered (List.nth open_ (at mod List.length open_))
+              | (None | Some _), _ ->
+                  log
+                    (Capability_asked
+                       { ask = Decision_id (Printf.sprintf "c%d" (List.length !logged)); asker = Asked_by_question { question }; capability = Capability_reading { reading = Reading_runs }; why = "Run it?"; command = None }));
+              right ())
+            steps
+          && through ());
       Test.make ~name:"chats: each public reply stays in place while its deltas arrive between tools" ~count
         Gen.(pair (list_size (int_range 1 5) action) (list_size (int_range 1 5) action))
         (fun (before, after) ->
@@ -984,6 +1022,15 @@ let () =
           | _, _ -> false);
       Test.make ~name:"chats: a reply shows once: no two replies in a row carry the same words unless the log has two replies with them"
         ~count:(Pbt.count 400)
+        ~print:
+          Print.(
+            list (function
+              | `Create g -> Printf.sprintf "Create %d" g
+              | `Spawn (a, g) -> Printf.sprintf "Spawn %d in %d" a g
+              | `Step a -> Printf.sprintf "Step %d" a
+              | `Speak (a, turn, text) -> Printf.sprintf "Speak %d in turn %d: %S" a turn text
+              | `Finish (a, text) -> Printf.sprintf "Finish %d: %S" a text
+              | `Follow g -> Printf.sprintf "Follow %d" g))
         Gen.(
           let replies = oneof_list [ "Done."; "beta_marker is 42 now."; "Added two lines:\n- lib/a.ml, above `let add`:\n```ocaml\n(* note *)\n```" ] in
           list_size (int_range 0 30)
@@ -997,6 +1044,21 @@ let () =
                  (1, map (fun g -> `Follow g) (int_range 0 1));
                ]))
         (fun ops ->
+          let ops =
+            List.rev
+              (List.fold_left
+                 (fun past op ->
+                   let known =
+                     match op with
+                     | `Step a | `Speak (a, _, _) | `Finish (a, _) ->
+                         List.exists (function `Spawn (b, _) -> b = a | _ -> false) past
+                         && not (List.exists (function `Finish (b, _) -> b = a | _ -> false) past)
+                     | `Spawn (_, g) | `Follow g -> List.exists (function `Create made -> made = g | _ -> false) past
+                     | `Create _ -> true
+                   in
+                   if known then op :: past else past)
+                 [] ops)
+          in
           let body = function
             | `Create g -> Protocol.Goal_created { goal = goal g; text = "change something" }
             | `Spawn (a, g) -> Agent_spawned { agent = agent a; goal = goal g; parent = None; task = "t"; title = None; role = None }

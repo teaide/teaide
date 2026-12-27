@@ -74,7 +74,7 @@ type question = {
   consents : Protocol.chat_consent list;
   plan : Shown_plan.t option;  (** The plan its agent shows for it. *)
   preview : Protocol.chat_widget_preview option;
-  wants : wanting option;  (** A capability it asked the person for, not answered yet. *)
+  wants : wanting list;  (** The capabilities it asked the person for, not answered yet, the oldest first. *)
   answering : answering;
 }
 
@@ -337,7 +337,7 @@ let of_events events threads =
           ~some:(fun within -> goal within Fun.id { t with waiting = t.waiting @ [ { decision = ask; asker; wanted = Capability { capability; why; command }; asked = event.ts } ] })
           (goal_of asker)
     | Capability_asked { ask; asker = Asked_by_question { question = id }; capability; why; command } ->
-        question id (fun q -> { q with wants = Some { ask; capability; why; command; at = event.ts } })
+        question id (fun q -> { q with wants = q.wants @ [ { ask; capability; why; command; at = event.ts } ] })
     | Capability_asked { ask; asker = Asked_by_room { conversation = room; agent; name }; capability; why; command } ->
         { t with room_wants = t.room_wants @ [ { room; agent; name; wanting = { ask; capability; why; command; at = event.ts } } ] }
     | Room_turn_ended { conversation = room; agent; _ } -> { t with room_wants = List.filter (fun want -> want.room <> room || want.agent <> agent) t.room_wants }
@@ -348,7 +348,7 @@ let of_events events threads =
           room_wants = List.filter (fun want -> want.wanting.ask <> ask) answered.room_wants;
           questions =
             List.map
-              (fun (q : question) -> { q with wants = Option.bind q.wants (fun (wanting : wanting) -> match wanting.ask = ask with true -> None | false -> Some wanting) })
+              (fun (q : question) -> { q with wants = List.filter (fun (wanting : wanting) -> wanting.ask <> ask) q.wants })
               answered.questions;
         }
     | Decision_answered { decision; choice; by } ->
@@ -389,7 +389,7 @@ let of_events events threads =
               t.goals;
         }
     | Question_asked { question = asked; conversation; turn; _ } ->
-        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; observations = []; read = []; edited = []; widgets = []; consents = []; plan = None; preview = None; wants = None; answering = Pending } ] }
+        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; observations = []; read = []; edited = []; widgets = []; consents = []; plan = None; preview = None; wants = []; answering = Pending } ] }
     | Consent_asked { consent; asker; call; steered; reach; said; control; binds; question = Some id } ->
         question id (fun q ->
             { q with consents = q.consents @ [ { Protocol.consent; asker; call; steered; reach; said; control; binds; since = event.ts } ] })
@@ -547,7 +547,7 @@ let thread_standing t (c : Chat.Conversation.t) =
                  { state = Chat_needs_consent { consent = consent.consent; question = q.asked; since = consent.since }; at = consent.since })
                (List.nth_opt q.consents 0))
           ~some:(fun (wanting : wanting) -> { state = Chat_needs_capability { ask = wanting.ask; capability = wanting.capability; why = wanting.why; asker = None; command = wanting.command }; at = wanting.at })
-          q.wants
+          (List.nth_opt q.wants 0)
     | None ->
         let groom = List.find_opt (fun (_, (groom : Protocol.groom)) -> groom.conversation = conversation c) (List.rev t.grooms) in
         Option.fold ~none:{ state = Chat_idle; at = seconds c.started }

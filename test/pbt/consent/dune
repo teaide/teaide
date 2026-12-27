@@ -1,0 +1,5 @@
+(test
+ (name pbt_consent)
+ (libraries pbt protocol log consent teagent.device lwt lwt.unix qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))

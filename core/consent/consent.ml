@@ -172,6 +172,25 @@ let withdraw_question log ~session question =
       | _ -> ())
     (unsettled (Log.since log 0))
 
+(** One caller waiting for the answer of a card. *)
+type waiter = { log : Log.t; consent : Protocol.consent_id }
+
+let waiters : waiter list ref = ref []
+
+let answered log ~session ~from consent pick =
+  let waiter = { log; consent } in
+  waiters := waiter :: !waiters;
+  let left () = waiters := List.filter (fun other -> other != waiter) !waiters in
+  let waits other = other.log == log && other.consent = consent in
+  let opened (event : Protocol.event) = match event.body with Consent_asked asked -> asked.consent = consent | _ -> false in
+  let answer = Log.awaited log ~from (function Protocol.Consent_answered { consent = known; grant; _ } when known = consent -> Some (pick grant) | _ -> None) in
+  Lwt.on_cancel answer (fun () ->
+      left ();
+      if (not (List.exists waits !waiters)) && List.exists opened (unsettled (Log.since log 0)) then
+        ignore (Log.append log ~session (Consent_answered { consent; grant = Grant_revoked; by = None })));
+  Lwt.on_success answer (fun _ -> left ());
+  answer
+
 let remembered events asker requested =
   let scope = function
     | Protocol.For_widget (Widget_id widget) -> Some ("widget " ^ widget)
@@ -243,10 +262,7 @@ let asked ?question log ~session (asker : Protocol.asker) ~who ~control ~wording
   | None ->
       let from = Log.last log in
       let consent = match waiting with Some consent -> consent | None -> offered ?question log ~session asker ~who:(who events) ~control ~wording call steered in
-      Log.awaited log ~from (function
-        | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Device.Agrees
-        | Consent_answered { consent = answered; grant = Deny | Grant_revoked; _ } when answered = consent -> Some Device.Declines
-        | _ -> None)
+      answered log ~session ~from consent (function Protocol.Once | Always -> Device.Agrees | Deny | Grant_revoked -> Device.Declines)
 
 let ask ?question log ~session asker requested = asked ?question log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:From_call requested
 
@@ -297,4 +313,4 @@ let widget_remembered log (widget : widget) requested = remembered (Log.since lo
 let granted log ~session asker ~said call =
   let from = Log.last log in
   let consent = offered log ~session asker ~who:(named (Log.since log 0) asker) ~control:None ~wording:(Worded said) call None in
-  Log.awaited log ~from (function Protocol.Consent_answered { consent = answered; grant; _ } when answered = consent -> Some grant | _ -> None)
+  answered log ~session ~from consent Fun.id

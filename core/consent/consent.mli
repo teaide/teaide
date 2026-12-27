@@ -2,7 +2,8 @@
     consent card in the review queue, and what was granted for a whole goal or widget. All of
     it is a fold of the log. A call is steered when text from outside reached its arguments or
     the choice to make it: an answer of a call [untrusted] names (a name covers its module's
-    calls) or of [fetch], or a file read or searched under a root it names. *)
+    calls) or of [fetch], or a file read or searched under a root it names. A card is open while somebody waits for its
+    answer: cancelling the last of its asks takes it back, journaled as [Grant_revoked]. *)
 
 (** What the person is asked (R-T142). *)
 type question =
