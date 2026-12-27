@@ -1,6 +1,6 @@
 // Two cores on one project (D51): the first holds .teaide/core.lock with its pid, address and start time; a second
 // one attaches to it, printing the first one's address, and writes nothing; it leaves when the first is gone. A lock
-// left by a dead core is stale and taken over. A log with a stray line from another core opens anyway: the stray is
+// left by a dead core is stale and taken over; one told to stop gives it back. A log with a stray line from another core opens anyway: the stray is
 // dropped, the file as it was is backed up, and log.repaired is journaled.
 // Usage: node lock.mjs [build dir].
 import { execFileSync } from "node:child_process";
@@ -50,8 +50,8 @@ const core = () => {
   const url = new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
   return { child, said, url };
 };
-const stopped = async ({ child, said }) => {
-  process.kill(-child.pid, "SIGTERM");
+const stopped = async ({ child, said }, signal = "SIGTERM") => {
+  process.kill(-child.pid, signal);
   return until(() => said.exited !== null, 10000);
 };
 process.on("uncaughtException", (error) => {
@@ -74,7 +74,7 @@ const sessions = new Set(events().map((event) => event.session));
 check("the second core stays while the first runs, and writes nothing to the log", second.said.exited === null && sessions.size === 1 && valid(), `${second.said.exited} ${[...sessions]}`);
 check("the lock still names the first core", lock()?.pid === first.child.pid);
 
-await stopped(first);
+await stopped(first, "SIGKILL");
 check("when the first core is gone, the attached one leaves too", !!(await until(() => second.said.exited !== null, 5000)), second.said.err);
 check("a dead core's lock is left behind", lock()?.pid === first.child.pid);
 
@@ -83,6 +83,7 @@ const thirdUrl = await third.url;
 check("a stale lock is taken over by the next core", thirdUrl !== firstUrl && (await until(() => lock()?.pid === third.child.pid && lock()?.address === thirdUrl, 5000)), JSON.stringify(lock()));
 check("the log stays valid through all three", valid());
 await stopped(third);
+check("a core that is told to stop gives the lock back", lock() === null || lock() === undefined, JSON.stringify(lock()));
 
 const kept = lines();
 const stray = { ...JSON.parse(kept[2]), session: "s_other" };
