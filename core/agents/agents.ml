@@ -4715,7 +4715,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                             sandbox without asking. What the sandbox does not let through, such as installing what the project \
                                             lacks, a commit, a build that keeps its cache elsewhere or the network, you ask for the way your \
                                             tools offer, by asking to run it outside the sandbox: TeaIDE shows the person a card. Never ask in \
-                                            words first. A server or a watcher that should keep running goes through terminal__run_command, not \
+                                            words first. How your commands are kept apart is not the person's concern: when you speak of it, \
+                                            say what the command needs and why, in their everyday words. A server or a watcher that should keep running goes through terminal__run_command, not \
                                             your shell. TeaIDE's Session tools (session__read, session__grep, session__edit, session__write, \
                                             session__shell) are for one case only: after node__chat_worktree moved this chat, your own tools still work in the former \
                                             folder until this turn ends, so go on in the new one with those. "

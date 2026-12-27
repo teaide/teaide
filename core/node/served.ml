@@ -66,6 +66,9 @@ type disconnecting = { host : Derived.Words.t [@description "The host's id or na
 type change = { status : string; path : string } [@@deriving to_json]
 type kind = Main_checkout [@name "main"] | Goal_tree [@name "goal"] | Agent_tree [@name "agent"] | Other_tree [@name "other"] [@@deriving to_json] [@@compact_variants]
 
+(** Whether git told what changed in a worktree before the wait was over. *)
+type telling = Told [@name "told"] | Too_slow [@name "too_slow"] [@@deriving to_json] [@@compact_variants]
+
 (** A worktree with the threads, the goal and the agents the agents integration tells of it; a goal or an agent it no longer
     knows is null. *)
 type worktree = {
@@ -74,6 +77,7 @@ type worktree = {
   branch : string option;
   head : string;
   changes : change list;
+  told : telling;  (** Whether git told the changes in time. *)
   threads : Derived.Foreign.t;
   kind : kind;
   goal : Derived.Foreign.t option; [@option] [@drop_default]
@@ -241,7 +245,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
   let git cwd arguments =
     Lwt.catch
       (fun () -> Lwt.map (function Ok { Git_program.status = Unix.WEXITED 0; out; _ } -> out | Ok _ | Error (`Git_program _) -> "") (Git_program.run ~cwd arguments))
-      (fun _ -> Lwt.return "")
+      (function Lwt.Canceled as stopped -> Lwt.fail stopped | _ -> Lwt.return "")
   in
   let run_git cwd arguments =
     Lwt.catch
@@ -291,6 +295,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     let* goals = rows "goals" (fun listed -> listed.goals) and* agents = rows "agents" (fun listed -> listed.agents) in
     let* main_head = Lwt.map String.trim (git root [ "rev-parse"; "HEAD" ]) in
     let threads = Integration.Hub.tool hub ~integration:"agents" ~tool:"threads" in
+    let reading = Lwt_pool.create 4 Lwt.return in
     let* entries =
       Lwt_list.map_p
         (fun block ->
@@ -298,9 +303,12 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
           let path = try Unix.realpath path with Unix.Unix_error _ -> path in
           let branch = Option.map (fun ref -> if String.starts_with ~prefix:"refs/heads/" ref then String.sub ref 11 (String.length ref - 11) else ref) (List.find_map (function "branch", ref -> Some ref | _ -> None) block) in
           let role = role path branch in
-          let* base = match role with Main -> Lwt.return "HEAD" | Of_goal _ | Of_agent _ | Other -> Lwt.map String.trim (git path [ "merge-base"; "HEAD"; main_head ]) in
-          let* diff = git path [ "diff"; "--name-status"; (match base with "" -> "HEAD" | base -> base) ] in
-          let* status = git path [ "status"; "--porcelain" ] in
+          let read () =
+            let* base = match role with Main -> Lwt.return "HEAD" | Of_goal _ | Of_agent _ | Other -> Lwt.map String.trim (git path [ "merge-base"; "HEAD"; main_head ]) in
+            let+ diff = git path [ "diff"; "--name-status"; (match base with "" -> "HEAD" | base -> base) ] and+ status = git path [ "status"; "--porcelain" ] in
+            (diff, status, Told)
+          in
+          let* diff, status, telling = Duration.timeout (Duration.of_seconds 2.) ~late:("", "", Too_slow) (Lwt_pool.use reading read) in
           let changes =
             List.filter_map
               (fun line -> match String.split_on_char '\t' line with [ state; file ] -> Some { status = state; path = file } | _ -> None)
@@ -337,6 +345,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
               branch;
               head = Option.value ~default:"" (List.find_map (function "HEAD", head -> Some head | _ -> None) block);
               changes = List.filteri (fun at _ -> at < 300) changes;
+              told = telling;
               threads = thread_list;
               kind;
               goal;
@@ -888,7 +897,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
           Reads { schema = on_host_jsonschema; of_json = on_host_of_json } (fun ({ host } : on_host) ~given:_ -> daemon ?host:(Derived.Words.spoken host) Projects);
         Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"worktrees"
           ~about:
-            "A project's worktrees: the main checkout and each goal's and agent's, with branch, changes, goal, agents and threads."
+            "A project's worktrees: the main checkout and each goal's and agent's, with branch, changes, goal, agents and threads. Where told is too_slow, git took too long there and changes are unknown."
           Reads { schema = of_project_jsonschema; of_json = of_project_of_json } working;
         Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"thread"
           ~about:"One Ask thread with every turn, from this project or, through the daemon, from another project or host."
