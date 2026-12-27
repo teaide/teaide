@@ -279,10 +279,21 @@ try {
     };
     look();
   }));
+  const rolledOut = gleb.evaluate(() => new Promise((done) => {
+    let left = 600;
+    const roll = (event) => {
+      left -= event.deltaY;
+      if (left > 0) return;
+      document.removeEventListener("wheel", roll, true);
+      done();
+    };
+    document.addEventListener("wheel", roll, { capture: true, passive: true });
+  }));
   const hand = Promise.all(Array.from({ length: 150 }, () => gleb.mouse.wheel(0, 4)));
   const rolled = await burst;
   check("a trackpad's 150 scrolls draw as they go", rolled.frames >= 5, JSON.stringify(rolled));
   await hand;
+  await rolledOut;
   check("and end exactly where the hand left them, at once", await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - (before - 600)) <= 1, before, 1000), `${before} → ${await markTop()}`);
   await gleb.mouse.wheel(0, -600);
   await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - before) <= 2, before);
