@@ -508,10 +508,27 @@ type alias Model =
     }
 
 
-{-| When this page opened and the time now, in seconds: the browser's clock at load, a second a tick, caught up by events.
+{-| When this page opened and the time now, in seconds: the browser's clock, never behind the events.
 -}
 type alias Clock =
-    { opened : Float, now : Float }
+    { opened : Float, now : Float, reading : Reading }
+
+
+{-| Whether the time is to be read on the next frame: Dartea's `Time.every` does not tell it.
+-}
+type Reading
+    = ClockKnown
+    | ClockDue
+
+
+seconds : Time.Posix -> Float
+seconds time =
+    toFloat (Time.posixToMillis time) / 1000
+
+
+ticked : Time.Posix -> Clock -> Clock
+ticked time clock =
+    { opened = clock.opened, now = max clock.now (seconds time), reading = ClockKnown }
 
 
 {-| How long this page has waited for the core to send Home, in seconds counted by a two-second tick.
@@ -636,7 +653,7 @@ type Msg
     | Clouded Cloud.Heard
     | FromCloud Cloud.Msg
     | Aged
-    | ChatAged
+    | ClockRead Time.Posix
     | OpenPhones
     | Pair (Maybe String)
     | Revoke Protocol.DeviceId
@@ -1169,7 +1186,7 @@ main =
                             loaded =
                                 Maybe.withDefault 0 (String.toFloat (flag "now" "0")) / 1000
                         in
-                        { opened = loaded, now = loaded }
+                        { opened = loaded, now = loaded, reading = ClockKnown }
                   , homeWait = HomeShown
                   , admission = Seated
                   , offset = Maybe.withDefault 0 (String.toInt (flag "offset" "0"))
@@ -1968,7 +1985,7 @@ update msg model =
                     Board.apply event model.board
 
                 caught =
-                    { opened = model.clock.opened, now = max model.clock.now event.ts }
+                    { opened = model.clock.opened, now = max model.clock.now event.ts, reading = model.clock.reading }
 
                 consentFor =
                     case ( event.body, model.ruledPull ) of
@@ -3063,15 +3080,15 @@ update msg model =
         Commanded command ->
             ( model, send command )
 
-        ChatAged ->
-            ( { model | clock = { opened = model.clock.opened, now = model.clock.now + 1 } }, Cmd.none )
-
         Aged ->
+            ( { model | clock = { opened = model.clock.opened, now = model.clock.now, reading = ClockDue } }, Cmd.none )
+
+        ClockRead time ->
             let
                 clock =
-                    { opened = model.clock.opened, now = model.clock.now + 1 }
+                    ticked time model.clock
             in
-            ( { model | clock = clock, asks = Devices.live clock.now model.asks, board = Board.overdue { now = clock.now, opened = clock.opened, bound = 20 } model.board }, Cmd.none )
+            ( { model | clock = clock, chats = Chats.aged (seconds time) model.chats, asks = Devices.live clock.now model.asks, board = Board.overdue { now = clock.now, opened = clock.opened, bound = 20 } model.board }, Cmd.none )
 
         Drafted text ->
             let
@@ -6707,7 +6724,6 @@ packView model toasting =
                                                         , chosen = \session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))
                                                         , files = \diff -> Maybe.withDefault [] (Maybe.map .hunks (Dict.get (Protocol.diffIdToString diff) model.board.diffs))
                                                         , device = deviceOf model
-                                                        , now = model.clock.now
                                                         , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats model.host session model.models "ms-chat"
                                                         , modelPicker = \thinking -> Ui.ModelSettings.picker FromModels thinking model.models
                                                         , home = List.concatMap (Springboard.tiles >> List.map .key) (Chrome.home layout model.arranged).pages
@@ -9053,9 +9069,16 @@ subscriptions model =
                     _ ->
                         Time.every 1000 (\_ -> Aged)
                )
-            :: (case ( Board.awaited model.board, model.asks, Chats.workingSince model.chats ) of
+            :: (case model.clock.reading of
+                    ClockDue ->
+                        Browser.Events.onAnimationFrame ClockRead
+
+                    ClockKnown ->
+                        Sub.none
+               )
+            :: (case ( Board.awaited model.board, model.asks, Chats.working model.chats ) of
                     ( [], [], Just _ ) ->
-                        Time.every 1000 (\_ -> ChatAged)
+                        Time.every 1000 (\_ -> Aged)
 
                     _ ->
                         Sub.none

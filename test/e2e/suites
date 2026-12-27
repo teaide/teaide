@@ -17,6 +17,7 @@ run chat-move-order
 run chat-move-takeover
 run chat-move-worktree
 run chat-moves
+run chat-lasting
 run chat-shell
 run chats-window
 run cloud
@@ -72,6 +73,7 @@ run system
 run toolchain
 run trust
 run typing
+run waited
 run visits
 run waiting
 run waiting-empty

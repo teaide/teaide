@@ -1,4 +1,4 @@
-module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Lookup(..), Model, Recipient(..), Refusal(..), RoomAct, Roster, Route(..), Seat(..), WidgetDrawing(..), WorkspaceFeedback(..), actionStarted, addressing, agent, answered, attached, back, besideShown, bring, browsed, called, changeShown, changed, chatKey, chatOf, consentFor, dictated, doIt, elsewhere, empty, findable, first, groomPicked, heardIn, heardOnly, inSurface, key, landed, listed, lookup, markedOf, mentionShut, missingWords, modelReady, offered, offersAsked, openWithToggled, opened, permitted, picked, place, placeRefused, placing, readAgents, reconnected, refused, remoteFolder, removalAsked, removed, requeue, returned, returning, roomOffered, roomed, roster, route, routed, routedModel, say, sayNow, selectedChat, shownKey, shut, sources, started, startedIn, stayed, surfaceAnswered, surfaceWidth, surfaced, takeWorkspace, togglePanel, told, transcribed, trustAsked, trustLater, trustReview, trusted, typed, unattached, unheard, view, waitingAsked, worded, workingSince, workspaceFeedback, wrote)
+module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Lookup(..), Model, Recipient(..), Refusal(..), RoomAct, Roster, Route(..), Seat(..), WidgetDrawing(..), WorkspaceFeedback(..), actionStarted, addressing, aged, agent, answered, attached, back, besideShown, bring, browsed, called, changeShown, changed, chatKey, chatOf, consentFor, dictated, doIt, elsewhere, empty, findable, first, groomPicked, heardIn, heardOnly, inSurface, key, landed, listed, lookup, markedOf, mentionShut, missingWords, modelReady, offered, offersAsked, openWithToggled, opened, permitted, picked, place, placeRefused, placing, readAgents, reconnected, refused, remoteFolder, removalAsked, removed, requeue, returned, returning, roomOffered, roomed, roster, route, routed, routedModel, say, sayNow, selectedChat, shownKey, shut, sources, started, startedIn, stayed, surfaceAnswered, surfaceWidth, surfaced, takeWorkspace, togglePanel, told, transcribed, trustAsked, trustLater, trustReview, trusted, typed, unattached, unheard, view, waitingAsked, worded, working, workspaceFeedback, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -24,6 +24,7 @@ import Ui.Groom
 import Ui.ModelSettings
 import Ui.Os
 import Unified
+import Waited
 
 
 {-| The person's words and the files that go with them.
@@ -212,7 +213,7 @@ type RoomAct
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, the @ picker, and who answers in each room chat with the To chip's list, the chat whose deletion is asked, and those deleted here that the core still lists.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), permitting : List Protocol.DecisionId, menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String, picks : Dict ( String, Int ) Int }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, waited : Waited.Waited, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), permitting : List Protocol.DecisionId, menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String, picks : Dict ( String, Int ) Int }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker, chose who answers, asked to delete a chat, kept it or deleted it (with the element that takes the focus).
@@ -272,7 +273,7 @@ type Event
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], permitting = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], stopped = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut, heard = Dict.empty, removing = Nothing, leaving = [], picks = Dict.empty }
+    { rows = [], projects = Nothing, pane = Unpicked, waited = Waited.none, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], permitting = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], stopped = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut, heard = Dict.empty, removing = Nothing, leaving = [], picks = Dict.empty }
 
 
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -686,21 +687,27 @@ lookup wanted model =
                 )
 
 
-{-| When the shown chat's wait began, while it works: the clock that ages its live line.
+{-| The step the shown chat is at, while it works: which chat, and when the step began.
 -}
-workingSince : Model -> Maybe Float
-workingSince model =
+working : Model -> Maybe { chat : String, since : Float }
+working model =
     case model.pane of
         Showing shown ->
             case Maybe.map .state shown.thread of
-                Just (ChatWorking working) ->
-                    working.since
+                Just (ChatWorking step) ->
+                    Maybe.map (\since -> { chat = chatKey shown, since = since }) step.since
 
                 _ ->
                     Nothing
 
         _ ->
             Nothing
+
+
+aged : Float -> Model -> Model
+aged now model =
+    Maybe.withDefault model
+        (Maybe.map (\step -> { model | waited = Waited.ticked { chat = step.chat, since = step.since, now = now } model.waited }) (working model))
 
 
 selectedChat : Model -> Maybe { session : SessionRef, title : String }
@@ -2460,7 +2467,6 @@ view :
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
-        , now : Float
         , inChats : { permissions : List { goal : Protocol.GoalId, card : Ui.Chat.Turn msg }, cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : WidgetDrawing -> String -> Maybe { title : String, body : Html msg }, pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
         }
     -> List (Html msg)
@@ -3586,17 +3592,17 @@ view event drawn =
                 ChatNeedsConsent _ ->
                     []
 
-                ChatWorking working ->
-                    case ( consentCard, permissions project working.goal ) of
+                ChatWorking doing ->
+                    case ( consentCard, permissions project doing.goal ) of
                         ( Just _, _ ) ->
                             []
 
                         ( Nothing, [] ) ->
                             let
-                                lasted since =
+                                lasted step =
                                     let
                                         whole =
-                                            max 1 (round (drawn.now - since))
+                                            max 1 (Waited.seconds step model.waited)
                                     in
                                     if whole < 60 then
                                         String.fromInt whole ++ " s"
@@ -3604,7 +3610,7 @@ view event drawn =
                                     else
                                         String.fromInt (whole // 60) ++ " min " ++ String.fromInt (modBy 60 whole) ++ " s"
                             in
-                            [ Ui.Chat.Doing { step = Maybe.withDefault "Preparing the request" working.step, lasted = Maybe.map lasted working.since } ]
+                            [ Ui.Chat.Doing { step = Maybe.withDefault "Preparing the request" doing.step, lasted = Maybe.map lasted (working model) } ]
 
                         ( Nothing, cards ) ->
                             cards
