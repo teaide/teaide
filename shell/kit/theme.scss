@@ -58,9 +58,31 @@
   --cds-syntax-string: #ffb784;
 }
 
-// Carbon's g10 for the Mobile arrangement when the system is light, or anywhere with ?theme=g10 (shell/www/connect.js sets data-theme)
+// Carbon's g10 as TeaIDE's light theme (elements/look.ml sets data-theme). Its status and syntax colours move one step
+// darker on their Carbon scale, so they stay over 4.5:1 on a diff's tinted lines, DESIGN.md §2
 :root[data-theme="g10"] {
   @include theme.theme(themes.$g10);
+  --cds-support-success: #0e6027;
+  --cds-support-error: #a2191f;
+  --x-word-tint: 18%;
+  @each $token in (annotation, class-name, namespace, self, tag, tag-name, type, type-name, type-operator) {
+    --cds-syntax-#{$token}: #005d5d;
+  }
+  @each $token in (block-comment, comment, doc-comment, document-meta, float, integer, line-comment, meta, number, quote, unit) {
+    --cds-syntax-#{$token}: #0e6027;
+  }
+  @each $token in (constant, keyword, label-name, link, local, modifier, name, operator-keyword, special, standard, variable, variable-name) {
+    --cds-syntax-#{$token}: #0043ce;
+  }
+  @each $token in (function) {
+    --cds-syntax-#{$token}: #684e00;
+  }
+  @each $token in (invalid) {
+    --cds-syntax-#{$token}: #a2191f;
+  }
+  @each $token in (special-string) {
+    --cds-syntax-#{$token}: #6929c4;
+  }
   --cds-syntax-string: #8a3800;
 }
 

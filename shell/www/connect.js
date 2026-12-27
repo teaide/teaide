@@ -23,9 +23,6 @@ const form = () => {
   if (asked === "desktop" || asked === "tablet" || asked === "phone") return asked;
   return coarse.matches ? (narrow.matches ? "phone" : "tablet") : "desktop";
 };
-// Home and every app on it is the OS layer, dark in Carbon g100 only (home.css): a light system theme does not turn
-// the apps on it, the page behind it or the status bar light.
-document.documentElement.dataset.theme = "g100";
 
 const offered = () => {
   const code = location.hash.startsWith("#pair=") ? decodeURIComponent(location.hash.slice("#pair=".length)) : "";
@@ -56,7 +53,7 @@ TeaideDisplay.channel = channel;
 const launcher = params.get("launcher") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { host: params.get("host") ?? "", homeApp: params.get("home-app") ?? "", shareChat, viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), alone: params.get("alone") ?? "", pages: pocketed.matches ? "pocketed" : "whole", session, offset: String(-new Date().getTimezoneOffset()), now: String(Date.now()) },
+  flags: { host: params.get("host") ?? "", look: TeaideLook.word(), homeApp: params.get("home-app") ?? "", shareChat, viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), alone: params.get("alone") ?? "", pages: pocketed.matches ? "pocketed" : "whole", session, offset: String(-new Date().getTimezoneOffset()), now: String(Date.now()) },
 });
 const tell = (message) => app.ports.inbound.send(message);
 if (shareChat) {
@@ -216,6 +213,8 @@ app.ports.browser.subscribe(async (order) => {
     if (order.mode === "safe") url.searchParams.set("safe", "1");
     else url.searchParams.delete("safe");
     history.replaceState(null, "", url);
+  } else if (order.action === "look") {
+    TeaideLook.choose(order.look);
   } else if (order.action === "permission" && "Notification" in window) {
     const state = await Notification.requestPermission();
     tell(["permission", state]);

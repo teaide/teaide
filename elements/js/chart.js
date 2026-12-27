@@ -63,7 +63,7 @@ const marked = (options, wired) => {
 
 const optionsOf = (spec, { title, rows, marks, look }) => ({
   title,
-  theme: "g100",
+  theme: document.documentElement.dataset.theme,
   height: "16rem",
   resizable: true,
   animations: false,
@@ -75,6 +75,8 @@ export const create = (host, kind, title, rows, marks, look) => {
   host.append(holder);
   const spec = kinds[kind];
   const made = { chart: null, holder, spec, plot: { title, rows, marks, look }, sized: null };
+  made.relook = () => made.chart?.model.setOptions(optionsOf(spec, made.plot));
+  addEventListener("teaide-look", made.relook);
   const draw = () => {
     made.chart = new spec.make(holder, { data: spec.data(made.plot.rows), options: optionsOf(spec, made.plot) });
   };
@@ -99,6 +101,7 @@ export const update = (made, title, rows, marks, look) => {
 };
 
 export const destroy = (made) => {
+  removeEventListener("teaide-look", made.relook);
   made.sized?.disconnect();
   made.chart?.destroy();
   made.holder.remove();

@@ -3,6 +3,7 @@ module Start exposing (Adding(..), Editing(..), Entry, Event(..), Face, Fold(..)
 {-| The home screen's session (docs/home.md): the app on screen by its key, the recent apps the switcher steps through, the page on show, Edit home and the phone's folds; what a widget's live face draws; and what the person did on the home screen.
 -}
 
+import Look
 import Html exposing (Html)
 import Ui.Os
 import Widget
@@ -190,6 +191,7 @@ type Event
     | Prompting
     | Answered String String
     | Edited Editing
+    | Looked Look.Look
     | Islanded Fold
     | Trayed Fold
     | Accounted Fold

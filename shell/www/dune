@@ -58,6 +58,7 @@
   (source_tree icons)
   host.js
   phone.js
+  look.js
   kit.js
   kit.css
   (source_tree fonts)

@@ -2,6 +2,7 @@ module Ui.Os exposing
     ( Action
     , Arrival(..)
     , Menu(..)
+    , Offering(..)
     , Waited
     , waitingTile
     , waitingFeed
@@ -979,7 +980,7 @@ searching search =
         [ Html.text "Search", Html.span [ class "hs-search-key" ] [ Html.text search.keys ] ]
 
 
-top : { search : Search msg, extras : List (Extra msg), place : Maybe String, mode : Mode, onEdit : msg, aside : List (Html msg) } -> Html msg
+top : { search : Search msg, extras : List (Extra msg), place : Maybe String, mode : Mode, looks : List (Offering msg), onEdit : msg, aside : List (Html msg) } -> Html msg
 top bar =
     Html.div [ class "hs-top" ]
         [ Html.span [ class "hs-place" ]
@@ -987,6 +988,13 @@ top bar =
         , Html.span [ class "hs-top-end" ]
             (barWidgets bar.extras
                 ++ bar.aside
+                ++ (case bar.mode of
+                        Editing ->
+                            [ segmented "hs-cs hs-looks" "Theme" bar.looks ]
+
+                        Using ->
+                            []
+                   )
                 ++ [ searching bar.search
                    , Html.button [ class "hs-edit", attribute "type" "button", attribute "data-edit-home" "", Html.Events.onClick bar.onEdit ]
                         [ glyph "edit"
@@ -2410,41 +2418,56 @@ type Offering msg
     | Other (Choice msg)
 
 
+labelOf : Offering msg -> String
+labelOf option =
+    case option of
+        Picked picked ->
+            picked.label
+
+        Other (Choosable offered) ->
+            offered.label
+
+        Other (Unavailable label) ->
+            label
+
+
+checked : Offering msg -> Html.Attribute msg
+checked option =
+    case option of
+        Picked _ ->
+            attribute "aria-checked" "true"
+
+        Other _ ->
+            attribute "aria-checked" "false"
+
+
+pressing : Offering msg -> List (Html.Attribute msg)
+pressing option =
+    case option of
+        Picked picked ->
+            [ tapped picked.onPick ]
+
+        Other (Choosable offered) ->
+            [ tapped offered.onPick ]
+
+        Other (Unavailable _) ->
+            [ attribute "disabled" "" ]
+
+
+segmented : String -> String -> List (Offering msg) -> Html msg
+segmented kind label options =
+    Html.div [ class kind, attribute "role" "radiogroup", attribute "aria-label" label ]
+        (List.map
+            (\option -> Html.button ([ attribute "type" "button", attribute "role" "radio", checked option, attribute "data-pick" (labelOf option) ] ++ pressing option) [ Html.text (labelOf option) ])
+            options
+        )
+
+
 choice : { chooser : Chooser, label : String, before : List (Choice msg), picked : { label : String, onPick : msg }, after : List (Choice msg), helper : String } -> Html msg
 choice shown =
     let
         options =
             List.map Other shown.before ++ Picked shown.picked :: List.map Other shown.after
-
-        labelOf option =
-            case option of
-                Picked picked ->
-                    picked.label
-
-                Other (Choosable offered) ->
-                    offered.label
-
-                Other (Unavailable label) ->
-                    label
-
-        checked option =
-            case option of
-                Picked _ ->
-                    attribute "aria-checked" "true"
-
-                Other _ ->
-                    attribute "aria-checked" "false"
-
-        pressing option =
-            case option of
-                Picked picked ->
-                    [ tapped picked.onPick ]
-
-                Other (Choosable offered) ->
-                    [ tapped offered.onPick ]
-
-                Other (Unavailable _) ->
-                    [ attribute "disabled" "" ]
 
         group kind body =
             Html.div [ class kind, attribute "role" "radiogroup", attribute "aria-label" shown.label ] body
@@ -2452,11 +2475,7 @@ choice shown =
         control =
             case shown.chooser of
                 Switcher ->
-                    group "hs-cs"
-                        (List.map
-                            (\option -> Html.button ([ attribute "type" "button", attribute "role" "radio", checked option, attribute "data-pick" (labelOf option) ] ++ pressing option) [ Html.text (labelOf option) ])
-                            options
-                        )
+                    segmented "hs-cs" shown.label options
 
                 Radios ->
                     group "hs-radios"

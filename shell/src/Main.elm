@@ -39,6 +39,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Microphone
 import Modal
+import Look
 import Mosaic
 import Notices
 import Outage
@@ -454,6 +455,7 @@ type alias Model =
     , focusing : Maybe { id : String, frames : Int }
     , viewer : String
     , keyboard : CommandKeys.Keyboard
+    , look : Look.Look
     , composer : Composer.Composer
     , questions : Dict String Ask.Question
     , thread : Maybe Conversation.Thread
@@ -1060,6 +1062,7 @@ main =
                   , focusing = Nothing
                   , viewer = flag "viewer" "viewer"
                   , keyboard = CommandKeys.fromFlag (flag "keyboard" "control")
+                  , look = Look.fromFlag (flag "look" "dark")
                   , composer = Composer.empty
                   , questions = Ask.empty
                   , thread = Nothing
@@ -4831,6 +4834,9 @@ startEvent event model =
                     Start.Edited editing ->
                         ( with { calm | editing = editing }, Cmd.none )
 
+                    Start.Looked look ->
+                        ( { model | look = look }, browser (Look.order look) )
+
                     Start.Islanded fold ->
                         ( with { session | island = fold }, Cmd.none )
 
@@ -6551,6 +6557,8 @@ packView model toasting =
                                             , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome model.host Nothing model.models
                                             , host = model.host
                                             , searchKey = CommandKeys.keys model.keyboard "⌘K"
+                                            , look = model.look
+                                            , device = model.form
                                             , app =
                                                 case showing of
                                                     Start.Home ->

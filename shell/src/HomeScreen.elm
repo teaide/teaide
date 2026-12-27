@@ -3,6 +3,7 @@ module HomeScreen exposing (Activity, Decision, view)
 {-| The compositor's home screen (`Desktop.Home`, docs/home.md §1, the mock-ups F, G and the phone): a dock of apps at the bottom and pages of widgets above it, right to left, with dots between. The first page is the prompt, with the decision card of an agent that needs the person rising in its middle, or, when nothing waits, the first screen of widgets under it; the pages after it hold the widgets on a grid (`Springboard`), an agent as a live activity, an agent that needs the person as its decision card in place. An app opens full screen under a bar with Home and the switcher; a guest's bar says whose TeaIDE and project it is, with Leave, and a guest gets no home indicator. The same screen on a phone: a pill of the agents at the top, two columns, a floating tray of four icons, and the home indicator (a tap goes home, a hold opens the switcher). Over it all, the system layer (docs/home.md §8, H3): the queue of what waits on the person, its front as G's banner on a desktop or in the pill on a phone, an agent's question left out of it while the home screen shows its card, and the agents with Stop. Drawn only through the OS layer's components (`Ui.Os`); the layout follows the width in their sheet, each widget carrying its place on four, three and two columns.
 -}
 
+import Look
 import Chats
 import Html exposing (Html)
 import Json.Encode as Encode
@@ -52,6 +53,8 @@ view :
         , modelChip : String -> Html msg
         , host : Maybe String
         , searchKey : String
+        , look : Look.Look
+        , device : Protocol.DeviceForm
         , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
         , chats : List (Html msg)
         , extras : List (Ui.Os.Barred msg)
@@ -1092,6 +1095,33 @@ view config drawn =
                 { place = drawn.place
                 , extras = extrasOpen session.extra
                 , mode = mode
+                , looks =
+                    List.map
+                        (\( look, label ) ->
+                            let
+                                offered =
+                                    { label = label, onPick = event (Start.Looked look) }
+                            in
+                            if look == drawn.look then
+                                Ui.Os.Picked offered
+
+                            else
+                                Ui.Os.Other (Ui.Os.Choosable offered)
+                        )
+                        [ ( Look.Dark, "Dark" )
+                        , ( Look.Light, "Light" )
+                        , ( Look.Device
+                          , case drawn.device of
+                                Protocol.PhoneForm ->
+                                    "Like this phone"
+
+                                Protocol.TabletForm ->
+                                    "Like this tablet"
+
+                                Protocol.DesktopForm ->
+                                    "Like this computer"
+                          )
+                        ]
                 , search = { keys = drawn.searchKey, onPress = event Start.Search }
                 , onEdit =
                     event

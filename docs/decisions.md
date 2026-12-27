@@ -5002,3 +5002,10 @@ terminal said "unreachable" for 20 seconds and a widget said its integration was
 (`Held`, `Untrusted`) from one that is off or not connected, and the shell answers it in one place (`Trust.elm`): the
 system sheet, once something the person opened needs it. The home screen and the Editor ask nothing, and what is drawn
 ahead behind another screen waits until it is on screen. Allow starts what waited, with no reload.
+
+## The light theme (2026-12-27)
+
+- **Roles, not steps.** `home.css` held about a thousand fixed colours. Each became a role with a dark and a light value, and the dark values are the old ones, so the dark theme did not change.
+- **A cookie, because of ports.** The Mac app opens each project on its own port, and `localStorage` is per port. A cookie of 127.0.0.1 is not. `localStorage` stays as the second copy, for browsers that drop script cookies after a week.
+- **Always dark.** The phone's pill and full-screen pictures keep the dark roles in either theme.
+- **The Mac window** reads the page's `theme-color`, so no bridge was added.

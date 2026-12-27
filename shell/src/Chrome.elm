@@ -5,6 +5,8 @@ module Chrome exposing (Binding, Chord, Command, Desktop, Handlers, HomeParts, L
 The desktop is the workspace program's: the starter and every layer over it already applied in the core, its palette commands and key bindings offered in the layout they name (`offered`, `pressed`), its rules fired by the shell once per trigger (`Rules`). `saved` writes a home layout as the frame a pack ships (`Desktop.Frame` on wire).
 -}
 
+import Protocol
+import Look
 import Arrange exposing (Arrangement)
 import Chats
 import HomeScreen
@@ -143,6 +145,8 @@ type alias HomeParts msg =
     , modelChip : String -> Html msg
     , host : Maybe String
     , searchKey : String
+    , look : Look.Look
+    , device : Protocol.DeviceForm
     , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
     , chats : List (Html msg)
     , extras : List (Ui.Os.Barred msg)
@@ -1057,6 +1061,8 @@ view handlers parts arrangement layout desktop =
                         , modelChip = found.modelChip
                         , host = found.host
                         , searchKey = found.searchKey
+                        , look = found.look
+                        , device = found.device
                         , app = found.app
                         , chats = found.chats
                         , extras = found.extras

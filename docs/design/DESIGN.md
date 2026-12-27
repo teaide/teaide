@@ -12,7 +12,7 @@ Applies to: the Home pack (the home screen, its dock and apps, Chats, the editor
 4. **Regions touch.** Hairlines, not gaps or shadows, separate panes. Shadows belong to things that float.
 5. **Dense, not cramped.** Rows are 24 px, bars 32 px, the header 48 px; text never touches an edge: 16 px from a region's edge, 8 px between an icon and its label.
 6. **Carbon first.** A need with no Carbon component follows the closest Carbon pattern and gets a line in `docs/decisions.md`.
-7. **One theme.** Every surface is Carbon g100, the phone in light mode too. No hex values; tokens only.
+7. **Two themes, one set of roles.** Dark (Carbon g100) is the default; light is the person's choice in Edit home, or the device's own setting. A sheet names a colour by its role (`--ground-*`, `--line-*`, `--ink-*`, `--tone-*` at the head of `home.css`), and each theme gives the role its value. In light the reading surface is white, what surrounds it is a step darker (#f0f0f0), and blue marks where the person is and what they said.
 
 ## 2. Themes and colour tokens
 

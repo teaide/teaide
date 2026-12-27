@@ -15,7 +15,7 @@ www=$1
 out=$2
 root=$(cd "$(dirname "$0")/.." && pwd)
 cloud=${3:-$(dune exec --root "$root" release/main.exe -- cloud-origin)}
-for file in index.html main.js host.js phone.js kit.js connect.js sw.js; do
+for file in index.html main.js host.js phone.js look.js kit.js connect.js sw.js; do
   [ -f "$www/$file" ] || fail "the shell at $www lacks $file: build it first"
 done
 case "$cloud" in

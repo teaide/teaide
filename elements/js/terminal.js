@@ -14,6 +14,43 @@ const token = new URLSearchParams(location.search).get("token") ?? "";
 const encoder = new TextEncoder();
 const font = "14px 'IBM Plex Mono'";
 
+const onDark = {
+  black: palette.gray80,
+  red: palette.red50,
+  green: palette.green40,
+  yellow: palette.yellow30,
+  blue: palette.blue40,
+  magenta: palette.magenta40,
+  cyan: palette.cyan40,
+  white: palette.gray20,
+  brightBlack: palette.gray60,
+  brightRed: palette.red40,
+  brightGreen: palette.green30,
+  brightYellow: palette.yellow20,
+  brightBlue: palette.blue30,
+  brightMagenta: palette.magenta30,
+  brightCyan: palette.cyan30,
+  brightWhite: palette.white,
+};
+const onLight = {
+  black: palette.gray100,
+  red: palette.red60,
+  green: palette.green60,
+  yellow: palette.yellow60,
+  blue: palette.blue60,
+  magenta: palette.magenta60,
+  cyan: palette.cyan60,
+  white: palette.gray60,
+  brightBlack: palette.gray70,
+  brightRed: palette.red70,
+  brightGreen: palette.green70,
+  brightYellow: palette.yellow70,
+  brightBlue: palette.blue70,
+  brightMagenta: palette.magenta70,
+  brightCyan: palette.cyan70,
+  brightWhite: palette.gray80,
+};
+
 const theme = () => {
   const style = getComputedStyle(document.documentElement);
   const read = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
@@ -24,22 +61,7 @@ const theme = () => {
     cursorAccent: read("--cds-background", palette.gray100),
     selectionBackground: read("--cds-highlight", palette.blue80),
     selectionForeground: read("--cds-text-primary", palette.gray10),
-    black: palette.gray80,
-    red: palette.red50,
-    green: palette.green40,
-    yellow: palette.yellow30,
-    blue: palette.blue40,
-    magenta: palette.magenta40,
-    cyan: palette.cyan40,
-    white: palette.gray20,
-    brightBlack: palette.gray60,
-    brightRed: palette.red40,
-    brightGreen: palette.green30,
-    brightYellow: palette.yellow20,
-    brightBlue: palette.blue30,
-    brightMagenta: palette.magenta30,
-    brightCyan: palette.cyan30,
-    brightWhite: palette.white,
+    ...(document.documentElement.dataset.theme === "g10" ? onLight : onDark),
   };
 };
 
@@ -216,6 +238,8 @@ export const pane = (view, heard) => {
   node.addEventListener("focusin", () => heard({ kind: "focused" }));
   view.body.append(node);
   view.panes.add(self);
+  self.relook = () => (term.options.theme = theme());
+  addEventListener("teaide-look", self.relook);
   term.open(node);
   document.fonts?.load(font).then(() => {
     term.options.fontFamily = "'IBM Plex Mono', Menlo, monospace";
@@ -258,6 +282,7 @@ export const dispose = (pane) => {
   pane.socket = null;
   if (socket && socket.readyState <= WebSocket.OPEN) socket.close();
   pane.view.panes.delete(pane);
+  removeEventListener("teaide-look", pane.relook);
   if (pane.view.focused === pane) pane.view.focused = null;
   pane.term.dispose();
   pane.node.remove();

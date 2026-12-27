@@ -33,6 +33,7 @@ final class BrowserWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKU
     private let opened: (URL) -> Void
     private let closed: (BrowserWindow) -> Void
     private var titled: NSKeyValueObservation?
+    private var tinted: NSKeyValueObservation?
 
     init(configuration: WKWebViewConfiguration, place: Place, opened: @escaping (URL) -> Void, closed: @escaping (BrowserWindow) -> Void) {
         let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -71,6 +72,12 @@ final class BrowserWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKU
         titled = webView.observe(\.title, options: [.new]) { [weak self] view, _ in
             self?.window.title = view.title.flatMap { $0.isEmpty ? nil : $0 } ?? "TeaIDE"
         }
+        tinted = webView.observe(\.themeColor, options: [.new]) { [weak self] view, _ in
+            guard let self, let ground = view.themeColor?.usingColorSpace(.sRGB) else { return }
+            self.window.appearance = NSAppearance(named: ground.brightnessComponent > 0.5 ? .aqua : .darkAqua)
+            self.window.backgroundColor = ground
+            view.underPageBackgroundColor = ground
+        }
     }
 
     func show() {
@@ -96,6 +103,7 @@ final class BrowserWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKU
 
     func windowWillClose(_ notification: Notification) {
         titled = nil
+        tinted = nil
         closed(self)
     }
 
