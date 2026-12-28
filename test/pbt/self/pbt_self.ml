@@ -367,7 +367,11 @@ let () =
         ~count:(Pbt.count 200)
         Gen.(
           pair
-            (map2 (fun head tail -> head ^ tail) (string_size ~gen:(char_range 'a' 'z') (int_range 3 7)) (oneof_list [ ""; "-box"; "2" ]))
+            (oneof_weighted
+               [
+                 (4, map2 (fun head tail -> head ^ tail) (string_size ~gen:(char_range 'a' 'z') (int_range 3 7)) (oneof_list [ ""; "-box"; "2" ]));
+                 (1, oneof_list [ "and"; "server"; "host"; "read"; "write"; "edit"; "over"; "access" ]);
+               ])
             (oneof_list [ `Connect; `Connect_ru; `Ask; `Open; `Open_ru; `Looked; `Looked_ru; `Path; `Here; `Raw; `Folder; `Which; `Which_ru; `Use; `Use_ru ]))
         (fun (alias, said) ->
           let map =

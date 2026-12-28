@@ -292,11 +292,19 @@ let read map ~within text =
           @ [ "machine"; "машине"; "машину"; "машина"; "host"; "хосту"; "server"; "серверу" ]
         in
         let rest = List.filter (fun word -> not (List.mem word dropped) && not (String.starts_with ~prefix:"~" word || String.starts_with ~prefix:"/" word)) words in
-        let access = match List.exists (fun word -> List.mem word writes) words with true -> Protocol.Machine_writes | false -> Machine_reads in
+        let called =
+          match rest with
+          | _ :: _ -> None
+          | [] ->
+              let aliases = List.filter_map (fun (entry : Catalogue.entry) -> match entry.ref with { kind = Machine; id } -> Some id | _ -> None) (Catalogue.entries map) in
+              List.find_map (fun word -> List.find_opt (fun alias -> Names.key alias = Names.key word) aliases) (List.filter (fun word -> not (List.mem word verbs)) words)
+        in
+        let asked = Option.fold ~none:words ~some:(fun alias -> List.filteri (fun at _ -> Some at <> List.find_index (fun word -> Names.key word = Names.key alias) words) words) called in
+        let access = match List.exists (fun word -> List.mem word writes) asked with true -> Protocol.Machine_writes | false -> Machine_reads in
         let named =
           match (rest, how) with
-          | [], (`Over_ssh | `Connect) -> Some Unnamed
-          | [], `Folder -> None
+          | [], (`Over_ssh | `Connect) -> Some (Option.fold ~none:Unnamed ~some:(fun alias -> Named alias) called)
+          | [], `Folder -> Option.map (fun alias -> Named alias) called
           | _ :: _, _ -> (
               match (machine (String.concat " " rest), rest, how) with
               | Some { ref = { id = "local"; _ }; _ }, _, _ -> None
