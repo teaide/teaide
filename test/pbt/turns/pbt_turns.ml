@@ -12,46 +12,7 @@ type step = Write of way * takes | Stop | Pass of int [@@deriving show { with_pa
 (** What became of the person's words when they were sent. *)
 type sent = Heard | Queued | Refused
 
-let program =
-  {|#!/bin/sh
-case "$1" in --version) echo '1.0.0 (Claude Code)'; exit 0;; esac
-session=fresh
-while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) session=$2;; esac; shift; done
-say() { printf '%s\n' "$1"; }
-while IFS= read -r given; do
-  case "$given" in
-  *mcp_status*) id=${given#*\"request_id\":\"}; say '{"type":"control_response","response":{"subtype":"success","request_id":"'"${id%%\"*}"'","response":{"mcpServers":[]}}}'; continue ;;
-  *does=*) ;;
-  *) continue ;;
-  esac
-  word=${given##*word=}; word=${word%%;*}
-  does=${given##*does=}; does=${does%%;*}
-  after=${given##*after=}; after=${after%%;*}
-  printf '%s\n' "$word" >> heard
-  say '{"type":"user","isReplay":true,"session_id":"'"$session"'","uuid":"u'"$word"'"}'
-  sleep "$after"
-  case "$does" in
-  dies) exit 3 ;;
-  never) cat > /dev/null; exit 0 ;;
-  esac
-  say '{"type":"assistant","uuid":"a'"$word"'","session_id":"'"$session"'","message":{"model":"m","content":[{"type":"text","text":"Did '"$word"'."}]}}'
-  say '{"type":"result","subtype":"success","is_error":false,"session_id":"'"$session"'","total_cost_usd":0,"result":"Did '"$word"'.","usage":{"input_tokens":1,"output_tokens":1}}'
-done
-|}
-
 let () =
-  let home = Filename.temp_dir "tt" "" in
-  let place name =
-    let folder = Filename.concat home name in
-    Unix.mkdir folder 0o755;
-    folder
-  in
-  let bin = place "bin" in
-  Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o755 (Filename.concat bin "claude") (fun channel -> Out_channel.output_string channel program);
-  List.iter
-    (fun (name, value) -> Unix.putenv name value)
-    [ ("HOME", home); ("TEAIDE_HOME", place "t"); ("TEAIDE_CONFIG", place "c"); ("PATH", Printf.sprintf "%s:%s" bin (Sys.getenv "PATH")) ];
-  let session = Protocol.Session_id "s" in
   let step =
     Gen.(
       let takes = oneof_weighted [ (5, map (fun after -> Answers after) (int_range 0 60)); (1, map (fun after -> Dies after) (int_range 0 40)); (1, pure Never_answers) ] in
@@ -67,31 +28,9 @@ let () =
       Test.make ~name:"every turn of a chat ends, one at a time, and what the person wrote is said once or refused" ~count:(Pbt.count 40) ~print:Print.(list show_step)
         Gen.(list_size (int_range 1 9) step)
         (fun steps ->
-          let dir = Pbt.temp_dir "teaide-pbt-turns" in
-          List.iter (fun folder -> Unix.mkdir (Filename.concat dir folder) 0o755) [ ".teaide"; "data"; "config"; "general" ];
-          Out_channel.with_open_bin (List.fold_left Filename.concat dir [ ".teaide"; "model.json" ]) (fun channel -> Out_channel.output_string channel {|{"provider": "claude"}|});
-          if Sys.command (Printf.sprintf "cd %s && git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m start" (Filename.quote dir)) <> 0 then failwith "git";
-          Result.iter_error (fun _ -> failwith "trust") (Trust.grant ~project:dir);
-          let log = Result.get_ok (Log.open_ ~dir) in
-          let hub = Integration.Hub.start ~project:dir ~path:[] in
-          let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
-          let core = Servers.Core.started ~widest:(Agents.widest ~project:dir hub) in
-          let studio = Studio.create log ~session ~project:dir ~core ~data:dir ~shell:(fst (Lwt.wait ())) in
-          let agents =
-            Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core
-              ~sight:(fun _ -> Lwt.return_none)
-              ~outlines:(fun () -> [])
-              ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ()))
-              ~machines:(Machines.Registry.create log ~session ~project:"." ~socket:None (Servers.Core.mounts core))
-          in
-          let within = Filename.concat dir in
-          Out_channel.with_open_bin (within "heard") ignore;
-          let converse =
-            Result.get_ok
-              (Converse.create log ~session ~project:dir ~machine:{ data = within "data"; config = within "config"; general = within "general"; registered = (fun () -> []) } ~agents ~hub)
-          in
-          let by : Protocol.steerer = { person = "p1"; name = "Ada" } in
-          let author = Converse.person converse (Person_id "p1") ~name:"Ada" ~colour:"purple" in
+          let dir = Chat_world.project () in
+          let { Chat_world.log; converse; author; deliveries } = Chat_world.started dir in
+          let by = Chat_world.by in
           let words at takes =
             let does, after = match takes with Answers after -> ("answers", after) | Dies after -> ("dies", after) | Never_answers -> ("never", 0) in
             Printf.sprintf "word=w%d; does=%s; after=%.3f;" at does (Duration.to_seconds (Duration.of_ms after))
@@ -108,12 +47,6 @@ let () =
             let thread = Protocol.Thread_session { conversation } in
             let state () = Converse.chat_state converse thread in
             let send delivery text = Converse.sent converse ~author ~by ~attachments:[] ~context ~delivery conversation text in
-            let deliveries =
-              Converse.Deliveries.create log ~session ~state:(Converse.chat_state converse) ~send:(fun item delivery ->
-                  Lwt.map
-                    (Result.fold ~ok:(fun (_ : Converse.sent) -> Protocol.Chat_opened { session = item.chat }) ~error:(fun problem -> Protocol.Problem { problem }))
-                    (send (Some delivery) item.text))
-            in
             let loop = Converse.Deliveries.run deliveries in
             let sending = ref [] in
             let* () =
@@ -162,7 +95,7 @@ let () =
           in
           let came, sent, spoken, _ = Lwt_main.run work in
           let all = bodies () in
-          let reached = In_channel.with_open_bin (within "heard") In_channel.input_lines in
+          let reached = In_channel.with_open_bin (Filename.concat dir "heard") In_channel.input_lines in
           let failed = List.filter_map (fun (item : Chats.Delivery.message) -> match item.phase with Failed _ -> Some item.text | Pending | Dispatching -> None) (Chats.Delivery.of_events (Log.since log 0)) in
           (match came with `Quiet -> () | `Never_quiet -> Test.fail_report "the chat still works, or words still wait");
           List.iter
