@@ -31,7 +31,7 @@ type asked = {
 (** A query read once: the compiled pattern, which paths it covers and what it puts instead. *)
 type t = {
   pattern : Re.re;
-  across : Re.re;  (** The pattern over a whole text without carriage returns: it finds every line [pattern] finds, and maybe more. *)
+  across : Re.re option;  (** The pattern over a whole text without carriage returns: it finds every line [pattern] finds, and maybe more; [None] when it names a text's own ends. *)
   bounds : bounds;
   covered : Re.re option;
   skipped : Re.re option;
@@ -101,14 +101,16 @@ let parse { pattern = written; replacement = given; regex; ignore_case; whole_wo
         match (written, syntax, case) with
         | "", _, _ -> Error (`Search Empty_pattern)
         | written, _, _ when String.contains written '\n' -> Error (`Search Multiline_pattern)
-        | written, `Literal, `Sensitive -> Ok (Re.str written, Re.str written)
-        | written, `Literal, `Caseless -> Ok (Re.no_case (Re.str written), Re.no_case (Re.str written))
+        | written, `Literal, `Sensitive -> Ok (Re.str written, Some (Re.str written))
+        | written, `Literal, `Caseless -> Ok (Re.no_case (Re.str written), Some (Re.no_case (Re.str written)))
         | written, `Regular, case -> (
             let opts = match case with `Caseless -> [ `Caseless ] | `Sensitive -> [] in
             match (Re.Perl.re ~opts written, Re.Perl.re ~opts:(`Multiline :: opts) written) with
             | exception Re.Perl.Parse_error -> Error (`Search (Bad_regex { pattern = written; report = "parse_error" }))
             | exception Re.Perl.Not_supported -> Error (`Search (Bad_regex { pattern = written; report = "not_supported" }))
-            | regex -> Ok regex)
+            | pattern, across ->
+                let names_ends = Re.execp (Re.compile (Re.seq [ Re.char '\\'; Re.set "AzZG" ])) written in
+                Ok (pattern, match names_ends with true -> None | false -> Some across))
       in
       let replacement =
         match syntax with
@@ -135,7 +137,7 @@ let parse { pattern = written; replacement = given; regex; ignore_case; whole_wo
                 (fun skipped ->
                   {
                     pattern = Re.compile pattern;
-                    across = Re.compile across;
+                    across = Option.map Re.compile across;
                     bounds = Derived.Flag.fold ~on:Whole_word ~off:Anywhere whole_word;
                     covered;
                     skipped;
@@ -163,7 +165,7 @@ let in_line t number line =
     (Re.all t.pattern line)
 
 let hits t text =
-  if (not (String.contains text '\r')) && not (Re.execp t.across text) then []
+  if (not (String.contains text '\r')) && Option.fold ~none:false ~some:(fun across -> not (Re.execp across text)) t.across then []
   else List.concat (List.mapi (fun index line -> in_line t (index + 1) line) (String.split_on_char '\n' text))
 
 let replaced t hit =

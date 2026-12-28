@@ -1,7 +1,7 @@
 (copy_files# ../../../integrations/{tool,answer,files,files_search,lsp_text,lsp_json}.ml)
 
-(test
- (name pbt_files)
+(tests
+ (names pbt_files pbt_replace)
  (modules :standard)
  (libraries pbt qcheck-core derived duration git_program jsonkit yojson unix re)
  (preprocess
