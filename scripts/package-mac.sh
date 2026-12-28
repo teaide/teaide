@@ -144,10 +144,19 @@ EOF
   # out in a writable copy and keeps the layout in the volume's .DS_Store; the bounds add its 32 pt title bar. Finder
   # needs a logged-in session, and the first run asks once whether this terminal may control Finder. The volume's
   # icon goes in after Finder is done, since Finder drops a .VolumeIcon.icns it finds while laying out.
+  # Now and then macOS says a disk image is busy for a moment, so each step on it is tried three times, and says why it failed.
+  image() {
+    for try in 1 2 3; do
+      said=$(hdiutil "$@" 2>&1) && return
+      echo "package-mac: hdiutil $1, try $try: $said" >&2
+      sleep 5
+    done
+    return 1
+  }
   writable="$stage/TeaIDE-rw.dmg"
-  hdiutil create -quiet -volname "TeaIDE $version" -srcfolder "$files" -fs HFS+ -format UDRW \
+  image create -volname "TeaIDE $version" -srcfolder "$files" -fs HFS+ -format UDRW \
     -size "$(( $(du -sm "$files" | awk '{print $1}') + 16 ))m" -ov "$writable"
-  hdiutil attach -quiet -readwrite -noverify -noautoopen -mountpoint "$mount" "$writable"
+  image attach -readwrite -noverify -noautoopen -mountpoint "$mount" "$writable"
   osascript - "$mount" <<'EOF' >/dev/null || fail "Finder did not lay out the disk image's window; allow this terminal to control Finder (System Settings › Privacy & Security › Automation) and run again"
 on run {mount}
   tell application "Finder"
@@ -187,10 +196,10 @@ EOF
   rm -rf "$mount/.fseventsd" "$mount/.Trashes"
   chmod -Rf go-w "$mount"
   sync
-  hdiutil detach -quiet "$mount" || { sleep 2; hdiutil detach -quiet -force "$mount"; }
+  image detach "$mount" || image detach -force "$mount"
   rm -f "$dmg"
-  hdiutil convert -quiet "$writable" -format UDZO -imagekey zlib-level=9 -ov -o "$dmg"
-  hdiutil verify -quiet "$dmg"
+  image convert "$writable" -format UDZO -imagekey zlib-level=9 -ov -o "$dmg"
+  image verify "$dmg"
   echo "package-mac: $dmg ($(du -h "$dmg" | awk '{print $1}'))"
   zip="$dist/TeaIDE-$version-macos-arm64.zip"
   rm -f "$zip"
