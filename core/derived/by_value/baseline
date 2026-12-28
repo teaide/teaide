@@ -161,7 +161,7 @@ core/push/keys.ml 0 0 0 1 0
 core/push/subscription.ml 2 8 0 1 0
 core/push/vapid.ml 0 0 0 3 0
 core/relay/relay.ml 0 0 2 0 0
-core/rooms/rooms.ml 2 7 1 1 0
+core/rooms/rooms.ml 1 5 1 1 0
 core/roster/roster.ml 1 0 0 1 0
 core/route/route.ml 3 17 0 0 1
 core/runtimes/wire.ml 1 0 1 1 0

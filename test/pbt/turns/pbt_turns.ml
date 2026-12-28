@@ -29,7 +29,7 @@ let () =
         Gen.(list_size (int_range 1 9) step)
         (fun steps ->
           let dir = Chat_world.project () in
-          let { Chat_world.log; converse; author; deliveries } = Chat_world.started dir in
+          let { Chat_world.log; converse; author; deliveries; _ } = Chat_world.started dir in
           let by = Chat_world.by in
           let words at takes =
             let does, after = match takes with Answers after -> ("answers", after) | Dies after -> ("dies", after) | Never_answers -> ("never", 0) in

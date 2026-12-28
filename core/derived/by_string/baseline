@@ -175,7 +175,7 @@ core/push/delivery.ml 0 0 4
 core/push/subscription.ml 1 3 0
 core/reach/shell_reach.ml 29 9 1
 core/relay/relay.ml 4 2 0
-core/rooms/rooms.ml 5 0 1
+core/rooms/rooms.ml 4 0 1
 core/roster/roster.ml 13 4 0
 core/route/route.ml 2 2 0
 core/runtimes/wire.ml 1 1 0
