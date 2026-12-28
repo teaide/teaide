@@ -66,6 +66,7 @@ try {
   check("the lines go on while the command writes", Number(later.at(-1).split(" ").at(-1)) > Number(first.at(-1).split(" ").at(-1)), JSON.stringify(later));
   await shot("two");
   await tests.getByRole("button", { name: "Show all output" }).click();
+  for (let left = 30; left > 0 && (await lines())[0] !== "ok test 1"; left -= 1) await pause(100);
   check("all of them are there on request", (await lines())[0] === "ok test 1", JSON.stringify((await lines()).slice(0, 3)));
   await shot("all");
   await tests.getByRole("button", { name: "Skip this command" }).click();

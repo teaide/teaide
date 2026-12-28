@@ -1312,7 +1312,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-act-what { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-act-bad, .ch-act-cut { flex: none; }
 .ch-act-bad { color: var(--tone-red-40); }
-.ch-step > .ch-act-out { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 45%; margin-inline-start: auto; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-step > .ch-act-out { flex: none; min-inline-size: 0; max-inline-size: 45%; margin-inline-start: auto; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 summary.ch-step:hover { color: var(--cds-text-primary); }
 .ch-now { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
 .ch-now > .rc { margin-block-start: 6px; }

@@ -224,7 +224,7 @@ const ownCodex = join(scratch, "codex-bin", "codex");
 mkdirSync(dirname(ownCodex), { recursive: true });
 writeFileSync(ownCodex, `#!/bin/sh
 case "$(pwd -P)" in */codemode*) export FAKE_CODE_MODE=1 FAKE_CALLS=${JSON.stringify(codeModeCalls)} ;; esac
-FAKE_CODE_MODE_IN=execd FAKE_THINKING_MS=4000 FAKE_WORK='${JSON.stringify(codedWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-codex-work.mjs"))} "$@"
+FAKE_CODE_MODE_IN=execd FAKE_THINKING_MS=6000 FAKE_WORK='${JSON.stringify(codedWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-codex-work.mjs"))} "$@"
 `);
 chmodSync(ownCodex, 0o755);
 writeFileSync(join(coded, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-fake", effort: "xhigh" }));
@@ -373,6 +373,7 @@ try {
     await further.waitFor({ timeout: 90000 }).catch(async (error) => {
       throw new Error(error.message.split("\n")[0] + " — after the follow-up the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
     });
+    await further.filter({ hasText: /^Changed 3 files/ }).waitFor({ timeout: 10000 }).catch(() => undefined);
     check("8", "a follow-up in the same chat goes on with the work: Changed counts its 3 files", /^Changed 3 files/.test(await further.innerText()), await further.innerText());
     check("8", "and changes the third file", Object.entries(ownThird).every(([path, text]) => readFileSync(join(owned, path), "utf8") === text));
     await own.locator("#ch-say").fill("show me lib/main.ml");
@@ -478,7 +479,7 @@ try {
       throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
     });
     const first = await waiting.innerText();
-    await own.waitForTimeout(2500);
+    await own.waitForTimeout(1200);
     const later = await waiting.innerText({ timeout: 2000 }).catch(() => first);
     const seconds = (line) => Number(line.match(/(\d+) s$/)[1]);
     check("9", "while Codex plans, the live line says so and counts the seconds", seconds(later) > seconds(first), `${first} → ${later}`);
@@ -570,7 +571,7 @@ try {
     await thread.getByText(hurriedAnswer, { exact: true }).waitFor({ timeout: 30000 });
     await hurry.waitForTimeout(1500);
     const read = await thread.innerText();
-    const order = [hurriedOpening, "Moved to sqlgg", hurriedAsk, "Changed 2 files"].map((words) => read.indexOf(words));
+    const order = [hurriedOpening, "Moved to hurried", hurriedAsk, "Changed 2 files"].map((words) => read.indexOf(words));
     check("10", "the thread reads: the first message, the move, the second message, its work", order.every((place, index) => place >= 0 && (index === 0 || place > order[index - 1])), JSON.stringify(order) + " " + read.slice(0, 400).replace(/\s+/g, " "));
     check("10", "each message is said once", read.split(hurriedOpening).length === 2 && read.split(hurriedAsk).length === 2, read.slice(0, 400).replace(/\s+/g, " "));
     check("10", "each message has one answer", read.split("This chat is in hurried now.").length === 2 && read.split(hurriedAnswer).length === 2, read.slice(0, 600).replace(/\s+/g, " "));

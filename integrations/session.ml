@@ -119,7 +119,7 @@ let start ~id ?title ~cwd ~env device size program =
           match Unix.read master chunk 0 (Bytes.length chunk) with
           | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain ()
           | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) ->
-              (try ignore (Unix.select [ master ] [] [] (-1.)) with Unix.Unix_error (Unix.EINTR, _, _) -> ());
+              (try ignore (Unix.select [ master ] [] [] (-1.)) with Unix.Unix_error _ -> Thread.delay (Duration.to_seconds (Duration.of_seconds 0.01)));
               drain ()
           | exception Unix.Unix_error _ -> ()
           | 0 -> ()
