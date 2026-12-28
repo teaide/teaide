@@ -594,7 +594,19 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .ra .nw-top code{grid-column:2/-1;padding:0 8px 0 0;border:0;background:none;font:13px/20px 'IBM Plex Mono',monospace;color:var(--chat-secondary);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .ra .nw .t-str{color:#ffb784}
 .nw.over .nw-row,.nw.over .nw-fold{padding-inline:0}
-.nw-says{grid-column:2/-1;font-size:13px;line-height:18px;color:#f1c21b}
+.nw-warn{width:16px;height:16px;fill:#f1c21b}
+.nw-bad{font-weight:400;color:#ff8389;margin-inline-start:8px}
+.nw-bad.calm{color:var(--ra-helper)}
+.chats-draft.phone .nw-row>span:nth-child(2){white-space:normal;padding-block:8px}
+.chats-draft.phone .nw-bad{display:block;margin:0;font-size:13px}
+.ra .nw-top code.whole{-webkit-line-clamp:unset}
+.nw-top code{cursor:pointer}.nw-top time{min-width:28px;text-align:end}
+.nw-top .ra-ghost{min-width:88px;justify-content:center;transition:transform 120ms cubic-bezier(.23,1,.32,1)}
+.nw-top .ra-ghost:active{transform:scale(.97)}
+.nw-top .ra-ghost[aria-disabled="true"]{color:var(--ra-helper);cursor:default;background:none}
+.nw-all{border-top:1px solid var(--ra-line);width:100%;padding-inline-start:44px;color:var(--ra-link)}
+.chats-draft.phone .nw-all{height:44px;padding-inline-start:12px}
+.nw-says{grid-column:2/-1;font-size:13px;line-height:18px;color:var(--cds-text-primary,#f4f4f4)}
 .nw-out{margin:0;padding:10px 16px 12px 44px;border-top:1px solid var(--ra-line);background:var(--cds-background,#161616);font:12px/18px 'IBM Plex Mono',monospace;white-space:pre;overflow-x:auto;color:var(--chat-secondary)}
 .nw-out .plus{color:#42be65}.nw-out .minus{color:#ff8389}
 .nw-one,.nw-row{animation:nw-in 180ms cubic-bezier(.23,1,.32,1)}
@@ -606,7 +618,8 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .chats-draft.phone .nw-top .spin{margin-top:15px}
 .chats-draft.phone .nw-top b{padding-top:11px}
 .chats-draft.phone .nw-top .ra-ghost{height:44px;grid-row:1;grid-column:3}
-.chats-draft.phone .nw-top time{grid-row:2;grid-column:2/-1;margin-bottom:6px}
+.chats-draft.phone .nw-top .nw-warn{margin-top:14px}
+.chats-draft.phone .nw-top time{text-align:start;grid-row:2;grid-column:2/-1;margin-bottom:6px}
 .chats-draft.phone .nw-out{padding-inline-start:12px}
 .lv{border:1px solid var(--ra-line);border-radius:8px;overflow:hidden}
 .lv-top{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 8px 12px 16px;font-size:14px;line-height:20px;background:var(--ra-layer)}
@@ -1231,11 +1244,11 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <div class="ra">
 <section class="{{ nw.look }}" aria-label="What I do now">
 <sc-if value="{{ nw.folds }}"><button class="nw-fold" aria-expanded="{{ nw.open }}" onClick="{{ nw.flip }}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M22 16 12 26l-1.4-1.4L19.2 16l-8.6-8.6L12 6z"/></svg><span>{{ nw.foldSaid }}</span></button></sc-if>
-<sc-for list="{{ nw.past }}" as="d"><div class="nw-row"><span class="{{ d.kind }}" style="display:flex"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="{{ d.icon }}"/></svg></span><span>{{ d.said }}</span><time>{{ d.took }}</time></div></sc-for>
-<sc-if value="{{ nw.busy }}"><div class="nw-now" role="status"><sc-for list="{{ nw.now }}" as="n"><div class="nw-one"><div class="nw-top"><span class="spin" aria-hidden="true"></span><b>{{ n.said }}</b><time>{{ n.lasted }}</time><button class="ra-ghost" onClick="{{ n.skip }}">Skip</button>
-<sc-if value="{{ n.hasCode }}"><code><sc-for list="{{ n.code }}" as="c"><span class="{{ c.tone }}">{{ c.text }}</span></sc-for></code></sc-if>
-<sc-if value="{{ n.stuck }}"><span class="nw-says">No output for a while, and it does nothing. It may be waiting for something.</span></sc-if></div>
-<sc-if value="{{ n.speaks }}"><div class="nw-out" role="log" aria-label="Its output"><sc-for list="{{ n.lines }}" as="l"><div><span>{{ l.text }}</span><span class="plus">{{ l.plus }}</span><span class="minus">{{ l.minus }}</span></div></sc-for></div></sc-if></div></sc-for></div></sc-if>
+<sc-for list="{{ nw.past }}" as="d"><div class="nw-row"><span class="{{ d.kind }}" style="display:flex"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="{{ d.icon }}"/></svg></span><span>{{ d.said }}<sc-if value="{{ d.bad }}"><b class="{{ d.look }}">{{ d.bad }}</b></sc-if></span><time>{{ d.took }}</time></div></sc-for>
+<sc-if value="{{ nw.busy }}"><div class="nw-now" role="status"><sc-for list="{{ nw.now }}" as="n"><div class="nw-one"><div class="nw-top"><sc-if value="{{ n.moves }}"><span class="spin" aria-hidden="true"></span></sc-if><sc-if value="{{ n.stuck }}"><svg class="nw-warn" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 1 29h30ZM14.9 11h2.2v10h-2.2ZM16 26a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></svg></sc-if><b>{{ n.said }}</b><time>{{ n.lasted }}</time><button class="ra-ghost" aria-label="{{ n.skipSaid }}" aria-disabled="{{ n.ending }}" onClick="{{ n.skip }}">{{ n.verb }}</button>
+<sc-if value="{{ n.hasCode }}"><code class="{{ nw.codeLook }}" title="Show the whole command" onClick="{{ nw.flipCode }}"><sc-for list="{{ n.code }}" as="c"><span class="{{ c.tone }}">{{ c.text }}</span></sc-for></code></sc-if>
+<sc-if value="{{ n.stuck }}"><span class="nw-says">It stopped doing anything 40 s ago. It may be waiting for an answer it cannot get. You can skip it, and I go on without it.</span></sc-if></div>
+<sc-if value="{{ n.speaks }}"><div class="nw-out" role="log" aria-label="Its output"><sc-for list="{{ n.lines }}" as="l"><div><span>{{ l.text }}</span><span class="plus">{{ l.plus }}</span><span class="minus">{{ l.minus }}</span></div></sc-for></div><sc-if value="{{ n.long }}"><button class="ra-ghost nw-all" aria-expanded="{{ nw.all }}" onClick="{{ nw.flipAll }}">{{ nw.allSaid }}</button></sc-if></sc-if></div></sc-for></div></sc-if>
 </section>
 <sc-if value="{{ nw.done }}"><p>Yes, it is safe to merge. It changes how the cart rounds its total and nothing else, and all 42 cart tests pass on the merged code.</p></sc-if>
 </div>
@@ -1900,18 +1913,20 @@ class Component extends DCLogic {
         const step = preview.get('step') ?? 'run', ran = Math.floor((Date.now() - (this.nwBegan ??= Date.now())) / 1000), time = (n) => n < 60 ? n + ' s' : Math.floor(n / 60) + ' min ' + String(n % 60).padStart(2, '0') + ' s';
         if (activeChat?.state === 'now' && step !== 'done') { clearTimeout(this.lvTick); this.lvTick = setTimeout(() => this.setState({}), 1000); }
         const icons = { read: 'M25.7 9.3l-7-7A.9.9 0 0 0 18 2H8a2 2 0 0 0-2 2v24a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V10a.9.9 0 0 0-.3-.7ZM18 4.4l5.6 5.6H18ZM24 28H8V4h8v6a2 2 0 0 0 2 2h6Z', ran: 'M28 4H4a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h24a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 22H4V6h24ZM6.8 20.6 8.2 22l6-6-6-6-1.4 1.4 4.6 4.6ZM16 20h8v2h-8Z' };
-        const row = (kind, said, took = '') => ({ kind, icon: icons[kind], said, took });
+        const row = (kind, said, took = '', bad = '') => ({ kind, icon: icons[kind], said, took, bad, look: bad.startsWith('failed') ? 'nw-bad' : 'nw-bad calm' });
         const plain = step === 'plain', done = step === 'done';
-        const past = plain ? [row('read', 'Read 3 files'), row('ran', 'git log --oneline -20', '0.3 s')] : [row('read', 'Read the cart and its tests'), row('ran', 'Found the last merge into develop', '0.4 s'), row('ran', 'Compared it with the release branch', '2 s'), row('read', 'Read 6 files it touches'), ...(done ? [row('ran', 'Checked what the merge changed', '9 s'), row('ran', 'Ran the cart tests', '21 s')] : [])];
+        const past = plain ? [row('read', 'Read 3 files'), row('ran', 'git log --oneline -20', '0.3 s')] : [row('read', 'Read the cart and its tests'), row('ran', 'Found the last merge into develop', '0.4 s'), row('read', 'Read 6 files it touches'), row('ran', 'Compared it with the release branch', '2 s', 'failed, no such branch'), ...(s.lvEnd ? [row('ran', 'Checked what the merge changed', time(Math.floor((s.lvEnd - this.nwBegan) / 1000) + 4), 'you skipped it')] : []), ...(done ? [row('ran', 'Checked what the merge changed', '9 s'), row('ran', 'Ran the cart tests', '21 s')] : [])];
         const open = s.lvAll, kept = done ? 0 : 2, folds = past.length > kept + (plain ? 1 : 0), shown = open || !folds ? past : past.slice(past.length - kept);
         const tone = (text) => text.split(/('[^']*'|\s+|[|;])/).filter(Boolean).reduce(({ out, head }, part) => /^\s+$/.test(part) ? { out: [...out, { text: part, tone: '' }], head } : /^[|;]$/.test(part) ? { out: [...out, { text: part, tone: 't-ctl' }], head: true } : { out: [...out, { text: part, tone: part[0] === "'" ? 't-str' : part.startsWith('-') ? 't-type' : head && !part.includes('=') ? 't-fn' : '' }], head: head && part.includes('=') }, { out: [], head: true }).out;
         const merge = "T=origin/develop; git show --shortstat --format='%h %s' 4be1c07 | tail -2; git show --stat --format='%an, %ar' 4be1c07";
-        const one = (said, command, began, more = {}) => ({ said, lasted: time(ran + began), code: tone(command), hasCode: said !== command, lines: [], speaks: false, stuck: false, skip: () => {}, ...more });
+        const one = (said, command, began, more = {}) => ({ said, lasted: time(ran + began), code: tone(command), hasCode: said !== command, lines: [], speaks: false, stuck: false, moves: !more.stuck, ending: s.nwEnding === said, verb: s.nwEnding === said ? 'Skipping…' : 'Skip', skipSaid: 'Skip this command', long: false, skip: () => { set({ nwEnding: said }); setTimeout(() => this.setState({ lvEnd: Date.now(), nwEnding: null }), 900); }, ...more });
         const stat = [['src/cart/total.ts      | 14 ', '+++++++++', '-----'], ['src/cart/round.ts      | 22 ', '++++++++++++++', ''], ['test/cart/total.spec.ts | 31 ', '+++++++++++++++++++', '--']].map(([text, plus, minus]) => ({ text, plus, minus }));
-        const now = { run: [one('Checking what the merge changed', merge, 1)], output: [one('Checking what the merge changed', merge, 4, { speaks: true, lines: stat })],
+        const more = ['src/cart/index.ts       |  2 ', 'src/cart/lines.ts       |  8 ', 'src/checkout/sum.ts     |  4 '].map((text) => ({ text, plus: '++', minus: '' }));
+        const going = { run: [one('Checking what the merge changed', merge, 1)], output: [one('Checking what the merge changed', merge, 4, { speaks: true, long: true, lines: s.nwAll ? [...more, ...stat] : stat })],
           two: [one('Checking what the merge changed', merge, 8), one('Running the cart tests', 'npm test -- test/cart', 6, { speaks: true, lines: [' ✓ cart adds an item  14 ms', ' ✓ cart removes an item  9 ms', ' ✓ cart keeps its total  31 ms'].map((text) => ({ text, plus: '', minus: '' })) })],
           stuck: [one('Bringing the test database up to date', 'npm run db:migrate', 74, { stuck: true })], plain: [{ ...one('git show', merge, 5) }] }[step] ?? [];
-        return { past: shown, folds, open, foldSaid: done ? 'Worked for 34 s, 6 steps' : open ? 'Earlier steps' : past.length - kept + ' earlier steps', flip: () => set({ lvAll: !s.lvAll }), now, busy: !done, done, look: done ? 'nw over' : 'nw' };
+        const now = s.lvEnd ? [one('Running the cart tests', 'npm test -- test/cart', 0)] : going;
+        return { past: shown, folds, open, foldSaid: done ? 'Worked for 34 s, 6 steps' : open ? 'Earlier steps' : past.length - kept + ' earlier steps', flip: () => set({ lvAll: !s.lvAll }), now, busy: !done, done, look: done ? 'nw over' : 'nw', all: Boolean(s.nwAll), allSaid: s.nwAll ? 'Show the last lines' : 'Show all output', flipAll: () => set({ nwAll: !s.nwAll }), codeLook: s.nwCode ? 'whole' : '', flipCode: () => set({ nwCode: !s.nwCode }) };
       })(),
       nowRun: (() => {
         const step = s.lvStep, tests = step === 'output', ran = Math.floor(((s.lvEnd ?? Date.now()) - s.lvBegan) / 1000);
