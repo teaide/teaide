@@ -1,5 +1,5 @@
 (tests
- (names pbt_turns pbt_restart pbt_rooms)
- (libraries pbt rooms  converse chat chats lanes trust agents servers studio skills toolchain widgets machines integration log protocol duration yojson lwt lwt.unix unix qcheck-core)
+ (names pbt_turns pbt_restart pbt_rooms pbt_bringing)
+ (libraries pbt rooms bringing brought cloud team derived json_rpc  converse chat chats lanes trust agents servers studio skills toolchain widgets machines integration log protocol duration yojson lwt lwt.unix unix qcheck-core)
  (preprocess
   (pps ppx_deriving.show)))

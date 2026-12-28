@@ -31,7 +31,7 @@ let session = Protocol.Session_id "s"
 let by : Protocol.steerer = { person = "p1"; name = "Ada" }
 
 (** One run of TeaIDE's core over a project's folder: its log, its chats and what sends their queue. *)
-type t = { log : Log.t; agents : Agents.t; converse : Converse.t; author : Chat.Author.t; deliveries : Converse.Deliveries.t }
+type t = { log : Log.t; hub : Integration.Hub.t; agents : Agents.t; converse : Converse.t; author : Chat.Author.t; deliveries : Converse.Deliveries.t }
 
 let settled =
   lazy
@@ -85,4 +85,4 @@ let started dir =
               (Result.fold ~ok:(fun (_ : Converse.sent) -> Protocol.Chat_opened { session = item.chat }) ~error:(fun problem -> Protocol.Problem { problem }))
               (Converse.sent converse ~author ~by ~attachments:[] ~context:`Null ~delivery:(Some delivery) conversation item.text))
   in
-  { log; agents; converse; author; deliveries }
+  { log; hub; agents; converse; author; deliveries }

@@ -22,10 +22,14 @@ type brought = {
   mutable running : [ `Asks | `Lets ];  (** Whether she answered "always" to running code. *)
 }
 
+(** Whether her device can still answer: a link that ended stays ended, and she comes back over a new one. *)
+type standing = Linked | Gone
+
 type guest = {
   invite : Team.Invite.t;
   owner : Protocol.steerer;
   link : Link.t;
+  mutable standing : standing;
   mutable offer : offer option;
   mutable agent : brought option;
   mutable next : int;
@@ -68,8 +72,13 @@ let settled t guest ~ask ~(by : Protocol.steerer) (answer : Brought.Wire.answer)
       Lwt.wakeup_later waiting answer)
     (Hashtbl.find_opt guest.asks ask)
 
+let away = "the guest's device went away"
+
 let reach t guest (agent : brought) =
   let asked (about : Brought.Wire.about) =
+    match guest.standing with
+    | Gone -> Lwt.return Brought.Wire.No
+    | Linked ->
     let answer, answered = Lwt.wait () in
     guest.next <- guest.next + 1;
     let ask = guest.next in
@@ -113,9 +122,10 @@ let reach t guest (agent : brought) =
            Agents.think =
              (fun ~briefing text ->
                let* allowed = let_in text in
-               match allowed with
-               | Error why -> Lwt.return_error why
-               | Ok () ->
+               match (allowed, guest.standing) with
+               | Error why, _ -> Lwt.return_error why
+               | Ok (), Gone -> Lwt.return_error away
+               | Ok (), Linked ->
                    let reply, replied = Lwt.wait () in
                    guest.next <- guest.next + 1;
                    let turn = guest.next in
@@ -155,6 +165,7 @@ let linked t carrier =
               invite;
               owner = { person; name = invite.name };
               link;
+              standing = Linked;
               offer = None;
               agent = None;
               next = 0;
@@ -163,9 +174,29 @@ let linked t carrier =
               bringing = None;
             }
           in
-          Option.iter (fun earlier -> Lwt.async (fun () -> Link.close earlier.link)) (Hashtbl.find_opt t.guests person);
+          let ended guest =
+            match guest.standing with
+            | Gone -> ()
+            | Linked ->
+                guest.standing <- Gone;
+                Hashtbl.iter (fun _ waiting -> Lwt.wakeup_later waiting (Error away)) guest.turns;
+                Hashtbl.reset guest.turns;
+                Option.iter (fun waiting -> Lwt.wakeup_later waiting (Brought.Wire.Not_brought { why = away })) guest.bringing;
+                guest.bringing <- None;
+                List.iter (fun ask -> settled t guest ~ask ~by:guest.owner Brought.Wire.No) (Hashtbl.fold (fun ask _ asks -> ask :: asks) guest.asks []);
+                Option.iter
+                  (fun agent ->
+                    Rooms.reached t.rooms agent.conversation ~agent:agent.key None;
+                    append t (Room_agent_paused { conversation = agent.conversation; agent = agent.key; state = Brought_paused; by = guest.owner }))
+                  guest.agent
+          in
+          let closed guest = Lwt.catch (fun () -> Link.close guest.link) (fun (_ : exn) -> Lwt.return_unit) in
+          Option.iter
+            (fun earlier ->
+              ended earlier;
+              Lwt.async (fun () -> closed earlier))
+            (Hashtbl.find_opt t.guests person);
           Hashtbl.replace t.guests person guest;
-          let* () = sent t guest (Welcome { owner = room_owner t; room = Team.Door.org t.door }) in
           let heard (up : Brought.Wire.up) =
           match up with
           | Offer { device; author = _; email; offers } ->
@@ -176,12 +207,18 @@ let linked t carrier =
               guest.bringing <- None;
               Lwt.return_unit
           | Mcp { call; message } ->
-              let* answer =
-                Option.fold ~none:(Lwt.return_none)
-                  ~some:(fun agent -> Option.fold ~none:Lwt.return_none ~some:(Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key)) (Json_rpc.read message))
-                  guest.agent
+              let answered () =
+                let* answer =
+                  Option.fold ~none:(Lwt.return_none)
+                    ~some:(fun agent -> Option.fold ~none:Lwt.return_none ~some:(Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key)) (Json_rpc.read message))
+                    guest.agent
+                in
+                match guest.standing with
+                | Gone -> Lwt.return_unit
+                | Linked -> sent t guest (Mcp_answer { call; answer = Option.map (fun answer -> Derived.Foreign.Foreign (Json_rpc.to_json Versioned answer)) answer })
               in
-              sent t guest (Mcp_answer { call; answer = Option.map (fun answer -> Derived.Foreign.Foreign (Json_rpc.to_json Versioned answer)) answer })
+              Lwt.async (fun () -> Lwt.catch answered (fun (_ : exn) -> closed guest));
+              Lwt.return_unit
           | Replied { turn; text } ->
               Option.iter (fun waiting -> Lwt.wakeup_later waiting (Ok text)) (Hashtbl.find_opt guest.turns turn);
               Hashtbl.remove guest.turns turn;
@@ -233,17 +270,14 @@ let linked t carrier =
             | Some (Error (`Derived _)) -> served ()
             | None -> Lwt.return_unit
           in
-          Lwt.finalize served (fun () ->
-              let why = "the guest's device went away" in
-              Hashtbl.iter (fun _ waiting -> Lwt.wakeup_later waiting (Error why)) guest.turns;
-              Hashtbl.reset guest.turns;
-              List.iter (fun ask -> settled t guest ~ask ~by:guest.owner Brought.Wire.No) (Hashtbl.fold (fun ask _ asks -> ask :: asks) guest.asks []);
-              Option.iter (fun agent -> Rooms.reached t.rooms agent.conversation ~agent:agent.key None) guest.agent;
-              Option.iter
-                (fun agent -> append t (Room_agent_paused { conversation = agent.conversation; agent = agent.key; state = Brought_paused; by = guest.owner }))
-                guest.agent;
+          Lwt.finalize
+            (fun () ->
+              let* () = sent t guest (Welcome { owner = room_owner t; room = Team.Door.org t.door }) in
+              served ())
+            (fun () ->
+              ended guest;
               (match Hashtbl.find_opt t.guests person with Some current when current == guest -> Hashtbl.remove t.guests person | Some _ | None -> ());
-              Link.close link))
+              closed guest))
 
 let offers t ~(by : Protocol.steerer) conversation =
   let guest = Hashtbl.find_opt t.guests by.person in
@@ -307,13 +341,19 @@ let bring t ~(by : Protocol.steerer) conversation runtime (terms : Protocol.brou
               let name, brand = match runtime with Protocol.Runtime_codex -> ("Codex", "openai") | Runtime_claude_code -> ("Claude Code", "claude") in
               let email = Option.fold ~none:(by.person ^ "@people.teaide.invalid") ~some:(fun offer -> offer.email) guest.offer in
               let device = Option.fold ~none:"" ~some:(fun offer -> offer.device) guest.offer in
+              Option.iter
+                (fun (earlier : brought) ->
+                  Rooms.reached t.rooms earlier.conversation ~agent:earlier.key None;
+                  append t (Room_agent_paused { conversation = earlier.conversation; agent = earlier.key; state = Brought_paused; by = guest.owner }))
+                (Option.bind guest.agent (fun (held : brought) -> if held.conversation = conversation then None else Some held));
               let* joined =
                 Rooms.brought t.rooms ~chat:(t.chat conversation) conversation ~owner:guest.owner ~name ~brand ~model
                   { device; email; runtime; terms; skills = shared; state = Brought_working }
               in
-              match joined with
-              | Error problem -> Lwt.return_error problem
-              | Ok key ->
+              match (joined, guest.standing) with
+              | Error problem, _ -> Lwt.return_error problem
+              | Ok _, Gone -> Lwt.return_error (refused away)
+              | Ok key, Linked ->
                   let others = Option.fold ~none:(On_her_key { requests = rights.requests; always = [] }) ~some:(fun plan -> Owner_only plan) planned in
                   let agent = { conversation; key; rights; others; name = guest.owner.name ^ "’s " ^ name; running = `Asks } in
                   guest.agent <- Some agent;
