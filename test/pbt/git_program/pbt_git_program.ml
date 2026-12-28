@@ -36,9 +36,11 @@ let () =
           List.concat_map
             (fun name ->
               let path = Filename.concat dir name in
-              if Sys.is_directory path then if name = "_build" || name = "test" then [] else sources path
-              else if Filename.check_suffix name ".ml" then [ path ]
-              else [])
+              match (Filename.extension name, name) with
+              | ".ml", _ -> [ path ]
+              | _, ("_build" | "test") -> []
+              | _ when String.starts_with ~prefix:"." name -> []
+              | _ -> ( match Sys.is_directory path with true -> sources path | false | (exception Sys_error _) -> []))
             (List.sort compare (Array.to_list names))
     in
     let starters = [ "Lwt_process."; "open_process"; "create_process"; "Child_output.read"; "Program.run"; "Sys.command" ] in
