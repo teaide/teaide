@@ -4,7 +4,7 @@
 // Usage: node helpers.mjs [build dir] [folder for screenshots].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -128,6 +128,23 @@ try {
   check("stopping the turn stops the helper that is left", await said(row(0, /Never ends/), "You stopped it."), await thread.innerText());
   for (let left = 100; left > 0 && last.slice(1).some(alive); left -= 1) await pause(50);
   check("and leaves none of their programs", !last.slice(1).some(alive), JSON.stringify(last.map(alive)));
+
+  const outside = (name) => join(scratch, name);
+  const card = page.locator(".ch-decision").filter({ hasText: "outside the project's sandbox" });
+  await chat();
+  await ask(`Two that need to go out\nhelper: Writes to Anna | Fable 5.2 | free: echo hi > ${outside("anna.txt")} ; say: Anna has it.\nhelper: Writes to Boris | Opus 5.6 | free: echo hi > ${outside("boris.txt")} ; say: Boris has it.`);
+  await row(0, /Writes to Boris/).waitFor({ timeout: 40000 });
+  await card.first().waitFor({ timeout: 20000 });
+  const first = /anna\.txt/.test(await card.first().innerText()) ? "Anna" : "Boris", second = first === "Anna" ? "Boris" : "Anna";
+  check("a helper's command that goes out waits on a card in the chat", !existsSync(outside("anna.txt")) && !existsSync(outside("boris.txt")), await card.first().innerText());
+  await shot("card");
+  await card.first().getByRole("button", { name: "Run it" }).click();
+  check("Run it runs that helper's and it answers", (await said(row(0, new RegExp(`Writes to ${first}`)), `${first} has it.`)) && existsSync(outside(`${first.toLowerCase()}.txt`)), await thread.innerText());
+  check("the other helper's card is there next, with its own line", await card.filter({ hasText: `${second.toLowerCase()}.txt` }).first().waitFor({ timeout: 20000 }).then(() => true, () => false), await thread.innerText());
+  await row(0, new RegExp(`Writes to ${second}`)).click();
+  await crew(0).getByRole("button", { name: "Stop this helper" }).click();
+  check("a stop takes a waiting helper's card away and its command never runs", (await card.first().waitFor({ state: "detached", timeout: 20000 }).then(() => true, () => false)) && !existsSync(outside(`${second.toLowerCase()}.txt`)), await thread.innerText());
+  check("and the agent goes on with both", await said(thread, /The helpers told me:.*stopped/s), await thread.innerText());
 } catch (problem) {
   check("the suite runs to its end", false, `${problem.stack}\n${await browser?.contexts()[0]?.pages()[0]?.locator("main, body").last().innerText()}`);
 } finally {

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A stand-in for Claude Code and for Codex (FAKE_AS) whose chat starts the helpers its message names (`helper: name |
 // model | task`, one a line; an empty model is the chat's own) in one node__use_helpers call and repeats what it was
-// answered. A helper runs the commands of its task (`run: line`), waits until FAKE_GO/<its word> is there (`until:
+// answered. A helper runs the commands of its task (`run: line`; as Claude Code, `free: line` asks to run it outside the
+// sandbox first), waits until FAKE_GO/<its word> is there (`until:
 // word`) and answers with the rest (`say: words`). FAKE_HEARD gets a line for each turn: the program, model and words.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
@@ -16,7 +17,7 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const write = (line) => process.stdout.write(JSON.stringify(line) + "\n");
 const every = (words, what) => [...words.matchAll(new RegExp(`^${what}: (.+)$`, "gm"))].map(([, found]) => found);
 
-const answered = async ({ words, model, server, ran }) => {
+const answered = async ({ words, model, server, ran, allowed }) => {
   appendFileSync(process.env.FAKE_HEARD, JSON.stringify({ as, model, words, pid: process.pid }) + "\n");
   const helpers = every(words, "helper").map((line) => line.split(" | ")).map(([name, model, task]) => ({ name, task: task.replaceAll(" ; ", "\n"), ...(model ? { model } : {}) }));
   if (helpers.length > 0) {
@@ -29,6 +30,11 @@ const answered = async ({ words, model, server, ran }) => {
     await pause(400);
     const { stdout, status } = spawnSync("/bin/sh", ["-c", line], { encoding: "utf8" });
     started({ stdout, status, took: Date.now() - began });
+  }
+  for (const line of every(words, "free")) {
+    const { started, runs } = await allowed(line);
+    const { stdout, status } = runs ? spawnSync("/bin/sh", ["-c", line], { encoding: "utf8" }) : { stdout: "Not allowed", status: 1 };
+    started({ stdout, status });
   }
   for (const word of every(words, "until")) while (!existsSync(join(process.env.FAKE_GO, word))) await pause(50);
   return every(words, "say").join("\n\n") || "Nothing to do.";
@@ -44,9 +50,14 @@ const claude = async () => {
   const say = (line) => write({ session_id, uuid: randomUUID(), parent_tool_use_id: null, ...line });
   const assistant = (content) => say({ type: "assistant", message: { id: "msg_" + randomUUID(), type: "message", role: "assistant", model, content: [content] } });
   const models = [["claude-fable-5-2", "Fable 5.2"], ["claude-opus-5-6", "Opus 5.6"]].map(([value, displayName]) => ({ value, resolvedModel: value, displayName }));
+  const waiting = new Map();
   for await (const raw of createInterface({ input: process.stdin })) {
     if (!raw.trim()) continue;
     const asked = JSON.parse(raw);
+    if (asked.type === "control_response") {
+      waiting.get(asked.response.request_id)?.(asked.response.response);
+      continue;
+    }
     if (asked.type === "control_request") {
       write({ type: "control_response", response: { subtype: "success", request_id: asked.request_id, response: { models } } });
       continue;
@@ -55,12 +66,20 @@ const claude = async () => {
     say({ type: "system", subtype: "init", cwd: ".", tools: [], mcp_servers: [], model });
     say({ ...asked, isReplay: true });
     const words = typeof asked.message.content === "string" ? asked.message.content : asked.message.content.map((piece) => piece.text ?? "").join("\n");
-    const ran = (command) => {
-      const id = "toolu_" + randomUUID();
-      assistant({ type: "tool_use", id, name: "Bash", input: { command } });
+    const ran = (command, id = "toolu_" + randomUUID(), input = { command }) => {
+      assistant({ type: "tool_use", id, name: "Bash", input });
       return ({ stdout, status }) => say({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error: status !== 0, content: stdout }] }, tool_use_result: { stdout, stderr: "", interrupted: false } });
     };
-    void answered({ words, model, server, ran }).then((text) => {
+    const allowed = async (command) => {
+      const id = "toolu_" + randomUUID(), input = { command, dangerouslyDisableSandbox: true };
+      const started = ran(command, id, input);
+      const { behavior } = await new Promise((done) => {
+        waiting.set("ask-" + id, done);
+        say({ type: "control_request", request_id: "ask-" + id, request: { subtype: "can_use_tool", tool_name: "Bash", tool_use_id: id, input } });
+      });
+      return { started, runs: behavior === "allow" };
+    };
+    void answered({ words, model, server, ran, allowed }).then((text) => {
       assistant({ type: "text", text });
       say({ type: "result", subtype: "success", is_error: false, duration_ms: 10, duration_api_ms: 0, num_turns: 1, result: text, stop_reason: "end_turn", total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } });
     });
