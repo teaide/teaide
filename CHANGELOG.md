@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A remote connection that drops while it is being opened now reconnects instead of hanging.
+
 ## 0.1.24 · 2026-12-28
 
 - **Have another model do a piece of the work.** Say "have Opus 5.6 check this" and the agent starts a helper on that model, from any provider set up in the project. Several can work at once, and your chat stays on its own model.
