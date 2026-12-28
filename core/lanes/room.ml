@@ -92,6 +92,15 @@ let step rooms (event : Protocol.event) =
 
 let of_events events = List.fold_left step empty events
 
+let cut_off events =
+  List.concat_map
+    (fun room ->
+      List.map
+        (fun (work : Protocol.room_work) ->
+          Protocol.Room_turn_ended { conversation = room.conversation; agent = work.agent; failure = Some "TeaIDE closed while this agent worked. Write to it to go on." })
+        room.working)
+    (of_events events)
+
 let shown room : Protocol.room =
   {
     branch = room.branch;

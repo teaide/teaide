@@ -1,0 +1,5 @@
+(test
+ (name pbt_asks)
+ (libraries pbt asks chats chat consent lanes log protocol teagent.device lwt lwt.unix qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))

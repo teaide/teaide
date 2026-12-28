@@ -66,7 +66,10 @@ val widget_remembered : Log.t -> widget -> question -> unit option
 
 val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> unit
 
-val withdraw_question : Log.t -> session:Protocol.session_id -> Protocol.question_id -> unit
+(** Who waited for a card and is gone: a turn that ended, or every turn and agent of the run before this one. *)
+type gone = Turn of Protocol.question_id | Last_run
+
+val withdraw : Log.t -> session:Protocol.session_id -> gone -> unit
 
 val ask : ?question:Protocol.question_id -> Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> Device.consent Lwt.t
 

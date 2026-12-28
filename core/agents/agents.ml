@@ -267,6 +267,7 @@ let create ?widget_host log ~session ~project ~toolchain ~hub ~skills ~studio ~c
     (fun (agent, goal) -> if List.mem goal launched then ignore (Log.append log ~session (Agent_stopped { agent; cause = Core_restarted })))
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
+  Consent.withdraw log ~session Last_run;
   let t =
     { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; widget_host; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_commands = Hashtbl.create 4; question_jobs = Hashtbl.create 4; question_widgets = Hashtbl.create 4; rooms = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Engine.found ()); index = lazy (Code.Index.opened On_disk project); passes = Lwt_mutex.create () }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
   in
@@ -5116,7 +5117,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               let* result = Lwt.pick (worked :: Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) :: Option.to_list keep) in
               let* () = Duration.timeout (Duration.of_seconds 3.) ~late:() !settling in
               let* () = !noted () in
-              Consent.withdraw_question t.log ~session:t.session question;
+              Consent.withdraw t.log ~session:t.session (Turn question);
               let+ outcomes =
                 Option.fold ~none:(Lwt.return []) ~some:(fun widgets ->
                     Native_widget.finished widgets (Result.fold ~ok:(fun _ -> Native_widget.Keep) ~error:(fun _ -> Roll_back) result))

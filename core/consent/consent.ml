@@ -163,12 +163,20 @@ let unsettled events =
     (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> not (Hashtbl.mem answered consent) | _ -> false)
     events
 
-let withdraw_question log ~session question =
+type gone = Turn of Protocol.question_id | Last_run
+
+let withdraw log ~session gone =
+  let left asker question =
+    match (gone, (asker : Protocol.asker), question) with
+    | Turn over, _, Some known -> known = over
+    | Turn _, _, None -> false
+    | Last_run, For_agent _, _ | Last_run, _, Some _ -> true
+    | Last_run, (For_widget _ | For_review _ | For_teaide), None -> false
+  in
   List.iter
     (fun (event : Protocol.event) ->
       match event.body with
-      | Consent_asked { consent; question = Some known; _ } when known = question ->
-          ignore (Log.append log ~session (Consent_answered { consent; grant = Grant_revoked; by = None }))
+      | Consent_asked { consent; asker; question; _ } when left asker question -> ignore (Log.append log ~session (Consent_answered { consent; grant = Grant_revoked; by = None }))
       | _ -> ())
     (unsettled (Log.since log 0))
 

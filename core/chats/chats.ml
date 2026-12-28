@@ -314,10 +314,10 @@ let of_events events threads =
         Option.fold ~none:finished ~some:(fun (within, summary) -> goal within (reply summary) finished)
           (Option.bind (goal_of id) (fun within -> Option.map (fun summary -> (within, summary)) words))
     | Agent_failed { agent = id; reason; report } ->
-        let failed = agent id (fun a -> { a with phase = Settled }) t in
+        let failed = unwaited (fun (w : waiting) -> w.asker <> id) (agent id (fun a -> { a with phase = Settled }) t) in
         Option.fold ~none:failed ~some:(fun within -> said within (Failure { said = (Widgets.Fault.of_reason reason).said; report }) failed) (goal_of id)
     | Agent_faulted { agent = id; fault } ->
-        let failed = agent id (fun a -> { a with phase = Settled }) t in
+        let failed = unwaited (fun (w : waiting) -> w.asker <> id) (agent id (fun a -> { a with phase = Settled }) t) in
         Option.fold ~none:failed ~some:(fun within -> said within (Failure { said = (Widgets.Fault.of_fault fault).said; report = None }) failed) (goal_of id)
     | Agent_stopped { agent = id; _ } -> unwaited (fun (w : waiting) -> w.asker <> id) (agent id (fun a -> { a with phase = Settled }) t)
     | Decision_asked { decision; agent = asker; question; options; command; _ } ->

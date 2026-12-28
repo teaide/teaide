@@ -23,6 +23,9 @@ type rooms
 val empty : rooms
 val step : rooms -> Protocol.event -> rooms
 val of_events : Protocol.event list -> rooms
+
+(** The ends of the turns the run before this one left open. *)
+val cut_off : Protocol.event list -> Protocol.body list
 val find : rooms -> Protocol.conversation_id -> t option
 val agent : t -> string -> Protocol.room_agent option
 val shown : t -> Protocol.room

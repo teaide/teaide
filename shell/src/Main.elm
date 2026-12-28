@@ -8121,7 +8121,7 @@ problemText owner problem =
             "There is no such question in the log."
 
         Protocol.DecisionSettled _ ->
-            "This question is already answered."
+            "This question is closed: it was answered, or its agent stopped."
 
         Protocol.PathOutside p ->
             "Not opened: " ++ Maybe.withDefault p.path (List.head (List.reverse (String.split "/" p.path))) ++ " is outside the project"

@@ -157,6 +157,12 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
     ignore (Log.append t.log ~session:t.session body);
     Lwt.return_unit
   in
+  let answered kind decision body =
+    match Asks.standing (Log.since t.log 0) kind decision with
+    | Waits -> append body
+    | Over -> problem (Decision_settled { decision })
+    | Unasked -> problem (Decision_not_found { decision })
+  in
   let readable hunks =
     List.map
       (fun (hunk : Protocol.hunk) ->
@@ -345,39 +351,9 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       | Open _, Some _ -> problem (Diff_on_disk { diff })
       | Open _, None -> append (Diff_rejected { diff })
       | Closed closed, _ -> diff_closed diff closed)
-  | Decision_answer { decision; choice } -> (
-      match
-        pending
-          (function Protocol.Decision_asked asked when asked.decision = decision -> Some () | _ -> None)
-          (function
-            | Protocol.Decision_answered answered when answered.decision = decision -> `Settles
-            | _ -> `Other)
-      with
-      | Open () -> append (Decision_answered { decision; choice; by = Some by })
-      | Closed Settled -> problem (Decision_settled { decision })
-      | Closed Missing -> problem (Decision_not_found { decision }))
-  | Run_answer { ask; answer } -> (
-      match
-        pending
-          (function Protocol.Run_asked asked when asked.ask = ask -> Some () | _ -> None)
-          (function
-            | Protocol.Run_answered answered when answered.ask = ask -> `Settles
-            | _ -> `Other)
-      with
-      | Open () -> append (Run_answered { ask; answer })
-      | Closed Settled -> problem (Decision_settled { decision = ask })
-      | Closed Missing -> problem (Decision_not_found { decision = ask }))
-  | Capability_answer { ask; answer } -> (
-      match
-        pending
-          (function Protocol.Capability_asked asked when asked.ask = ask -> Some () | _ -> None)
-          (function
-            | Protocol.Capability_answered answered when answered.ask = ask -> `Settles
-            | _ -> `Other)
-      with
-      | Open () -> append (Capability_answered { ask; answer })
-      | Closed Settled -> problem (Decision_settled { decision = ask })
-      | Closed Missing -> problem (Decision_not_found { decision = ask }))
+  | Decision_answer { decision; choice } -> answered Decision decision (Decision_answered { decision; choice; by = Some by })
+  | Run_answer { ask; answer } -> answered Run ask (Run_answered { ask; answer })
+  | Capability_answer { ask; answer } -> answered Capability ask (Capability_answered { ask; answer })
   | Widget_undo { question; widget } -> elsewhere.widget_undo ~question ~widget ~reply
   | Widget_drop { widget } -> elsewhere.widget_drop ~widget
   | Widget_restore { widget } -> elsewhere.widget_restore ~widget ~reply

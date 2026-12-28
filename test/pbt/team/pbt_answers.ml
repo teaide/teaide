@@ -51,10 +51,10 @@ let credited =
       plan = (fun ~by:_ ~conversation:_ _ -> unrouted);
     }
   in
-  Test.make ~name:"an answer to an agent's question is credited to the person who sent it, in the log and in the chat on every screen"
+  Test.make ~name:"an answer to an agent's question is credited to the person who sent it, in the log and in the chat on every screen; a stopped agent takes none"
     ~count:(Pbt.count 60)
-    Gen.(pair (int_range 1 3) (list_size (int_range 1 8) (triple (int_range 0 2) (oneof_list people) (oneof_list [ "In memory"; "On disk"; "Keep" ]))))
-    (fun (asked, answers) ->
+    Gen.(triple (int_range 1 3) (list_size (int_range 0 2) (int_range 0 2)) (list_size (int_range 1 8) (triple (int_range 0 2) (oneof_list people) (oneof_list [ "In memory"; "On disk"; "Keep" ]))))
+    (fun (asked, stopped, answers) ->
       let project = Filename.temp_dir "teaide-pbt-answers" "" in
       Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote project))) (fun () ->
           match Log.open_ ~dir:project with
@@ -73,6 +73,8 @@ let credited =
                       Decision_asked { decision = decision n; agent = agent n; question = "Keep the module cache in memory or on disk?"; options = []; elsewhere = None; command = None };
                     ])
                 (List.init asked Fun.id);
+              let stopped = List.filter (fun n -> n < asked) stopped in
+              List.iter (fun n -> ignore (Log.append log ~session (Agent_stopped { agent = agent n; cause = Person_stopped }))) stopped;
               let kernel = Commands.create log (Workspace.at project) ~toolchain:(Toolchain.inherited ()) ~session in
               List.iter
                 (fun (n, by, choice) ->
@@ -84,7 +86,7 @@ let credited =
               let chats = Chats.of_events events [] in
               List.for_all
                 (fun n ->
-                  let first = List.find_opt (fun (m, _, _) -> m mod asked = n) answers in
+                  let first = List.find_opt (fun (m, _, _) -> m mod asked = n && not (List.mem n stopped)) answers in
                   let logged =
                     List.filter_map
                       (fun (event : Protocol.event) ->
