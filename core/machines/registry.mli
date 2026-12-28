@@ -10,7 +10,7 @@ type t
 
 (** Where a machine stands: being connected, mounted as [mount] and answering, mounted but unreachable now, or not
     connected and why. *)
-type state = Connecting | Connected of { mount : string } | Offline of { mount : string; why : string } | Failed of Failure.t
+type state = Connecting | Connected of { mount : string } | Offline of { mount : string; why : string } | Failed of Node.Failure.t
 
 (** A machine asked for from here: its alias, the destination ssh is given, the folder served, what agents may do
     there, the daemon's key for it, where it stands, and how many of each request its mount sent. *)
@@ -30,8 +30,8 @@ type wish = { host : string; path : string option; jump : string option; trust :
 
 (** [every] is how often the daemon is asked where the links stand. *)
 val create : ?every:Duration.t -> Log.t -> session:Protocol.session_id -> project:string -> socket:string option -> Servers.Mounts.t -> t
-val connect : t -> wish -> (machine, [> `Machine of Failure.t ]) result Lwt.t
-val disconnect : t -> string -> (unit, [> `Machine of Failure.t ]) result Lwt.t
+val connect : t -> wish -> (machine, [> `Machine of Node.Failure.t ]) result Lwt.t
+val disconnect : t -> string -> (unit, [> `Machine of Node.Failure.t ]) result Lwt.t
 val machines : t -> machine list
 val known : t -> Known.t list
 val to_json : machine -> Yojson.Safe.t

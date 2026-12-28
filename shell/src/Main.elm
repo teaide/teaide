@@ -2917,7 +2917,7 @@ update msg model =
                 ( model, Cmd.none )
 
             else if String.startsWith "ssh:" refused.call then
-                sshDid (Ssh.answered refused.call (Err (problemText (ownerName model) refused.problem)) model.ssh) model
+                sshDid (Ssh.answered refused.call (Err (toolText (ownerName model) refused.problem)) model.ssh) model
 
             else if String.startsWith "described:" refused.call then
                 case model.overlay of

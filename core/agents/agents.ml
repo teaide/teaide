@@ -174,7 +174,7 @@ type reached =
   | Reached of Machines.Registry.machine
   | Unnamed_by_person  (** The person picked "another…" among the places proposed. *)
   | Declined
-  | Unreached of Machines.Failure.t
+  | Unreached of Node.Failure.t
   | Interrupted of Protocol.stop_cause
 
 (** What agents give the tools they call and read from their answers, each answered field read only when it has its type. *)
@@ -915,9 +915,9 @@ let reached t ~ask ~allow ~step ~host ~path ~access =
       let* connected = Machines.Registry.connect t.machines { host; path; jump = None; trust; access } in
       match (connected, trust) with
       | Ok machine, _ -> Lwt.return (Reached machine)
-      | Error (`Machine (Machines.Failure.Key_unknown _ as failure)), Known_hosts -> (
+      | Error (`Machine (Node.Failure.Key_unknown _ as failure)), Known_hosts -> (
           let trusting = "Trust the new key and connect" in
-          let* chosen = ask (Machines.Failure.explained failure) [ trusting; "Do not connect" ] None in
+          let* chosen = ask (Node.Failure.explained failure) [ trusting; "Do not connect" ] None in
           match chosen with
           | `Chose answer when answer = trusting -> attempt Accept_new
           | `Chose _ -> Lwt.return (Unreached failure)
@@ -1439,7 +1439,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           | Reached machine -> Ok (Value.V_json (Machines.Registry.to_json machine))
                           | Unnamed_by_person -> Error (Value.V_string "the person will name the machine: ask them for an ssh alias or user@host")
                           | Declined -> Error (Device.refused ~name "the person did not allow this call")
-                          | Unreached failure -> Error (Value.V_string (Machines.Failure.explained failure))
+                          | Unreached failure -> Error (Value.V_string (Node.Failure.explained failure))
                           | Interrupted _ -> Error (Value.V_string "stopped while the person was asked")),
                           state ))
                     (Machines.Registry.approached arguments)
@@ -2960,7 +2960,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                 Agent_finished
                   { agent; summary = "Tell me where: say “connect to user@host” or an alias from your ssh config, or use “Connect to a machine over SSH” in the palette." }
             | Declined -> Agent_finished { agent; summary = "Not connected: you did not allow it." }
-            | Unreached failure -> Agent_failed { agent; reason = Machines.Failure.explained failure; report = None }
+            | Unreached failure -> Agent_failed { agent; reason = Node.Failure.explained failure; report = None }
             | Interrupted cause -> Agent_stopped { agent; cause });
           None
       | Some (Toolchain Which_toolchain) ->

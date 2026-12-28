@@ -12,6 +12,7 @@ type t =
   | Key_unknown of { host : string }  (** 11: known_hosts has no key for it; trusting a new key may be offered. *)
   | Key_changed of { host : string }  (** 11: its key differs from the one known_hosts holds; never offered. *)
   | No_build of { remote : string option; fix : string }  (** 12: no TeaIDE build for its OS or processor. *)
+  | Unpublished of { host : string; version : string; held : string option }  (** 12: this version has no release yet; the machine may hold another. *)
   | Not_installed of { host : string; cause : cause }  (** 12: there is a build for it, and it did not get there. *)
   | No_key of { host : string }  (** 13: ssh could not sign in with a key from the agent. *)
   | No_daemon  (** This project's core does not run under the daemon. *)

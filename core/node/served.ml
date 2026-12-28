@@ -229,6 +229,14 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
         | answered, (Launcher _ | Project) -> Lwt.return answered)
       socket
   in
+  let over host answered =
+    Lwt.map
+      (Result.map_error (fun error ->
+           match (Failure.of_json ~host error, Fault.read error) with
+           | Refused _, _ | _, None -> error
+           | failure, Some fault -> Fault.json { fault with text = Some (Failure.explained failure) }))
+      answered
+  in
   let open_folder ?host folder =
     match (socket, host) with
     | None, (None | Some "local") ->
@@ -240,7 +248,8 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
             let* started = Daemon.start home ~executable:Sys.executable_name in
             Result.fold ~ok:(fun _ -> request ()) ~error:Lwt.return_error started
         | _ -> Lwt.return answered)
-    | _ -> daemon ?host (Open { folder })
+    | _, None -> daemon (Open { folder })
+    | _, Some host -> over host (daemon ~host (Open { folder }))
   in
   let git cwd arguments =
     Lwt.catch
@@ -851,12 +860,12 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     beyond ~project ~host ~integration:"agents" ~tool:"thread" asked ~here:(fun () ->
         Lwt.map (Result.map_error (fun error -> (Integration.Hub.error_to_json error :> Yojson.Safe.t))) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked))
   in
-  let connecting { target; accept_new; remote_home } ~given:_ =
-    match (Target.parse (Derived.Words.said target), Option.map Remote_home.parse (Derived.Words.spoken remote_home)) with
+  let connecting { target = asked; accept_new; remote_home } ~given:_ =
+    match (Target.parse (Derived.Words.said asked), Option.map Remote_home.parse (Derived.Words.spoken remote_home)) with
     | Error (`Target error), _ -> Lwt.return_error (Target.json_of_error error)
     | Ok _, Some (Error (`Remote_home (Remote_home.Unsafe found))) -> refused (make_refusal ~code:Unsafe_remote_home ~remote_home:found ())
     | Ok target, ((None | Some (Ok _)) as home) ->
-        daemon (Connect { target; config = None; home = Option.map Result.get_ok home; trust = Cli.trusting accept_new; jump = []; env = [] })
+        over (Derived.Words.said asked) (daemon (Connect { target; config = None; home = Option.map Result.get_ok home; trust = Cli.trusting accept_new; jump = []; env = [] }))
   in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
     ([
@@ -920,7 +929,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
           ~about:"The folders inside a folder of a connected host, and whether Claude Code there is installed and signed in, and as whom."
           Reads { schema = looking_jsonschema; of_json = looking_of_json }
           (fun ({ host; under } : looking) ~given:_ ->
-            daemon ~host:(Derived.Words.said host) (Surroundings { under = Option.value ~default:"~" (Derived.Words.spoken under) }));
+            over (Derived.Words.said host) (daemon ~host:(Derived.Words.said host) (Surroundings { under = Option.value ~default:"~" (Derived.Words.spoken under) })));
         Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"disconnect"
           ~about:"Drops the ssh connection to a host; its daemon and agents keep running there."
           Changes { schema = disconnecting_jsonschema; of_json = disconnecting_of_json } (fun ({ host } : disconnecting) ~given:_ -> daemon (Disconnect { host = Derived.Words.said host }));

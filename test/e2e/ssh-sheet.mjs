@@ -61,9 +61,10 @@ written(
 
 const whole = 31 * 1000 * 1000;
 const name = `teaide-${version}-linux-amd64.tar.gz`;
-const served = { aborted: 0, started: 0 };
+const served = { aborted: 0, started: 0, published: true };
 const server = createServer((request, response) => {
   const path = new URL(request.url, "http://x").pathname;
+  if (!served.published) return response.writeHead(404).end("not found");
   if (path === "/SHA256SUMS") return response.writeHead(200).end(`${"ab".repeat(32)}  ${name}\n`);
   if (path !== "/" + name) return response.writeHead(404).end("not found");
   if (request.method === "HEAD") return response.writeHead(200, { "content-length": String(whole) }).end();
@@ -211,6 +212,14 @@ try {
   }
   check("Cancel stops the download and leaves the host as it was: no release folder, no current", settled, `left ${JSON.stringify(left())}, aborted ${served.aborted} of ${served.started}`);
   check("and the sheet is back to picking a host", await page.waitForSelector(".cs-sheet .cs-primary", { timeout: 5000 }).then(() => true, () => false));
+  served.published = false;
+  await page.locator(".cs-sheet .cs-primary", { hasText: "Connect" }).click();
+  const why = `TeaIDE ${version}, which runs on this computer, is not published for work-container yet`;
+  const told = await page.waitForFunction((why) => document.querySelector(".cs-sheet")?.textContent.includes(why), why, { timeout: 30000 }).then(() => true, () => false);
+  const sheet = await page.locator(".cs-sheet").textContent();
+  check("a version that is not out yet is said in plain words, with no code of ours", told && !/binary_mismatch|node\.connect/.test(sheet), sheet.slice(-400));
+  await shoot(page, "ssh-unpublished-1440");
+  served.published = true;
   await page.locator("#ssh-host").press("Escape");
 
   await page.locator("#hs-ask-top").fill("");

@@ -169,7 +169,7 @@ let read t ~host ~hub ~machines ~store ~sheets =
                        | Connecting -> [ "connecting"; machine.path ]
                        | Connected { mount } -> [ "connected"; machine.path ^ " mounted as " ^ mount ]
                        | Offline { mount; why } -> [ "offline: " ^ why; machine.path ^ " mounted as " ^ mount ]
-                       | Failed failure -> [ "not connected: " ^ Machines.Failure.explained failure ]));
+                       | Failed failure -> [ "not connected: " ^ Node.Failure.explained failure ]));
               })
             reached
        @ List.filter_map

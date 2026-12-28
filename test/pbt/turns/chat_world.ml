@@ -44,7 +44,9 @@ let settled =
        folder
      in
      let bin = place "bin" in
-     Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o755 (Filename.concat bin "claude") (fun channel -> Out_channel.output_string channel program);
+     List.iter
+       (fun (name, program) -> Out_channel.with_open_gen [ Open_wronly; Open_creat ] 0o755 (Filename.concat bin name) (fun channel -> Out_channel.output_string channel program))
+       [ ("claude", program); ("codex", "#!/bin/sh\nexit 1\n") ];
      List.iter
        (fun (name, value) -> Unix.putenv name value)
        [ ("HOME", home); ("TEAIDE_HOME", place "t"); ("TEAIDE_CONFIG", place "c"); ("PATH", Printf.sprintf "%s:%s" bin (Sys.getenv "PATH")) ])

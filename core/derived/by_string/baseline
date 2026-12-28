@@ -120,7 +120,6 @@ core/layout/frame.ml 48 1 10
 core/layout/layer.ml 0 1 0
 core/listener/listener.ml 24 17 1
 core/log/log.ml 0 1 0
-core/machines/failure.ml 2 0 0
 core/machines/known.ml 0 2 0
 core/machines/known_hosts.ml 1 4 0
 core/machines/registry.ml 12 1 8

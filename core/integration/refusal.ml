@@ -1,7 +1,7 @@
 open Jsonkit.Primitives
 
 type t = { code : string; report : string } [@@deriving json]
-type coded = { code : string } [@@deriving of_json]
+type coded = { code : string; text : string option [@option] } [@@deriving of_json]
 
 let given name arguments json =
   Result.map_error
@@ -10,7 +10,7 @@ let given name arguments json =
 
 let shown refusal =
   Result.fold
-    ~ok:(fun { code } -> code)
+    ~ok:(fun { code; text } -> Option.value ~default:code text)
     ~error:(fun (`Derived _) -> match refusal with `String said -> said | _ -> "failed")
     (Derived.read coded_of_json refusal)
 

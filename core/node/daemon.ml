@@ -599,7 +599,7 @@ and install t host =
         | _ -> failed (out ^ err)
       in
       let foreign = Result.to_option (Result.map (fun platform -> Filename.concat (Home.bundles t.home) (Platform.to_string platform ^ ".tar")) platform) in
-      let kept () =
+      let kept missing =
         match (remote_build, version) with
         | Some build, Some installed when String.equal installed Version.number ->
             host.installed <- Some build;
@@ -609,6 +609,8 @@ and install t host =
               (Fault.json
                  {
                    (Fault.coded Binary_mismatch) with
+                   expected = (match missing with `Release -> Some Version.number | `Build -> None);
+                   given = version;
                    local = Some (Result.fold ~ok:Platform.to_string ~error:(fun (`Platform error) -> Platform.explained error) (Platform.local ()));
                    remote = Some (Result.to_option (Result.map Platform.to_string platform));
                    fix =
@@ -637,11 +639,11 @@ and install t host =
               match Exit_status.of_shell code with Ended 0 -> Lwt.return (`Listed out) | _ -> Lwt.return (`Unreachable why))
         in
         match listed with
-        | `Unpublished -> kept ()
+        | `Unpublished -> kept `Release
         | `Unreachable why -> downloaded (published.sums ^ ": " ^ why)
         | `Listed sums -> (
             match Published.digest published sums with
-            | None -> kept ()
+            | None -> kept `Release
             | Some digest -> (
                 let settled () =
                   let* again = probe host in
@@ -734,9 +736,9 @@ and install t host =
                 host.installed <- remote_build;
                 Lwt.return_ok ())
               else upload (`Tar file) build
-          | None, _, Some installed when String.equal installed Version.number -> kept ()
-          | None, Ok platform, _ -> Option.fold ~none:(kept ()) ~some:(fun published -> released published platform) (Published.of_platform ~version:Version.number platform)
-          | None, Error _, _ -> kept ()))
+          | None, _, Some installed when String.equal installed Version.number -> kept `Build
+          | None, Ok platform, _ -> Option.fold ~none:(kept `Build) ~some:(fun published -> released published platform) (Published.of_platform ~version:Version.number platform)
+          | None, Error _, _ -> kept `Build))
 
 and channel t host upgrade =
   let home = remote_home host in

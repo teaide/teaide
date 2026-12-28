@@ -11,7 +11,7 @@ type host = {
 
 type hosts = { hosts : Derived.Foreign.t list option [@option] } [@@deriving of_json]
 
-type state = Connecting | Connected of { mount : string } | Offline of { mount : string; why : string } | Failed of Failure.t
+type state = Connecting | Connected of { mount : string } | Offline of { mount : string; why : string } | Failed of Node.Failure.t
 
 type machine = {
   alias : string;
@@ -79,7 +79,7 @@ let answered_by t slot ~caller:_ request =
   in
   slot.counted <- (kind, 1 + Option.value ~default:0 (List.assoc_opt kind slot.counted)) :: List.remove_assoc kind slot.counted;
   Option.fold
-    ~none:(Lwt.return (Scheme.Unavailable (Failure.explained No_daemon)))
+    ~none:(Lwt.return (Scheme.Unavailable (Node.Failure.explained No_daemon)))
     ~some:(fun socket ->
       Lwt.pick
         [
@@ -92,7 +92,7 @@ let answered_by t slot ~caller:_ request =
                   match Node.Fault.code json with
                   | Some Bad_request -> Scheme.Unsupported
                   | Some Host_offline -> Unavailable (down slot.machine.alias)
-                  | _ -> Unavailable (Failure.explained (Failure.of_json ~host:slot.machine.alias json))))
+                  | _ -> Unavailable (Node.Failure.explained (Node.Failure.of_json ~host:slot.machine.alias json))))
             (Node.Client.request ~socket ~host:slot.machine.key (Files { folder = slot.machine.path; asked = request }));
         ])
     t.socket
@@ -126,7 +126,7 @@ let create ?(every = Duration.of_seconds 2.) log ~session ~project ~socket mount
                            | Some ("reconnecting" | "connecting") -> down slot.machine.alias
                            | Some "failed" ->
                                Option.fold ~none:(down slot.machine.alias)
-                                 ~some:(fun error -> Failure.explained (Failure.of_json ~host:slot.machine.alias (Derived.Foreign.given error)))
+                                 ~some:(fun error -> Node.Failure.explained (Node.Failure.of_json ~host:slot.machine.alias (Derived.Foreign.given error)))
                                  (Option.bind found (fun (host : host) -> host.error))
                            | Some _ | None -> "this machine's daemon holds no connection to " ^ slot.machine.alias)))
                 (List.filter (fun slot -> List.memq slot t.slots) watched))
@@ -138,7 +138,7 @@ let create ?(every = Duration.of_seconds 2.) log ~session ~project ~socket mount
   t
 
 let connect t (wish : wish) =
-  let refused code report = Lwt.return_error (`Machine (Failure.Refused { code = Derived.Word.said Node.Fault.Code.to_json code; report })) in
+  let refused code report = Lwt.return_error (`Machine (Node.Failure.Refused { code = Derived.Word.said Node.Fault.Code.to_json code; report })) in
   match
     ( Node.Target.parse wish.host,
       Option.fold ~none:(Ok []) ~some:(fun jump -> Result.map (fun hop -> [ hop ]) (Node.Target.parse jump)) (Option.bind wish.jump (function "" -> None | jump -> Some jump)) )
@@ -153,7 +153,7 @@ let connect t (wish : wish) =
         ( t.socket,
           List.exists (fun slot -> (mounted_as slot.machine.alias = mount || handle_of slot.machine.alias = handle) && slot.machine.alias <> alias) t.slots )
       with
-      | None, _ -> Lwt.return_error (`Machine Failure.No_daemon)
+      | None, _ -> Lwt.return_error (`Machine Node.Failure.No_daemon)
       | _, true -> refused Name_taken ("/" ^ mount ^ " is another machine's mount already")
       | Some socket, false -> (
           match List.mem mount (Servers.Mounts.named t.mounts) && not (List.exists (fun slot -> slot.machine.alias = alias) t.slots) with
@@ -181,9 +181,9 @@ let connect t (wish : wish) =
               match (List.memq slot t.slots, answered) with
               | false, Ok _ ->
                   Lwt.bind (refused Disconnected (alias ^ " was disconnected or connected again before it answered")) ended
-              | false, Error json -> ended (Error (`Machine (Failure.of_json ~host:alias json)))
+              | false, Error json -> ended (Error (`Machine (Node.Failure.of_json ~host:alias json)))
               | true, Error json ->
-                  let failure = Failure.of_json ~host:alias json in
+                  let failure = Node.Failure.of_json ~host:alias json in
                   slot.now <- Failed failure;
                   Option.iter (fun earlier -> t.slots <- List.map (fun known -> if known == slot then earlier else known) t.slots) slot.replaces;
                   ended (Error (`Machine failure))
@@ -205,7 +205,7 @@ let connect t (wish : wish) =
 
 let disconnect t named =
   match List.find_opt (fun slot -> slot.machine.alias = named || slot.machine.key = named || mounted_as slot.machine.alias = named || handle_of slot.machine.alias = named) t.slots with
-  | None -> Lwt.return_error (`Machine (Failure.Refused { code = Derived.Word.said Node.Fault.Code.to_json Unknown_machine; report = named ^ " is not connected from here" }))
+  | None -> Lwt.return_error (`Machine (Node.Failure.Refused { code = Derived.Word.said Node.Fault.Code.to_json Unknown_machine; report = named ^ " is not connected from here" }))
   | Some slot ->
       t.slots <- List.filter (fun known -> known != slot) t.slots;
       let held = mounted slot in
@@ -246,7 +246,7 @@ type told = {
   mount : string option; [@option] [@drop_default]
   handle : string option; [@option] [@drop_default]
   why : string option; [@option] [@drop_default]
-  failure : Failure.t option; [@option] [@drop_default]
+  failure : Node.Failure.t option; [@option] [@drop_default]
   asked : int Derived.Keyed.t;  (** How many of each request its mount sent. *)
 }
 [@@deriving to_json]
@@ -284,7 +284,7 @@ let told (machine : machine) =
     | Connecting -> ("connecting", None, None, None)
     | Connected { mount } -> ("connected", Some mount, None, None)
     | Offline { mount; why } -> ("offline", Some mount, Some why, None)
-    | Failed failure -> ("failed", None, Some (Failure.explained failure), Some failure)
+    | Failed failure -> ("failed", None, Some (Node.Failure.explained failure), Some failure)
   in
   {
     alias = machine.alias;
@@ -303,7 +303,7 @@ let told (machine : machine) =
 let to_json machine : Yojson.Safe.t = (told_to_json (told machine) :> Yojson.Safe.t)
 
 let host t hub =
-  let answered to_json = Result.fold ~ok:(fun found -> Ok (to_json found)) ~error:(fun (`Machine failure) -> Error (Failure.to_json failure :> Yojson.Safe.t)) in
+  let answered to_json = Result.fold ~ok:(fun found -> Ok (to_json found)) ~error:(fun (`Machine failure) -> Error (Node.Failure.to_json failure :> Yojson.Safe.t)) in
   Result.bind
     (Integration.Hub.host hub ~name:"machines" ~title:"Machines" ~category:"TeaIDE"
        ~changed:(fun () -> fst (Lwt.wait ()))
