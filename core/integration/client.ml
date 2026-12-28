@@ -25,7 +25,11 @@ type error =
 [@@deriving to_json] [@@compact_variants]
 
 (** Answers awaited, by request id. *)
-type waiting = (int, Json_rpc.t Lwt.u) Hashtbl.t
+type hearing =
+  | Listening of (int, Json_rpc.t Lwt.u) Hashtbl.t  (** The requests sent, by id. *)
+  | Over  (** Nothing more comes from the server. *)
+
+type waiting = { mutable hearing : hearing }
 
 (** How requests reach the server. *)
 type channel =
@@ -51,10 +55,12 @@ let dispatch waiting text =
       Option.iter
         (fun id ->
           Option.iter
-            (fun resolver ->
-              Hashtbl.remove waiting id;
+            (fun (table, resolver) ->
+              Hashtbl.remove table id;
               Lwt.wakeup_later resolver message)
-            (Hashtbl.find_opt waiting id))
+            (match waiting.hearing with
+            | Over -> None
+            | Listening table -> Option.map (fun resolver -> (table, resolver)) (Hashtbl.find_opt table id)))
         (answering message))
     (Json_rpc.parsed text)
 
@@ -102,14 +108,14 @@ type patience = Briefly | While_alive
 let rec request t patience meth params =
   incr t.next;
   let id = !(t.next) in
-  let awaited waiting send =
+  let listened table send =
     let reply, resolver = Lwt.wait () in
-    Hashtbl.replace waiting id resolver;
+    Hashtbl.replace table id resolver;
     Lwt.catch
       (fun () ->
         Lwt.bind (send ()) (function
           | Error _ as failed ->
-              Hashtbl.remove waiting id;
+              Hashtbl.remove table id;
               Lwt.return failed
           | Ok () ->
               let rec settled () =
@@ -129,17 +135,18 @@ let rec request t patience meth params =
                     | `Answered message -> Lwt.return_ok message
                     | `Working -> settled ()
                     | `Silent ->
-                        Hashtbl.remove waiting id;
+                        Hashtbl.remove table id;
                         Lwt.return_error (`Client Silent))
               in
               settled ()))
       (fun problem ->
-        Hashtbl.remove waiting id;
+        Hashtbl.remove table id;
         (match problem with
         | Lwt.Canceled -> Lwt.async (fun () -> notify ~params:(cancelled_to_json { request = id }) t "notifications/cancelled")
         | _ -> ());
         Lwt.return_error (`Client Closed))
   in
+  let awaited waiting send = match waiting.hearing with Over -> Lwt.return_error (`Client Closed) | Listening table -> listened table send in
   let message = Yojson.Basic.to_string (Json_rpc.to_json Versioned (Json_rpc.request ~id ~params meth)) in
   let answered = function
     | Json_rpc.Refusal { fault; _ } -> Error (`Client (Server { code = Option.value ~default:0 fault.code; message = Option.value ~default:"" fault.message }))
@@ -202,8 +209,8 @@ let close t =
 
 let connect endpoint =
   let ended waiting =
-    let pending = List.of_seq (Hashtbl.to_seq_values waiting) in
-    Hashtbl.reset waiting;
+    let pending = match waiting.hearing with Over -> [] | Listening table -> List.of_seq (Hashtbl.to_seq_values table) in
+    waiting.hearing <- Over;
     List.iter (fun resolver -> Lwt.wakeup_later_exn resolver Exit) pending
   in
   let open Lwt_result.Syntax in
@@ -235,7 +242,7 @@ let connect endpoint =
                 (Array.of_list (List.map (fun (key, (Plain value | Hidden value)) -> key ^ "=" ^ value) env))
             in
             let process = Lwt_process.open_process_full ~cwd ~env:environment (program, Array.of_list (command :: args)) in
-            let waiting = Hashtbl.create 8 and tail = ref "" in
+            let waiting = { hearing = Listening (Hashtbl.create 8) } and tail = ref "" in
             let rec read () =
               Lwt.bind (Lwt_io.read_line_opt process#stdout) (function
                 | None -> Lwt.return_unit
@@ -283,7 +290,7 @@ let connect endpoint =
             in
             Lwt.return_ok (Pipe { process; waiting; finished }))
     | Events { url; bearer } ->
-        let waiting = Hashtbl.create 8 and pending = ref "" in
+        let waiting = { hearing = Listening (Hashtbl.create 8) } and pending = ref "" in
         let posted, found = Lwt.wait () in
         let resolved target =
           let n = String.length url in

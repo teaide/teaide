@@ -165,6 +165,34 @@ let restarted =
       && List.mem "Flaky" (modules hub))
       || Test.fail_reportf "first %s; now %s" report (String.concat " " (modules hub)))
 
+let silent =
+  Test.make ~name:"a call to a server whose output is over fails at once, though its program still runs" ~count:3 ~print:Print.int (Gen.int_range 0 200)
+    (fun after ->
+      let answered id result = Printf.sprintf {|echo '{"jsonrpc":"2.0","id":%d,"result":%s}'; |} id result in
+      let script =
+        "read -r _; "
+        ^ answered 1 {|{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"s","version":"1"}}|}
+        ^ "read -r _; read -r _; "
+        ^ answered 2 {|{"tools":[{"name":"look","inputSchema":{}}]}|}
+        ^ "exec sleep 40 >&-"
+      in
+      let open Lwt.Syntax in
+      Lwt_main.run
+        (let* connected = Integration.Client.connect (Process { command = "/bin/sh"; args = [ "-c"; script ]; env = []; withheld = []; cwd = Filename.get_temp_dir_name (); path = [] }) in
+         match connected with
+         | Error _ -> Test.fail_report "it did not connect"
+         | Ok (client, _) ->
+             let* () = Lwt_unix.sleep (0.3 +. (float_of_int after /. 1000.)) in
+             let* told =
+               Lwt.pick
+                 [
+                   Lwt.map (function Error (`Client Integration.Client.Closed) -> `Closed | Ok _ | Error _ -> `Other) (Integration.Client.call client "look" (`Assoc []));
+                   Lwt.map (fun () -> `Waits) (Lwt_unix.sleep 5.);
+                 ]
+             in
+             let+ () = Integration.Client.close client in
+             match told with `Closed -> true | `Waits -> Test.fail_report "the call still waits" | `Other -> Test.fail_report "it says something else"))
+
 let kept =
   Test.make ~name:"a secret kept for an integration starts it live with it" ~count:1 Gen.unit (fun () ->
       let need = Printf.sprintf "TEAIDE_PBT_KEPT_%d" (Random.bits ()) in
@@ -329,4 +357,4 @@ let held =
           | _, _, _ -> false)
         servers)
 
-let () = Pbt.run [ held; resting; unasked; isolation; secrets_stay_with_their_server; restarted; kept; slack_typed; vault; brought_secret ]
+let () = Pbt.run [ held; resting; unasked; isolation; secrets_stay_with_their_server; restarted; silent; kept; slack_typed; vault; brought_secret ]
