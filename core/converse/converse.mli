@@ -172,7 +172,11 @@ val unbranched : t -> Agents.unbranching -> (string, string) result Lwt.t
 val reviewed : t -> Agents.reviewing -> (Agents.reviewed, string) result Lwt.t
 
 (** Puts a chat on the model its turn names; the turn's words go on there once it ends, and never twice on one model. *)
-val switched : t -> Agents.switching -> (Agents.switched, string) result Lwt.t
+val switched : t -> owner:Chat.Author.t -> Agents.switching -> (Agents.switched, string) result Lwt.t
+
+(** The helpers a chat's turn asks for, each with its model: the chat's own, or the one its words mean, which may be on
+    a plan only when [owner] is who the turn answers. *)
+val hired : t -> owner:Chat.Author.t -> Agents.crew -> (Agents.hired * Agents.hired list, string) result Lwt.t
 
 (** A comment of the person's own on a line of the chat's pull request, new or in place of one that is not sent. *)
 val remarked : t -> Protocol.session_ref -> Protocol.remark_id option -> path:string -> line:Protocol.pull_line -> string -> (unit, Protocol.problem) result Lwt.t

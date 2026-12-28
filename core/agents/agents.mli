@@ -107,6 +107,12 @@ type switching = { thread : Protocol.conversation_id; turn : string; model : str
 (** The model the chat is on, by name: it was already, or it goes on with the turn's words once the turn ends. *)
 type switched = Already_on of string | Switched_to of string
 
+(** Helpers a chat's turn asks for, by the turn they are for: the first and the rest. *)
+type crew = { thread : Protocol.conversation_id; turn : string; first : Projects.Lookup.helper; rest : Projects.Lookup.helper list }
+
+(** A helper with its model found: its name in the chat, its task, the model by name and brand, and what it runs on. *)
+type hired = { called : string; task : string; named : string; brand : string; hired : Model.t }
+
 val wire :
   t ->
   move:(moving -> (moved_chat, string) result Lwt.t) ->
@@ -116,6 +122,7 @@ val wire :
   groom:(grooming -> (string, string) result) ->
   review:(reviewing -> (reviewed, string) result Lwt.t) ->
   switch:(switching -> (switched, string) result Lwt.t) ->
+  hire:(crew -> (hired * hired list, string) result Lwt.t) ->
   unit
 
 val start :

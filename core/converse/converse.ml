@@ -112,6 +112,7 @@ let open_questions t =
     (fun open_ (event : Protocol.event) ->
       match event.body with
       | Question_asked { question; conversation; turn; _ } -> (question, Option.bind conversation (fun conversation -> Option.map (fun turn -> (conversation, turn)) turn)) :: open_
+      | Question_helped { helpers; _ } -> List.map (fun (begun : Protocol.helper_begun) -> (begun.helper, None)) helpers @ open_
       | Question_answered { question; _ } | Question_failed { question; _ } -> List.remove_assoc question open_
       | _ -> open_)
     [] (Log.since t.log 0)
@@ -1797,27 +1798,76 @@ let branched t ({ thread; worktree = { base; name } } : Agents.branching) =
         (Result.map_error plainly)
         (worktree_made t session ~base branch)
 
-let switched t ({ thread; turn; model } : Agents.switching) =
+let meant t ~owner ~thread ~turn model =
   let session = Protocol.Thread_session { conversation = thread } in
-  let* _ = Model.offered ~project:t.project in
+  let+ _ = Model.offered ~project:t.project in
   let candidates = Model.pickable ~project:t.project session in
   let listed (candidates : Protocol.configured_model Model_name.candidate list) =
     String.concat ", " (List.sort_uniq String.compare (List.map (fun ({ code; name; _ } : _ Model_name.candidate) -> if String.equal code name then code else code ^ " (" ^ name ^ ")") candidates))
   in
+  let affordable ({ name; pick; _ } as candidate : Protocol.configured_model Model_name.candidate) =
+    let asker =
+      match
+        Option.bind (Result.to_option (found t thread)) (fun (conversation : Chat.Conversation.t) ->
+            List.find_opt (fun (said : Chat.Conversation.turn) -> String.equal (Chat.Ulid.to_string said.id) turn) conversation.turns)
+      with
+      | Some said when String.equal (Chat.Author.key said.author) (Chat.Author.key owner) -> `Owner
+      | Some _ | None -> `Someone_else
+    in
+    Result.bind
+      (Option.to_result ~none:(name ^ " is not set up in this project.") (Model.agent_of ~project:t.project pick))
+      (fun (agent : Model.agent) ->
+        Result.fold
+          ~ok:(fun (_ : Backing.answering) -> Ok (candidate, agent))
+          ~error:(fun plan -> Error (Backing.owner_only plan ~owner:(match owner with Chat.Author.Person { name; _ } -> name | Assistant { model } -> model)))
+          (Backing.answering (Model.backing agent.model) ~asker))
+  in
+  match Model_name.meant model candidates with
+  | Nobody -> Error ("No model called " ^ model ^ " is set up here. There are: " ^ listed candidates ^ ". If one of them is meant, call again with its code; otherwise tell the person.")
+  | Several several -> Error (model ^ " fits several models: " ^ listed several ^ ". Call again with the code of the one the person means, or ask them.")
+  | One candidate -> affordable candidate
+
+let switched t ~owner ({ thread; turn; model } : Agents.switching) =
+  let session = Protocol.Thread_session { conversation = thread } in
   let had = Option.fold ~none:[] ~some:(fun { had; _ } -> had) (Hashtbl.find_opt t.models turn) in
+  let+ meant = meant t ~owner ~thread ~turn model in
   let now_on = Model.current ~project:t.project session in
-  Lwt.return
-    (match Model_name.meant model candidates with
-    | Nobody -> Error ("No model called " ^ model ^ " is set up here. There are: " ^ listed candidates ^ ". If one of them is meant, call again with its code; otherwise tell the person.")
-    | Several several -> Error (model ^ " fits several models: " ^ listed several ^ ". Call again with the code of the one the person means, or ask them.")
-    | One { name; pick; _ } when now_on = Some pick -> Ok (Agents.Already_on name)
-    | One { name; pick; _ } when List.mem pick had -> Error (name ^ " had this message already. Go on with it here, on this model.")
-    | One { name; pick; _ } ->
+  Result.bind meant (function
+    | ({ name; pick; _ } : _ Model_name.candidate), _ when now_on = Some pick -> Ok (Agents.Already_on name)
+    | { name; pick; _ }, _ when List.mem pick had -> Error (name ^ " had this message already. Go on with it here, on this model.")
+    | { name; pick; _ }, _ ->
         Result.map
           (fun () ->
             Hashtbl.replace t.models turn { had = pick :: Option.to_list now_on @ had; next = Some name };
             Agents.Switched_to name)
           (Model.pick ~project:t.project session pick))
+
+let hired t ~owner ({ thread; turn; first; rest } : Agents.crew) =
+  let session = Protocol.Thread_session { conversation = thread } in
+  let ( let** ) = Lwt_result.bind in
+  let own () =
+    Option.to_result ~none:"This chat has no model yet."
+      (Option.map
+         (fun (agent : Model.agent) ->
+           let pick = Model.current ~project:t.project session in
+           let named = List.find_opt (fun (candidate : _ Model_name.candidate) -> Some candidate.pick = pick) (Model.pickable ~project:t.project session) in
+           (Option.fold ~none:agent.label ~some:(fun (candidate : _ Model_name.candidate) -> candidate.name) named, agent))
+         (Model.chat_agent ~project:t.project session))
+  in
+  let hire ({ called; task; on } : Projects.Lookup.helper) =
+    Lwt.map
+      (Result.map (fun (named, (agent : Model.agent)) -> { Agents.called; task; named; brand = agent.brand; hired = agent.model }))
+      (Option.fold on ~none:(Lwt.return (own ()))
+         ~some:(fun model -> Lwt.map (Result.map (fun ((candidate : _ Model_name.candidate), agent) -> (candidate.name, agent))) (meant t ~owner ~thread ~turn model)))
+  in
+  let** first = hire first in
+  let rec hire_all = function
+    | [] -> Lwt.return_ok []
+    | helper :: rest ->
+        let** hired = hire helper in
+        Lwt_result.map (List.cons hired) (hire_all rest)
+  in
+  Lwt_result.map (fun rest -> (first, rest)) (hire_all rest)
 
 let reviewed t ({ thread; part } : Agents.reviewing) =
   let session = Protocol.Thread_session { conversation = thread } in

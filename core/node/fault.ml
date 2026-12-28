@@ -35,6 +35,7 @@ module Code = struct
     | Only_agents_work [@name "only_agents_work"]
     | Only_agents_review [@name "only_agents_review"]
     | Only_agents_model [@name "only_agents_model"]
+    | Only_agents_help [@name "only_agents_help"]
     | Not_a_pull [@name "not_a_pull"]
     | Outside_search_roots [@name "outside_search_roots"]
     | Project_access_declined [@name "project_access_declined"]

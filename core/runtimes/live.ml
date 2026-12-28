@@ -33,15 +33,26 @@ type entry = {
   stop : unit -> unit Lwt.t;
 }
 
-type t = { idle : float; chats : (string, entry) Hashtbl.t }
+type t = {
+  idle : float;
+  chats : (string, entry) Hashtbl.t;
+  starting : (string, unit Lwt.t) Hashtbl.t;  (** The chats whose process is starting, until it is among [chats] or failed. *)
+}
 
-let create ~idle = { idle; chats = Hashtbl.create 8 }
+let create ~idle = { idle; chats = Hashtbl.create 8; starting = Hashtbl.create 8 }
+
+let stopped t ~chat (entry : entry) =
+  (match Hashtbl.find_opt t.chats chat with Some held when held == entry -> Hashtbl.remove t.chats chat | Some _ | None -> ());
+  entry.idle <- fst (Idle.step ~idle:t.idle entry.idle (Checked infinity));
+  Lwt.catch entry.stop (fun _ -> Lwt.return_unit)
 
 let using t ~chat (wanted : wanted) ~start turn =
-  let stopped entry =
-    (match Hashtbl.find_opt t.chats chat with Some held when held == entry -> Hashtbl.remove t.chats chat | Some _ | None -> ());
-    entry.idle <- fst (Idle.step ~idle:t.idle entry.idle (Checked infinity));
-    Lwt.catch entry.stop (fun _ -> Lwt.return_unit)
+  let stopping_when_idle (entry : entry) =
+    Lwt.async (fun () ->
+        let* () = Lwt_unix.sleep t.idle in
+        let idle, verdict = Idle.step ~idle:t.idle entry.idle (Checked (Unix.gettimeofday ())) in
+        entry.idle <- idle;
+        match verdict with Stop -> stopped t ~chat entry | Keep -> Lwt.return_unit)
   in
   let live entry = match entry.process with Codex server -> Codex_server.live server | Claude claude -> Claude_live.live claude in
   let fitting =
@@ -54,9 +65,10 @@ let using t ~chat (wanted : wanted) ~start turn =
     match fitting with
     | Some entry -> Lwt.return_ok entry
     | None ->
-        let* () = Option.fold ~none:Lwt.return_unit ~some:stopped (Hashtbl.find_opt t.chats chat) in
-        let+ started = start () in
-        Result.map
+        let* () = Option.fold ~none:Lwt.return_unit ~some:(stopped t ~chat) (Hashtbl.find_opt t.chats chat) in
+        let begun =
+          let+ started = start () in
+          Result.map
           (fun (process, closing) ->
             let entry =
               {
@@ -72,8 +84,14 @@ let using t ~chat (wanted : wanted) ~start turn =
               }
             in
             Hashtbl.replace t.chats chat entry;
+            stopping_when_idle entry;
             entry)
           started
+        in
+        let settled = Lwt.catch (fun () -> Lwt.map ignore begun) (fun _ -> Lwt.return_unit) in
+        Hashtbl.replace t.starting chat settled;
+        Lwt.on_success settled (fun () -> match Hashtbl.find_opt t.starting chat with Some known when known == settled -> Hashtbl.remove t.starting chat | Some _ | None -> ());
+        Lwt.protected begun
   in
   match entry with
   | Error _ as error -> Lwt.return error
@@ -84,14 +102,14 @@ let using t ~chat (wanted : wanted) ~start turn =
           (fun () -> turn entry.process)
           (fun () ->
             entry.idle <- fst (Idle.step ~idle:t.idle entry.idle (Ended (Unix.gettimeofday ())));
-            Lwt.async (fun () ->
-                let* () = Lwt_unix.sleep t.idle in
-                let idle, verdict = Idle.step ~idle:t.idle entry.idle (Checked (Unix.gettimeofday ())) in
-                entry.idle <- idle;
-                match verdict with Stop -> stopped entry | Keep -> Lwt.return_unit);
+            stopping_when_idle entry;
             Lwt.return_unit)
       in
-      let* () = match (outcome, live entry) with Error _, `Closed -> stopped entry | (Ok _ | Error _), (`Live | `Closed) -> Lwt.return_unit in
+      let* () = match (outcome, live entry) with Error _, `Closed -> stopped t ~chat entry | (Ok _ | Error _), (`Live | `Closed) -> Lwt.return_unit in
       Lwt.return (Result.map (fun (result, session) -> entry.session <- Some session; result) outcome)
 
 let running t = Hashtbl.fold (fun chat _ chats -> chat :: chats) t.chats []
+
+let ended t ~chat =
+  let* () = Option.value ~default:Lwt.return_unit (Hashtbl.find_opt t.starting chat) in
+  Option.fold ~none:Lwt.return_unit ~some:(stopped t ~chat) (Hashtbl.find_opt t.chats chat)

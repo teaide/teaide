@@ -22,6 +22,9 @@ val entries : t -> entry list
 (** Only the tools of the integrations called through these modules. *)
 val keeping : modules:string list -> t -> t
 
+(** The tools but the ones a teagent program calls so. *)
+val barring : calls:string list -> t -> t
+
 (** The tool as MCP's [tools/list] answers it. *)
 val listed : entry -> Mcp_wire.Tool.t
 

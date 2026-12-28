@@ -1253,7 +1253,7 @@ let () =
                  Lwt.async (fun () ->
                      let person = Team.Door.owner door in
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
-                     Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~groom:(Converse.groom_called converse ~owner) ~review:(Converse.reviewed converse) ~switch:(Converse.switched converse) ~work:(fun working ->
+                     Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~groom:(Converse.groom_called converse ~owner) ~review:(Converse.reviewed converse) ~switch:(Converse.switched converse ~owner) ~hire:(Converse.hired converse ~owner) ~work:(fun working ->
                          Lwt.map
                            (Result.map_error Converse.plainly)
                            (Converse.worked converse ~by working));

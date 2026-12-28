@@ -30,6 +30,9 @@ val agents : project:string -> agent list
 (** The agent of a model the project set up; none for any other choice. *)
 val connected : project:string -> Protocol.configured_model -> agent option
 
+(** The agent of any model a chat could pick; none for one that cannot run here. *)
+val agent_of : project:string -> Protocol.configured_model -> agent option
+
 (** What the project set up, as it is chosen. *)
 val connections : project:string -> (Protocol.configured_model * agent) list
 

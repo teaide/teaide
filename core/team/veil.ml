@@ -180,6 +180,7 @@ let exposure t (event : Protocol.event) =
     | Question_asked { text; _ } | Room_said { text; _ } | Chat_queued { text; _ } | Question_message { text; _ } | Room_spoke { text; _ } | Agent_message { text; _ } ->
         quoted text
     | Question_answered { answer; _ } -> quoted answer
+    | Question_helped { helpers; _ } -> quoted (String.concat ", " (List.map (fun (begun : Protocol.helper_begun) -> begun.name) helpers))
     | _ -> "a step"
   in
   match Hashtbl.find_opt t.said event.seq with

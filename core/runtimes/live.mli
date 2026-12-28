@@ -40,3 +40,6 @@ val using :
 
 (** The chats with a process running, for tests and the activity monitor. *)
 val running : t -> string list
+
+(** Stops the chat's process, also one that is only starting; there is none once this returns. *)
+val ended : t -> chat:string -> unit Lwt.t

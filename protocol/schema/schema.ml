@@ -175,6 +175,16 @@ let protocol =
         { name = "chat_location"; fields = [ field "project" String; field "name" String; field "kind" (Variant "project_kind"); field "checkout" (Record "checkout") ] };
         { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String; field "by" (Record "steerer") ] };
         {
+          name = "helper_begun";
+          fields = [ field "helper" (Id "question"); field "name" String; field "task" String; field "model" String; field "brand" String ];
+        };
+        {
+          name = "chat_helper";
+          fields =
+            [ field "helper" (Id "question"); field "name" String; field "model" String; field "brand" String; field "standing" (Variant "helper_standing");
+              field "since" Float; field "until" (Option Float); field "did" (List (Variant "chat_action")) ];
+        };
+        {
           name = "live_command";
           fields = [ field "key" String; field "line" String; field "why" (Option String); field "seconds" Float; field "pulse" (Variant "command_pulse"); field "output" (Option String) ];
         };
@@ -1170,6 +1180,15 @@ let protocol =
             ];
         };
         {
+          name = "helper_standing";
+          cases =
+            [
+              named "works" "helper_works" [ field "doing" String ];
+              named "answered" "helper_answered" [ field "text" String ];
+              named "failed" "helper_failed" [ field "fault" (Variant "question_fault") ];
+            ];
+        };
+        {
           name = "chat_entry";
           cases =
             [
@@ -1179,6 +1198,7 @@ let protocol =
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
               named "activity" "chat_activity" [ field "steps" (List String) ];
               named "plan" "chat_plan" [ field "steps" (List (Record "plan_line")) ];
+              named "helped" "chat_helped" [ field "helpers" (List (Record "chat_helper")) ];
               named "groomed" "chat_groomed" [ field "groom" (Record "groom") ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
               named "failed" "chat_failed_reply" [ field "reason" String; field "report" (Option String) ];
@@ -2159,6 +2179,7 @@ let protocol =
         { kind = "question.touched"; fields = [ field "question" (Id "question"); field "read" (List String) ] };
         { kind = "question.message"; fields = [ field "question" (Id "question"); field "text" String; field "item" (Option String) ] };
         { kind = "question.acted"; fields = [ field "question" (Id "question"); field "action" (Variant "chat_action") ] };
+        { kind = "question.helped"; fields = [ field "question" (Id "question"); field "helpers" (List (Record "helper_begun")) ] };
         { kind = "question.planned"; fields = [ field "question" (Id "question"); field "steps" (List (Record "plan_step")) ] };
         { kind = "question.widget"; fields = [ field "question" (Id "question"); field "widget" (Id "widget"); field "source" String; field "previous" (Option String) ] };
         { kind = "question.widget_preview"; fields = [ field "preview" (Record "chat_widget_preview") ] };

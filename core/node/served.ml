@@ -531,6 +531,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     | Error (Not_a_folder path) -> refused (make_refusal ~code:Not_a_folder ~path ())
     | Error (Not_a_name name) -> refused (make_refusal ~code:Not_a_name ~name ())
     | Error (Not_a_pull name) -> refused (make_refusal ~code:Not_a_pull ~name ())
+    | Error No_helper | Error (Crowd _) | Ok (Help _) -> only_agents Only_agents_help "an agent's call starts helpers in the chat it works for"
     | Error (Not_a_branch name) -> refused (make_refusal ~code:Not_a_branch ~name ())
     | Ok (Listing folder | Preview folder | Changes folder | Open folder | Find { under = Some folder; _ }) when access folder = `Ask ->
         let* answer = allowed folder in

@@ -62,6 +62,11 @@ type consent_outcome =
 
 type observation = Progress of string | Called of Protocol.chat_action | Public of { item : string option; text : string }
 
+type helper = { begun : Protocol.helper_begun; since : float; did : observation list;  (** Newest first. *) course : helper_course }
+
+(** Whether a helper still works, or how its turn ended and when. *)
+and helper_course = Helping | Helped of { at : float; ending : (string, Protocol.question_fault) result }
+
 type question = {
   asked : Protocol.question_id;
   conversation : Protocol.conversation_id option;
@@ -74,12 +79,16 @@ type question = {
   consents : Protocol.chat_consent list;
   plan : Shown_plan.t option;  (** The plan its agent shows for it. *)
   preview : Protocol.chat_widget_preview option;
+  helpers : (float * helper list) list;  (** Those its agent started, together at a time, the oldest first. *)
   wants : wanting list;  (** The capabilities it asked the person for, not answered yet, the oldest first. *)
   answering : answering;
 }
 
+(** Who in a question asks: its own agent, or a helper of it. *)
+and asking = Its_agent | Its_helper of { helper : Protocol.question_id; name : string }
+
 (** A capability a question asked for: under which id, what, why, and when. *)
-and wanting = { ask : Protocol.decision_id; capability : Protocol.turn_capability; why : string; command : string option; at : float }
+and wanting = { by : asking; ask : Protocol.decision_id; capability : Protocol.turn_capability; why : string; command : string option; at : float }
 
 (** A capability a room's agent asked for in its lane turn, not answered yet. *)
 type room_want = { room : Protocol.conversation_id; agent : string; name : string; wanting : wanting }
@@ -172,6 +181,36 @@ let of_events events threads =
     let said id said = goal id (fun g -> { g with items = { at = event.ts; turn = g.turn; said } :: g.items }) in
     let goal_of id = Option.map (fun (a : agent) -> a.goal) (List.find_opt (fun (a : agent) -> a.id = id) t.agents) in
     let question id change = { t with questions = List.map (fun (q : question) -> if q.asked = id then change q else q) t.questions } in
+    let helped id =
+      List.find_map
+        (fun (q : question) ->
+          Option.map (fun (helper : helper) -> (q.asked, helper)) (List.find_opt (fun (helper : helper) -> helper.begun.helper = id) (List.concat_map snd q.helpers)))
+        t.questions
+    in
+    let helping id change =
+      question
+        (Option.fold ~none:id ~some:fst (helped id))
+        (fun q ->
+          { q with helpers = List.map (fun (at, crew) -> (at, List.map (fun (helper : helper) -> if helper.begun.helper = id then change helper else helper) crew)) q.helpers })
+    in
+    let over id ending t =
+      Option.fold (helped id) ~none:t
+        ~some:(fun (asked, _) ->
+          let ended (helper : helper) =
+            match helper.course with Helping when helper.begun.helper = id -> { helper with course = Helped { at = event.ts; ending } } | Helping | Helped _ -> helper
+          in
+          let mine (wanting : wanting) = match wanting.by with Its_helper { helper; _ } -> helper = id | Its_agent -> false in
+          {
+            t with
+            questions =
+              List.map
+                (fun (q : question) ->
+                  if q.asked = asked then
+                    { q with helpers = List.map (fun (at, crew) -> (at, List.map ended crew)) q.helpers; wants = List.filter (Fun.negate mine) q.wants }
+                  else q)
+                t.questions;
+          })
+    in
     let unwaited keep t = { t with waiting = List.filter keep t.waiting } in
     match event.body with
     | Goal_created { goal = id; _ } when List.exists (fun (g : goal) -> g.id = id) t.goals -> t
@@ -337,9 +376,12 @@ let of_events events threads =
           ~some:(fun within -> goal within Fun.id { t with waiting = t.waiting @ [ { decision = ask; asker; wanted = Capability { capability; why; command }; asked = event.ts } ] })
           (goal_of asker)
     | Capability_asked { ask; asker = Asked_by_question { question = id }; capability; why; command } ->
-        question id (fun q -> { q with wants = q.wants @ [ { ask; capability; why; command; at = event.ts } ] })
+        let within, by =
+          Option.fold (helped id) ~none:(id, Its_agent) ~some:(fun (asked, (helper : helper)) -> (asked, Its_helper { helper = id; name = helper.begun.name }))
+        in
+        question within (fun q -> { q with wants = q.wants @ [ { by; ask; capability; why; command; at = event.ts } ] })
     | Capability_asked { ask; asker = Asked_by_room { conversation = room; agent; name }; capability; why; command } ->
-        { t with room_wants = t.room_wants @ [ { room; agent; name; wanting = { ask; capability; why; command; at = event.ts } } ] }
+        { t with room_wants = t.room_wants @ [ { room; agent; name; wanting = { by = Its_agent; ask; capability; why; command; at = event.ts } } ] }
     | Room_turn_ended { conversation = room; agent; _ } -> { t with room_wants = List.filter (fun want -> want.room <> room || want.agent <> agent) t.room_wants }
     | Capability_answered { ask; _ } ->
         let answered = unwaited (fun (w : waiting) -> w.decision <> ask) t in
@@ -368,7 +410,7 @@ let of_events events threads =
     | Workspace_suggested { goal; project; choices; direct } -> said goal (Workspaces { project; choices; direct }) t
     | Diff_staged { diff; author = By_agent id; hunks = _ :: _; _ } ->
         Option.fold ~none:t ~some:(fun within -> said within (Edited diff) t) (goal_of id)
-    | Diff_staged { diff; author = By_question id; hunks = _ :: _; _ } -> question id (fun q -> { q with edited = (event.ts, diff) :: q.edited })
+    | Diff_staged { diff; author = By_question id; hunks = _ :: _; _ } -> question (Option.fold ~none:id ~some:fst (helped id)) (fun q -> { q with edited = (event.ts, diff) :: q.edited })
     | Widget_made { goal = id; widget = Widget_id name as widget; source; _ } ->
         let made = Made { widget; title = Some (Option.fold ~none:(Widgets.Layer.worded name) ~some:(Widgets.Layer.title ~name) source) } in
         goal id
@@ -389,9 +431,9 @@ let of_events events threads =
               t.goals;
         }
     | Question_asked { question = asked; conversation; turn; _ } ->
-        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; observations = []; read = []; edited = []; widgets = []; consents = []; plan = None; preview = None; wants = []; answering = Pending } ] }
+        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; observations = []; read = []; edited = []; widgets = []; consents = []; helpers = []; plan = None; preview = None; wants = []; answering = Pending } ] }
     | Consent_asked { consent; asker; call; steered; reach; said; control; binds; question = Some id } ->
-        question id (fun q ->
+        question (Option.fold ~none:id ~some:fst (helped id)) (fun q ->
             { q with consents = q.consents @ [ { Protocol.consent; asker; call; steered; reach; said; control; binds; since = event.ts } ] })
     | Consent_answered { consent; grant; _ } ->
         let settled (q : question) =
@@ -407,6 +449,12 @@ let of_events events threads =
             (List.find_opt describes q.consents)
         in
         { t with questions = List.map settled t.questions }
+    | Question_helped { question = id; helpers } ->
+        question id (fun q ->
+            { q with helpers = q.helpers @ [ (event.ts, List.map (fun begun -> { begun; since = event.ts; did = []; course = Helping }) helpers) ] })
+    | (Question_step { question = id; _ } | Question_acted { question = id; _ }) when Option.is_some (helped id) ->
+        let did = match event.body with Question_acted { action; _ } -> Called action | Question_step { description; _ } -> Progress description | _ -> Progress "" in
+        helping id (fun helper -> { helper with did = did :: helper.did })
     | Question_step { question = id; description; _ } -> question id (fun q -> { q with observations = (event.ts, Progress description) :: q.observations })
     | Question_touched { question = id; read } -> question id (fun q -> { q with read = List.rev_map (fun path -> (event.ts, path)) read @ q.read })
     | Question_message { question = id; text; item } ->
@@ -446,8 +494,8 @@ let of_events events threads =
                       let text = made.title ^ Option.fold ~none:" removed." ~some:(fun _ -> " restored.") made.previous in
                       { made with state = Undone text })
                   q.widgets })
-    | Question_answered { question = id; _ } -> question id (fun q -> { q with answering = Answered })
-    | Question_failed { question = id; _ } -> question id (fun q -> { q with answering = Failed })
+    | Question_answered { question = id; answer; _ } -> over id (Ok answer) (question id (fun q -> { q with answering = Answered }))
+    | Question_failed { question = id; fault } -> over id (Error fault) (question id (fun q -> { q with answering = Failed }))
     | _ -> t
   in
   List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads = listed; unlisted = List.map conversation unlisted; delivery = Delivery.of_events events; rooms = Lanes.Room.of_events events; room_wants = []; grooms = Groom.of_events events } events
@@ -546,7 +594,7 @@ let thread_standing t (c : Chat.Conversation.t) =
                ~some:(fun (consent : Protocol.chat_consent) ->
                  { state = Chat_needs_consent { consent = consent.consent; question = q.asked; since = consent.since }; at = consent.since })
                (List.nth_opt q.consents 0))
-          ~some:(fun (wanting : wanting) -> { state = Chat_needs_capability { ask = wanting.ask; capability = wanting.capability; why = wanting.why; asker = None; command = wanting.command }; at = wanting.at })
+          ~some:(fun (wanting : wanting) -> { state = Chat_needs_capability { ask = wanting.ask; capability = wanting.capability; why = wanting.why; asker = (match wanting.by with Its_agent -> None | Its_helper { name; _ } -> Some name); command = wanting.command }; at = wanting.at })
           (List.nth_opt q.wants 0)
     | None ->
         let groom = List.find_opt (fun (_, (groom : Protocol.groom)) -> groom.conversation = conversation c) (List.rev t.grooms) in
@@ -705,6 +753,27 @@ let shown t session =
                             | [] -> []
                             | steps -> [ (Float.max (Shown_plan.since plan) at, Protocol.Chat_plan { steps }) ])
                           q.plan
+                      @ List.map
+                          (fun (began, crew) ->
+                            let shown ({ begun; since; did; course } : helper) =
+                              let latest = Option.value ~default:"Getting ready" (List.find_map (function Progress text -> Some text | Called _ | Public _ -> None) did) in
+                              {
+                                Protocol.helper = begun.helper;
+                                name = begun.name;
+                                model = begun.model;
+                                brand = begun.brand;
+                                since;
+                                until = (match course with Helping -> None | Helped { at; _ } -> Some at);
+                                did = List.rev (List.filter_map (function Called action -> Some action | Progress _ | Public _ -> None) did);
+                                standing =
+                                  (match course with
+                                  | Helping -> Helper_works { doing = latest }
+                                  | Helped { ending = Ok text; _ } -> Helper_answered { text }
+                                  | Helped { ending = Error fault; _ } -> Helper_failed { fault });
+                              }
+                            in
+                            (Float.max began at, Protocol.Chat_helped { helpers = List.map shown crew }))
+                          q.helpers
                       @ List.rev_map (fun (at, diff) -> (Float.max at (seconds turn.stamp), Protocol.Chat_edited { diff })) q.edited
                       @ List.rev_map (fun (made : made_widget) ->
                           (Float.max made.at (seconds turn.stamp),

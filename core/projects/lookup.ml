@@ -14,6 +14,8 @@ type step = Todo of Derived.Words.t [@name "todo"] | Doing of Derived.Words.t [@
 type comment = { path : string; line : Protocol.pull_line; text : string }
 type suggestion = { answer : Protocol.review_answer; words : string; comments : comment list }
 
+type helper = { called : string; task : string; on : string option }
+
 type t =
   | Find of { name : string; under : Scope.place option }
   | Listing of Scope.place
@@ -33,8 +35,17 @@ type t =
   | Pull of Pull_link.t
   | Suggest of suggestion
   | Switch of Derived.Words.t
+  | Help of helper * helper list
 
-type unfit = Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_branch of string | Not_a_pull of string
+type unfit =
+  | Outside of string
+  | Not_a_folder of string
+  | Not_a_name of string
+  | Not_a_branch of string
+  | Not_a_pull of string
+  | No_helper
+  | Crowd of { most : int }
+
 type error = Not_a_lookup of string | Malformed of string | Unfit of unfit
 
 type finding = {
@@ -81,6 +92,22 @@ let diff_tool = "show_diff"
 let pull_tool = "open_pull_request"
 let review_tool = "suggest_review"
 let model_tool = "use_model"
+let helpers_tool = "use_helpers"
+let of_the_chat =
+  [ "move_chat"; "start_work"; "chat_worktree"; "remove_worktree"; "ask_person"; groom_tool; plan_tool; diff_tool; pull_tool; review_tool; model_tool; helpers_tool ]
+
+type helping = {
+  name : Derived.Words.t; [@description "What this helper does, in a few words in the person's language: they see it on the screen as the helper's name."]
+  task : Derived.Words.t;
+      [@description
+        "The whole task as you would give it to someone who has read nothing of this chat: what to do, where, what you know already, and what to answer with."]
+  model : string option;
+      [@option]
+      [@description "The model it runs on: its name or code, in Latin letters, with its version when the person gave one. The model you are when left out."]
+}
+[@@deriving json, jsonschema]
+
+type crewing = { helpers : helping list [@description "The helpers to start now; they work at the same time, each on its own task."] } [@@deriving json, jsonschema]
 
 type switching = { model : Derived.Words.t [@description "The model: its name or code, in Latin letters, with its version when the person gave one."] }
 [@@deriving json, jsonschema]
@@ -147,6 +174,7 @@ type asked =
   | Pulling of pulling
   | Suggesting of suggesting
   | Switching of switching
+  | Crewing of crewing
 
 type reach = Discovery | Scoped
 
@@ -160,7 +188,7 @@ let touches : asked -> Integration.Touch.t = function
   | Opening { path } -> Root [ Derived.Words.said path ]
   | Moving { project } -> Root [ Derived.Words.said project ]
   | Removing _ -> Project
-  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ | Showing | Pulling _ | Suggesting _ | Switching _ -> Nothing
+  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ | Showing | Pulling _ | Suggesting _ | Switching _ | Crewing _ -> Nothing
 
 let offers : asked Integration.Offer.t list =
   [
@@ -334,13 +362,29 @@ let offers : asked Integration.Offer.t list =
       {
         name = model_tool;
         about =
-          "Puts the chat you work for on another model, of any provider the person set up, and back again. Call it first, before any other work, \
-           when the person asks for this chat or this task to be done by a model that is not the one you are; the same request then goes on in a \
-           turn of its own on that model, with everything said so far. After it, do nothing more: end your turn with one short sentence. The person \
-           picks the model, so never call it on your own idea. When the name fits none or several, the answer lists the models there are.";
+          "Puts this chat itself on another model, of any provider the person set up, and back again. Call it only when the person asks for the chat to \
+           change: \"switch to GPT\", \"go on with Opus here\". When they ask for a piece of work to be done by another model, \"have Opus do the rebase\", \
+           the chat stays as it is and you call use_helpers. Call it first, before any other work; the same request then goes on in a turn of its own \
+           on that model, with everything said so far. After it, do nothing more: end your turn with one short sentence. The person picks the model, so \
+           never call it on your own idea. When the name fits none or several, the answer lists the models there are.";
         access = Changes;
         arguments = { schema = switching_jsonschema; of_json = switching_of_json };
         call = (fun asked -> Switching asked);
+      };
+    Offer
+      {
+        name = helpers_tool;
+        about =
+          "Starts one or more helpers in this chat and answers with the final answer of each once all have ended. A helper is an agent of its own, on this chat's model or \
+           on any other the person set up, that does one task in the chat's folder with the same tools and the same questions to the person as you. Call it \
+           when the person asks for a piece of work to be done by a model they name, or for a helper, a subagent or a second opinion, and when parts of a \
+           task are independent and worth doing at the same time: give those in one call. The person sees each helper work and can stop any. Name another \
+           model only when the person did. What a helper changes is in the project at once, so never give two the same files to change. A helper knows \
+           only its task, not this chat. When it ends, check its answer and tell the person the outcome in your own words. When a model's name fits none \
+           or several, nothing starts and the answer lists the models there are.";
+        access = Changes;
+        arguments = { schema = crewing_jsonschema; of_json = crewing_of_json };
+        call = (fun asked -> Crewing asked);
       };
   ]
 
@@ -397,6 +441,13 @@ let resolved scope ~projects asked =
   | Planning { steps } -> Ok (Plan steps)
   | Showing -> Ok Show
   | Switching { model } -> Ok (Switch model)
+  | Crewing { helpers } -> (
+      let most = 8 in
+      let read ({ name; task; model } : helping) = { called = Derived.Words.said name; task = Derived.Words.said task; on = Derived.Words.spoken model } in
+      match helpers with
+      | [] -> Error No_helper
+      | _ :: _ when List.compare_length_with helpers most > 0 -> Error (Crowd { most })
+      | first :: rest -> Ok (Help (read first, List.map read rest)))
   | Pulling { pull } -> Result.map (fun link -> Pull link) (Result.map_error (fun (`Pull_link said) -> Not_a_pull said) (Pull_link.of_string (Derived.Words.said pull)))
   | Suggesting { answer; words; comments } ->
       Ok

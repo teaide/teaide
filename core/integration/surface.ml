@@ -20,6 +20,8 @@ let entries t = t
 let keeping ~modules t =
   List.filter (fun entry -> List.exists (fun module_name -> String.starts_with ~prefix:(String.lowercase_ascii module_name ^ ".") entry.call) modules) t
 
+let barring ~calls t = List.filter (fun entry -> not (List.mem entry.call calls)) t
+
 (** The schema of a tool that says none. *)
 type bare = { type_ : word [@key "type"] }
 
