@@ -433,6 +433,57 @@ let () =
           match Lanes.Definitions.merged Ocaml ~base:"let x = 1\nlet x = x + 1\n" ~ours:"let x = 2\nlet x = x + 1\n" ~theirs:"let x = 1\nlet x = x + 2\n" with
           | Merged { text; _ } -> String.equal text "let x = 2\nlet x = x + 2\n"
           | Conflicted _ -> false);
+      Test.make ~name:"rooms: two agents share a key only when they are one person's agent of one name, kept when it leaves and comes back, and a person who calls a name gets their own" ~count:(Pbt.count 500)
+        ~print:Print.(list (fun (person, owner, name, stays) -> Printf.sprintf "%d (%s) brings %s%s" person owner name (match stays with `Stays -> "" | `Leaves -> ", which leaves")))
+        Gen.(
+          let owners = [| "Gleb"; "Глеб"; "Иван"; "Anna"; "anna"; ""; "Gleb Codex" |] in
+          list_size (int_range 1 12)
+            (map4
+               (fun person renamed name stays -> (person, owners.(match renamed with `Same -> person mod Array.length owners | `Renamed -> 0), name, stays))
+               (int_range 0 8) (oneof_weighted [ (5, pure `Same); (1, pure `Renamed) ])
+               (oneof_list [ "Codex"; "codex"; "Claude"; "Клод"; "Codex 2"; "2" ])
+               (oneof_weighted [ (3, pure `Stays); (1, pure `Leaves) ])))
+        (fun brings ->
+          let room = Protocol.Conversation_id "room" in
+          let owner person name : Protocol.steerer = { person = string_of_int person; name } in
+          let found bodies = Option.get (Lanes.Room.find (Lanes.Room.of_events (stamped bodies)) room) in
+          let bodies, keys =
+            List.fold_left
+              (fun (bodies, keys) (person, called, name, stays) ->
+                let by = owner person called in
+                let key = Lanes.Room.key (found bodies) ~owner:by ~name in
+                let agent : Protocol.room_agent = { key; name; brand = "b"; owner = by; lane = key; model = "m"; roles = [ Room_builder ]; allowed = None; host = None } in
+                let left = match stays with `Stays -> [] | `Leaves -> [ Protocol.Room_agent_left { conversation = room; agent = key; by } ] in
+                (bodies @ (Protocol.Room_joined { conversation = room; agent } :: left), ((person, String.lowercase_ascii name), key) :: keys))
+              ([ Protocol.Room_opened { conversation = room; branch = "fix"; head = "h"; owner = owner 0 "Gleb" } ], [])
+              brings
+          in
+          List.for_all (fun (who, key) -> List.for_all (fun (other, taken) -> who = other = String.equal key taken) keys && String.length key > 0) keys
+          && List.for_all
+               (fun (person, called, name, _) ->
+                 let here = found bodies in
+                 let own = List.find_opt (fun (agent : Protocol.room_agent) -> agent.owner.person = string_of_int person && String.lowercase_ascii agent.name = String.lowercase_ascii name) here.agents in
+                 Option.is_none own || Lanes.Room.called here ~by:(owner person called) name = own
+                 || Test.fail_reportf "%s's %s is not the one %s calls" called name called)
+               brings);
+      Test.make ~name:"rooms: a room opens on a branch of its own and moves no branch the repository had" ~count:repos ~print:Print.(pair (list string) (list string))
+        Gen.(
+          let names = [ "main"; "fix-parser"; "fix"; "fix/parser"; "Fix-Parser"; "fix-parser-2"; "room" ] in
+          pair (map (List.sort_uniq String.compare) (list_size (int_range 0 4) (oneof_list names))) (list_size (int_range 1 4) (oneof_list [ "main"; "fix-parser"; "fix"; "room" ])))
+        (fun (had, wanted) ->
+          let repo = project () in
+          Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote repo))) @@ fun () ->
+          List.iter (fun branch -> ignore (Sys.command (Printf.sprintf "cd %s && git branch %s >/dev/null 2>&1" (Filename.quote repo) (Filename.quote branch)))) had;
+          sh repo "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m later";
+          let refs () = String.split_on_char '\n' (out repo "git for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/heads") in
+          let before = refs () in
+          let rooms = List.map (fun wanted -> ok (Lanes.Repo.opened ~project:repo ~wanted)) wanted in
+          let named = List.map (fun room -> String.lowercase_ascii (Lanes.Repo.branch room)) rooms in
+          let known = List.map (fun line -> String.lowercase_ascii (List.hd (String.split_on_char ' ' line))) before in
+          List.iter (fun room -> ignore (ok (Lanes.Repo.lane room ~name:"gleb-codex"))) rooms;
+          List.for_all (fun line -> List.mem line (refs ())) before
+          && List.length (List.sort_uniq String.compare named) = List.length named
+          && not (List.exists (fun name -> List.mem name known) named));
       Test.make ~name:"leases: a lease from the wire is a positive number" ~count:1 Gen.unit (fun () ->
           List.map (fun n -> Option.map (fun (lease : Lanes.Lease.t) -> (lease :> int)) (Lanes.Lease.of_int n)) [ -1; 0; 1; 7 ] = [ None; None; Some 1; Some 7 ]
           && (Lanes.Lease.next Lanes.Lease.first :> int) = 2);

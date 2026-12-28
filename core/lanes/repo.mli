@@ -13,6 +13,9 @@ type room
 (** The room on its branch in the project's repository; the branch is made at [HEAD] when it is missing. *)
 val room : project:string -> branch:string -> (room, [> `Lanes of error ]) result Lwt.t
 
+(** A room on a branch of its own, made at [HEAD]: named as wanted, or with a number when the repository has it. *)
+val opened : project:string -> wanted:string -> (room, [> `Lanes of error ]) result Lwt.t
+
 val branch : room -> string
 val head : room -> (string, [> `Lanes of error ]) result Lwt.t
 

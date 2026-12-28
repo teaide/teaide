@@ -52,11 +52,6 @@ let found t conversation = Lanes.Room.find (Lanes.Room.of_events (Log.since t.lo
 let keyed (Protocol.Conversation_id key) = key
 let lowered = String.lowercase_ascii
 
-let slug text =
-  String.concat "-"
-    (List.filter (( <> ) "")
-       (String.split_on_char ' ' (String.map (fun c -> match Char.lowercase_ascii c with ('a' .. 'z' | '0' .. '9') as c -> c | _ -> ' ') text)))
-
 let effective (agent : Protocol.room_agent) =
   Option.fold ~none:agent.roles ~some:(fun allowed -> List.filter (fun role -> List.mem role allowed) agent.roles) agent.allowed
 
@@ -534,12 +529,12 @@ let opened t conversation (chat : chat) =
   | None ->
       let open Lwt_result.Syntax in
       Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Room_bring_refused { report = Lanes.Repo.report error }))
-        (let branch =
-           match slug chat.title with "" -> "room-" ^ String.sub (keyed conversation) 0 6 | named -> String.concat "-" (List.filteri (fun at _ -> at < 2) (String.split_on_char '-' named))
+        (let wanted =
+           Option.fold ~none:("room-" ^ String.sub (keyed conversation) 0 6) ~some:(fun named -> String.concat "-" (List.take 2 (String.split_on_char '-' named))) (Free_name.slug chat.title)
          in
-         let* repo = Lanes.Repo.room ~project:chat.checkout ~branch in
+         let* repo = Lanes.Repo.opened ~project:chat.checkout ~wanted in
          let* head = Lanes.Repo.head repo in
-         append t (Room_opened { conversation; branch; head; owner = chat.owner });
+         append t (Room_opened { conversation; branch = Lanes.Repo.branch repo; head; owner = chat.owner });
          Lwt.return_ok ())
 
 let reached t conversation ~agent afar =
@@ -550,12 +545,13 @@ let brought t ~chat conversation ~(owner : Protocol.steerer) ~name ~brand ~model
   let* chat = chat () in
   Hashtbl.replace t.places (keyed conversation) chat;
   let* () = opened t conversation chat in
-  let key = slug owner.name ^ "-" ^ slug name in
-  match Option.bind (found t conversation) (fun room -> Lanes.Room.agent room key) with
+  let* room = Lwt.return (Option.to_result ~none:(Protocol.Room_not_found { conversation }) (found t conversation)) in
+  let key = Lanes.Room.key room ~owner ~name in
+  match Lanes.Room.agent room key with
   | Some _ -> Lwt.return_ok key
   | None ->
       Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Room_bring_refused { report = Lanes.Repo.report error }))
-      @@ let* repo = Lanes.Repo.room ~project:chat.checkout ~branch:(Option.fold ~none:"" ~some:(fun (room : Lanes.Room.t) -> room.branch) (found t conversation)) in
+      @@ let* repo = Lanes.Repo.room ~project:chat.checkout ~branch:room.branch in
          let* lane = Lanes.Repo.lane repo ~name:key in
          append t
            (Room_joined
@@ -569,14 +565,15 @@ let brought t ~chat conversation ~(owner : Protocol.steerer) ~name ~brand ~model
 let heard t ~by ~chat ~said ~addressed conversation text =
   let room = found t conversation in
   let calls name = List.find_opt (fun (model : Model.agent) -> lowered model.name = lowered name) (Model.agents ~project:t.project) in
-  let joined (room : Lanes.Room.t option) ~(chat : chat) ~(owner : Protocol.steerer) (model : Model.agent) =
-    let key = slug owner.name ^ "-" ^ slug model.name in
-    match Option.bind room (fun room -> Lanes.Room.agent room key) with
+  let joined ~(chat : chat) ~(owner : Protocol.steerer) (model : Model.agent) =
+    let open Lwt_result.Syntax in
+    let* room = Lwt.return (Option.to_result ~none:(Protocol.Room_not_found { conversation }) (found t conversation)) in
+    let key = Lanes.Room.key room ~owner ~name:model.name in
+    match Lanes.Room.agent room key with
     | Some _ -> Lwt.return_ok key
     | None ->
-        let open Lwt_result.Syntax in
         Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Room_bring_refused { report = Lanes.Repo.report error }))
-        @@ let* repo = Lanes.Repo.room ~project:chat.checkout ~branch:(Option.fold ~none:"" ~some:(fun (room : Lanes.Room.t) -> room.branch) (found t conversation)) in
+        @@ let* repo = Lanes.Repo.room ~project:chat.checkout ~branch:room.branch in
            let* lane = Lanes.Repo.lane repo ~name:key in
            append t
              (Room_joined
@@ -595,19 +592,19 @@ let heard t ~by ~chat ~said ~addressed conversation text =
        let* () = said () in
        let* () = opened t conversation chat in
        let* () =
-         Option.fold ~none:(Lwt.return_ok ()) ~some:(fun model -> Lwt_result.map ignore (joined (found t conversation) ~chat ~owner:chat.owner model)) chat.agent
+         Option.fold ~none:(Lwt.return_ok ()) ~some:(fun model -> Lwt_result.map ignore (joined ~chat ~owner:chat.owner model)) chat.agent
        in
        let* key = target chat in
        enqueue t conversation key { answering = Party_person { by }; text = words; hops = 0; origin = by };
        Lwt.return_ok ())
   in
   match (Sessions.Words.read ~scope:Conversation text, room) with
-  | Addressed { name; rest }, _ when Option.is_some (Option.bind room (fun room -> named room name)) || Option.is_some (calls name) ->
+  | Addressed { name; rest }, _ when Option.is_some (Option.bind room (fun room -> Lanes.Room.called room ~by name)) || Option.is_some (calls name) ->
       taken
         (fun chat ->
-          match (Option.bind (found t conversation) (fun room -> named room name), calls name) with
+          match (Option.bind (found t conversation) (fun room -> Lanes.Room.called room ~by name), calls name) with
           | Some agent, _ -> Lwt.return_ok agent.key
-          | None, Some model -> joined (found t conversation) ~chat ~owner:by model
+          | None, Some model -> joined ~chat ~owner:by model
           | None, None -> Lwt.return_error (Protocol.Room_agent_unknown { agent = name }))
         (match rest with "" -> text | rest -> rest)
   | _, Some ({ agents = first :: _; _ } as room) ->

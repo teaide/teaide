@@ -9,6 +9,7 @@ type t = private {
   head : string;
   owner : Protocol.steerer;
   agents : Protocol.room_agent list;
+  left : Protocol.room_agent list;  (** The agents that worked here before; their lanes stay. *)
   plan : Tasks.t;
   working : Protocol.room_work list;
   behind : string list;  (** The agents whose lanes lack the room's head. *)
@@ -28,4 +29,11 @@ val of_events : Protocol.event list -> rooms
 val cut_off : Protocol.event list -> Protocol.body list
 val find : rooms -> Protocol.conversation_id -> t option
 val agent : t -> string -> Protocol.room_agent option
+
+(** The key of this person's agent by its name: the one it has or had here, else one nobody ever had here. *)
+val key : t -> owner:Protocol.steerer -> name:string -> string
+
+(** The agent these words of a person name: their own agent of that name, else the one of that key, else the first so called. *)
+val called : t -> by:Protocol.steerer -> string -> Protocol.room_agent option
+
 val shown : t -> Protocol.room

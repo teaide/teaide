@@ -4,6 +4,7 @@ type t = {
   head : string;
   owner : Protocol.steerer;
   agents : Protocol.room_agent list;
+  left : Protocol.room_agent list;
   plan : Tasks.t;
   working : Protocol.room_work list;
   behind : string list;
@@ -29,16 +30,20 @@ let step rooms (event : Protocol.event) =
       | Some _ -> rooms
       | None ->
           rooms
-          @ [ { conversation; branch; head; owner; agents = []; plan = Tasks.empty; working = []; behind = []; turns = 0; checkpoints = 0; lines = [] } ])
+          @ [ { conversation; branch; head; owner; agents = []; left = []; plan = Tasks.empty; working = []; behind = []; turns = 0; checkpoints = 0; lines = [] } ])
   | Room_joined { conversation; agent } ->
-      changed conversation (fun room -> { room with agents = List.filter (fun (known : Protocol.room_agent) -> known.key <> agent.key) room.agents @ [ agent ] })
+      changed conversation (fun room -> 
+          let others = List.filter (fun (known : Protocol.room_agent) -> known.key <> agent.key) in
+          { room with agents = others room.agents @ [ agent ]; left = others room.left })
   | Room_roles { conversation; agent; roles } -> changed conversation (fun room -> agents room agent (fun agent -> { agent with roles }))
   | Room_narrowed { conversation; agent; allowed } -> changed conversation (fun room -> agents room agent (fun agent -> { agent with allowed }))
   | Room_agent_paused { conversation; agent; state; by = _ } ->
       changed conversation (fun room ->
           agents room agent (fun agent -> { agent with host = Option.map (fun (host : Protocol.brought_host) -> { host with state }) agent.host }))
   | Room_agent_left { conversation; agent; by = _ } ->
-      changed conversation (fun room -> { room with agents = List.filter (fun (known : Protocol.room_agent) -> known.key <> agent) room.agents })
+      changed conversation (fun room -> 
+          let gone, agents = List.partition (fun (known : Protocol.room_agent) -> known.key = agent) room.agents in
+          { room with agents; left = gone @ room.left })
   | Room_task_written { conversation; title; by = _ } ->
       changed conversation (fun room ->
           Result.fold ~error:(fun _ -> room)
@@ -89,6 +94,23 @@ let step rooms (event : Protocol.event) =
               }
           | Checkpoint_conflicted _ | Checkpoint_claimed _ -> room)
   | _ -> rooms
+
+let key room ~(owner : Protocol.steerer) ~name =
+  let known = room.agents @ room.left in
+  let same (agent : Protocol.room_agent) = agent.owner.person = owner.person && String.equal (String.lowercase_ascii agent.name) (String.lowercase_ascii name) in
+  Option.fold
+    ~none:
+      (Free_name.free
+         ~taken:(List.map (fun (agent : Protocol.room_agent) -> agent.key) known)
+         (match List.filter_map Free_name.slug [ owner.name; name ] with [] -> "agent" | words -> String.concat "-" words))
+    ~some:(fun (agent : Protocol.room_agent) -> agent.key)
+    (List.find_opt same known)
+
+let called room ~(by : Protocol.steerer) name =
+  let alike (agent : Protocol.room_agent) = String.equal (String.lowercase_ascii agent.name) (String.lowercase_ascii name) in
+  List.find_map
+    (fun wanted -> List.find_opt wanted room.agents)
+    [ (fun (agent : Protocol.room_agent) -> alike agent && String.equal agent.owner.person by.person); (fun agent -> String.equal agent.key name); alike ]
 
 let of_events events = List.fold_left step empty events
 

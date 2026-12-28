@@ -116,13 +116,9 @@ let named project title =
   match (project : Project.t) with
   | Folder _ | General _ -> Lwt.return slug
   | Repository { common; _ } ->
-      let rec free count =
-        let name = match count with 1 -> slug | count -> slug ^ "-" ^ string_of_int count in
-        match count >= 100 with
-        | true -> Lwt.return name
-        | false -> Lwt.bind (Git.run common [ "rev-parse"; "--verify"; "--quiet"; "refs/heads/" ^ name ]) (function Ok _ -> free (count + 1) | Error _ -> Lwt.return name)
-      in
-      free 1
+      Lwt.map
+        (fun listed -> Free_name.free ~taken:(Result.fold ~ok:(String.split_on_char '\n') ~error:(fun _ -> []) listed) slug)
+        (Git.run common [ "for-each-ref"; "--format=%(refname:lstrip=2)"; "refs/heads" ])
 
 let changes path =
   Lwt.map

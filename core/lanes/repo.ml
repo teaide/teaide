@@ -44,13 +44,21 @@ let message (signature : signature) =
   ^ String.concat "\n" (List.map (fun (key, value) -> key ^ ": " ^ value) (("TeaIDE-Agent", signature.agent) :: signature.trailers))
   ^ "\n"
 
+let top_of project =
+  Lwt_result.bind (git ~cwd:project [ "rev-parse"; "--show-toplevel" ]) (function
+    | 0, out, _ -> Lwt.return_ok (String.trim out)
+    | _ -> Lwt.return_error (`Lanes (Not_a_repository project)))
+
+let opened ~project ~wanted =
+  let open Lwt_result.Syntax in
+  let* top = top_of project in
+  let* branches = ok ~cwd:top [ "for-each-ref"; "--format=%(refname:lstrip=2)"; "refs/heads" ] in
+  let branch = Free_name.free ~taken:(String.split_on_char '\n' branches) wanted in
+  Lwt_result.map (fun _ -> { top; branch }) (ok ~cwd:top [ "branch"; "--no-track"; branch; "HEAD" ])
+
 let room ~project ~branch =
   let open Lwt_result.Syntax in
-  let* top =
-    Lwt_result.bind (git ~cwd:project [ "rev-parse"; "--show-toplevel" ]) (function
-      | 0, out, _ -> Lwt.return_ok (String.trim out)
-      | _ -> Lwt.return_error (`Lanes (Not_a_repository project)))
-  in
+  let* top = top_of project in
   let* () =
     Lwt_result.bind (git ~cwd:top [ "rev-parse"; "--verify"; "--quiet"; "refs/heads/" ^ branch ]) (function
       | 0, _, _ -> Lwt.return_ok ()
