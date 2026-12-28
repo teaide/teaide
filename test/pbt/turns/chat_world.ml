@@ -2,12 +2,13 @@
 let program =
   {|#!/bin/sh
 case "$1" in --version) echo '1.0.0 (Claude Code)'; exit 0;; esac
-session=fresh
-while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) session=$2;; esac; shift; done
+session=fresh model=default
+while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) session=$2;; --model) model=$2;; esac; shift; done
 say() { printf '%s\n' "$1"; }
 while IFS= read -r given; do
   case "$given" in
   *mcp_status*) id=${given#*\"request_id\":\"}; say '{"type":"control_response","response":{"subtype":"success","request_id":"'"${id%%\"*}"'","response":{"mcpServers":[]}}}'; continue ;;
+  *initialize*) id=${given#*\"request_id\":\"}; say '{"type":"control_response","response":{"subtype":"success","request_id":"'"${id%%\"*}"'","response":{"models":[{"value":"m-one","displayName":"One"},{"value":"m-two","displayName":"Two"},{"value":"m-three","displayName":"Three"}]}}}'; continue ;;
   *does=*) ;;
   *) continue ;;
   esac
@@ -15,6 +16,7 @@ while IFS= read -r given; do
   does=${given##*does=}; does=${does%%;*}
   after=${given##*after=}; after=${after%%;*}
   printf '%s\n' "$word" >> heard
+  printf '%s %s\n' "$word" "$model" >> heard_on
   say '{"type":"user","isReplay":true,"session_id":"'"$session"'","uuid":"u'"$word"'"}'
   sleep "$after"
   case "$does" in
