@@ -595,6 +595,41 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .ra .nw .t-str{color:#ffb784}
 .nw.over .nw-row,.nw.over .nw-fold{padding-inline:0}
 .nw-over{width:16px;height:16px;fill:var(--chat-secondary)}
+/* The helpers an agent started (?answers=now&step=helpers), approved 2026-12-28: who does what, and what each does this moment. The model's own mark is the sign of life; a finished one leaves its answer. */
+.hp{margin-top:10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.hp-row{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:grid;grid-template-columns:28px minmax(0,1fr) auto 16px;column-gap:12px;align-items:start;padding:10px 12px 10px 8px;border-radius:8px;transition:background-color 120ms ease}
+.hp-row:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+@media (hover:hover) and (pointer:fine){.hp-row:hover{background:var(--ra-layer)}}
+.hp-mark{position:relative;width:28px;height:28px;margin-top:6px;display:grid;place-items:center;color:var(--hp-ink)}
+.hp-mark svg{width:15px;height:15px;fill:currentColor}
+.hp-mark::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--hp-ink);opacity:.14}
+.hp-mark::after{content:"";position:absolute;inset:0;border-radius:50%;padding:1.5px;background:conic-gradient(from 0deg,transparent 30%,var(--hp-ink));-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:hp-turn 1.1s linear infinite}
+@keyframes hp-turn{to{transform:rotate(1turn)}}
+.hp-one{--hp-ink:#d9805f}.hp-one.openai{--hp-ink:#c6c6c6}.hp-one.qwen{--hp-ink:#a78bfa}
+.hp-one.over .hp-mark::after{display:none}
+.hp-text{min-width:0;display:flex;flex-direction:column;gap:2px}
+.hp-name{font-size:15px;line-height:22px;font-weight:600;color:var(--cds-text-primary,#f4f4f4);text-wrap:pretty}
+.hp-name small{font-size:13px;font-weight:400;color:var(--ra-helper);margin-inline-start:8px;white-space:nowrap}
+.hp-doing{font-size:14px;line-height:20px;color:var(--chat-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hp-doing.a{animation:hp-a 220ms cubic-bezier(.23,1,.32,1)}.hp-doing.b{animation:hp-b 220ms cubic-bezier(.23,1,.32,1)}
+@keyframes hp-a{from{opacity:0;transform:translateY(5px)}}@keyframes hp-b{from{opacity:0;transform:translateY(5px)}}
+.hp-one.over .hp-doing{white-space:normal;color:var(--cds-text-primary,#f4f4f4)}
+.hp-row time{font-size:12px;line-height:22px;font-variant-numeric:tabular-nums;color:var(--ra-helper)}
+.hp-turn{width:16px;height:16px;margin-top:3px;fill:var(--ra-helper);transition:transform 160ms cubic-bezier(.23,1,.32,1)}
+.hp-row[aria-expanded="true"] .hp-turn{transform:rotate(90deg)}
+.ra .hp-trail{margin:0 0 8px 48px;padding:0;list-style:none;font-size:14px;line-height:20px;color:var(--chat-secondary)}
+.hp-trail li{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:30px;padding-inline-end:40px}
+.hp-trail svg{width:16px;height:16px;fill:var(--nw-ink,currentColor)}
+.hp-trail time{font-size:12px;font-variant-numeric:tabular-nums;color:var(--ra-helper)}
+.hp-trail .ra-ghost{width:max-content;margin:4px 0 0 -12px;padding-inline:12px;border-radius:4px}
+.light .hp-one{--hp-ink:#b4532f;--ra-helper:#6f6f6f}.light .hp-one.openai{--hp-ink:#525252}.light .hp-one.qwen{--hp-ink:#6929c4}
+.chats-draft.phone .hp-row{padding-inline:0 4px;column-gap:10px;grid-template-columns:28px minmax(0,1fr) auto}
+.chats-draft.phone .hp-turn{display:none}
+.chats-draft.phone .hp-name small{display:block;margin:0;line-height:18px}
+.chats-draft.phone .hp-doing{white-space:normal}
+.chats-draft.phone .ra .hp-trail{margin-inline-start:38px}.chats-draft.phone .hp-trail li{min-height:36px;padding-inline-end:4px}
+.chats-draft.phone .hp-trail .ra-ghost{height:44px}
+@media (prefers-reduced-motion:reduce){.hp-mark::after{animation-duration:4s}.hp-doing.a,.hp-doing.b{animation:none}}
 .nw-top .gone{visibility:hidden}
 .nw-top b.thinks{font-weight:400;background:linear-gradient(90deg,var(--chat-secondary) 40%,var(--cds-text-primary,#f4f4f4) 50%,var(--chat-secondary) 60%) 0/250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nw-shine 2s linear infinite}
 @keyframes nw-shine{from{background-position:100% 0}to{background-position:0 0}}
@@ -1249,11 +1284,13 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </div>
 </sc-if>
 <sc-if value="{{ rich.now }}">
-<!-- What the agent does now (?answers=now&step=run|output|two|stuck|over|plain|done), approved 2026-12-28. -->
+<!-- What the agent does now (?answers=now&step=run|output|two|stuck|over|plain|done), approved 2026-12-28; step=helpers approved the same day. -->
 <div class="ra">
 <section class="{{ nw.look }}" aria-label="What I do now">
 <sc-if value="{{ nw.folds }}"><button class="nw-fold" aria-expanded="{{ nw.open }}" onClick="{{ nw.flip }}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M22 16 12 26l-1.4-1.4L19.2 16l-8.6-8.6L12 6z"/></svg><span>{{ nw.foldSaid }}</span></button></sc-if>
 <sc-for list="{{ nw.past }}" as="d"><div class="nw-row"><span class="{{ d.kind }}" style="display:flex"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="{{ d.icon }}"/></svg></span><span>{{ d.said }}<sc-if value="{{ d.bad }}"><b class="{{ d.look }}">{{ d.bad }}</b></sc-if></span><time>{{ d.took }}</time></div></sc-for>
+<sc-if value="{{ nw.helped }}"><div class="hp" role="group" aria-label="Helpers"><sc-for list="{{ nw.helpers }}" as="h"><div class="{{ h.look }}"><button class="hp-row" aria-expanded="{{ h.open }}" onClick="{{ h.flip }}"><span class="hp-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-{{ h.mark }}"/></svg></span><span class="hp-text"><span class="hp-name">{{ h.said }}<small>{{ h.by }}</small></span><span class="{{ h.beat }}">{{ h.doing }}</span></span><time>{{ h.lasted }}</time><svg class="hp-turn" viewBox="0 0 32 32" aria-hidden="true"><path d="M22 16 12 26l-1.4-1.4L19.2 16l-8.6-8.6L12 6z"/></svg></button>
+<sc-if value="{{ h.open }}"><ul class="hp-trail"><sc-for list="{{ h.did }}" as="d"><li><span class="{{ d.kind }}" style="display:flex"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="{{ d.icon }}"/></svg></span><span>{{ d.said }}</span><time>{{ d.took }}</time></li></sc-for><sc-if value="{{ h.runs }}"><button class="ra-ghost" onClick="{{ h.stop }}">Stop this helper</button></sc-if></ul></sc-if></div></sc-for></div></sc-if>
 <sc-if value="{{ nw.busy }}"><span class="sr" role="status">{{ nw.heard }}</span><div class="nw-now"><sc-for list="{{ nw.now }}" as="n"><div class="nw-one"><div class="nw-top"><sc-if value="{{ n.moves }}"><span class="spin" aria-hidden="true"></span></sc-if><sc-if value="{{ n.stuck }}"><svg class="nw-warn" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 1 29h30ZM14.9 11h2.2v10h-2.2ZM16 26a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></svg></sc-if><sc-if value="{{ n.over }}"><svg class="nw-over" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2Zm0 26a12 12 0 1 1 12-12 12 12 0 0 1-12 12Zm1-12.4V7h-2v9.4l5.3 5.3 1.4-1.4Z"/></svg></sc-if><b class="{{ n.words }}">{{ n.said }}</b><time role="timer">{{ n.lasted }}</time><button class="{{ n.skipLook }}" aria-label="{{ n.skipSaid }}" aria-disabled="{{ n.ending }}" onClick="{{ n.skip }}">{{ n.verb }}</button>
 <sc-if value="{{ n.hasCode }}"><code class="{{ nw.codeLook }}" title="Show the whole command" onClick="{{ nw.flipCode }}"><sc-for list="{{ n.code }}" as="c"><span class="{{ c.tone }}">{{ c.text }}</span></sc-for></code></sc-if>
 <sc-if value="{{ n.over }}"><span class="nw-says">{{ n.overSaid }}</span></sc-if><sc-if value="{{ n.stuck }}"><span class="nw-says">It stopped doing anything 40 s ago. It may be waiting for an answer it cannot get. You can skip it, and I go on without it.</span></sc-if></div>
@@ -1922,7 +1959,7 @@ class Component extends DCLogic {
       nw: (() => {
         const asked = preview.get('step') ?? 'live', ran = Math.floor((Date.now() - (this.nwBegan ??= Date.now())) / 1000), time = (n) => n < 2 ? '' : n < 60 ? n + ' s' : Math.floor(n / 60) + ' min ' + String(n % 60).padStart(2, '0') + ' s';
         const T = (Date.now() - this.nwBegan) / 1000, live = asked === 'live', step = live && T > 17 ? 'done' : asked;
-        if (activeChat?.state === 'now' && step !== 'done') { clearTimeout(this.lvTick); this.lvTick = setTimeout(() => this.setState({}), live ? 200 : 1000); }
+        if (activeChat?.state === 'now' && step !== 'done') { clearTimeout(this.lvTick); this.lvTick = setTimeout(() => this.setState({}), live || step === 'helpers' ? 200 : 1000); }
         const icons = { read: 'M25.7 9.3l-7-7A.9.9 0 0 0 18 2H8a2 2 0 0 0-2 2v24a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V10a.9.9 0 0 0-.3-.7ZM18 4.4l5.6 5.6H18ZM24 28H8V4h8v6a2 2 0 0 0 2 2h6Z', ran: 'M28 4H4a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h24a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 22H4V6h24ZM6.8 20.6 8.2 22l6-6-6-6-1.4 1.4 4.6 4.6ZM16 20h8v2h-8Z' };
         const row = (kind, said, took = '', bad = '') => ({ kind, icon: icons[kind], said, took, bad, look: bad.startsWith('failed') ? 'nw-bad' : 'nw-bad calm' });
         const plain = step === 'plain', done = step === 'done';
@@ -1936,6 +1973,15 @@ class Component extends DCLogic {
         const going = { run: [one('Checking what the merge changed', merge, 1)], output: [one('Checking what the merge changed', merge, 4, { speaks: true, long: true, lines: s.nwAll ? [...more, ...stat] : stat })],
           two: [one('Checking what the merge changed', merge, 8), one('Running the cart tests', 'npm test -- test/cart', 6, { speaks: true, lines: [' ✓ cart adds an item  14 ms', ' ✓ cart removes an item  9 ms', ' ✓ cart keeps its total  31 ms'].map((text) => ({ text, plus: '', minus: '' })) })],
           stuck: [one('Bringing the test database up to date', 'npm run db:migrate', 74, { stuck: true })], plain: [{ ...one('git show', merge, 5) }] }[step] ?? [];
+        const helper = (said, mark, by, began, ends, steps, answer) => {
+          const t = Math.max(0, T - began), over = T >= ends || s.nwEnding === said, at = Math.min(steps.length - 1, Math.floor(t / 2.6)), open = s.nwHelper === said;
+          return { said, mark, by, open, runs: !over, look: 'hp-one ' + mark + (over ? ' over' : ''), beat: 'hp-doing ' + (at % 2 ? 'b' : 'a'), doing: s.nwEnding === said ? 'You stopped it.' : over ? answer : steps[at][0], lasted: time(Math.floor(over ? ends - began : t) + 41),
+            did: (over ? steps : steps.slice(0, at)).map(([, kind, did, took]) => row(kind, did, took)), flip: () => set({ nwHelper: open ? null : said }), stop: () => set({ nwEnding: said }) };
+        };
+        const helpers = step !== 'helpers' ? [] : [
+          helper('Check the four checkout scenarios again', 'claude', 'Opus 5.6', 0, 1e9, [['Reading checkout.spec.ts', 'read', 'Read checkout.spec.ts', ''], ['Starting the shop', 'ran', 'Started the shop', '4 s'], ['Paying with a saved card', 'ran', 'Paid with a saved card', '12 s'], ['Paying with a card that was refused', 'ran', 'Tried a card that was refused', '9 s'], ['Paying twice by mistake', 'ran', 'Paid twice by mistake', '14 s']], ''),
+          helper('Find who else rounds a price this way', 'claude', 'Haiku 5.5', 0, 7, [['Searching for “rounded”', 'ran', 'Searched for “rounded”', '0.4 s'], ['Reading invoice.ts and 4 more', 'read', 'Read invoice.ts and 4 more', '']], 'Five more files do. Only the invoice shows the wrong total.'),
+          helper('Look for a simpler way to round', 'openai', 'GPT-6.2 Astra', 1, 1e9, [['Reading round.ts', 'read', 'Read round.ts', ''], ['Trying it on last month’s orders', 'ran', 'Tried it on last month’s orders', '6 s'], ['Comparing 1,204 totals', 'ran', 'Compared 1,204 totals', '3 s']], '')];
         const at = (from) => ({ lasted: time(Math.floor(T - from)) }), quiet = { skipLook: 'ra-ghost gone' };
         const thinking = { ...one('Thinking', '', 0), hasCode: false, words: 'thinks', ...at(T > 14 ? 14.6 : 0), ...quiet };
         const reading = { ...one('Reading the files it touches', '', 0), hasCode: false, ...quiet, lines: ['total.ts', 'round.ts', 'index.ts', 'lines.ts', 'sum.ts', 'total.spec.ts'].slice(0, Math.max(1, Math.floor((T - 1.6) * 3))).slice(-3).map((text) => ({ text, plus: '', minus: '' })), speaks: true };
@@ -1947,7 +1993,7 @@ class Component extends DCLogic {
         going.over = [ended];
         const now = live ? (step === 'done' ? [] : scene[1]) : s.lvEnd ? [one('Running the cart tests', 'npm test -- test/cart', 0)] : going;
         const lived = [past[0], past[1], past[2], row('ran', 'Checked what the merge changed', '6 s'), row('ran', 'Ran the cart tests', '7 s')].slice(0, scene[0]), hides = live && step !== 'done';
-        return { past: hides ? (open ? lived : lived.slice(-2)) : shown, plays: live && step === 'done', again: () => { this.nwBegan = Date.now(); this.setState({ nwAll: false, lvAll: false }); }, heard: now.map((n) => n.said).join(', '), folds: hides ? lived.length > 2 : folds, open, foldSaid: done ? live ? 'Worked for 17 s, 5 steps' : 'Worked for 34 s, 6 steps' : open ? 'Earlier steps' : (live ? Math.max(0, scene[0] - 2) : past.length - kept) + (live && scene[0] === 3 ? ' earlier step' : ' earlier steps'), flip: () => set({ lvAll: !s.lvAll }), now, busy: !done, done, look: done ? 'nw over' : 'nw', all: Boolean(s.nwAll), allSaid: s.nwAll ? 'Show the last lines' : 'Show all output', flipAll: () => set({ nwAll: !s.nwAll }), codeLook: s.nwCode ? 'whole' : '', flipCode: () => set({ nwCode: !s.nwCode }) };
+        return { past: hides ? (open ? lived : lived.slice(-2)) : shown, plays: live && step === 'done', again: () => { this.nwBegan = Date.now(); this.setState({ nwAll: false, lvAll: false }); }, heard: now.map((n) => n.said).join(', '), folds: hides ? lived.length > 2 : folds, open, foldSaid: done ? live ? 'Worked for 17 s, 5 steps' : 'Worked for 34 s, 6 steps' : open ? 'Earlier steps' : (live ? Math.max(0, scene[0] - 2) : past.length - kept) + (live && scene[0] === 3 ? ' earlier step' : ' earlier steps'), flip: () => set({ lvAll: !s.lvAll }), now: step === 'helpers' ? [] : now, helped: helpers.length > 0, helpers, busy: !done && step !== 'helpers', done, look: done ? 'nw over' : 'nw', all: Boolean(s.nwAll), allSaid: s.nwAll ? 'Show the last lines' : 'Show all output', flipAll: () => set({ nwAll: !s.nwAll }), codeLook: s.nwCode ? 'whole' : '', flipCode: () => set({ nwCode: !s.nwCode }) };
       })(),
       nowRun: (() => {
         const step = s.lvStep, tests = step === 'output', ran = Math.floor(((s.lvEnd ?? Date.now()) - s.lvBegan) / 1000);
