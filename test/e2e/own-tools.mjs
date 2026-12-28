@@ -356,7 +356,7 @@ const runtime = async (name, model) => {
   await answered("Ten is kept, or not.");
   execFileSync("/bin/rm", ["-f", asked_gh]);
   await say("take your time");
-  const running = page.locator(".ch-main").getByText(/Running sleep 6; echo late > late\.txt/).first();
+  const running = page.getByRole("region", { name: "Running now" }).getByText("sleep 6; echo late > late.txt").first();
   check(`${name}: a command is named while it runs`, await running.waitFor({ timeout: 5000 }).then(() => true, () => false), await talk());
   await page.waitForTimeout(1500);
   execFileSync(core, ["daemon", "stop"], { env: homes.at(-1), stdio: "ignore", timeout: 15000 });
