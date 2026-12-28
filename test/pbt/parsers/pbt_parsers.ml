@@ -179,6 +179,33 @@ let () =
           with
           | Ok _ | Error _ -> true
           | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));
+      Test.make ~name:"every tool of an MCP server can be called from a widget, however the tools' names meet" ~count:(Pbt.count 60)
+        ~print:(fun tools -> String.concat ", " (List.map fst tools))
+        Gen.(
+          let names = [ "list"; "listOptions"; "list_options"; "listOptions2"; "List"; "type"; "infix"; "2fa"; "api_err"; "call" ] in
+          map
+            (List.sort_uniq (fun (one, _) (other, _) -> String.compare one other))
+            (list_size (int_range 1 5) (pair (oneof_list names) (oneof_list [ []; [ "q" ]; [ "q"; "type" ] ]))))
+        (fun tools ->
+          let tool (name, optional) : Integration.Client.tool =
+            let text = `Assoc [ ("type", `String "string") ] in
+            let schema = `Assoc [ ("type", `String "object"); ("properties", `Assoc (List.map (fun key -> (key, text)) optional)) ] in
+            { name; about = ""; access = Reads; schema; answer = None }
+          in
+          match Integration.Bridge.api ~module_name:"Sample" ~integration:"sample" (List.map tool tools) with
+          | Error report -> Test.fail_reportf "refused: %s" report
+          | Ok api -> (
+              let called (operation : Api.operation) =
+                Printf.sprintf " |> andThen (\\_ -> Sample.%s%s)" operation.key
+                  (Option.fold ~none:"" ~some:(fun defaults -> " Sample." ^ defaults) operation.defaults)
+              in
+              let main = "succeed \"\"" ^ String.concat "" (List.map called (Api.operations api)) in
+              let source = "module Main exposing (main)\n\nimport Agent exposing (..)\nimport Sample\n\n\nmain =\n    " ^ main ^ "\n" in
+              List.compare_lengths (Api.operations api) tools = 0
+              &&
+              match Lang.compile (Os.table (Os.granted ~apis:[ api ] "/w" ~net:[])) source with
+              | Ok _ -> true
+              | Error report -> Test.fail_reportf "%s\n%s\n%s" report source (Api.source api)));
       Test.make ~name:"a derived schema types a tool's arguments, and a program's call sends exactly the JSON the derived reader takes" ~count
         ~print:(fun asked -> Yojson.Basic.to_string (asked_to_json asked))
         Gen.(
