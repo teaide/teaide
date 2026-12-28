@@ -75,6 +75,12 @@ type alias Chat =
     { project : String, session : SessionRef }
 
 
+{-| Something a project's core gave a number, such as a question: another project's core gives the same numbers to its own.
+-}
+type alias Numbered =
+    { project : String, number : String }
+
+
 {-| A chat looked up by its key: in the list, not in it, or the list not read yet.
 -}
 {-| Who looks at the chats: one of the computer's own people, or a guest of a project's chats or of one chat, with the line they read while there is no chat to be in. A guest starts no chat; a guest of one chat sees no list.
@@ -215,7 +221,7 @@ type RoomAct
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, the @ picker, and who answers in each room chat with the To chip's list, the chat whose deletion is asked, and those deleted here that the core still lists.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, waited : Waited.Waited, running : Maybe Running, helpers : { open : List String, stopping : List String }, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), permitting : List Protocol.DecisionId, menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String, picks : Dict ( String, Int ) Int }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, waited : Waited.Waited, running : Maybe Running, helpers : { open : List Numbered, stopping : List Numbered }, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( Numbered, String ), permitting : List Numbered, menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String, picks : Dict ( String, Int ) Int }
 
 
 {-| The commands the answer under way runs now, those the person ends with how long each had run at the press, and those whose output or whole line is open, by key.
@@ -787,11 +793,24 @@ skipping key model =
     }
 
 
+numbered : String -> Model -> Numbered
+numbered number model =
+    { project =
+        case model.pane of
+            Showing shown ->
+                shown.project
+
+            _ ->
+                ""
+    , number = number
+    }
+
+
 helperShown : Protocol.QuestionId -> Ui.Helpers.Fold -> Model -> Model
 helperShown helper fold model =
     let
         key =
-            Protocol.questionIdToString helper
+            numbered (Protocol.questionIdToString helper) model
 
         helpers =
             model.helpers
@@ -810,7 +829,7 @@ helperStopping helper model =
         helpers =
             model.helpers
     in
-    { model | helpers = { helpers | stopping = Protocol.questionIdToString helper :: helpers.stopping } }
+    { model | helpers = { helpers | stopping = numbered (Protocol.questionIdToString helper) model :: helpers.stopping } }
 
 
 outputShown : String -> Ui.Running.Extent -> Model -> Model
@@ -1060,7 +1079,8 @@ picked chat model =
                     Nothing
     in
     { model
-        | pane = Showing { session = chat.session, project = chat.project, thread = Maybe.andThen .thread kept, saying = Writing, changes = Maybe.andThen .changes kept, surface = Maybe.andThen .surface kept }
+        | running = Nothing
+        , pane = Showing { session = chat.session, project = chat.project, thread = Maybe.andThen .thread kept, saying = Writing, changes = Maybe.andThen .changes kept, surface = Maybe.andThen .surface kept }
         , workspaceRequest = Nothing
         , draft = Maybe.withDefault "" (Dict.get (chatKey chat) model.drafts)
         , menu = MenuShut
@@ -1291,7 +1311,7 @@ say you delivery partner model =
             Showing shown ->
                 case Maybe.map .state shown.thread of
                     Just (ChatNeedsYou asked) ->
-                        Just ( wrote "" { model | answering = ( Protocol.decisionIdToString asked.decision, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
+                        Just ( wrote "" { model | answering = ( numbered (Protocol.decisionIdToString asked.decision) model, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
 
                     _ ->
                         Just ( cleared (turning shown), sent (Just shown.session) )
@@ -2474,12 +2494,12 @@ trusted model =
 
 answered : String -> String -> Model -> Model
 answered decision choice model =
-    { model | answering = ( decision, choice ) :: model.answering }
+    { model | answering = ( numbered decision model, choice ) :: model.answering }
 
 
 permitted : Protocol.DecisionId -> Model -> Model
 permitted ask model =
-    { model | permitting = ask :: model.permitting }
+    { model | permitting = numbered (Protocol.decisionIdToString ask) model :: model.permitting }
 
 
 reconnected : Model -> Model
@@ -3600,7 +3620,7 @@ view event drawn =
                             , state =
                                 case helper.standing of
                                     Protocol.HelperWorks { doing } ->
-                                        if List.member key model.helpers.stopping then
+                                        if List.member (numbered key model) model.helpers.stopping then
                                             Ui.Helpers.Stopping { doing = doing }
 
                                         else
@@ -3635,7 +3655,7 @@ view event drawn =
                                                 Ui.Helpers.Broke ("Not finished: " ++ faultText fault)
                             , did = List.map step helper.did
                             , fold =
-                                if List.member key model.helpers.open then
+                                if List.member (numbered key model) model.helpers.open then
                                     Ui.Helpers.Open
 
                                 else
@@ -3923,7 +3943,7 @@ view event drawn =
                 (chatConsent model)
 
         unlessSent ask card =
-            if List.member ask model.permitting then
+            if List.member (numbered (Protocol.decisionIdToString ask) model) model.permitting then
                 Ui.Chat.Doing (Ui.Running.waiting { step = "Sending your answer", seconds = Nothing }) []
 
             else
@@ -3944,7 +3964,7 @@ view event drawn =
                             , choices = List.map (\option -> { label = option, onPress = event (Answered id option) }) asked.options
                             }
                         ]
-                        (Maybe.map (\( _, choice ) -> [ Ui.Chat.You { text = choice, attached = [], from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing (Ui.Running.waiting { step = "Sending your answer", seconds = Nothing }) [] ]) (List.head (List.filter (\( decision, _ ) -> decision == id) model.answering)))
+                        (Maybe.map (\( _, choice ) -> [ Ui.Chat.You { text = choice, attached = [], from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing (Ui.Running.waiting { step = "Sending your answer", seconds = Nothing }) [] ]) (List.head (List.filter (\( decision, _ ) -> decision == numbered id model) model.answering)))
 
                 ChatNeedsRun asked ->
                     [ unlessSent asked.ask

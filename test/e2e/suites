@@ -21,6 +21,7 @@ run chat-lasting
 run running-command
 run chat-model
 run helpers
+run same-numbers
 run chat-shell
 run chats-window
 run cloud
