@@ -79,6 +79,7 @@ let () =
               (match (at, String.ends_with ~suffix:"\nSQL" (List.nth lines (max 0 (at - 1)))) with
               | 0, _ -> []
               | _, true -> [ "\n" ]
+              | _, false when String.starts_with ~prefix:"d=$(mktemp" line -> [ " && " ]
               | _, false -> [ List.nth joints ((at - 1) mod List.length joints) ])
               @ [ line ])
             lines))
@@ -168,6 +169,9 @@ let () =
         ~count:(Pbt.count 300) ~print:Fun.id
         Gen.(bind (list_size (int_range 1 6) (oneof_list reading)) script)
         (fun text -> match Shell_reach.of_script text with Reads -> true | Changes change -> Test.fail_reportf "read as a change: %s" (Shell_reach.said change));
+      Test.make ~name:"D111: a temp folder that may not have been made is no place to remove in" ~count:1 ~print:Fun.id
+        (Gen.return "ls || d=$(mktemp -d) || exit 1\nrm -rf \"$d\"/src")
+        (fun text -> match Shell_reach.of_script text with Changes (Removes _) -> true | Changes _ | Reads -> Test.fail_report "not read as a removal");
       Test.make ~name:"D111: one writing line anywhere in a reading script makes it a change, read as the kind of change that line is"
         ~count:(Pbt.count 400)
         ~print:(fun (text, _) -> text)
