@@ -66,6 +66,7 @@ let holds asks =
   List.for_all (fun who -> inside who = List.mem who expected || Test.fail_reportf "%s is %s" who (if inside who then "still inside" else "out")) people
 
 let () =
+  Unix.putenv "TEAIDE_TEAM_STORE" "file";
   Pbt.run
     [
       Test.make ~name:"a person the identity provider switches off, in any form providers send, is out, and nobody else is" ~count:(Pbt.count 60)

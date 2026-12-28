@@ -23,11 +23,13 @@ module Scim = struct
   type update = { operations : Derived.Foreign.t Derived.Sifted.t option [@key "Operations"] [@option] } [@@deriving of_json]
   type activity = { active : Derived.Foreign.t option [@option] } [@@deriving of_json]
 
+  type verb = Get [@name "GET"] | Delete [@name "DELETE"] | Patch [@name "PATCH"] | Put [@name "PUT"] [@@deriving of_json] [@@compact_variants]
+
   let ended said =
-    match Derived.Foreign.given said with
-    | `Bool false -> Some `Deactivate
-    | `String word -> Option.bind (bool_of_string_opt (String.lowercase_ascii word)) (function false -> Some `Deactivate | true -> None)
-    | _ -> None
+    let spoken = Option.bind (Result.to_option (Derived.Foreign.read string_of_json said)) (fun word -> bool_of_string_opt (String.lowercase_ascii word)) in
+    Option.bind (Option.fold ~none:spoken ~some:Option.some (Result.to_option (Derived.Foreign.read bool_of_json said))) (function
+      | false -> Some `Deactivate
+      | true -> None)
 
   let ended_in body = match Derived.Foreign.read activity_of_json body with Ok { active } -> Option.bind active ended | Error _ -> None
 end
@@ -284,8 +286,8 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
                   | Error (`Door (Team.Door.Unwritable { report; _ })) -> Lwt.return_some (json Status.Internal_error (detail report))
                   | Error (`Door (Team.Door.Unknown_invite _ | Not_permitted _ | Outside_not_allowed | Above_inviter _)) -> Lwt.return_some (json Status.Internal_error `Null))
             in
-            match (meth, rest) with
-            | "GET", [] ->
+            match (Derived.Word.read Scim.verb_of_json meth, rest) with
+            | Some Get, [] ->
                 let wanted =
                   Option.bind (query "filter") (fun filter ->
                       match String.split_on_char '"' filter with _ :: value :: _ -> Some (String.lowercase_ascii value) | _ -> None)
@@ -303,12 +305,12 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
                         { schemas = [ "urn:ietf:params:scim:api:messages:2.0:ListResponse" ]; total_results = List.length listed; resources = List.map user listed }
                       :> Yojson.Safe.t))
 
-            | "GET", [ id ] -> Lwt.return_some (Option.fold ~none:(json Status.Not_found (detail "no such user")) ~some:(fun entry -> json Status.Success (described entry)) (found id))
-            | "DELETE", [ id ] -> gone id
-            | (("PATCH" | "PUT") as meth), [ id ] -> (
+            | Some Get, [ id ] -> Lwt.return_some (Option.fold ~none:(json Status.Not_found (detail "no such user")) ~some:(fun entry -> json Status.Success (described entry)) (found id))
+            | Some Delete, [ id ] -> gone id
+            | Some ((Patch | Put) as verb), [ id ] -> (
                 let change =
-                  match (meth, Derived.parsed Scim.update_of_json call.body) with
-                  | "PUT", _ -> Option.bind (Result.to_option (Derived.parsed Derived.Foreign.of_json call.body)) Scim.ended_in
+                  match (verb, Derived.parsed Scim.update_of_json call.body) with
+                  | Scim.Put, _ -> Option.bind (Result.to_option (Derived.parsed Derived.Foreign.of_json call.body)) Scim.ended_in
                   | _, Ok { operations = Some (Derived.Sifted.Sifted operations) } ->
                       List.find_map
                         (fun operation ->

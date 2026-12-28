@@ -161,7 +161,7 @@ core/onboarding/progress.ml 0 1 0
 core/openid/discovery.ml 0 1 0
 core/openid/id_token.ml 7 1 0
 core/openid/p8.ml 2 2 0
-core/organization/organization.ml 19 2 0
+core/organization/organization.ml 15 2 0
 core/plan/plan.ml 15 6 0
 core/project_commands/project_command.ml 5 4 2
 core/projects/checkout.ml 3 3 0
