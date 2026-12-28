@@ -102,7 +102,7 @@ let key room ~(owner : Protocol.steerer) ~name =
     ~none:
       (Free_name.free
          ~taken:(List.map (fun (agent : Protocol.room_agent) -> agent.key) known)
-         (match List.filter_map Free_name.slug [ owner.name; name ] with [] -> "agent" | words -> String.concat "-" words))
+         (String.concat "-" (Option.value ~default:"agent" (Free_name.slug owner.name) :: Option.to_list (Free_name.slug name))))
     ~some:(fun (agent : Protocol.room_agent) -> agent.key)
     (List.find_opt same known)
 

@@ -13,6 +13,7 @@ type t = {
   project : string;
   places : (string, chat) Hashtbl.t;  (** A room's chat as it started here, by its chat. *)
   queues : (string, message Queue.t) Hashtbl.t;  (** An agent's waiting messages, while it works. *)
+  joining : (string, Lwt_mutex.t) Hashtbl.t;  (** One person's words or agent at a time come into a room, by chat. *)
   merging : (string, Lwt_mutex.t) Hashtbl.t;  (** One checkpoint at a time, by chat. *)
   sessions : (string, Native_session.place) Hashtbl.t;  (** Where each lane's runtime session stands, by lane. *)
   steers : (string, string -> (unit, string) result Lwt.t) Hashtbl.t;  (** How a lane's running turn takes a message. *)
@@ -39,6 +40,7 @@ let create log ~session ~agents ~project ~words ~sight =
     project;
     places = Hashtbl.create 8;
     queues = Hashtbl.create 8;
+    joining = Hashtbl.create 8;
     merging = Hashtbl.create 8;
     sessions = Hashtbl.create 8;
     steers = Hashtbl.create 8;
@@ -52,11 +54,18 @@ let found t conversation = Lanes.Room.find (Lanes.Room.of_events (Log.since t.lo
 let keyed (Protocol.Conversation_id key) = key
 let lowered = String.lowercase_ascii
 
+let one_at_a_time mutexes conversation work =
+  let mutex = Option.value ~default:(Lwt_mutex.create ()) (Hashtbl.find_opt mutexes (keyed conversation)) in
+  Hashtbl.replace mutexes (keyed conversation) mutex;
+  Lwt_mutex.with_lock mutex work
+
 let effective (agent : Protocol.room_agent) =
   Option.fold ~none:agent.roles ~some:(fun allowed -> List.filter (fun role -> List.mem role allowed) agent.roles) agent.allowed
 
 let named (room : Lanes.Room.t) name =
-  List.find_opt (fun (agent : Protocol.room_agent) -> agent.key = name || lowered agent.name = lowered name) room.agents
+  List.find_map
+    (fun wanted -> List.find_opt wanted room.agents)
+    [ (fun (agent : Protocol.room_agent) -> String.equal agent.key name); (fun agent -> String.equal (lowered agent.name) (lowered name)) ]
 
 let refused (refusal : Lanes.Tasks.refusal) : Protocol.problem =
   match refusal with
@@ -136,20 +145,14 @@ let rec enqueue t conversation (agent : string) message =
             Hashtbl.remove t.queues key;
             Lwt.return_unit
         | Some message ->
-            let* () =
-              Lwt.catch
-                (fun () -> turn t conversation agent message)
-                (fun failure ->
-                  append t (Room_turn_ended { conversation; agent; failure = Some (Printexc.to_string failure) });
-                  Lwt.return_unit)
-            in
+            append t (Room_turn_began { conversation; agent; answering = message.answering; hops = message.hops });
+            let* outcome = Lwt.catch (fun () -> turn t conversation agent message) (fun failure -> Lwt.return_error (Printexc.to_string failure)) in
+            append t (Room_turn_ended { conversation; agent; failure = Result.fold ~ok:(fun () -> None) ~error:Option.some outcome });
             drained ()
       in
       Lwt.async drained
 
 and turn t conversation key message =
-  append t (Room_turn_began { conversation; agent = key; answering = message.answering; hops = message.hops });
-  let ended failure = append t (Room_turn_ended { conversation; agent = key; failure }) in
   let room = found t conversation in
   let agent = Option.bind room (fun room -> Lanes.Room.agent room key) in
   let place = Hashtbl.find_opt t.places (keyed conversation) in
@@ -171,17 +174,14 @@ and turn t conversation key message =
   match (room, agent, thinks, place) with
   | Some _, Some _, Some (Error why), Some _ ->
       append t (Room_spoke { conversation; agent = key; answering = Some message.answering; text = why });
-      ended None;
-      Lwt.return_unit
+      Lwt.return_ok ()
   | Some room, Some agent, Some (Ok thinks), Some chat -> (
       let* worked =
         Lwt.map (Result.map_error (fun (`Lanes error) -> Lanes.Repo.report error))
           (Lwt_result.bind (Lanes.Repo.room ~project:chat.checkout ~branch:room.branch) (fun repo -> Lwt_result.map (fun lane -> (repo, lane)) (Lanes.Repo.lane repo ~name:key)))
       in
       match worked with
-      | Error why ->
-          ended (Some why);
-          Lwt.return_unit
+      | Error why -> Lwt.return_error why
       | Ok (repo, lane) -> (
           let* () = caught t conversation ~repo ~lane ~key in
           let who (agent : Protocol.room_agent) = Printf.sprintf "%s (%s's)" agent.name agent.owner.name in
@@ -295,21 +295,11 @@ and turn t conversation key message =
             checkpoint t conversation ~repo ~lane ~key ~summary
               ~for_:(match message.answering with Protocol.Party_person { by } -> by | Party_agent _ -> agent.owner)
           in
-          match (answer, checked) with
-          | Error why, _ | Ok _, Error why ->
-              ended (Some why);
-              Lwt.return_unit
-          | Ok _, Ok () ->
-              ended None;
-              Lwt.return_unit))
-  | _ ->
-      ended (Some "This agent has no model or lane on this machine now.");
-      Lwt.return_unit
+          Lwt.return (Result.bind answer (fun (_ : string) -> checked))))
+  | _ -> Lwt.return_error "This agent has no model or lane on this machine now."
 
 and checkpoint t conversation ~repo ~lane ~key ~summary ~(for_ : Protocol.steerer) =
-  let mutex = Option.value ~default:(Lwt_mutex.create ()) (Hashtbl.find_opt t.merging (keyed conversation)) in
-  Hashtbl.replace t.merging (keyed conversation) mutex;
-  Lwt_mutex.with_lock mutex @@ fun () ->
+  one_at_a_time t.merging conversation @@ fun () ->
   let open Lwt_result.Syntax in
   Lwt.map (Result.map_error (fun (`Lanes error) -> Lanes.Repo.report error))
   @@ let* changes = Lanes.Repo.changes lane in
@@ -544,6 +534,7 @@ let brought t ~chat conversation ~(owner : Protocol.steerer) ~name ~brand ~model
   let open Lwt_result.Syntax in
   let* chat = chat () in
   Hashtbl.replace t.places (keyed conversation) chat;
+  one_at_a_time t.joining conversation @@ fun () ->
   let* () = opened t conversation chat in
   let* room = Lwt.return (Option.to_result ~none:(Protocol.Room_not_found { conversation }) (found t conversation)) in
   let key = Lanes.Room.key room ~owner ~name in
@@ -590,6 +581,7 @@ let heard t ~by ~chat ~said ~addressed conversation text =
        let* chat = chat () in
        Hashtbl.replace t.places (keyed conversation) chat;
        let* () = said () in
+       one_at_a_time t.joining conversation @@ fun () ->
        let* () = opened t conversation chat in
        let* () =
          Option.fold ~none:(Lwt.return_ok ()) ~some:(fun model -> Lwt_result.map ignore (joined ~chat ~owner:chat.owner model)) chat.agent
