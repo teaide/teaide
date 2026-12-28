@@ -179,6 +179,9 @@ val host :
   served list ->
   (unit, [> `Hub of problem ]) result
 
+(** Takes back what [host] offered under this name. *)
+val unhosted : t -> name:string -> unit
+
 (** A server an installed app brings: the integration it serves as, its title, how it is reached, the secrets it
     needs, the folder it starts in and the folder its secrets are kept in. *)
 type brought = { name : string; title : string; transport : Config.transport; needs : string list; folder : string; keeps : string }

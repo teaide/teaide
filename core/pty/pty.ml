@@ -31,6 +31,9 @@ type refusal =
   | Failed of string  (** Its server did not start, and why. *)
   | Unreachable of { said : string; detail : Yojson.Safe.t }
 
+(** Whether a browser was told the session's id: nobody can come back to one that was never told. *)
+type acquaintance = Told | Untold
+
 (** What the browser sends as text. *)
 type request = Resize of { cols : int; rows : int } | Close | Unknown
 
@@ -64,6 +67,7 @@ let route hub ~path ~query =
       in
       Lwt.map (fun () -> `Ours) (say (Wire.refused_to_json { refused }))
     in
+    let acquaintance = ref (match target with Fresh _ -> Untold | Existing _ -> Told) in
     let relay id port key =
       let fd = Stream_socket.opened Unix.PF_INET in
       let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
@@ -71,7 +75,9 @@ let route hub ~path ~query =
         let head = Bytes.create 5 in
         Bytes.set head 0 kind;
         Bytes.set_int32_be head 1 (Int32.of_int (String.length payload));
-        Lwt.bind (Lwt_io.write output (Bytes.to_string head ^ payload)) (fun () -> Lwt_io.flush output)
+        Lwt.catch
+          (fun () -> Lwt.bind (Lwt_io.write output (Bytes.to_string head ^ payload)) (fun () -> Lwt_io.flush output))
+          (function Unix.Unix_error _ -> Lwt.return_unit | other -> Lwt.reraise other)
       in
       let rec downstream () =
         let head = Bytes.create 5 in
@@ -80,7 +86,10 @@ let route hub ~path ~query =
         let* () = Lwt_io.read_into_exactly input payload 0 (Bytes.length payload) in
         let text = Bytes.to_string payload in
         match Bytes.get head 0 with
-        | 'a' -> Lwt.bind (say (Wire.attached_to_json { attached = { id; title = text } })) downstream
+        | 'a' ->
+            let* () = say (Wire.attached_to_json { attached = { id; title = text } }) in
+            acquaintance := Told;
+            downstream ()
         | 'o' -> Lwt.bind (Collab.Socket.send socket (Collab.Socket.Binary text)) downstream
         | 'x' ->
             Lwt.map
@@ -136,14 +145,20 @@ let route hub ~path ~query =
       let* opened = opened in
       match opened with
       | Error refusal -> refused refusal
-      | Ok id -> (
-          let* streamed = call "pty_stream" (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t) in
-          match streamed with
-          | Error refusal -> refused refusal
-          | Ok answer -> (
-              match Derived.read Wire.stream_of_json answer with
-              | Ok { port; key } -> relay id port key
-              | Error _ -> refused (Unreachable { said = "The terminal answered in another shape."; detail = answer })))
+      | Ok id ->
+          Lwt.finalize
+            (fun () ->
+              let* streamed = call "pty_stream" (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t) in
+              match streamed with
+              | Error refusal -> refused refusal
+              | Ok answer -> (
+                  match Derived.read Wire.stream_of_json answer with
+                  | Ok { port; key } -> relay id port key
+                  | Error _ -> refused (Unreachable { said = "The terminal answered in another shape."; detail = answer })))
+            (fun () ->
+              match !acquaintance with
+              | Told -> Lwt.return_unit
+              | Untold -> Lwt.map ignore (call "pty_close" (Wire.identified_to_json { id } :> Yojson.Safe.t)))
     in
     match ending with `Ours -> Collab.Socket.close socket Collab.Socket.Done | `Theirs -> Lwt.return_unit
   in

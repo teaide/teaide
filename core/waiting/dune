@@ -1,5 +1,5 @@
 (library
  (name waiting)
  (public_name teaide.waiting)
- (libraries protocol derived integration attachments jsonkit lwt lwt.unix yojson unix base64)
+ (libraries protocol derived integration attachments utf8 jsonkit lwt lwt.unix yojson unix base64)
  (preprocess (pps jsonkit.ppx)))

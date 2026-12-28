@@ -21,6 +21,16 @@ let of_rfc3339 text =
     let rec past index = if index < String.length text && String.contains "0123456789" text.[index] then past (index + 1) else index in
     if at 19 '.' then past 20 else 19
   in
+  let ahead_of_utc zone =
+    match zone with
+    | "Z" | "z" -> Some 0
+    | _ ->
+        Option.join
+          (Scanf.sscanf_opt zone "%1[+-]%2[0-9]:%2[0-9]%!" (fun sign hours minutes ->
+               match (int_of_string_opt (sign ^ "1"), int_of_string_opt ("0u" ^ hours), int_of_string_opt ("0u" ^ minutes)) with
+               | Some sign, Some hours, Some minutes when hours < 24 && minutes < 60 -> Some (sign * ((hours * 3600) + (minutes * 60)))
+               | _ -> None))
+  in
   match String.length text < 20 with
   | true -> None
   | false -> (
@@ -28,11 +38,11 @@ let of_rfc3339 text =
     ( (digits 0 4, digits 5 2, digits 8 2),
       (digits 11 2, digits 14 2, digits 17 2),
       at 4 '-' && at 7 '-' && (at 10 'T' || at 10 't') && at 13 ':' && at 16 ':',
-      String.sub text fraction_ends (String.length text - fraction_ends) )
+      ahead_of_utc (String.sub text fraction_ends (String.length text - fraction_ends)) )
   with
-  | (Some year, Some month, Some day), (Some hour, Some minute, Some second), true, ("Z" | "z" | "+00:00")
-    when month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour < 24 && minute < 60 && second < 61 ->
-      Some (float_of_int ((days_of_civil year month day * 86400) + (hour * 3600) + (minute * 60) + second))
+  | (Some year, Some month, Some day), (Some hour, Some minute, Some second), true, Some ahead
+    when month >= 1 && month <= 12 && day >= 1 && day <= days_of_civil year (month + 1) 1 - days_of_civil year month 1 && hour < 24 && minute < 60 && second < 61 ->
+      Some (float_of_int ((days_of_civil year month day * 86400) + (hour * 3600) + (minute * 60) + second - ahead))
   | _ -> None)
 
 let to_rfc3339 seconds =

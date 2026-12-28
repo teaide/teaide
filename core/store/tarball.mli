@@ -11,6 +11,7 @@ type entry = { path : string; mode : mode; contents : string }
 type error =
   | Truncated
   | Path_too_long of string  (** More than 100 bytes, which a ustar name field does not hold. *)
+  | Misplaced of string  (** A path that is not of names from the archive's own folder down, such as one with [..]. *)
   | Bad_header of string  (** A header that is not ustar, a regular file, or whose checksum is wrong. *)
   | Not_canonical  (** An archive, but not as [write] makes it. *)
 

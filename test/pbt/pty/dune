@@ -1,0 +1,6 @@
+(test
+ (name pbt_pty)
+ (deps ../../../integrations/teaide_mcp.exe)
+ (libraries pbt pty collab derived integration trust jsonkit lwt lwt.unix unix yojson qcheck-core)
+ (preprocess
+  (pps jsonkit.ppx)))

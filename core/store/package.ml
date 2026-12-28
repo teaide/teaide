@@ -35,6 +35,7 @@ let sealing = "teaapp.seal"
 let archive_error = function
   | Tarball.Truncated -> "it ends too soon"
   | Path_too_long path -> path ^ " is longer than 100 bytes"
+  | Misplaced path -> Printf.sprintf "%S is not a path inside it" path
   | Bad_header path -> "the header of " ^ path ^ " is not a plain ustar file's"
   | Not_canonical -> "it is not written as teaide app pack writes it"
 
@@ -135,7 +136,7 @@ let unpacked t ~into =
       (fun (entry : Tarball.entry) ->
         let path = List.fold_left Filename.concat into (String.split_on_char '/' entry.path) in
         folders (Filename.dirname path);
-        Out_channel.with_open_bin path (fun channel -> output_string channel entry.contents);
+        Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_excl; Open_binary ] 0o644 path (fun channel -> output_string channel entry.contents);
         Unix.chmod path (match entry.mode with Plain -> 0o644 | Executable -> 0o755))
       t.files
   with

@@ -1436,13 +1436,20 @@ let bring t (brought : brought) =
       relinked t entry Starting;
       Lwt.async (fun () -> connect t entry)
 
+let dropped t (entry : entry) =
+  stopped entry;
+  t.entries <- List.filter (fun other -> other.config.name <> entry.config.name) t.entries;
+  incr t.generation;
+  Lwt_condition.broadcast t.signal ()
+
+let unhosted t ~name =
+  Option.iter (dropped t)
+    (List.find_opt (fun entry -> entry.config.name = name && match entry.link with Ready { service = Core _; _ } -> true | _ -> false) t.entries)
+
 let withdraw t name =
   match List.find_opt (fun entry -> entry.config.name = name) t.entries with
   | Some ({ origin = Brought _; _ } as entry) ->
-      stopped entry;
-      t.entries <- List.filter (fun entry -> entry.config.name <> name) t.entries;
-      incr t.generation;
-      Lwt_condition.broadcast t.signal ();
+      dropped t entry;
       Lwt.async (fun () ->
           Lwt.map
             (fun configs ->

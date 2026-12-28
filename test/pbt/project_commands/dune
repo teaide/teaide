@@ -1,0 +1,3 @@
+(test
+ (name pbt_offered)
+ (libraries pbt project_command contained exit_status duration integration teagent.device lwt lwt.unix unix yojson qcheck-core))

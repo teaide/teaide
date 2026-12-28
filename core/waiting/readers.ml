@@ -195,7 +195,10 @@ let asked (call : call) source ~tool reader arguments =
           Result.map_error (fun (`Derived _) -> Protocol.waiting_source_name source ^ "." ^ tool ^ " answered in another shape") (Derived.read reader json)))
     (call ~integration:(Protocol.waiting_source_name source) ~tool arguments)
 
-let clipped room text = match String.length text > room with true -> String.sub text 0 (room - 1) ^ "…" | false -> text
+let clipped size text =
+  let kept = Utf8.first size text in
+  if String.equal kept text then text else kept ^ "…"
+
 let lines ?(most = 20) text = List.filteri (fun index _ -> index < most) (List.filter (fun line -> String.trim line <> "") (String.split_on_char '\n' text))
 let plural count one many = Printf.sprintf "%d %s" count (if count = 1 then one else many)
 let clock_of text = Option.fold ~none:"" ~some:(fun at -> String.sub (Clock.to_rfc3339 at) 11 5) (Clock.of_rfc3339 text)
@@ -329,7 +332,7 @@ let read call (source : Protocol.waiting_source) =
                                    [
                                      Option.map
                                        (fun amount ->
-                                         Printf.sprintf "%s%d.%02d" (match intent.currency with Some "usd" | None -> "$" | Some other -> String.uppercase_ascii other ^ " ") (amount / 100) (amount mod 100))
+                                         Money.said ~currency:(Option.value ~default:"usd" intent.currency) amount)
                                        intent.amount;
                                      intent.description;
                                    ]))
@@ -415,4 +418,4 @@ let detailed call (waiting : Protocol.waiting_item) =
           (on_github ())
     | Assigned_on_linear | Monitor_alerting | Payment_failed | Alert_firing -> Lwt.return_ok waiting.detail
   in
-  Lwt.map (fun found -> { waiting with detail = List.map (clipped 240) (Result.value ~default:[] found) }) found
+  Lwt.map (fun found -> { waiting with detail = List.map (clipped (Utf8.Size.bytes 240)) (Result.value ~default:[] found) }) found

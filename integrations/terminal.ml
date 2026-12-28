@@ -433,7 +433,7 @@ type sessions = { sessions : described list } [@@deriving to_json, jsonschema]
 
 (** Keys to type into a session. *)
 type typing = {
-  id : string; [@description "The session id from pty_open or pty_list, such as \"t1\""]
+  id : string; [@description "The session id from pty_open or pty_list, such as \"t1-2f9c\""]
   data : string; [@description "What to type"]
 }
 [@@deriving of_json, jsonschema]
@@ -443,7 +443,7 @@ type typed = { id : string; bytes : int } [@@deriving to_json]
 
 (** A session's screen to read. *)
 type looking = {
-  id : string; [@description "The session id from pty_open or pty_list, such as \"t1\""]
+  id : string; [@description "The session id from pty_open or pty_list, such as \"t1-2f9c\""]
   scrollback : Derived.Number.t option; [@option] [@description "How many lines of history above the screen, none by default"]
 }
 [@@deriving of_json, jsonschema]
@@ -459,14 +459,14 @@ type screen = { id : string; cols : int; rows : int; cursor : cursor; buffer : b
 
 (** A session's new size. *)
 type resizing = {
-  id : string; [@description "The session id from pty_open or pty_list, such as \"t1\""]
+  id : string; [@description "The session id from pty_open or pty_list, such as \"t1-2f9c\""]
   cols : int; [@description "Columns, 120 by default"]
   rows : int; [@description "Rows, 30 by default"]
 }
 [@@deriving of_json, jsonschema]
 
 (** A session by id. *)
-type session = { id : string [@description "The session id from pty_open or pty_list, such as \"t1\""] } [@@deriving of_json, jsonschema]
+type session = { id : string [@description "The session id from pty_open or pty_list, such as \"t1-2f9c\""] } [@@deriving of_json, jsonschema]
 
 (** A command to run on a fresh terminal. *)
 type terminal_run = {
@@ -513,10 +513,12 @@ let terminal () =
   in
   let lock = Mutex.create () in
   let sessions = ref [] and processes = ref [] and count = ref 0 in
-  let fresh () =
-    Mutex.protect lock (fun () ->
-        incr count;
-        Printf.sprintf "t%d" !count)
+  let fresh =
+    let server = Random.State.bits (Random.State.make_self_init ()) in
+    fun () ->
+      Mutex.protect lock (fun () ->
+          incr count;
+          Printf.sprintf "t%d-%x" !count server)
   in
   let find id = Mutex.protect lock (fun () -> List.assoc_opt id !sessions) in
   let stream = Stream.start ~find in

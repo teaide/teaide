@@ -59,21 +59,21 @@ let start ~find =
                 (match item with `Frame bytes -> queued := !queued - String.length bytes | `Ended | `Quit -> ());
                 (item, !queued))
           in
-          let cut () = try Unix.shutdown client Unix.SHUTDOWN_ALL with Unix.Unix_error _ -> () in
+          let cut side = try Unix.shutdown client side with Unix.Unix_error _ -> () in
           match (item, health) with
           | (`Frame _, backlog), `Healthy when backlog > 32 * 1024 * 1024 ->
-              cut ();
+              cut Unix.SHUTDOWN_ALL;
               deliver `Broken
           | (`Frame bytes, _), `Healthy ->
               deliver
                 (match sent client bytes with
                 | Ok () -> `Healthy
                 | Error _ ->
-                    cut ();
+                    cut Unix.SHUTDOWN_ALL;
                     `Broken)
           | (`Frame _, _), `Broken -> deliver `Broken
           | (`Ended, _), _ ->
-              cut ();
+              cut Unix.SHUTDOWN_SEND;
               deliver `Broken
           | (`Quit, _), _ -> Unix.close client
         in

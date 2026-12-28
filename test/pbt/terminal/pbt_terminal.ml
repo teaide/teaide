@@ -137,6 +137,42 @@ let () =
               && (List.filter (function 'o', _ | 'a', _ -> false | _ -> true) frames = [ ('x', string_of_int code) ] && fst (List.nth frames (List.length frames - 1)) = 'x'
                  || Test.fail_report "its end is not told once, last")
               && (String.equal output ("ready\r\n" ^ whole ^ "17 61\n") || String.equal output ("ready\n" ^ whole ^ "17 61\n") || Test.fail_reportf "%d bytes for %d" (String.length output) (String.length whole)));
+      Test.make ~name:"a client that types on after the program ended still hears its last bytes and its end" ~count:(Pbt.count 20) ~print:Print.int
+        Gen.(int_range 1 900_000)
+        (fun length ->
+          let session = started Session.Terminal (Printf.sprintf "stty raw -echo; head -c %d /dev/zero | tr '\\0' x; exit 7" length) in
+          ignore (ended session);
+          match Stream.start ~find:(fun _ -> Some session) with
+          | Error _ -> Test.fail_report "no stream"
+          | Ok { port; key } ->
+              let client = Unix.socket ~cloexec:true PF_INET SOCK_STREAM 0 in
+              Unix.connect client (ADDR_INET (Unix.inet_addr_loopback, port));
+              ignore (Unix.write_substring client (key ^ " t\n") 0 (String.length key + 3));
+              let rec types () =
+                match Unix.write_substring client "i\000\000\000\001x" 0 6 with
+                | exception Unix.Unix_error _ -> ()
+                | _ ->
+                    Thread.delay 0.0001;
+                    types ()
+              in
+              let typing = Thread.create types () in
+              let input = Unix.in_channel_of_descr client in
+              let rec received sum =
+                match really_input_string input 5 with
+                | exception (End_of_file | Sys_error _) -> (sum, None)
+                | head -> (
+                    Thread.delay 0.0002;
+                    match (head.[0], really_input_string input (Int32.to_int (String.get_int32_be head 1))) with
+                    | exception (End_of_file | Sys_error _) -> (sum, None)
+                    | 'o', text -> received (sum + String.length text)
+                    | 'x', code -> (sum, Some code)
+                    | _ -> received sum)
+              in
+              let heard = received 0 in
+              (try Unix.shutdown client SHUTDOWN_SEND with Unix.Unix_error _ -> ());
+              Thread.join typing;
+              close_in_noerr input;
+              heard = (length, Some "7") || Test.fail_reportf "%d bytes of %d, %s" (fst heard) length (Option.fold ~none:"no end" ~some:(( ^ ) "ended with ") (snd heard)));
       Test.make ~name:"a process's log has each line's own end, however long the line or often it was drawn over" ~count:(Pbt.count 40)
         ~print:Print.(list (pair int string))
         Gen.(list_size (int_range 1 5) (pair (oneof [ int_range 0 5; int_range 200 3_000 ]) (string_size ~gen:(char_range 'a' 'z') (int_range 1 20))))

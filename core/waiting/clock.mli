@@ -1,4 +1,4 @@
-(** Instants as integrations write them, always in UTC, and how long ago one was, as the tile says it. *)
+(** Instants as integrations write them, in UTC or with their offset from it, and how long ago one was, as the tile says it. *)
 
 type t = private float
 

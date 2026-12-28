@@ -101,7 +101,25 @@ let tests =
         let written seconds = Waiting.Clock.to_rfc3339 (Waiting.Clock.of_seconds (float_of_int seconds)) in
         Option.map (fun (read : Waiting.Clock.t) -> (read :> float)) (Waiting.Clock.of_rfc3339 (written a)) = Some (float_of_int a)
         && compare a b = compare (written a) (written b));
-    Test.make ~name:"the clock refuses what is not RFC 3339 in UTC" ~count:200 Pbt.utf8 (fun text ->
+    Test.make ~name:"an instant written with an offset is the same instant, and a day no month has is none" ~count
+      ~print:Print.(triple int int int)
+      Gen.(triple (int_range 0 4_000_000_000) (int_range (-23) 23) (int_range 0 59))
+      (fun (at, hours, minutes) ->
+        let ahead = (hours * 3600) + if hours < 0 then -minutes * 60 else minutes * 60 in
+        let local = Waiting.Clock.to_rfc3339 (Waiting.Clock.of_seconds (float_of_int (at + ahead))) in
+        let written = Printf.sprintf "%s.25%s%02d:%02d" (String.sub local 0 19) (if hours < 0 then "-" else "+") (abs hours) minutes in
+        let day_after = String.sub local 0 8 ^ Printf.sprintf "%02dT00:00:00Z" (1 + int_of_string ("0u" ^ String.sub local 8 2)) in
+        Option.map (fun (read : Waiting.Clock.t) -> (read :> float)) (Waiting.Clock.of_rfc3339 written) = Some (float_of_int at)
+        && Option.fold ~none:true ~some:(fun read -> String.equal (Waiting.Clock.to_rfc3339 read) day_after) (Waiting.Clock.of_rfc3339 day_after));
+    Test.make ~name:"an amount keeps every digit Stripe sent, with as many after the point as the currency has" ~count
+      ~print:Print.(pair (pair string int) int)
+      Gen.(pair (oneof_list [ ("usd", 2); ("EUR", 2); ("jpy", 0); ("KRW", 0); ("kwd", 3); ("ugx", 2); ("zzz", 2) ]) (int_range 0 10_000_000))
+      (fun ((currency, places), amount) ->
+        let said = Waiting.Money.said ~currency amount in
+        let digits = String.to_seq said |> Seq.filter (function '0' .. '9' -> true | _ -> false) |> String.of_seq in
+        let after = Option.fold ~none:0 ~some:(fun at -> String.length said - at - 1) (String.index_opt said '.') in
+        (int_of_string ("0u" ^ digits) = amount && after = places) || Test.fail_reportf "it says %s" said);
+    Test.make ~name:"the clock refuses what is not RFC 3339" ~count:200 Pbt.utf8 (fun text ->
         match Waiting.Clock.of_rfc3339 text with None -> true | Some _ -> String.length text >= 20 && text.[4] = '-');
   ]
 

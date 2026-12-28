@@ -113,6 +113,8 @@ let file ~project = List.fold_left Filename.concat project [ ".teaide"; "command
 
 let all items = List.fold_left (fun all item -> Result.bind all (fun done_ -> Result.map (fun item -> done_ @ [ item ]) item)) (Ok []) items
 
+let unflagged word = if word = "" || word.[0] = '-' then None else Some word
+
 let parsed (name, json) =
   let lower first rest word =
     match String.length word > 0 && (match word.[0] with 'a' .. 'z' -> true | _ -> false) && String.for_all rest word with
@@ -134,7 +136,9 @@ let parsed (name, json) =
          (lower (Printf.sprintf "the command %S is not lowercase words joined by dots" name) (function 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false))
          (String.split_on_char '.' name))
   in
-  let* program = Option.to_result ~none:(name ^ " names no program") (text given.program) in
+  let whole word = if String.contains word '\000' then Error (Printf.sprintf "%s: %S has a NUL, which no program can be given" name word) else Ok word in
+  let* program = Result.bind (Option.to_result ~none:(name ^ " names no program") (text given.program)) whole in
+  let* program = Option.to_result ~none:(Printf.sprintf "%s: the program %S starts with a dash" name program) (unflagged program) in
   let* parameters =
     match Option.map (Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json)) (supplied given.parameters) with
     | None -> Ok []
@@ -163,7 +167,7 @@ let parsed (name, json) =
                match kind with
                | Choice (_ :: _ as words) -> (
                    match List.find_opt (fun word -> String.trim word = "") words with
-                   | None -> Ok (key, kind)
+                   | None -> Result.map (fun words -> (key, Choice words)) (all (List.map whole words))
                    | Some _ -> Error (Printf.sprintf "%s: the choices of %s are not words" name key))
                | Word _ -> Ok (key, kind)
                | Input noun when String.trim noun <> "" -> Ok (key, kind)
@@ -184,7 +188,7 @@ let parsed (name, json) =
                    | Some (Choice _ | Word _) -> Ok (Slot slot)
                    | Some (Input _) -> Error (Printf.sprintf "%s: %s is the input on stdin, never an argument" name slot)
                    | None -> Error (Printf.sprintf "%s: the argument %s names no parameter" name argument))
-               | `String argument -> Ok (Literal argument)
+               | `String argument -> Result.map (fun text -> Literal text) (whole argument)
                | _ -> Error (name ^ ": an argument is not a string"))
              arguments)
     | Some _ -> Error (name ^ ": arguments is not a list")
@@ -291,12 +295,15 @@ type book = { commands : Derived.Foreign.t Derived.Keyed.t [@default Derived.Key
 let written ~project (Proposed { declaration; _ }) =
   let open Result.Syntax in
   let path = file ~project in
-  let* (Derived.Keyed.Keyed commands) =
+  let read shape text = Result.map_error (fun (`Derived _) -> ".teaide/commands.json is not an object") (Derived.parsed shape text) in
+  let members = Derived.Keyed.of_json Derived.Foreign.of_json in
+  let* { commands = Derived.Keyed.Keyed commands }, Derived.Keyed.Keyed before =
     match In_channel.with_open_bin path In_channel.input_all with
-    | exception Sys_error _ -> Ok (Derived.Keyed.Keyed [])
+    | exception Sys_error _ -> Ok ({ commands = Derived.Keyed.Keyed [] }, Derived.Keyed.Keyed [])
     | text ->
         let* _ = of_text text in
-        Result.map_error (fun (`Derived _) -> ".teaide/commands.json is not an object") (Result.map (fun (book : book) -> book.commands) (Derived.parsed book_of_json text))
+        let* book = read book_of_json text in
+        Result.map (fun before -> (book, before)) (read members text)
   in
   let* () =
     Option.fold ~none:(Ok ())
@@ -304,7 +311,9 @@ let written ~project (Proposed { declaration; _ }) =
       (List.find_opt (fun (key, _) -> key = declaration.name) commands)
   in
   let text =
-    Yojson.Basic.pretty_to_string (book_to_json { commands = Derived.Keyed.Keyed (commands @ [ (declaration.name, Derived.Foreign.Foreign (entry_to_json declaration.entry)) ]) }) ^ "\n"
+    let (Derived.Keyed.Keyed now) = members (book_to_json { commands = Keyed (commands @ [ (declaration.name, Derived.Foreign.Foreign (entry_to_json declaration.entry)) ]) }) in
+    let others = List.filter (fun (key, _) -> not (List.mem_assoc key now)) before in
+    Yojson.Basic.pretty_to_string (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (others @ now))) ^ "\n"
   in
   let* commands = of_text text in
   let* command = Option.to_result ~none:(declaration.name ^ " did not read back") (List.find_opt (fun (command : t) -> command.name = declaration.name) commands) in
@@ -312,11 +321,16 @@ let written ~project (Proposed { declaration; _ }) =
   match
     (match Sys.mkdir folder 0o755 with () -> () | exception Sys_error _ -> ());
     let draft = Filename.temp_file ~temp_dir:folder "commands" ".json" in
-    Out_channel.with_open_bin draft (fun channel -> output_string channel text);
-    Sys.rename draft path
+    try
+      Out_channel.with_open_bin draft (fun channel -> output_string channel text);
+      Unix.chmod draft (match Unix.stat path with { st_perm; _ } -> st_perm | exception Unix.Unix_error _ -> 0o644);
+      Sys.rename draft path
+    with failure ->
+      Sys.remove draft;
+      raise failure
   with
   | () -> Ok command
-  | exception Sys_error why -> Error ("could not write .teaide/commands.json: " ^ why)
+  | exception (Sys_error why | Unix.Unix_error (_, _, why)) -> Error ("could not write .teaide/commands.json: " ^ why)
 
 let name (t : t) = t.name
 let title (t : t) = t.title
@@ -354,11 +368,13 @@ let called (t : t) arguments =
           List.fold_left
             (fun call (key, kind) ->
               Result.bind call (fun call ->
+                  let wordless = Error (Printf.sprintf "%s: %s is one word that does not start with a dash" t.name key) in
                   match (kind, Option.map Derived.Foreign.given (List.assoc_opt key fields)) with
                   | Choice words, Some (`String word) when List.mem word words -> Ok { call with values = call.values @ [ (key, word) ] }
                   | Choice words, _ -> Error (Printf.sprintf "%s: %s is one of %s" t.name key (String.concat ", " words))
-                  | Word _, Some (`String word) when word <> "" && word.[0] <> '-' && not (String.contains word '\000') -> Ok { call with values = call.values @ [ (key, word) ] }
-                  | Word _, _ -> Error (Printf.sprintf "%s: %s is one word that does not start with a dash" t.name key)
+                  | Word _, Some (`String word) when not (String.contains word '\000') ->
+                      Option.fold ~none:wordless ~some:(fun word -> Ok { call with values = call.values @ [ (key, word) ] }) (unflagged word)
+                  | Word _, _ -> wordless
                   | Input _, Some (`String text) when not (String.contains text '\000') -> Ok { call with input = Some text }
                   | Input _, _ -> Error (Printf.sprintf "%s: %s is text without NUL" t.name key)))
             (Ok { command = t; values = []; input = None; arguments })
@@ -400,7 +416,7 @@ let script call =
       (List.map Filename.quote
          (call.command.program :: List.map (function Literal text -> text | Slot key -> Option.value ~default:"" (List.assoc_opt key call.values)) call.command.pieces))
   in
-  Printf.sprintf "%s%s 2>\"$TMPDIR/teaide-stderr-%s\"%s\ncode=$?\nprintf '\\n%%s\\n' 'TEAIDE-STDERR-%s'\ncat \"$TMPDIR/teaide-stderr-%s\" 2>/dev/null\nexit $code\n"
+  Printf.sprintf "%s(exec %s) 2>\"$TMPDIR/teaide-stderr-%s\"%s\ncode=$?\nprintf '\\n%%s\\n' 'TEAIDE-STDERR-%s'\ncat \"$TMPDIR/teaide-stderr-%s\" 2>/dev/null\nexit $code\n"
     (Option.fold ~none:"" ~some:(fun text -> "printf '%s' " ^ Filename.quote text ^ " | ") call.input)
     argv nonce
     (Option.fold ~none:" </dev/null" ~some:(fun _ -> "") call.input)
@@ -439,7 +455,9 @@ let hosted hub ~project stamp =
       | Error why ->
           Integration.Hub.noted hub ~integration:"commands" [ why ];
           Hosted now
-      | Ok [] -> Hosted now
+      | Ok [] ->
+          Integration.Hub.unhosted hub ~name:"commands";
+          Hosted now
       | Ok commands ->
           let served t =
             Integration.Hub.served (tool t) ~touches:(Fun.const Integration.Touch.Project)

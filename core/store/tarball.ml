@@ -1,6 +1,6 @@
 type mode = Plain | Executable
 type entry = { path : string; mode : mode; contents : string }
-type error = Truncated | Path_too_long of string | Bad_header of string | Not_canonical
+type error = Truncated | Path_too_long of string | Misplaced of string | Bad_header of string | Not_canonical
 
 let block = 512
 let padded length = (length + block - 1) / block * block
@@ -23,8 +23,13 @@ let header { path; mode; contents } =
   Bytes.to_string bytes
 
 let write entries =
-  match List.find_opt (fun entry -> String.length entry.path > 100 || String.length entry.path = 0) entries with
-  | Some entry -> Error (`Tarball (Path_too_long entry.path))
+  match
+    List.find_map
+      (fun { path; _ } ->
+        if String.length path > 100 then Some (Path_too_long path) else Option.fold ~none:(Some (Misplaced path)) ~some:(Fun.const None) (Storage.Path.of_string path))
+      entries
+  with
+  | Some error -> Error (`Tarball error)
   | None ->
       let buffer = Buffer.create 4096 in
       List.iter

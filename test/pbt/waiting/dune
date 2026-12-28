@@ -1,3 +1,9 @@
 (test
  (name pbt_waiting)
+ (modules pbt_waiting)
  (libraries pbt waiting protocol qcheck-core))
+
+(test
+ (name pbt_reading)
+ (modules pbt_reading)
+ (libraries pbt waiting integration protocol lwt lwt.unix yojson base64 qcheck-core))

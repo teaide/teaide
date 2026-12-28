@@ -234,8 +234,8 @@ core/telemetry/telemetry.ml 6 4 7
 core/toolchain/toolchain.ml 11 4 0
 core/trust/trust.ml 7 3 0
 core/tuning/tuning.ml 1 0 0
-core/waiting/clock.ml 3 0 0
-core/waiting/readers.ml 17 2 6
+core/waiting/clock.ml 2 0 0
+core/waiting/readers.ml 16 2 6
 core/web/web.ml 1 4 0
 core/widgets/aim.ml 2 1 0
 core/widgets/blueprint.ml 22 1 0

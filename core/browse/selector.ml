@@ -10,56 +10,61 @@ let nth parent index =
     (List.nth_opt parent.children index)
 
 let every root =
-  let rec walk path position node = (path, position, node) :: List.concat (List.mapi (fun index child -> walk (path @ [ index ]) (nth node index) child) node.children) in
-  walk [] 1 root
+  let rec walk path position node = (path, position, node) :: List.concat (List.mapi (fun index child -> walk (path @ [ index ]) (nth node index, index + 1) child) node.children) in
+  walk [] (1, 1) root
 
-(** One step of a selector: [:root], or a tag with an optional id, classes and position among same-tag siblings. *)
-type step = Root | Step of { tag : string; id : string option; classes : string list; position : int option }
+(** Which element children a step takes: all of its tag, or the one at a place among the siblings of its tag or of any. *)
+type place = Anywhere | Of_type of int | Child of int
+
+(** One step of a selector: [:root], or an optional tag with an optional id, classes and place. *)
+type step = Root | Step of { tag : string option; id : string option; classes : string list; place : place }
 
 let matches root text =
   let parse text =
     let step word =
       let n = String.length word in
       let rec stop at = if at < n && not (String.contains "#.:" word.[at]) then stop (at + 1) else at in
-      let rec parts at tag id classes position =
+      let rec parts at tag id classes place =
         match at >= n with
-        | true -> Some (Step { tag; id; classes = List.rev classes; position })
+        | true -> Some (Step { tag; id; classes = List.rev classes; place })
         | false -> (
             let finish = stop (at + 1) in
             let name = String.sub word (at + 1) (finish - at - 1) in
             match word.[at] with
-            | '#' -> parts finish tag (Some name) classes position
-            | '.' -> parts finish tag id (name :: classes) position
+            | '#' -> parts finish tag (Some name) classes place
+            | '.' -> parts finish tag id (name :: classes) place
             | ':' ->
-                let prefix = "nth-of-type(" in
+                let numbered (prefix, place) =
+                  match String.starts_with ~prefix name && String.ends_with ~suffix:")" name with
+                  | true -> Option.map place (int_of_string_opt (String.sub name (String.length prefix) (String.length name - String.length prefix - 1)))
+                  | false -> None
+                in
                 Option.bind
-                  (match String.starts_with ~prefix name && String.ends_with ~suffix:")" name with
-                  | true -> int_of_string_opt (String.sub name (String.length prefix) (String.length name - String.length prefix - 1))
-                  | false -> None)
-                  (fun k -> parts finish tag id classes (Some k))
+                  (List.find_map numbered [ ("nth-of-type(", fun k -> Of_type k); ("nth-child(", fun k -> Child k) ])
+                  (fun place -> parts finish tag id classes place)
             | _ -> None)
       in
       match word with
       | ":root" -> Some Root
-      | _ -> ( match stop 0 with 0 -> None | first -> parts first (String.lowercase_ascii (String.sub word 0 first)) None [] None)
+      | _ -> ( match stop 0 with 0 -> parts 0 None None [] Anywhere | first -> parts first (Some (String.lowercase_ascii (String.sub word 0 first))) None [] Anywhere)
     in
     List.fold_right
       (fun word steps -> Option.bind steps (fun steps -> Option.map (fun one -> one :: steps) (step word)))
       (List.filter (fun word -> word <> "" && word <> ">") (String.split_on_char ' ' text))
       (Some []) in
-  let fits step node position =
+  let fits step node (of_type, child) =
     match step with
     | Root -> false
-    | Step { tag; id; classes; position = wanted } ->
-        tag = tag_of node
+    | Step { tag; id; classes; place } ->
+        List.for_all (String.equal (tag_of node)) (Option.to_list tag)
         && Option.fold ~none:true ~some:(fun id -> Some id = node.id) id
         && List.for_all (fun cls -> List.mem cls node.classes) classes
-        && Option.fold ~none:true ~some:(fun wanted -> wanted = position) wanted
+        && (match place with Anywhere -> true | Of_type wanted -> wanted = of_type | Child wanted -> wanted = child)
   in
   let rec below steps node path =
     match steps with
     | [] -> [ path ]
-    | step :: rest -> List.concat (List.mapi (fun index child -> if fits step child (nth node index) then below rest child (path @ [ index ]) else []) node.children)
+    | step :: rest -> List.concat (List.mapi (fun index child -> if fits step child (nth node index, index + 1) then below rest child (path @ [ index ]) else []) node.children)
   in
   List.sort_uniq compare
     (match parse text with
@@ -90,8 +95,9 @@ let make root target =
       let unique_id node =
         Option.bind (usable_id node) (fun id -> match List.filter (fun (_, _, other) -> other.id = Some id) all with [ _ ] -> Some id | _ -> None)
       in
-      let named node id = tag_of node ^ "#" ^ id in
-      let classed = match usable_classes node with [] -> None | classes -> Some (tag_of node ^ String.concat "" (List.map (fun cls -> "." ^ cls) classes)) in
+      let spelled node = if ident (tag_of node) then Some (tag_of node) else None in
+      let named node id = Option.value ~default:"" (spelled node) ^ "#" ^ id in
+      let classed = match usable_classes node with [] -> None | classes -> Some (Option.value ~default:"" (spelled node) ^ String.concat "" (List.map (fun cls -> "." ^ cls) classes)) in
       let prefix length = List.filteri (fun at _ -> at < length) target in
       let chain () =
         let anchor =
@@ -113,9 +119,10 @@ let make root target =
                 ~some:(fun parent ->
                   Option.fold ~none:""
                     ~some:(fun child ->
-                      match List.length (List.filter (fun sibling -> tag_of sibling = tag_of child) parent.children) with
-                      | 1 -> tag_of child
-                      | _ -> tag_of child ^ ":nth-of-type(" ^ string_of_int (nth parent index) ^ ")")
+                      match (spelled child, List.length (List.filter (fun sibling -> tag_of sibling = tag_of child) parent.children)) with
+                      | None, _ -> Printf.sprintf ":nth-child(%d)" (index + 1)
+                      | Some tag, 1 -> tag
+                      | Some tag, _ -> Printf.sprintf "%s:nth-of-type(%d)" tag (nth parent index))
                     (List.nth_opt parent.children index))
                 (find root (prefix (start + depth))))
         in

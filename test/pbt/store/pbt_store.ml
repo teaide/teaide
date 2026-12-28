@@ -498,6 +498,27 @@ let () =
           match Store.Storage.files theirs with
           | [ (path, "theirs") ] when Store.Storage.Path.to_string path = "secret" -> true
           | files -> Test.fail_reportf "the other app's data changed: %s" (String.concat ", " (List.map (fun (path, _) -> Store.Storage.Path.to_string path) files)));
+      Test.make ~name:"an app's storage holds exactly what was written and not removed since, whatever the names" ~count:(Pbt.count 200)
+        ~print:Print.(list (pair string (option string)))
+        Gen.(
+          list_size (int_range 1 12)
+            (pair
+               (map (String.concat "/") (list_size (int_range 1 3) (oneof_list [ "a"; "a.new"; "a.new.new"; "b"; "b.old" ])))
+               (option ~ratio:0.75 (string_size (int_range 0 20)))))
+        (fun steps ->
+          let storage = Store.Storage.of_app ~config:(scratch "stored") (Option.get (Apps.App.Name.of_string "notes")) in
+          let wanted =
+            List.fold_left
+              (fun held (name, change) ->
+                let path = Option.get (Store.Storage.Path.of_string name) in
+                let others = List.remove_assoc name held in
+                match change with
+                | None -> if Result.is_ok (Store.Storage.removed storage path) then others else held
+                | Some text -> if Result.is_ok (Store.Storage.written storage Store.Storage.Quota.default path text) then (name, text) :: others else held)
+              [] steps
+          in
+          let found = List.map (fun (path, text) -> (Store.Storage.Path.to_string path, text)) (Store.Storage.files storage) in
+          List.sort compare found = List.sort compare wanted || Test.fail_reportf "it holds %s" (Print.(list (pair string string)) found));
       Test.make ~name:"first screens: the answers the real servers give are read" ~count:1 Gen.unit (fun () ->
           let screen integration answers =
             match Lwt_main.run (Option.get (Store.First.screen ~integration ~call:(fun tool _ -> Lwt.return_ok (List.assoc tool answers)))) with

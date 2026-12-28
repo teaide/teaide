@@ -1,6 +1,6 @@
 open QCheck2
 
-let tags = [ "div"; "span"; "button"; "li"; "ul"; "section"; "a"; "p" ]
+let tags = [ "div"; "span"; "button"; "li"; "ul"; "section"; "a"; "p"; "o:p"; "x.y" ]
 let ids = [ "main"; "save"; "publish"; "1bad"; "a b"; "x" ]
 let classes = [ "card"; "primary"; "btn"; "css-1x2y3"; "row"; "is-active"; "a1b2c3d4" ]
 
@@ -55,6 +55,13 @@ let () =
             (fun path ->
               let selector = Option.value ~default:"" (Browse.Selector.make root path) in
               not (List.exists (fun bad -> String.length bad > 0 && (try ignore (Str.search_forward (Str.regexp_string bad) selector 0); true with Not_found -> false)) [ "#1bad"; "#a b"; ".css-1x2y3"; ".a1b2c3d4" ]))
+            (paths root));
+      Test.make ~name:"every step of a selector is one a browser reads" ~count:(Pbt.count 300) tree (fun root ->
+          let plain = Str.regexp {|^\(:root\|\(div\|span\|button\|li\|ul\|section\|a\|p\)?\([#.][a-zA-Z_-][a-zA-Z0-9_-]*\)*\(:nth-\(of-type\|child\)([1-9][0-9]*)\)?\)$|} in
+          List.for_all
+            (fun path ->
+              let selector = Option.get (Browse.Selector.make root path) in
+              List.for_all (fun step -> Str.string_match plain step 0 || Test.fail_reportf "%s in %s" step selector) (Str.split (Str.regexp_string " > ") selector))
             (paths root));
       Test.make ~name:"a band takes exactly the outermost elements wholly inside it, in document order, once each" ~count:(Pbt.count 500)
         Gen.(pair box (bind tree (fun root -> flatten_list (List.map (fun path -> map (fun box -> { Browse.Region.path; box }) box) (paths root)))))

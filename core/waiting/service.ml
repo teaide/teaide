@@ -97,7 +97,13 @@ let chose t choices =
   t.choices <- choices;
   (try
      (match Unix.mkdir (Filename.dirname t.path) 0o700 with () | (exception Unix.Unix_error (Unix.EEXIST, _, _)) -> ());
-     Out_channel.with_open_bin t.path (fun channel -> Out_channel.output_string channel (Yojson.Basic.to_string (choices_to_json choices)))
+     let fresh = Filename.temp_file ~temp_dir:(Filename.dirname t.path) "waiting" ".json" in
+     try
+       Out_channel.with_open_bin fresh (fun channel -> Out_channel.output_string channel (Yojson.Basic.to_string (choices_to_json choices)));
+       Sys.rename fresh t.path
+     with Sys_error _ as failure ->
+       Sys.remove fresh;
+       raise failure
    with Sys_error _ | Unix.Unix_error _ -> ());
   Lwt_condition.broadcast t.signal ()
 
@@ -248,7 +254,7 @@ let run t ~arrived =
     let snapshot = t.feed and reached = answered () in
     let* () = Lwt.catch (fun () -> arrived (fresh :> Protocol.waiting_item list)) (fun _ -> Lwt.return_unit) in
     let* () = Lwt_unix.sleep every in
-    loop snapshot reached
+    loop snapshot (reached @ List.filter (fun source -> List.mem source t.choices.following && not (List.mem source reached)) heard)
   in
   let* () = Integration.Hub.connected t.hub in
   loop t.feed []
@@ -260,7 +266,7 @@ let attached t key =
         (fun (item : Protocol.waiting_item) ->
           let named = Readers.title item.source ^ " · " ^ item.title in
           Ok
-            ( ({ name = (match String.length named > 100 with true -> String.sub named 0 99 ^ "…" | false -> named);
+            ( ({ name = Readers.clipped (Utf8.Size.bytes 100) named;
                  media = Attachments.item_media;
                  data = Base64.encode_string (Yojson.Basic.to_string (Protocol.waiting_item_to_json item)) }
                 : Protocol.chat_upload),

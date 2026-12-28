@@ -11,5 +11,8 @@ val read : string -> string option
 (** Removes a folder with everything in it. *)
 val removed : string -> unit
 
+(** Runs work while no other process holds the lock file; work that asks for the same lock would lose it. *)
+val alone : string -> (unit -> 'a) -> 'a
+
 (** The total size of the regular files under a folder; 0 when there is none. *)
 val size : string -> int

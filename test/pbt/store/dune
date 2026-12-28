@@ -1,5 +1,5 @@
 (tests
- (names pbt_store)
+ (names pbt_store pbt_installed)
  (deps
   (source_tree ../../../examples))
  (libraries pbt derived apps store self widgets lwt lwt.unix unix yojson qcheck-core teagent.handler))
