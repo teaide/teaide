@@ -65,6 +65,24 @@ module Playwright_report = struct
   type t = { config : config option; [@option] suites : suite Derived.Sifted.t [@default Derived.Sifted.Sifted []] } [@@deriving of_json]
 end
 
+(** A word of JavaScript after which a value stands, so that a slash there opens a regular expression. *)
+type before_value =
+  | Return [@name "return"]
+  | Typeof [@name "typeof"]
+  | Case [@name "case"]
+  | In [@name "in"]
+  | Of [@name "of"]
+  | Do [@name "do"]
+  | Else [@name "else"]
+  | Void [@name "void"]
+  | Delete [@name "delete"]
+  | Throw [@name "throw"]
+  | New [@name "new"]
+  | Instanceof [@name "instanceof"]
+  | Yield [@name "yield"]
+  | Await [@name "await"]
+[@@deriving of_json] [@@compact_variants]
+
 let scan text =
   let n = String.length text in
   let at i = if i < n then text.[i] else '\000' in
@@ -73,7 +91,9 @@ let scan text =
     if i >= n then n
     else
       match text.[i] with
-      | '\\' -> past_string quote (i + 2)
+      | '\\' ->
+          if at (i + 1) = '\n' then incr line;
+          past_string quote (i + 2)
       | '\n' when quote <> '`' -> i
       | '\n' ->
           incr line;
@@ -177,7 +197,7 @@ let scan text =
                   | false, false -> ())
                 (literal (skip_blank (open_paren + 1)))
           | _ -> ());
-          previous := 'a';
+          previous := Option.fold ~none:'a' ~some:(fun (_ : before_value) -> '(') (Derived.Word.read before_value_of_json (String.sub text i (last - i)));
           walk last
       | c ->
           previous := c;
