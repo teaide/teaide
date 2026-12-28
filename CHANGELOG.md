@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.23 · 2026-12-28
+
+- **Ask for another model in your own words.** Say "do this with Opus 5.6" and the chat moves to it. The same request goes on there with everything said so far, and you go back the same way.
+- **A chat shows all its agent does now.** Every running command is there with its last lines and its own Skip. Finished steps fold into one line when the answer is ready.
+- **The terminal no longer hangs** on a large paste, or on a command that leaves something running in the background.
+- **Stop ends an answer** even while your message is still on its way.
+- **Search shows every match** that a replacement would change.
+- **Test results and compiler messages are read right** when they come in colour or are cut short.
+- **Files named in any alphabet** are shown and merged by their real names.
+- **In a room, two people's agents never mix up** their branches or answers.
+
 ## 0.1.22 · 2026-12-28
 
 - **Review a pull request in a chat.** Give it the link: the agent opens the pull request in its own folder and suggests comments under the lines. You edit them, add yours, and send one review to GitHub.
