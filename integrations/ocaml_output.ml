@@ -90,7 +90,7 @@ let problems output =
         scan (Option.fold ~none:found ~some:(fun problem -> problem :: found) problem) remaining
     | _ :: rest -> scan found rest
   in
-  scan [] (String.split_on_char '\n' output)
+  scan [] (Tests_text.lines output)
 
 let in_characters text problem =
   let lines = Array.of_list (String.split_on_char '\n' text) in

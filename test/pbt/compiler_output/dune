@@ -1,0 +1,8 @@
+(copy_files# ../../../integrations/{ocaml_output,tests_text,tests_case}.ml)
+
+(test
+ (name pbt_compiler_output)
+ (modules :standard)
+ (libraries pbt qcheck-core derived jsonkit yojson str)
+ (preprocess
+  (pps jsonkit.ppx)))
