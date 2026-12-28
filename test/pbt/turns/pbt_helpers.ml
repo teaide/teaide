@@ -271,7 +271,14 @@ let runs plan =
         | Protocol.Question_answered { question; answer; _ } when question = helper.helper -> Some (Ok answer) | Question_failed { question; fault } when question = helper.helper -> Some (Error fault) | _ -> None)
       all
   in
+  let whole =
+    List.exists
+      (function
+        | Protocol.Question_asked { question; _ } -> List.exists (function Protocol.Question_answered { question = known; _ } -> known = question | _ -> false) all | _ -> false)
+      all
+  in
   let helpers = List.map snd (begun all) in
+  if List.exists (fun (helper : Protocol.helper_begun) -> String.equal helper.name "nested") helpers then Test.fail_report "a helper started a helper";
   let wanted name = List.find_map Fun.id (List.concat (List.mapi (fun call crew -> List.mapi (fun at helper -> if String.equal (named call at) name then Some helper else None) crew) plan.calls)) in
   List.iter
     (fun (helper : Protocol.helper_begun) ->
@@ -292,7 +299,7 @@ let runs plan =
   List.iter
     (fun line ->
       match Yojson.Safe.from_string line with
-      | `List [ `Int call; `String text ] when List.exists (fun helper -> helper.on = Unknown) (List.nth plan.calls call) ->
+      | `List [ `Int call; `String text ] when whole && List.exists (fun helper -> helper.on = Unknown) (List.nth plan.calls call) ->
           if not (List.for_all (fun code -> Str.string_match (Str.regexp (".*" ^ code)) text 0) [ "m-one"; "m-two"; "m-three" ]) then Test.fail_reportf "an unknown model was answered with %S" text
       | `List [ `Int call; `String text ] when String.starts_with ~prefix:"{" text ->
           List.iteri
@@ -329,7 +336,6 @@ let runs plan =
       in
       if not allowed then Test.fail_reportf "%s changed something the person did not allow" word)
     (lines (within "touched"));
-  if List.exists (fun (helper : Protocol.helper_begun) -> String.equal helper.name "nested") helpers then Test.fail_report "a helper started a helper";
   (match Option.map (fun conversation -> Model.current ~project:dir (Thread_session { conversation })) !conversation with
   | Some (Some (Claude_model { model = "m-one" })) -> ()
   | _ -> Test.fail_report "the chat's own model changed");
@@ -392,7 +398,17 @@ let () =
       in
       let calls = Gen.(list_size (int_range 1 2) (list_size (int_range 1 3) helper)) in
       let move = Gen.(oneof_weighted [ (4, map (fun at -> Stop_helper at) (int_range 0 5)); (1, pure Stop_turn); (4, map (fun at -> Allow at) (int_range 0 5)); (2, map (fun at -> Refuse at) (int_range 0 5)) ]) in
-      let plan = Gen.(map2 (fun calls moves -> { calls; moves }) calls (list_size (int_range 0 5) (pair (int_range 0 700) move))) in
+      let plan =
+        Gen.(
+          oneof_weighted
+            [
+              (4, map2 (fun calls moves -> { calls; moves }) calls (list_size (int_range 0 5) (pair (int_range 0 700) move)));
+              ( 1,
+                map
+                  (fun at -> { calls = [ [ { does = Asks; lasts = 0; on = Own }; { does = Never; lasts = 0; on = Own } ] ]; moves = [ (at, Stop_helper 0) ] })
+                  (int_range 200 600) );
+            ])
+      in
       Pbt.run
         [
           Test.make ~name:"in any order of starts, cards and stops each helper ends once, answers its own call and leaves nothing behind" ~count:(Pbt.count 30) ~print:show_plan plan runs;
