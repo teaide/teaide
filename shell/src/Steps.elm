@@ -17,6 +17,7 @@ type Kind
     | Opened
     | Moved
     | MadeWorktree
+    | SwitchedModel
     | Used
     | ToolFailed
     | Failed
@@ -75,6 +76,9 @@ phrase kind =
 
         MadeWorktree ->
             { verb = "Made worktree", said = "made", one = "worktree", many = "worktrees" }
+
+        SwitchedModel ->
+            { verb = "Switched", said = "switched", one = "model", many = "models" }
 
         Used ->
             { verb = "Used", said = "used", one = "tool", many = "tools" }

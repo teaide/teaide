@@ -232,10 +232,10 @@ let connections ~project =
 
 let connected ~project choice = List.assoc_opt choice (connections ~project)
 
-let chat_agent ~project session =
-  Option.bind
-    (Option.fold ~none:(Model_profile.settings ~project).default_choice ~some:Option.some (Model_profile.choice ~project session))
-    (agent_of ~project)
+let current ~project session =
+  Option.fold ~none:(Model_profile.settings ~project).default_choice ~some:Option.some (Model_profile.choice ~project session)
+
+let chat_agent ~project session = Option.bind (current ~project session) (agent_of ~project)
 
 let carry ~from ~into session =
   let anchored : Protocol.configured_model -> Protocol.configured_model = function
@@ -255,6 +255,31 @@ let key_state ~project =
   match Model_profile.anthropic_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
 
 let offered ~project = Offers.refreshed ~anthropic_key:(Model_profile.anthropic_key ~project)
+
+let pick ~project session model = Model_profile.choose ~project session (Some model)
+
+let pickable ~project session =
+  let ({ profiles; offered; _ } : Protocol.project_models) = Model_profile.settings ~project in
+  let offered = Option.value ~default:{ Protocol.claude = []; codex = []; anthropic = [] } offered in
+  let current = current ~project session in
+  let own, others =
+    List.partition
+      (fun profile -> List.exists (fun current -> Model_file.equal_source (Model_file.source current) (Model_file.source profile)) (Option.to_list current))
+      profiles
+  in
+  let candidates (profile : Protocol.configured_model) =
+    let each models pick = List.map (fun ({ model; name; _ } : Protocol.offered_model) -> { Model_name.code = model; name; pick = pick model }) models in
+    let itself code = [ { Model_name.code; name = code; pick = profile } ] in
+    match profile with
+    | Claude_model { model } -> each offered.claude (fun model -> Protocol.Claude_model { model }) @ itself model
+    | Codex_model { model; effort } -> each offered.codex (fun model -> Protocol.Codex_model { model; effort }) @ itself model
+    | Anthropic_model { model } ->
+        each (match offered.anthropic with [] -> offered.claude | listed -> listed) (fun model -> Protocol.Anthropic_model { model }) @ itself model
+    | Brand_model { model; _ } | Openai_model { model; _ } -> itself model
+    | Command_model { command; _ } -> itself (Filename.basename command)
+    | Replay_model { script } -> itself (Filename.remove_extension (Filename.basename script))
+  in
+  List.concat_map candidates (Option.to_list current @ own @ others)
 
 let brand_key_state ~project brand =
   match Model_profile.brand_key ~project brand with Some _ -> Protocol.Key_available | None -> Protocol.Key_required

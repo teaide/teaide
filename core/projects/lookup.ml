@@ -32,6 +32,7 @@ type t =
   | Show
   | Pull of Pull_link.t
   | Suggest of suggestion
+  | Switch of Derived.Words.t
 
 type unfit = Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_branch of string | Not_a_pull of string
 type error = Not_a_lookup of string | Malformed of string | Unfit of unfit
@@ -79,6 +80,10 @@ let plan_tool = "plan"
 let diff_tool = "show_diff"
 let pull_tool = "open_pull_request"
 let review_tool = "suggest_review"
+let model_tool = "use_model"
+
+type switching = { model : Derived.Words.t [@description "The model: its name or code, in Latin letters, with its version when the person gave one."] }
+[@@deriving json, jsonschema]
 
 type pulling = { pull : Derived.Words.t [@description "The pull request's link, or its number in this project's own repository."] }
 [@@deriving json, jsonschema]
@@ -141,6 +146,7 @@ type asked =
   | Showing
   | Pulling of pulling
   | Suggesting of suggesting
+  | Switching of switching
 
 type reach = Discovery | Scoped
 
@@ -154,7 +160,7 @@ let touches : asked -> Integration.Touch.t = function
   | Opening { path } -> Root [ Derived.Words.said path ]
   | Moving { project } -> Root [ Derived.Words.said project ]
   | Removing _ -> Project
-  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ | Showing | Pulling _ | Suggesting _ -> Nothing
+  | Asking _ | Starting _ | Branching _ | Cloning _ | Grooming _ | Planning _ | Showing | Pulling _ | Suggesting _ | Switching _ -> Nothing
 
 let offers : asked Integration.Offer.t list =
   [
@@ -324,6 +330,18 @@ let offers : asked Integration.Offer.t list =
         arguments = { schema = suggesting_jsonschema; of_json = suggesting_of_json };
         call = (fun asked -> Suggesting asked);
       };
+    Offer
+      {
+        name = model_tool;
+        about =
+          "Puts the chat you work for on another model, of any provider the person set up, and back again. Call it first, before any other work, \
+           when the person asks for this chat or this task to be done by a model that is not the one you are; the same request then goes on in a \
+           turn of its own on that model, with everything said so far. After it, do nothing more: end your turn with one short sentence. The person \
+           picks the model, so never call it on your own idea. When the name fits none or several, the answer lists the models there are.";
+        access = Changes;
+        arguments = { schema = switching_jsonschema; of_json = switching_of_json };
+        call = (fun asked -> Switching asked);
+      };
   ]
 
 let placing = { Derived.schema = placing_jsonschema; of_json = placing_of_json }
@@ -378,6 +396,7 @@ let resolved scope ~projects asked =
   | Grooming { called_for; partner } -> Ok (Groom { called_for; partner = Derived.Words.spoken partner })
   | Planning { steps } -> Ok (Plan steps)
   | Showing -> Ok Show
+  | Switching { model } -> Ok (Switch model)
   | Pulling { pull } -> Result.map (fun link -> Pull link) (Result.map_error (fun (`Pull_link said) -> Not_a_pull said) (Pull_link.of_string (Derived.Words.said pull)))
   | Suggesting { answer; words; comments } ->
       Ok

@@ -49,6 +49,7 @@ type t =
   | Show  (** The diff of the chat that calls, for the person to open. *)
   | Pull of Pull_link.t  (** A pull request to open in a worktree of its own, for the chat that calls to review. *)
   | Suggest of suggestion  (** What the agent would write in the chat's review of its pull request. *)
+  | Switch of Derived.Words.t  (** The model the chat that calls goes on with, as the person named it. *)
 
 (** What a call names that cannot be looked up. *)
 type unfit =
@@ -85,6 +86,7 @@ val diff_tool : string
 (** The ones a chat reviews a pull request with; its own turn answers them. *)
 val pull_tool : string
 val review_tool : string
+val model_tool : string
 
 (** What [node.open] takes: a folder, and the machine it is on. *)
 type placing = { folder : Derived.Words.t; host : string option }

@@ -16,7 +16,7 @@ import { createInterface } from "node:readline";
 const works = JSON.parse(process.env.FAKE_WORK ?? "[]");
 const elm = (said, lines) => [said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "", "", "main : Task IoErr String", "main =", ...lines, "```"].join("\n");
 
-const called = (server, name, args, resource) =>
+export const called = (server, name, args, resource) =>
   new Promise((resolve) => {
     const child = spawn(server.command, server.args, { stdio: ["pipe", "pipe", "ignore"] });
     child.on("error", (error) => resolve({ failed: `TeaIDE's MCP server did not start: ${error.message}` }));

@@ -1094,6 +1094,9 @@ thread shown =
                         Steps.MadeWorktree ->
                             ( "edit", "branch" )
 
+                        Steps.SwitchedModel ->
+                            ( "plain", "bot" )
+
                         Steps.Edited ->
                             ( "edit", "edit" )
 

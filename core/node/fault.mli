@@ -33,6 +33,7 @@ module Code : sig
     | Only_agents_groom
     | Only_agents_work
     | Only_agents_review
+    | Only_agents_model
     | Not_a_pull
     | Outside_search_roots
     | Project_access_declined

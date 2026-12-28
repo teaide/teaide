@@ -19,6 +19,7 @@ run chat-move-worktree
 run chat-moves
 run chat-lasting
 run running-command
+run chat-model
 run chat-shell
 run chats-window
 run cloud
@@ -94,6 +95,7 @@ mac remote-linux teaide remote from this Mac to a Linux container of another pla
 helper carbon-rules
 helper fake-browser
 helper fake-claude-command
+helper fake-claude-model
 helper fake-claude-work
 helper fake-codex-work
 helper fake-models

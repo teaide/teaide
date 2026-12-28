@@ -101,6 +101,12 @@ type reviewed = Pull_opened of Protocol.pulled | Review_grown of { taken : int; 
 (** A model's ask to have its chat's task thought through by two models, with the words it is about. *)
 type grooming = { thread : Protocol.conversation_id; turn : string; wish : Projects.Lookup.groom; asked : string }
 
+(** A model's ask to put its chat on another model, by the turn it answers and the words the person called it. *)
+type switching = { thread : Protocol.conversation_id; turn : string; model : string }
+
+(** The model the chat is on, by name: it was already, or it goes on with the turn's words once the turn ends. *)
+type switched = Already_on of string | Switched_to of string
+
 val wire :
   t ->
   move:(moving -> (moved_chat, string) result Lwt.t) ->
@@ -109,6 +115,7 @@ val wire :
   unbranch:(unbranching -> (string, string) result Lwt.t) ->
   groom:(grooming -> (string, string) result) ->
   review:(reviewing -> (reviewed, string) result Lwt.t) ->
+  switch:(switching -> (switched, string) result Lwt.t) ->
   unit
 
 val start :

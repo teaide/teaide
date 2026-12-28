@@ -17,6 +17,9 @@ type machine = { data : string; config : string; general : string; registered : 
 (** Why a project's core did not open: the project's name, the cause and the report behind it. *)
 type unopened = { named : string; cause : Protocol.unopened_cause; report : string }
 
+(** The models that had a turn's words, and whether one waits for the turn to end to go on with them. *)
+type onward = { had : Protocol.configured_model list; next : string option }
+
 type t = {
   log : Log.t;
   project : string;
@@ -34,6 +37,7 @@ type t = {
   opening : (string, (Projects.Core.route, unopened) result Lwt.t) Hashtbl.t;
   grooming : Grooming.t;
   called : (string, Agents.grooming * Chat.Author.t) Hashtbl.t;  (** Grooms a running turn asked for, by its turn, with the owner of the models: each begins once the turn has answered. *)
+  models : (string, onward) Hashtbl.t;  (** Turns whose model the person changed in them. *)
   mutable releasing : Protocol.session_ref list;  (** Held first messages being sent now. *)
   sending : Lwt_mutex.t;  (** Held while a review goes to GitHub. *)
   pulls : (string * string, (Protocol.chat_change list * int) Lwt.t) Hashtbl.t;  (** The files between two commits, which never change. *)
@@ -83,6 +87,7 @@ let create log ~session ~project ~machine ~agents ~hub =
             opening = Hashtbl.create 4;
             grooming = Grooming.create log ~session ~project ~agents;
             called = Hashtbl.create 4;
+            models = Hashtbl.create 4;
             releasing = [];
             sending = Lwt_mutex.create ();
             pulls = Hashtbl.create 4;
@@ -340,7 +345,8 @@ let given t conversation ~context =
     (fun where -> { Grooming.where; context; recalled = Option.value ~default:"" (recall t conversation) })
     (where t (Thread_session { conversation }))
 
-let posted t ~author ~context ?action ?told ~words destination text =
+let rec posted t ~author ~context ?action ?told ~words destination text =
+  let asked_with = context in
   let began destination =
     let id, recalled = match destination with Opening id -> (id, "") | Following conversation -> (conversation.id, Chat.Recall.prompt conversation) in
     match String.trim text with
@@ -401,6 +407,17 @@ let posted t ~author ~context ?action ?told ~words destination text =
                                 | (Person | Agent), (Plan _ | Key _) -> Lwt.return (Grooming.offered t.grooming table ~conversation ~turn asked)))
                           (Hashtbl.find_opt t.called turn)
                       in
+                      (match (Hashtbl.find_opt t.models turn, outcome, found t conversation) with
+                      | Some ({ next = Some name; _ } as onward), Ok _, Ok current ->
+                          Hashtbl.replace t.models turn { onward with next = None };
+                          Lwt.async (fun () ->
+                              let* begun =
+                                posted t ~author ~context:asked_with
+                                  ~told:("This chat is on " ^ name ^ " now, as the person asked: you are it. Go on with their request:\n\n" ^ text)
+                                  ~words:(Said_before said) (Following current) text
+                              in
+                              Result.fold ~ok:(fun posted -> Lwt.map ignore posted.answer) ~error:(fun _ -> Lwt.return_unit) begun)
+                      | (Some _ | None), (Ok _ | Error _), (Ok _ | Error _) -> Hashtbl.remove t.models turn);
                       outcome
                     in
                     Lwt.return_ok { conversation; turn = Chat.Ulid.to_string said; answer })))
@@ -1779,6 +1796,28 @@ let branched t ({ thread; worktree = { base; name } } : Agents.branching) =
       Lwt.map
         (Result.map_error plainly)
         (worktree_made t session ~base branch)
+
+let switched t ({ thread; turn; model } : Agents.switching) =
+  let session = Protocol.Thread_session { conversation = thread } in
+  let* _ = Model.offered ~project:t.project in
+  let candidates = Model.pickable ~project:t.project session in
+  let listed (candidates : Protocol.configured_model Model_name.candidate list) =
+    String.concat ", " (List.sort_uniq String.compare (List.map (fun ({ code; name; _ } : _ Model_name.candidate) -> if String.equal code name then code else code ^ " (" ^ name ^ ")") candidates))
+  in
+  let had = Option.fold ~none:[] ~some:(fun { had; _ } -> had) (Hashtbl.find_opt t.models turn) in
+  let now_on = Model.current ~project:t.project session in
+  Lwt.return
+    (match Model_name.meant model candidates with
+    | Nobody -> Error ("No model called " ^ model ^ " is set up here. There are: " ^ listed candidates ^ ". If one of them is meant, call again with its code; otherwise tell the person.")
+    | Several several -> Error (model ^ " fits several models: " ^ listed several ^ ". Call again with the code of the one the person means, or ask them.")
+    | One { name; pick; _ } when now_on = Some pick -> Ok (Agents.Already_on name)
+    | One { name; pick; _ } when List.mem pick had -> Error (name ^ " had this message already. Go on with it here, on this model.")
+    | One { name; pick; _ } ->
+        Result.map
+          (fun () ->
+            Hashtbl.replace t.models turn { had = pick :: Option.to_list now_on @ had; next = Some name };
+            Agents.Switched_to name)
+          (Model.pick ~project:t.project session pick))
 
 let reviewed t ({ thread; part } : Agents.reviewing) =
   let session = Protocol.Thread_session { conversation = thread } in

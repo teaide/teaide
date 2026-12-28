@@ -5921,6 +5921,7 @@ type ChatAction
     | ActionCloned { url : String, folder : String }
     | ActionOpened { folder : String }
     | ActionWorktreeMade { branch : String, base : String, path : String }
+    | ActionModelSwitched { model : String }
     | ActionCalled { call : String, outcome : CallOutcome, output : String }
     | ActionFailed { why : String, unwritten : List String, output : Maybe String }
     | ActionCallsSpent { unwritten : List String }
@@ -6004,6 +6005,13 @@ chatActionDecoder =
                                 (Decode.field "branch" Decode.string)
                                 (Decode.field "base" Decode.string)
                                 (Decode.field "path" Decode.string)
+                            )
+
+                    "model_switched" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\model -> ActionModelSwitched { model = model })
+                                (Decode.field "model" Decode.string)
                             )
 
                     "called" ->

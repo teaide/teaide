@@ -1857,8 +1857,15 @@ update msg model =
 
                     ( opened, opening ) =
                         Maybe.withDefault ( next, Cmd.none ) (Maybe.map (\folder -> update (FromChats (Chats.OpenWorkspace folder)) next) workspace)
+
+                    modelRead =
+                        if Chats.switches chats == Chats.switches model.chats then
+                            Cmd.none
+
+                        else
+                            ownersOnly model (send (Chats.routed chats (Protocol.ModelSettings { session = Maybe.map .session (Chats.selectedChat chats) })))
                 in
-                ( opened, if moved then Cmd.batch [ opening, browser (Encode.object [ ( "action", Encode.string "close-project-share" ) ]) ] else opening )
+                ( opened, Cmd.batch [ modelRead, if moved then Cmd.batch [ opening, browser (Encode.object [ ( "action", Encode.string "close-project-share" ) ]) ] else opening ] )
 
             else if changed.source == Changes.source then
                 ( { model | changes = Changes.received changed.value }, Cmd.none )

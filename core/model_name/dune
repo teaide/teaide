@@ -1,0 +1,4 @@
+(library
+ (name model_name)
+ (public_name teaide.model_name)
+ (libraries re))

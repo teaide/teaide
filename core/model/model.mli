@@ -45,6 +45,14 @@ val turn_selection : project:string -> Protocol.session_ref -> [ `Chat of t | `P
 (** Asks the programs and the key for the models they offer, unless that was done lately; [settings_command] then tells them. *)
 val offered : project:string -> [ `Changed | `Same ] Lwt.t
 
+(** The model a chat answers with: its own choice, else the project's. *)
+val current : project:string -> Protocol.session_ref -> Protocol.configured_model option
+
+val pick : project:string -> Protocol.session_ref -> Protocol.configured_model -> (unit, string) result
+
+(** The models a chat can go on with: what the set up providers offer, its own provider's first, and what is set up itself. *)
+val pickable : project:string -> Protocol.session_ref -> Protocol.configured_model Model_name.candidate list
+
 val settings_command : project:string -> Protocol.command -> Protocol.reply option
 (** The model's name; with [cue], a Codex plan shows the effort a turn of that cue runs at. *)
 val name : ?cue:cue -> t -> string

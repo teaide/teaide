@@ -63,7 +63,7 @@ let step held (body : Protocol.body) =
   let acted (action : Protocol.chat_action) =
     match action with
     | Action_read { path; _ } -> [ path ]
-    | Action_searched _ | Action_ran _ | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_called _
+    | Action_searched _ | Action_ran _ | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_model_switched _ | Action_called _
     | Action_failed _ | Action_calls_spent _ | Action_kept _ | Action_web_searched _ | Action_web_read _ | Action_browsed _ | Action_served _ | Action_changes_shown | Action_pull_opened _ | Action_review_suggested ->
         []
   in

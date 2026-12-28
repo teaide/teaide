@@ -1285,6 +1285,7 @@ let protocol =
               named "cloned" "action_cloned" [ field "url" String; field "folder" String ];
               named "opened" "action_opened" [ field "folder" String ];
               named "worktree_made" "action_worktree_made" [ field "branch" String; field "base" String; field "path" String ];
+              named "model_switched" "action_model_switched" [ field "model" String ];
               named "called" "action_called" [ field "call" String; field "outcome" (Variant "call_outcome"); field "output" String ];
               named "failed" "action_failed" [ field "why" String; field "unwritten" (List String); field "output" (Option String) ];
               named "calls_spent" "action_calls_spent" [ field "unwritten" (List String) ];
