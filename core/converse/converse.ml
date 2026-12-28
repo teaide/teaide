@@ -112,14 +112,17 @@ let open_questions t =
     (fun open_ (event : Protocol.event) ->
       match event.body with
       | Question_asked { question; conversation; turn; _ } -> (question, Option.bind conversation (fun conversation -> Option.map (fun turn -> (conversation, turn)) turn)) :: open_
-      | Question_helped { helpers; _ } -> List.map (fun (begun : Protocol.helper_begun) -> (begun.helper, None)) helpers @ open_
+      | Question_helped { question; helpers } ->
+          List.concat_map
+            (fun ((known, _) as left) -> left :: (if known = question then List.map (fun (begun : Protocol.helper_begun) -> (begun.helper, None)) helpers else []))
+            open_
       | Question_answered { question; _ } | Question_failed { question; _ } -> List.remove_assoc question open_
       | _ -> open_)
     [] (Log.since t.log 0)
 
 let cut_off t =
   let fault = Protocol.Ask_stopped { cause = Core_restarted } in
-  let open_ = open_questions t in
+  let left = List.rev (open_questions t) in
   let unanswered (Protocol.Conversation_id key, turn) =
     Option.bind
       (Option.bind (Result.to_option (Chat.Ulid.of_string key)) (Chat.Ledger.conversation (Chat.Store.ledger t.store)))
@@ -136,8 +139,7 @@ let cut_off t =
             | true -> None
             | false -> Some (event t ~author:(Chat.Author.assistant ~model:"Ask") conversation.id (Turn { turn = Unanswered { reply_to = said.id; fault }; quoted = None }))))
   in
-  let left = List.rev open_ in
-  List.iter (fun (question, _) -> ignore (Log.append t.log ~session:t.session (Question_failed { question; fault }))) open_;
+  List.iter (fun (question, _) -> ignore (Log.append t.log ~session:t.session (Question_failed { question; fault }))) left;
   Result.map_error unwritable (Chat.Store.record t.store (List.filter_map unanswered (List.sort_uniq compare (List.filter_map snd left))))
 
 let placed t ~author conversation =

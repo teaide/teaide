@@ -7,6 +7,9 @@ type room = Launcher of { started_in : string } | Project
 
 val with_project_permission : (string -> Protocol.grant Lwt.t) -> (unit -> 'a Lwt.t) -> 'a Lwt.t
 
+(** The name it is hosted by. *)
+val integration : string
+
 val host :
   ?allow_projects:(string -> Protocol.grant Lwt.t) ->
   Integration.Hub.t -> project:string -> room:room -> (unit, [> `Hub of Integration.Hub.problem ]) result

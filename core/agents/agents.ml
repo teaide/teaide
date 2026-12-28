@@ -4000,7 +4000,7 @@ let rec turned t ~seat ~recalled ~context ?action text =
   let thread =
     match seat with
     | Asks { thread; _ } -> thread
-    | Helps { helper = Question_id key; _ } -> Some { conversation = Conversation_id ("helper:" ^ key); turn = key; native = Opening }
+    | Helps { helper = Question_id key; _ } -> Some { conversation = Conversation_id key; turn = key; native = Opening }
   in
   let session = match seat with Asks _ -> Option.map (fun thread -> Protocol.Thread_session { conversation = thread.conversation }) thread | Helps _ -> None in
   let folder = match seat with Asks { where; _ } -> root t where | Helps { folder; _ } -> folder in
@@ -4088,7 +4088,7 @@ let rec turned t ~seat ~recalled ~context ?action text =
         | None -> Model.Hosted
       in
       let acting = match (seat, transport) with Helps _, (Native | Hosted) -> Model.Native | Asks _, transport -> transport in
-      let barred = match seat with Helps _ -> Projects.Lookup.of_the_chat | Asks _ -> [] in
+      let barred = match seat with Helps _ -> List.map (fun tool -> (Node.Served.integration, tool)) Projects.Lookup.of_the_chat | Asks _ -> [] in
       let latest = ref text in
       let control =
         match (transport, thread, action) with
@@ -4455,7 +4455,7 @@ let rec turned t ~seat ~recalled ~context ?action text =
                   in
                   match (native_call, Integration.Hub.bound t.hub ~name argument) with
                   | Some (Error refusal), _ -> Lwt.return (Handler.Performed (Error refusal, state))
-                  | None, Some { answered_by = `Core; integration = "node"; tool; _ } when List.mem tool barred ->
+                  | None, Some { answered_by = `Core; integration; tool; _ } when List.mem (integration, tool) barred ->
                       Lwt.return (Handler.Performed (Error (Value.V_string "a helper cannot do this: it is for the agent of the chat. Do your own task and say in your answer what is left."), state))
                   | Some (Ok call), _ ->
                       let* result, failure =
@@ -5234,7 +5234,7 @@ let rec turned t ~seat ~recalled ~context ?action text =
                                  ?documents:(Option.map (fun _ -> Mcp_server.documents Widgets.Llms.resources) widgets)
                                  (let surface = Integration.Hub.surface t.hub
                                     ~skipped:(settings.skipped @ List.map (fun (double : Integration.Hub.unconnected) -> double.name) (doubles t.hub)) in
-                                  let surface = Integration.Surface.barring ~calls:(List.map (Integration.Surface.call_name ~module_name:"Node") barred) surface in
+                                  let surface = Integration.Surface.barring ~calls:(List.map (fun (integration, tool) -> Integration.Surface.call_name ~module_name:(Integration.Hub.module_name integration) tool) barred) surface in
                                   let surface = match Build.code_edits with Through_work -> surface | In_session -> Session_tools.surface surface in
                                   match widgets with None -> surface | Some _ -> Session_tools.Declaration.surface (Session_tools.Widget.surface surface))
                                  (fun entry arguments -> !current entry arguments)));

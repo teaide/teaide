@@ -199,6 +199,8 @@ let project_permission = Lwt.new_key ()
 
 let with_project_permission ask run = Lwt.with_value project_permission (Some ask) run
 
+let integration = "node"
+
 let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~room =
   let refused refusal = Lwt.return_error (refusal_to_json refusal :> Yojson.Safe.t) in
   let lists json =
@@ -868,7 +870,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     | Ok target, ((None | Some (Ok _)) as home) ->
         over (Derived.Words.said asked) (daemon (Connect { target; config = None; home = Option.map Result.get_ok home; trust = Cli.trusting accept_new; jump = []; env = [] }))
   in
-  Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
+  Integration.Hub.host hub ~name:integration ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
     ([
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"here"
         ~about:

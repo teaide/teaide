@@ -121,7 +121,7 @@ try {
   for (let left = 100; left > 0 && last.slice(1).some(alive); left -= 1) await pause(50);
   check("and leaves none of their programs", !last.slice(1).some(alive), JSON.stringify(last.map(alive)));
 } catch (problem) {
-  check("the suite runs to its end", false, problem.stack);
+  check("the suite runs to its end", false, `${problem.stack}\n${await browser?.contexts()[0]?.pages()[0]?.locator("main, body").last().innerText()}`);
 } finally {
   await browser?.close();
   try { teaide("daemon", "stop"); } catch {}
