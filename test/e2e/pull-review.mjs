@@ -175,6 +175,7 @@ try {
   check("a comment of the person's own joins the review under its line, and its box is gone", (await surface.locator(".ed-remark").filter({ hasText: "Which type wins" }).innerText()).startsWith("You") && (await box.count()) === 0);
 
   await open("lib/syntax.ml");
+  await until(async () => (await surface.locator(".ed-remark").count()) === 1, "the other file and its one comment");
   await surface.locator(".ed-remark").getByRole("button", { name: "Remove" }).click();
   await surface.locator(".ed-remark").waitFor({ state: "detached" });
   await open("test/cte.sql");
