@@ -9182,12 +9182,16 @@ subscriptions model =
 
 hotkey : CommandKeys.Keyboard -> Overlay -> (Chrome.Chord -> Maybe Msg) -> Decode.Decoder Hotkey
 hotkey keyboard overlay bound =
+    let
+        fields =
+            [ "INPUT", "TEXTAREA", "CDS-TEXT-INPUT", "CDS-SEARCH", "CDS-TEXTAREA", "CDS-NUMBER-INPUT", "CDS-COMBO-BOX", "CDS-MULTI-SELECT", "CDS-DATE-PICKER", "CDS-DATE-PICKER-INPUT", "X-PAGE-HAND" ]
+    in
     Decode.map7
         (\key tag editable held shifted alted handling ->
             { key = key
             , handling = handling
             , target =
-                if List.member tag [ "INPUT", "TEXTAREA", "CDS-TEXT-INPUT", "CDS-SEARCH", "CDS-TEXTAREA", "CDS-NUMBER-INPUT", "CDS-COMBO-BOX", "CDS-MULTI-SELECT", "CDS-DATE-PICKER", "CDS-DATE-PICKER-INPUT" ] then
+                if List.member tag fields then
                     TextField
 
                 else if tag == "X-EDITOR" || tag == "X-DIFF" || editable then
@@ -9215,7 +9219,7 @@ hotkey keyboard overlay bound =
                 else
                     Unshifted
             , focus =
-                if List.member tag [ "INPUT", "TEXTAREA", "CDS-TEXT-INPUT", "CDS-SEARCH", "CDS-TEXTAREA", "CDS-NUMBER-INPUT", "CDS-COMBO-BOX", "CDS-MULTI-SELECT", "CDS-DATE-PICKER", "CDS-DATE-PICKER-INPUT", "X-EDITOR" ] || editable then
+                if List.member tag ("X-EDITOR" :: fields) || editable then
                     InField
 
                 else
