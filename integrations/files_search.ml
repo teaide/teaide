@@ -110,7 +110,7 @@ let parse { pattern = written; replacement = given; regex; ignore_case; whole_wo
             | exception Re.Perl.Not_supported -> Error (`Search (Bad_regex { pattern = written; report = "not_supported" }))
             | pattern, across ->
                 let names_ends = Re.execp (Re.compile (Re.seq [ Re.char '\\'; Re.set "AzZG" ])) written in
-                Ok (pattern, match names_ends with true -> None | false -> Some across))
+                Ok (pattern, if names_ends then None else Some across))
       in
       let replacement =
         match syntax with
@@ -165,7 +165,7 @@ let in_line t number line =
     (Re.all t.pattern line)
 
 let hits t text =
-  if (not (String.contains text '\r')) && Option.fold ~none:false ~some:(fun across -> not (Re.execp across text)) t.across then []
+  if (not (String.contains text '\r')) && Option.is_some (Option.bind t.across (fun across -> if Re.execp across text then None else Some ())) then []
   else List.concat (List.mapi (fun index line -> in_line t (index + 1) line) (String.split_on_char '\n' text))
 
 let replaced t hit =

@@ -17,6 +17,7 @@ let () =
       Printf.fprintf channel
         {|#!/bin/sh
 echo $$ >> '%s'
+[ "$1" = -c ] && shift 2
 case "$1" in
 Quick) cat; echo done;;
 Counts) exec sleep 20;;
