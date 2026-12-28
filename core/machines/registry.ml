@@ -26,13 +26,20 @@ type machine = {
 type wish = { host : string; path : string option; jump : string option; trust : Node.Cli.trust; access : Protocol.machine_access }
 
 (** A machine as the registry holds it, with what changes while it is mounted. *)
-type slot = { machine : machine; mutable now : state; mutable counted : (string * int) list }
+type slot = {
+  machine : machine;
+  mutable now : state;
+  mutable counted : (string * int) list;
+  replaces : slot option;  (** The mounted machine this one takes the place of once it connects. *)
+}
 
 type t = { log : Log.t; session : Protocol.session_id; project : string; socket : string option; mounts : Servers.Mounts.t; mutable slots : slot list }
 
 let view slot = { slot.machine with state = slot.now; asked = slot.counted }
 let machines t = List.map view t.slots
 let down alias = "the ssh link to " ^ alias ^ " is down; TeaIDE reconnects by itself"
+let patience = Duration.of_seconds 30.
+let mounted slot = match slot.now with Connected _ | Offline _ -> Some slot | Connecting | Failed _ -> slot.replaces
 let shared access = match (access : Protocol.machine_access) with Machine_reads -> Servers.Mounts.Reads | Machine_writes -> Writes
 
 let handle_of alias =
@@ -74,7 +81,6 @@ let answered_by t slot ~caller:_ request =
   Option.fold
     ~none:(Lwt.return (Scheme.Unavailable (Failure.explained No_daemon)))
     ~some:(fun socket ->
-      let patience = Duration.of_seconds 30. in
       Lwt.pick
         [
           Lwt.map (fun () -> Scheme.Unavailable (slot.machine.alias ^ " did not answer in " ^ Duration.said patience)) (Duration.sleep patience);
@@ -91,10 +97,10 @@ let answered_by t slot ~caller:_ request =
         ])
     t.socket
 
-let create log ~session ~project ~socket mounts =
+let create ?(every = Duration.of_seconds 2.) log ~session ~project ~socket mounts =
   let t = { log; session; project; socket; mounts; slots = [] } in
   let rec watch () =
-    let* () = Lwt_unix.sleep 2. in
+    let* () = Duration.sleep every in
     let* () =
       match (t.socket, List.filter (fun slot -> match slot.now with Connected _ | Offline _ -> true | Connecting | Failed _ -> false) t.slots) with
       | None, _ | _, [] -> Lwt.return_unit
@@ -123,8 +129,8 @@ let create log ~session ~project ~socket mounts =
                                  ~some:(fun error -> Failure.explained (Failure.of_json ~host:slot.machine.alias (Derived.Foreign.given error)))
                                  (Option.bind found (fun (host : host) -> host.error))
                            | Some _ | None -> "this machine's daemon holds no connection to " ^ slot.machine.alias)))
-                watched)
-            (Node.Client.request ~socket Hosts)
+                (List.filter (fun slot -> List.memq slot t.slots) watched))
+            (Duration.timeout patience ~late:(Error (Node.Client.unreachable ("no answer in " ^ Duration.said patience))) (Node.Client.request ~socket Hosts))
     in
     watch ()
   in
@@ -153,24 +159,35 @@ let connect t (wish : wish) =
           match List.mem mount (Servers.Mounts.named t.mounts) && not (List.exists (fun slot -> slot.machine.alias = alias) t.slots) with
           | true -> refused Name_taken ("/" ^ mount ^ " is an app's mount already")
           | false -> (
+              let previous = List.find_opt (fun slot -> slot.machine.alias = alias) t.slots in
               let slot =
                 {
                   machine = { alias; target = Node.Target.to_string target; path; access = wish.access; key; state = Connecting; asked = [] };
                   now = Connecting;
                   counted = [];
+                  replaces = Option.bind previous mounted;
                 }
+              in
+              let ended outcome =
+                let keys = List.sort_uniq String.compare (key :: Option.to_list (Option.map (fun slot -> slot.machine.key) previous)) in
+                let unheld = List.filter (fun key -> not (List.exists (fun slot -> slot.machine.key = key) t.slots)) keys in
+                Lwt.map (fun () -> outcome) (Lwt_list.iter_p (fun host -> Lwt.map ignore (Node.Client.request ~socket (Disconnect { host }))) unheld)
               in
               t.slots <- List.filter (fun known -> known.machine.alias <> alias) t.slots @ [ slot ];
               let* answered =
                 Node.Client.request ~socket
                   (Connect { target; config = None; home = None; trust = wish.trust; jump; env = [] })
               in
-              match answered with
-              | Error json ->
+              match (List.memq slot t.slots, answered) with
+              | false, Ok _ ->
+                  Lwt.bind (refused Disconnected (alias ^ " was disconnected or connected again before it answered")) ended
+              | false, Error json -> ended (Error (`Machine (Failure.of_json ~host:alias json)))
+              | true, Error json ->
                   let failure = Failure.of_json ~host:alias json in
                   slot.now <- Failed failure;
-                  Lwt.return_error (`Machine failure)
-              | Ok _ ->
+                  Option.iter (fun earlier -> t.slots <- List.map (fun known -> if known == slot then earlier else known) t.slots) slot.replaces;
+                  ended (Error (`Machine failure))
+              | true, Ok _ ->
                   let heard (state : Servers.Mounts.state) =
                     slot.now <- (match state with Online -> Connected { mount = "/" ^ mount } | Offline why -> Offline { mount = "/" ^ mount; why });
                     ignore
@@ -184,20 +201,23 @@ let connect t (wish : wish) =
                   ignore
                     (Log.append t.log ~session:t.session
                        (Machine_connected { machine = alias; target = slot.machine.target; path; mount = "/" ^ mount; access = wish.access }));
-                  Lwt.return_ok (view slot))))
+                  ended (Ok (view slot)))))
 
 let disconnect t named =
   match List.find_opt (fun slot -> slot.machine.alias = named || slot.machine.key = named || mounted_as slot.machine.alias = named || handle_of slot.machine.alias = named) t.slots with
   | None -> Lwt.return_error (`Machine (Failure.Refused { code = Derived.Word.said Node.Fault.Code.to_json Unknown_machine; report = named ^ " is not connected from here" }))
   | Some slot ->
       t.slots <- List.filter (fun known -> known != slot) t.slots;
-      (match slot.now with
-      | Connected _ | Offline _ ->
-          Servers.Mounts.unmounted t.mounts ~name:(mounted_as slot.machine.alias);
-          ignore (Log.append t.log ~session:t.session (Machine_disconnected { machine = slot.machine.alias }))
-      | Connecting | Failed _ -> ());
+      let held = mounted slot in
+      Option.iter
+        (fun held ->
+          Servers.Mounts.unmounted t.mounts ~name:(mounted_as held.machine.alias);
+          ignore (Log.append t.log ~session:t.session (Machine_disconnected { machine = held.machine.alias })))
+        held;
       Option.fold ~none:(Lwt.return_ok ())
-        ~some:(fun socket -> Lwt.map (fun _ -> Ok ()) (Node.Client.request ~socket (Disconnect { host = slot.machine.key })))
+        ~some:(fun socket ->
+          let keys = List.sort_uniq String.compare (slot.machine.key :: Option.to_list (Option.map (fun held -> held.machine.key) held)) in
+          Lwt.map Result.ok (Lwt_list.iter_p (fun host -> Lwt.map ignore (Node.Client.request ~socket (Disconnect { host }))) keys))
         t.socket
 
 let known t =

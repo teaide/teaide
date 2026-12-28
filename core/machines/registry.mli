@@ -28,7 +28,8 @@ type machine = private {
     through, whether a new host key may be trusted, and what agents may do. *)
 type wish = { host : string; path : string option; jump : string option; trust : Node.Cli.trust; access : Protocol.machine_access }
 
-val create : Log.t -> session:Protocol.session_id -> project:string -> socket:string option -> Servers.Mounts.t -> t
+(** [every] is how often the daemon is asked where the links stand. *)
+val create : ?every:Duration.t -> Log.t -> session:Protocol.session_id -> project:string -> socket:string option -> Servers.Mounts.t -> t
 val connect : t -> wish -> (machine, [> `Machine of Failure.t ]) result Lwt.t
 val disconnect : t -> string -> (unit, [> `Machine of Failure.t ]) result Lwt.t
 val machines : t -> machine list

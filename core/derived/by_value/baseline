@@ -118,7 +118,7 @@ core/layout/store.ml 0 0 0 0 2
 core/listener/listener.ml 3 0 2 2 0
 core/machines/known.ml 0 8 0 0 0
 core/machines/known_hosts.ml 0 12 0 0 0
-core/machines/registry.ml 1 11 1 0 0
+core/machines/registry.ml 1 11 0 0 0
 core/machines/ssh_config.ml 0 16 0 0 0
 core/maker/maker.ml 4 7 0 0 0
 core/mcp/api/listen.ml 0 0 0 2 0

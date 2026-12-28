@@ -10,3 +10,10 @@
  (action
   (run %{test} ../../../shell/src/Ranking.elm))
  (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_registry)
+ (modules pbt_registry)
+ (libraries pbt machines node servers log protocol duration yojson lwt lwt.unix unix qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))
