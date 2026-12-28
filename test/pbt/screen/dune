@@ -1,0 +1,8 @@
+(copy_files# ../../../integrations/{screen,size}.{ml,mli})
+
+(test
+ (name pbt_screen)
+ (modules :standard)
+ (libraries pbt qcheck-core jsonkit yojson)
+ (preprocess
+  (pps jsonkit.ppx)))

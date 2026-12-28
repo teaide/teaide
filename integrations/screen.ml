@@ -118,7 +118,9 @@ let feed t chunk =
     let marker, body =
       match text with "" -> (None, "") | _ when String.contains "?><=" text.[0] -> (Some text.[0], String.sub text 1 (String.length text - 1)) | _ -> (None, text)
     in
-    let numbers = List.map int_of_string_opt (String.split_on_char ';' body) in
+    let farthest = 9_999 in
+    let number text = match int_of_string_opt text with Some n -> Some (min n farthest) | None -> if String.length text > 9 then Some farthest else None in
+    let numbers = List.map number (String.split_on_char ';' body) in
     let argument i = Option.join (List.nth_opt numbers i) in
     let moves i = match argument i with Some n when n > 0 -> n | Some _ | None -> 1 in
     let mode i = Option.value ~default:0 (argument i) in
@@ -239,7 +241,7 @@ let feed t chunk =
             let c = Uchar.utf_decode_uchar decoded in
             if Uchar.to_int c >= 0xa0 then put c;
             step (i + Uchar.utf_decode_length decoded))
-          else if n - i < expected then t.carry <- String.sub data i (n - i)
+          else if n - i < expected && Uchar.utf_decode_length decoded = n - i then t.carry <- String.sub data i (n - i)
           else (
             put Uchar.rep;
             step (i + Uchar.utf_decode_length decoded))
