@@ -511,14 +511,7 @@ type alias Model =
 {-| When this page opened and the time now, in seconds: the browser's clock, never behind the events.
 -}
 type alias Clock =
-    { opened : Float, now : Float, reading : Reading }
-
-
-{-| Whether the time is to be read on the next frame: Dartea's `Time.every` does not tell it.
--}
-type Reading
-    = ClockKnown
-    | ClockDue
+    { opened : Float, now : Float }
 
 
 seconds : Time.Posix -> Float
@@ -528,7 +521,7 @@ seconds time =
 
 ticked : Time.Posix -> Clock -> Clock
 ticked time clock =
-    { opened = clock.opened, now = max clock.now (seconds time), reading = ClockKnown }
+    { opened = clock.opened, now = max clock.now (seconds time) }
 
 
 {-| How long this page has waited for the core to send Home, in seconds counted by a two-second tick.
@@ -652,7 +645,6 @@ type Msg
     | FromPhone Phone.Msg
     | Clouded Cloud.Heard
     | FromCloud Cloud.Msg
-    | Aged
     | ClockRead Time.Posix
     | OpenPhones
     | Pair (Maybe String)
@@ -1186,7 +1178,7 @@ main =
                             loaded =
                                 Maybe.withDefault 0 (String.toFloat (flag "now" "0")) / 1000
                         in
-                        { opened = loaded, now = loaded, reading = ClockKnown }
+                        { opened = loaded, now = loaded }
                   , homeWait = HomeShown
                   , admission = Seated
                   , offset = Maybe.withDefault 0 (String.toInt (flag "offset" "0"))
@@ -2011,7 +2003,7 @@ update msg model =
                     Board.apply event model.board
 
                 caught =
-                    { opened = model.clock.opened, now = max model.clock.now event.ts, reading = model.clock.reading }
+                    { opened = model.clock.opened, now = max model.clock.now event.ts }
 
                 consentFor =
                     case ( event.body, model.ruledPull ) of
@@ -3108,9 +3100,6 @@ update msg model =
 
         Commanded command ->
             ( model, send command )
-
-        Aged ->
-            ( { model | clock = { opened = model.clock.opened, now = model.clock.now, reading = ClockDue } }, Cmd.none )
 
         ClockRead time ->
             let
@@ -9119,18 +9108,11 @@ subscriptions model =
                         Sub.none
 
                     _ ->
-                        Time.every 1000 (\_ -> Aged)
-               )
-            :: (case model.clock.reading of
-                    ClockDue ->
-                        Browser.Events.onAnimationFrame ClockRead
-
-                    ClockKnown ->
-                        Sub.none
+                        Time.every 1000 ClockRead
                )
             :: (case ( Board.awaited model.board, model.asks, Chats.working model.chats ) of
                     ( [], [], Just _ ) ->
-                        Time.every 1000 (\_ -> Aged)
+                        Time.every 1000 ClockRead
 
                     _ ->
                         Sub.none
