@@ -17,7 +17,7 @@ type ('request, 'response) action =
 
 type 'response event =
   | Dialed  (** The caller started dialing. *)
-  | Opened  (** The connection is up. *)
+  | Opened  (** The connection dialed is up; said after it dropped, it is no news. *)
   | Dropped  (** The connection, or the dial, failed. *)
   | Answered of { id : int; response : 'response }
   | Abandoned of 'response  (** A failure no retry fixes, such as an unknown host key. *)

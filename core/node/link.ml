@@ -27,7 +27,7 @@ let step t event =
   match (t.state, event) with
   | Closed _, _ -> (t, [])
   | Down { attempt }, Dialed -> ({ t with state = Dialing { attempt } }, [])
-  | (Down _ | Dialing _), Opened -> ({ t with state = Up }, List.map (fun (id, request) -> Transmit { id; request }) t.pending)
+  | Dialing _, Opened -> ({ t with state = Up }, List.map (fun (id, request) -> Transmit { id; request }) t.pending)
   | Up, Dropped -> retry 1
   | Dialing { attempt }, Dropped -> retry (attempt + 1)
   | _, Answered { id; response } ->
@@ -35,7 +35,7 @@ let step t event =
         ~some:(fun _ -> ({ t with pending = List.remove_assoc id t.pending }, [ Deliver { id; response } ]))
         (List.assoc_opt id t.pending)
   | _, Abandoned response -> ({ t with state = Closed response; pending = [] }, List.map (fun (id, _) -> Deliver { id; response }) t.pending)
-  | (Dialing _ | Up), Dialed | Up, Opened | Down _, Dropped -> (t, [])
+  | (Dialing _ | Up), Dialed | (Down _ | Up), Opened | Down _, Dropped -> (t, [])
 
 let state t = t.state
 let pending t = List.map fst t.pending

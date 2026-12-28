@@ -1,0 +1,24 @@
+(library
+ (name node_tla)
+ (wrapped false)
+ (libraries node))
+
+(rule
+ (alias tla)
+ (deps
+  .node_tla.objs/byte/link_tla.cmt
+  ../../../core/node/.node.objs/byte/node.cmt
+  ../../../core/node/.node.objs/byte/node__Link.cmt
+  ../../../core/duration/.duration.objs/byte/duration.cmt)
+ (action
+  (run ocaml-tla check .node_tla.objs/byte/link_tla.cmt -I ../../../core/node/.node.objs/byte -I ../../../core/duration/.duration.objs/byte)))
+
+(rule
+ (alias tla)
+ (deps
+  .node_tla.objs/byte/daemon_tla.cmt
+  ../../../core/node/.node.objs/byte/node.cmt
+  ../../../core/node/.node.objs/byte/node__Link.cmt
+  ../../../core/duration/.duration.objs/byte/duration.cmt)
+ (action
+  (run ocaml-tla check .node_tla.objs/byte/daemon_tla.cmt -I ../../../core/node/.node.objs/byte -I ../../../core/duration/.duration.objs/byte)))

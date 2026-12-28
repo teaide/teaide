@@ -472,6 +472,33 @@ let link_abandoned () =
       let _ = run link actions in
       List.for_all (fun id -> Hashtbl.find_opt delivered id = Some 1) ids && Hashtbl.length delivered = before + after)
 
+let link_opened_late () =
+  Test.make ~name:"a connection that dropped before it was said to be open leaves its link down, and the next one sends every waiting call" ~count:(Pbt.count 200)
+    ~print:Print.(pair int (list int))
+    Gen.(pair (int_range 0 4) (list_size (int_range 1 4) (int_range 0 4)))
+    (fun (before, rounds) ->
+      let ask (link, ids) _ =
+        let link, id, _ = Node.Link.ask link "call" in
+        (link, ids @ [ id ])
+      in
+      let asked held calls = List.fold_left ask held (List.init calls Fun.id) in
+      let link, _ = Node.Link.create ~session:"s" in
+      let link, ids =
+        List.fold_left
+          (fun (link, ids) calls ->
+            let link, _ = Node.Link.step link Dialed in
+            let link, dropped = Node.Link.step link Dropped in
+            let link, opened = Node.Link.step link Opened in
+            (match (Node.Link.state link, dropped, opened) with
+            | Down _, [ Dial _ ], [] -> ()
+            | (Down _ | Dialing _ | Up | Closed _), _, _ -> Test.fail_report "the late opening was taken for a connection");
+            asked (link, ids) calls)
+          (asked (link, []) before) rounds
+      in
+      let link, _ = Node.Link.step link Dialed in
+      let link, sent = Node.Link.step link Opened in
+      Node.Link.state link = Up && List.filter_map (function Node.Link.Transmit { id; _ } -> Some id | Deliver _ | Dial _ -> None) sent = ids)
+
 let shell_words =
   Gen.(
     oneof
@@ -646,6 +673,7 @@ let () =
       registry_property ();
       link_property ();
       link_abandoned ();
+      link_opened_late ();
       link_again ();
       (let project =
          Gen.map3
