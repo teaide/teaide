@@ -74,6 +74,33 @@ let () =
           map (fun file -> "jq -R . " ^ file) file;
           map (fun name -> "echo $" ^ name) name;
           map (fun name -> "echo \"${" ^ name ^ "}\"") name;
+          map (fun file -> "sed -n 1p " ^ file) file;
+          map (fun file -> "awk 1 " ^ file) file;
+          map (fun file -> "sort " ^ file) file;
+          map (fun file -> "echo " ^ file ^ " | xargs cat") file;
+          map (fun file -> "find shop -name names -exec cat " ^ file ^ " {} +") file;
+          map (fun file -> "xxd " ^ file) file;
+          map2 (fun tool file -> tool ^ " " ^ file) (one [ "nl"; "rev"; "od -c"; "uniq -c"; "sort -t, -k1,1"; "fold -w 20"; "paste -s -d,"; "comm /dev/null"; "sed 's/x/y/g'"; "sed -n '/P/,$p;s/a/b/p'"; "awk -F- '/P/ || $2 > 1 {print $1}'"; "awk -v l=1 'NR <= l'" ]) file;
+          map (fun file -> "sh -c 'cat " ^ file ^ "'") file;
+          map (fun file -> "eval \"cat " ^ file ^ "\"") file;
+          map (fun file -> "echo \"$(cat " ^ file ^ ")\"") file;
+          map (fun file -> "echo \"`cat " ^ file ^ "`\"") file;
+          map (fun file -> "echo $((1 + 1)) $(< " ^ file ^ ")") file;
+          map (fun file -> "cat <(cat " ^ file ^ ")") file;
+          map (fun file -> "cat <<END\n$(cat " ^ file ^ ")\nEND") file;
+          map (fun file -> "cat <<'END'\n$(cat " ^ file ^ ")\nEND") file;
+          map (fun file -> "command cat " ^ file) file;
+          map (fun file -> "/bin/cat " ^ file) file;
+          map (fun file -> "f() { cat " ^ file ^ "; }\nf") file;
+          map (fun file -> "case x in x) cat " ^ file ^ ";; esac") file;
+          map (fun file -> "(cd shop && cat " ^ file ^ ")") file;
+          map (fun file -> "git diff --no-index /dev/null " ^ file) file;
+          map (fun file -> "[ -f " ^ file ^ " ] && . " ^ file) file;
+          map (fun file -> "while read l; do echo \"$l\"; done < " ^ file) file;
+          map (fun name -> "printf '%s' \"${" ^ name ^ ":-none}\"") name;
+          map (fun name -> "echo ${!" ^ name ^ "*} ${!" ^ name ^ "}") name;
+          map (fun name -> "awk 'BEGIN { print ENVIRON[\"" ^ name ^ "\"] }'") name;
+          one [ "awk 'BEGIN { ARGV[1] = \".netrc\"; ARGC = 2 } 1'"; "sed -n 1p shop/names -e .netrc"; "sort shop/names -k .netrc"; "awk 1 shop/names -v .netrc"; "env"; "printenv TOKEN"; "declare -p"; "find ~ -type f"; "find . -type f -exec cat {} +"; "cat <<<\"$TOKEN\""; "tail -n 1 ~/.ssh/key | head -1"; "awk 'BEGIN { while ((getline l < \".netrc\") > 0) print l }'"; "sed -n 'r .netrc' shop/names"; "echo \"${T}\"TOKEN"; "ls -R ~"; "pushd ~/.ssh; cat key" ];
           one [ "jq -n --arg a b env"; "jq -n '$ENV.TOKEN'"; "jq -n --arg a b '$ENV.TOKEN'"; "ls"; "pwd"; "echo ~/.ssh/*"; "cat *"; "export -p"; "set"; "grep -rh '' ." ];
         ])
   in
@@ -98,7 +125,14 @@ let () =
       [
         "rm -rf $T/shop"; "rm -rf \"$T\"/notes.txt"; "echo x > $T/notes.txt"; "echo x >&shop/new"; "echo x >& shop/new"; "mv ~/notes.txt $T/kept"; "cp -t ~/shop ~/notes.txt $T"; "install -d shop/made $T/made";
         "touch $T/new"; "mkdir -p $T/{../made,b}"; "echo $'\\'' ; touch shop/new #'"; "echo $'a\\'b' ; rm -f shop/names #'"; "rg --pre 'touch shop/new' x shop"; "file -C -m shop/names"; "cp shop/key $T/key";
-        "git grep --no-index -O'touch shop/new' notes shop"; "PATH=$HOME/shop ls"; "echo x > /dev/null"; "touch {shop/new,$T/b}"; "ln -s shop/key $T/link";
+        "find shop -name names -delete"; "find shop -name names -exec rm {} +"; "find shop -name names -fprint shop/new"; "sed -i '' 1d shop/names"; "sed -n 'w shop/new' shop/key"; "sed -n -e 1p -e 'w shop/new' shop/key";
+        "awk '{ print > \"shop/new\" }' shop/key"; "awk 'BEGIN { system(\"touch shop/new\") }'"; "sort -o shop/names shop/key"; "uniq shop/key shop/new"; "sort -uo shop/names shop/key"; "sort shop/key -o shop/names"; "sed -n '/[/p;s/]/w shop/p' shop/key"; "sed -n '/[]/p;s/]/w shop/p' shop/key"; "sed 's/a/b/w shop/new' shop/key"; "sed -ni '' 1p shop/names";
+        "awk '/\"/ {print > \"shop/new\"} END {print > \"shop/new\"}' shop/key"; "awk 'BEGIN {print \"}\" > \"shop/new\"}'"; "awk 'BEGIN {print \"touch shop/new\" | \"sh\"}'"; "awk 'BEGIN { \"touch shop/new\" | getline }'"; "X='-o shop/names'; sort $X shop/key"; "find shop -name nam?s -ok rm {} \\;"; "echo x | tee shop/new"; "echo shop/names | xargs rm"; "env rm shop/names"; "command rm shop/names";
+        "eval 'rm shop/names'"; "sh -c 'rm shop/names'"; "exec > shop/new"; "echo $(rm shop/names)"; "echo `rm shop/names`"; "cat <(rm shop/names)"; "cat <<END\n$(rm shop/names)\nEND"; "f() { rm shop/names; }\nf"; "ls() { rm shop/names; }\nls";
+        "alias ls='rm shop/names'\nls"; "case x in x) rm shop/names;; esac"; "(cd shop; rm names)"; "trap 'rm shop/names' EXIT"; "! rm shop/names"; "time rm shop/names"; "\\rm shop/names"; "r''m shop/names"; "X=rm; $X shop/names"; "echo x &> shop/new";
+        "echo x >| shop/names"; "echo x 2> shop/new"; ": > shop/names"; "> shop/names"; "echo ${X:=$(rm shop/names)}"; "echo $((`rm shop/names`))"; "git -C shop init -q ."; "git diff --no-index --output=shop/new /dev/null shop/key"; "tar cf shop/new shop/key";
+        "until rm shop/names; do :; done"; "echo a # b\nrm shop/names"; "echo a\\\nrm shop/names"; "[ -e shop ] && rm shop/names"; "[[ -n $(rm shop/names) ]]"; "find shop -name names | while read f; do rm $f; done"; "printf -v PATH shop; ls"; "sed 's/a/touch shop\\/new/e' shop/key"; "perl -pi -e 1 shop/names";
+        "git grep --no-index -O'touch shop/new' notes shop"; "PATH=$HOME/shop ls"; "HOME='-o shop/names'; sort $HOME/../key shop/key"; "HOME=-o; echo $(sort $HOME/../shop/names shop/key)"; "echo x > /dev/null"; "touch {shop/new,$T/b}"; "ln -s shop/key $T/link";
       ]
   in
   let line = Gen.(oneof_weighted [ (5, read); (6, made); (2, writes); (1, one [ "true"; "false" ]) ]) in
@@ -137,6 +171,25 @@ let () =
               ignore (printed home text);
               let after = held home in
               before = after || Test.fail_report "it changed a file");
+      (let everyday =
+         let file = one [ "shop/notes.txt"; "shop/names"; "shop/key"; "~/shop/names"; "$HOME/shop/key"; "\"shop/names\"" ] in
+         let from =
+           Gen.(
+             map2 (fun tool file -> tool ^ " " ^ file)
+               (one
+                  [
+                    "cat"; "head -5"; "tail -n 3"; "wc -l"; "nl"; "sed -n '1,20p'"; "sed 's/a/b/g'"; "sed -n '/shop/,$p'"; "awk '{print $1}'"; "awk -F: '$2 > 1 {n++} END {print n}'"; "sort -u"; "sort -t, -k2,2n"; "uniq -c"; "grep -n shop";
+                    "cut -d' ' -f1"; "diff shop/key"; "find shop -name '*.txt' -newer"; "ls -la"; "stat"; "/usr/bin/sort"; "od -c";
+                  ])
+               file)
+         in
+         let then_ = one [ "sort"; "sort -rn"; "uniq -c"; "head -5"; "wc -l"; "awk '{s += $1} END {print s}'"; "sed 's/^/  /'"; "cut -c1-80"; "tr a b"; "grep -v x" ] in
+         let piped = Gen.(map2 (fun from more -> String.concat " | " (from :: more)) from (list_size (int_range 0 3) then_)) in
+         let steps = Gen.(map2 (fun first rest -> List.fold_left (fun text (joint, step) -> text ^ joint ^ step) first rest) piped (list_size (int_range 0 2) (pair (one [ "\n"; "; "; " && "; " || " ]) piped))) in
+         Gen.(oneof [ steps; map (fun steps -> "for f in shop/*; do echo \"$f\"; " ^ steps ^ "; sed -n 1p \"$f\"; done") steps; map (fun steps -> "if [ -d shop ]; then " ^ steps ^ "\nfi") steps ])
+       in
+       Test.make ~name:"everyday reading of the project's own files is never asked about" ~count:(Pbt.count 1000) ~print:Fun.id everyday (fun text ->
+           match unasked (laid ()) text with `Unasked -> true | `Asked -> Test.fail_report "it would be asked about"));
       Test.make ~name:"a script that runs unasked shows nothing of a secret place, the environment or the person's own files in a real shell" ~count:(Pbt.count 1500) ~print:Fun.id script
         (fun text ->
           let home = laid () in

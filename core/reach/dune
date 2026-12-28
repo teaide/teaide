@@ -1,6 +1,6 @@
 (library
  (name shell_reach)
  (public_name teaide.shell_reach)
- (libraries derived jsonkit yojson unix)
+ (libraries derived jsonkit yojson unix re)
  (preprocess
   (pps jsonkit.ppx ppx_enumerate)))

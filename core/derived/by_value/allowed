@@ -3,6 +3,7 @@ core/shell_grant chars a lexer of POSIX shell words
 core/shell_grant strings the shell's programs, options and reserved words as a person types them
 core/reach/shell_reach.ml chars a lexer of POSIX shell words
 core/reach/shell_reach.ml strings the shell's programs, options and reserved words as a person types them
+core/reach/text_tool.ml strings the grammar of sed's scripts, built of its marks and commands
 integrations/screen.ml chars a terminal emulator's decoder of escape sequences
 core/integration/yaml.ml chars a YAML lexer
 core/integration/yaml.ml strings YAML's own words, such as true, null and its tags

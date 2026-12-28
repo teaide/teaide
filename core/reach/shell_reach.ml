@@ -222,6 +222,9 @@ end
 (** A variable that makes a program TeaIDE knows run another one, or read or write elsewhere. *)
 module Steering = struct
   type t =
+    | Home [@name "HOME"]
+    | Pwd [@name "PWD"]
+    | Settings_home [@name "XDG_CONFIG_HOME"]
     | Path [@name "PATH"]
     | Env [@name "ENV"]
     | Bash_env [@name "BASH_ENV"]
@@ -608,6 +611,19 @@ let unsteady items = List.concat_map (fun (_, command) -> match List.exists (fun
 
 let subs words = List.concat_map (fun word -> List.filter_map (function Sub inner -> Some inner | Text _ | Var _ -> None) word.parts) words
 
+(** Which files a call of a text tool shows, when it surely only reads. *)
+let looked name args =
+  let settled word =
+    let steady = Re.compile (Re.Perl.re ~opts:[ `Dotall ] "^(?:[^*?\\[]*$|[a-zA-Z0-9_./~])") in
+    let below = Re.compile (Re.str "/") in
+    match word.parts with
+    | Var name :: Text rest :: [] when Re.execp ~len:1 below rest && List.mem (Derived.Word.read Login.of_json name) Login.[ Some Home; Some Pwd ] -> Some (rest, word)
+    | _ -> Option.bind (literal word) (fun text -> match word.quoting with Bare when not (Re.execp steady text) -> None | Bare | Quoted -> Some (text, word))
+  in
+  Option.bind (Derived.Word.read Text_tool.of_json name) (fun tool ->
+      let words = List.filter_map settled args in
+      match List.compare_lengths words args with 0 -> Text_tool.looks tool words | _ -> None)
+
 let rec of_script script =
   let rec first = function [] -> Reads | Changes change :: _ -> Changes change | Reads :: rest -> first rest in
   let scratched scratch word =
@@ -710,7 +726,7 @@ let rec of_script script =
         | ("/bin" | "/usr/bin" | "/usr/local/bin" | "/opt/homebrew/bin"), program when not (String.contains program '/') && program <> "" -> (
             match run scratch ~stdin program args with Changes (Runs _) -> Changes (Runs name) | other -> other)
         | _ -> Changes (Runs name))
-    | None -> Changes (Runs name)
+    | None -> Option.fold ~none:(Changes (Runs name)) ~some:(fun _ -> Reads) (looked name args)
   and command scratch ~joint (command : command) =
     let steered =
       List.find_map
@@ -944,14 +960,12 @@ let exposure ground reading =
     in
     let located ~depth ~cwd state word = match spot ~cwd state word with `Path path -> reached depth path | `Scratch -> [] | `Unplaced -> [ Unplaced (rendered word) ] in
     let flagged word = match String.to_seq (rendered word) () with Seq.Cons ('-', _) -> true | Seq.Cons _ | Seq.Nil -> false in
+    let plainly name = match List.mem (Filename.dirname name) [ "/bin"; "/usr/bin"; "/usr/local/bin"; "/opt/homebrew/bin" ] with true -> Filename.basename name | false -> name in
     let known (command : command) =
       match command.words with
       | [] -> (None, [])
       | name :: args ->
-          ( Option.bind (literal name) (fun name ->
-                Derived.Word.read Program.of_json
-                  (match List.mem (Filename.dirname name) [ "/bin"; "/usr/bin"; "/usr/local/bin"; "/opt/homebrew/bin" ] with true -> Filename.basename name | false -> name)),
-            args )
+          (Option.bind (literal name) (fun name -> Derived.Word.read Program.of_json (plainly name)), args)
     in
     let seen state (command : command) cwd =
           let words = List.map snd command.assigns @ command.words @ List.filter_map (function Into word | From word -> Some word | Dup | Here _ -> None) command.redirects in
@@ -1024,9 +1038,15 @@ let exposure ground reading =
             | Some (Echo | Printf) -> List.filter (function Secret _ -> true | Around_secret _ | Environment | Personal _ | Unplaced _ -> false) (List.concat_map (located ~depth:`Shallow ~cwd state) (List.filter (fun word -> globbed (rendered word)) paths))
             | Some
                 ( Pwd | Which | Df | True | False | Colon | Exit | Return | Basename | Dirname | Tr | Sleep | Read | Shift | Unset | Mdfind | Gh | Mktemp | Rm
-                | Rmdir | Unlink | Touch | Mkdir | Tee | Uname | Whoami | Arch | Sw_vers | Date | Opam | Cd )
-            | None ->
+                | Rmdir | Unlink | Touch | Mkdir | Tee | Uname | Whoami | Arch | Sw_vers | Date | Opam | Cd ) ->
                 []
+            | None -> (
+                let files = List.concat_map (located ~depth:`Shallow ~cwd state) in
+                match Option.bind (Option.bind (List.nth_opt command.words 0) literal) (fun name -> looked (plainly name) args) with
+                | Some (Contents words) -> files words
+                | Some (Facts []) -> metadata (folder `Shallow)
+                | Some (Facts words) -> metadata (files words)
+                | Some Nothing | None -> [])
           in
           inner @ environment @ fed @ found
     in
