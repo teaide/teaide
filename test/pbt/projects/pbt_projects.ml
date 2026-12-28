@@ -661,7 +661,7 @@ let confined =
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
                   | Ok (Find { under = Some place; _ } | Listing place | Preview place | Changes place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _ | Groom _ | Plan _ | Show | Pull _ | Suggest _ | Switch _) | Error _ -> [])
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _ | Groom _ | Plan _ | Show | Pull _ | Suggest _ | Switch _ | Help _) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached

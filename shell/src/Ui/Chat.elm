@@ -15,6 +15,7 @@ import Steps
 import Ui.Answer
 import Ui.Editor
 import Ui.Os
+import Ui.Helpers
 import Ui.Running
 
 
@@ -341,6 +342,7 @@ type Turn msg
     | Acted Action
     | Activity (List String)
     | Doing (Ui.Running.Shown msg) (List (Ui.Running.Shown msg))
+    | Helped (Ui.Helpers.Shown msg) (List (Ui.Helpers.Shown msg))
     | Replied { body : Html msg, worked : Maybe Float }
     | Stopped
     | Broke String
@@ -1053,61 +1055,10 @@ thread shown =
 
         icon kind =
             let
-                ( tone, name ) =
-                    case kind of
-                        Steps.ReadFile ->
-                            ( "read", "document" )
-
-                        Steps.WebRead ->
-                            ( "read", "document" )
-
-                        Steps.Searched ->
-                            ( "read", "search" )
-
-                        Steps.Looked ->
-                            ( "read", "search" )
-
-                        Steps.WebSearched ->
-                            ( "read", "search" )
-
-                        Steps.Listed ->
-                            ( "read", "folder" )
-
-                        Steps.Browsed ->
-                            ( "read", "view" )
-
-                        Steps.Ran ->
-                            ( "ran", "terminal" )
-
-                        Steps.Used ->
-                            ( "ran", "plug" )
-
-                        Steps.ToolFailed ->
-                            ( "ran", "plug" )
-
-                        Steps.Failed ->
-                            ( "ran", "terminal" )
-
-                        Steps.Cloned ->
-                            ( "edit", "branch" )
-
-                        Steps.MadeWorktree ->
-                            ( "edit", "branch" )
-
-                        Steps.SwitchedModel ->
-                            ( "plain", "bot" )
-
-                        Steps.Edited ->
-                            ( "edit", "edit" )
-
-                        Steps.Opened ->
-                            ( "plain", "folder" )
-
-                        Steps.Moved ->
-                            ( "plain", "arrow--right" )
-
+                { tone, glyph } =
+                    Steps.mark kind
             in
-            Html.span [ class "ch-act-icon", attribute "data-step" tone ] [ Ui.Os.glyph name ]
+            Html.span [ class "ch-act-icon", attribute "data-step" tone ] [ Ui.Os.glyph glyph ]
 
         verb kind =
             Html.span [ class "ch-act-verb" ] [ Html.text (Steps.phrase kind).verb ]
@@ -1250,6 +1201,9 @@ thread shown =
 
                 Doing first rest ->
                     Ui.Running.view first rest
+
+                Helped first rest ->
+                    Html.div [ placed ] [ Ui.Helpers.view first rest ]
 
                 Replied { body } ->
                     Html.div [ class "ch-agent", placed ] [ body ]

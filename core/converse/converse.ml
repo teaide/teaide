@@ -137,7 +137,7 @@ let cut_off t =
             | false -> Some (event t ~author:(Chat.Author.assistant ~model:"Ask") conversation.id (Turn { turn = Unanswered { reply_to = said.id; fault }; quoted = None }))))
   in
   let left = List.rev open_ in
-  List.iter (fun (question, _) -> ignore (Log.append t.log ~session:t.session (Question_failed { question; fault }))) left;
+  List.iter (fun (question, _) -> ignore (Log.append t.log ~session:t.session (Question_failed { question; fault }))) open_;
   Result.map_error unwritable (Chat.Store.record t.store (List.filter_map unanswered (List.sort_uniq compare (List.filter_map snd left))))
 
 let placed t ~author conversation =

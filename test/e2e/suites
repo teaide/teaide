@@ -20,6 +20,7 @@ run chat-moves
 run chat-lasting
 run running-command
 run chat-model
+run helpers
 run chat-shell
 run chats-window
 run cloud
@@ -98,6 +99,7 @@ helper fake-claude-command
 helper fake-claude-model
 helper fake-claude-work
 helper fake-codex-work
+helper fake-helpers
 helper fake-models
 helper fake-providers
 helper fake-vendor

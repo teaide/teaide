@@ -1697,6 +1697,12 @@ update msg model =
                 Chats.StopQuestion question ->
                     ( model, send (Chats.routed model.chats (Protocol.QuestionStop { question = question, keep = Nothing })) )
 
+                Chats.HelperShown helper fold ->
+                    ( { model | chats = Chats.helperShown helper fold model.chats }, Cmd.none )
+
+                Chats.StopHelper helper ->
+                    ( { model | chats = Chats.helperStopping helper model.chats }, send (Chats.routed model.chats (Protocol.QuestionStop { question = helper, keep = Nothing })) )
+
                 Chats.SkippedCommand question command ->
                     ( { model | chats = Chats.skipping command model.chats }, send (Chats.routed model.chats (Protocol.QuestionSkip { question = question, command = command })) )
 

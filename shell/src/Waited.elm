@@ -1,4 +1,4 @@
-module Waited exposing (Waited, none, seconds, ticked)
+module Waited exposing (Waited, lasted, none, seconds, ticked)
 
 {-| How long the step a chat shows has run, on this computer's clock. The step's start is told on the clock of the computer the chat runs on, which may be behind or ahead of this one: how far apart they are is read off the steps seen to begin, and guessed for the step that was running already.
 -}
@@ -62,7 +62,23 @@ seconds shown waited =
             0
 
         Timing known ->
-            if known.chat == shown.chat && known.since == shown.since then
+            if known.since == shown.since then
+                lasted shown waited
+
+            else
+                0
+
+
+{-| How long anything else that began in the timed chat has lasted, on the same two clocks.
+-}
+lasted : { chat : String, since : Float } -> Waited -> Int
+lasted shown waited =
+    case waited of
+        Waiting ->
+            0
+
+        Timing known ->
+            if known.chat == shown.chat then
                 let
                     ahead =
                         case known.ahead of
@@ -72,7 +88,7 @@ seconds shown waited =
                             Measured measured ->
                                 measured
                 in
-                max 0 (floor (known.now + ahead - known.since))
+                max 0 (floor (known.now + ahead - shown.since))
 
             else
                 0

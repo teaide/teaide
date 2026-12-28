@@ -630,6 +630,35 @@ queuedChatMessageDecoder =
         (Decode.field "text" Decode.string)
         (Decode.field "by" steererDecoder)
 
+type alias HelperBegun =
+    { helper : QuestionId, name : String, task : String, model : String, brand : String }
+
+helperBegunDecoder : Decode.Decoder HelperBegun
+helperBegunDecoder =
+    Decode.map5
+        (\helper name task model brand ->  { helper = helper, name = name, task = task, model = model, brand = brand })
+        (Decode.field "helper" (Decode.map QuestionId Decode.string))
+        (Decode.field "name" Decode.string)
+        (Decode.field "task" Decode.string)
+        (Decode.field "model" Decode.string)
+        (Decode.field "brand" Decode.string)
+
+type alias ChatHelper =
+    { helper : QuestionId, name : String, model : String, brand : String, standing : HelperStanding, since : Float, until : Maybe Float, did : List ChatAction }
+
+chatHelperDecoder : Decode.Decoder ChatHelper
+chatHelperDecoder =
+    Decode.map8
+        (\helper name model brand standing since until did ->  { helper = helper, name = name, model = model, brand = brand, standing = standing, since = since, until = until, did = did })
+        (Decode.field "helper" (Decode.map QuestionId Decode.string))
+        (Decode.field "name" Decode.string)
+        (Decode.field "model" Decode.string)
+        (Decode.field "brand" Decode.string)
+        (Decode.field "standing" helperStandingDecoder)
+        (Decode.field "since" Decode.float)
+        (Decode.oneOf [ Decode.field "until" (Decode.nullable Decode.float), Decode.succeed Nothing ])
+        (Decode.field "did" (Decode.list chatActionDecoder))
+
 type alias LiveCommand =
     { key : String, line : String, why : Maybe String, seconds : Float, pulse : CommandPulse, output : Maybe String }
 
@@ -5196,6 +5225,42 @@ chatStateDecoder =
                         Decode.fail ("unknown chat_state " ++ constructor)
             )
 
+type HelperStanding
+    = HelperWorks { doing : String }
+    | HelperAnswered { text : String }
+    | HelperFailed { fault : QuestionFault }
+
+helperStandingDecoder : Decode.Decoder HelperStanding
+helperStandingDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "works" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\doing -> HelperWorks { doing = doing })
+                                (Decode.field "doing" Decode.string)
+                            )
+
+                    "answered" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\text -> HelperAnswered { text = text })
+                                (Decode.field "text" Decode.string)
+                            )
+
+                    "failed" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\fault -> HelperFailed { fault = fault })
+                                (Decode.field "fault" questionFaultDecoder)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown helper_standing " ++ constructor)
+            )
+
 type ChatEntry
     = ChatSaid { text : String, attachments : Maybe (List ChatAttachment), by : Maybe Steerer }
     | ChatAnswered { text : String, worked : Maybe Float }
@@ -5203,6 +5268,7 @@ type ChatEntry
     | ChatActed { action : ChatAction }
     | ChatActivity { steps : List String }
     | ChatPlan { steps : List PlanLine }
+    | ChatHelped { helpers : List ChatHelper }
     | ChatGroomed { groom : Groom }
     | ChatUnanswered { fault : QuestionFault }
     | ChatFailedReply { reason : String, report : Maybe String }
@@ -5271,6 +5337,13 @@ chatEntryDecoder =
                             (Decode.map
                                 (\steps -> ChatPlan { steps = steps })
                                 (Decode.field "steps" (Decode.list planLineDecoder))
+                            )
+
+                    "helped" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\helpers -> ChatHelped { helpers = helpers })
+                                (Decode.field "helpers" (Decode.list chatHelperDecoder))
                             )
 
                     "groomed" ->
@@ -11087,6 +11160,7 @@ type Body
     | QuestionTouched { question : QuestionId, read : List String }
     | QuestionMessage { question : QuestionId, text : String, item : Maybe String }
     | QuestionActed { question : QuestionId, action : ChatAction }
+    | QuestionHelped { question : QuestionId, helpers : List HelperBegun }
     | QuestionPlanned { question : QuestionId, steps : List PlanStep }
     | QuestionWidget { question : QuestionId, widget : WidgetId, source : String, previous : Maybe String }
     | QuestionWidgetPreview { preview : ChatWidgetPreview }
@@ -11814,6 +11888,11 @@ bodyDecoder kind =
                 (\question action -> QuestionActed { question = question, action = action })
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "action" chatActionDecoder)
+        "question.helped" ->
+            Decode.map2
+                (\question helpers -> QuestionHelped { question = question, helpers = helpers })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "helpers" (Decode.list helperBegunDecoder))
         "question.planned" ->
             Decode.map2
                 (\question steps -> QuestionPlanned { question = question, steps = steps })

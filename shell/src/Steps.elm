@@ -1,4 +1,4 @@
-module Steps exposing (Kind(..), Line(..), Piece(..), fold, lasted, phrase)
+module Steps exposing (Kind(..), Line(..), Piece(..), fold, lasted, mark, phrase)
 
 {-| The agent's action lines in a thread, and how two or more in a row fold into one summary line ("Worked for 34 s, 6 steps", or "Read 2 files, ran 1 command" when words part them). Pure Elm: the shell draws it in Ui.Chat, and the core's property tests interpret the same module.
 -}
@@ -97,6 +97,63 @@ phrase kind =
 
         Browsed ->
             { verb = "Browser", said = "took", one = "browser step", many = "browser steps" }
+
+
+{-| The glyph of a kind and the tone it is drawn in.
+-}
+mark : Kind -> { tone : String, glyph : String }
+mark kind =
+    case kind of
+        ReadFile ->
+            { tone = "read", glyph = "document" }
+
+        WebRead ->
+            { tone = "read", glyph = "document" }
+
+        Searched ->
+            { tone = "read", glyph = "search" }
+
+        Looked ->
+            { tone = "read", glyph = "search" }
+
+        WebSearched ->
+            { tone = "read", glyph = "search" }
+
+        Listed ->
+            { tone = "read", glyph = "folder" }
+
+        Browsed ->
+            { tone = "read", glyph = "view" }
+
+        Ran ->
+            { tone = "ran", glyph = "terminal" }
+
+        Used ->
+            { tone = "ran", glyph = "plug" }
+
+        ToolFailed ->
+            { tone = "ran", glyph = "plug" }
+
+        Failed ->
+            { tone = "ran", glyph = "terminal" }
+
+        Cloned ->
+            { tone = "edit", glyph = "branch" }
+
+        MadeWorktree ->
+            { tone = "edit", glyph = "branch" }
+
+        SwitchedModel ->
+            { tone = "plain", glyph = "bot" }
+
+        Edited ->
+            { tone = "edit", glyph = "edit" }
+
+        Opened ->
+            { tone = "plain", glyph = "folder" }
+
+        Moved ->
+            { tone = "plain", glyph = "arrow--right" }
 
 
 fold : (a -> Line) -> List a -> List (Piece a)

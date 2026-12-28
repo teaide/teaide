@@ -55,7 +55,7 @@ let () =
                 | [] -> Lwt.return_unit
                 | wanted :: rest ->
                     Hashtbl.replace left turn rest;
-                    Lwt.map ignore (Converse.switched converse { thread = conversation; turn; model = code wanted })
+                    Lwt.map ignore (Converse.switched converse ~owner:author { thread = conversation; turn; model = code wanted })
               in
               asking seen
             in
@@ -86,7 +86,7 @@ let () =
             let* _ = Model.offered ~project:dir in
             let* opened = Converse.ask converse ~author ~context:`Null (words 0) in
             let conversation, turn = match opened with Ok posted -> (posted.conversation, posted.turn) | Error problem -> failwith (Protocol.problem_name problem) in
-            let* switched = Converse.switched converse { thread = conversation; turn; model = "m-two" } in
+            let* switched = Converse.switched converse ~owner:author { thread = conversation; turn; model = "m-two" } in
             let loop = Converse.Deliveries.run deliveries in
             let* sent =
               Lwt_list.mapi_p
