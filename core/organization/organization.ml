@@ -21,7 +21,15 @@ module Scim = struct
 
   type operation = { path : Path.t; [@default Path.Unspecified] value : Derived.Foreign.t option [@option] } [@@deriving of_json]
   type update = { operations : Derived.Foreign.t Derived.Sifted.t option [@key "Operations"] [@option] } [@@deriving of_json]
-  type activity = { active : bool option [@option] } [@@deriving of_json]
+  type activity = { active : Derived.Foreign.t option [@option] } [@@deriving of_json]
+
+  let ended said =
+    match Derived.Foreign.given said with
+    | `Bool false -> Some `Deactivate
+    | `String word -> Option.bind (bool_of_string_opt (String.lowercase_ascii word)) (function false -> Some `Deactivate | true -> None)
+    | _ -> None
+
+  let ended_in body = match Derived.Foreign.read activity_of_json body with Ok { active } -> Option.bind active ended | Error _ -> None
 end
 
 type carry = {
@@ -297,19 +305,19 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
 
             | "GET", [ id ] -> Lwt.return_some (Option.fold ~none:(json Status.Not_found (detail "no such user")) ~some:(fun entry -> json Status.Success (described entry)) (found id))
             | "DELETE", [ id ] -> gone id
-            | "PATCH", [ id ] -> (
+            | (("PATCH" | "PUT") as meth), [ id ] -> (
                 let change =
-                  match Derived.parsed Scim.update_of_json call.body with
-                  | Ok { operations = Some (Derived.Sifted.Sifted operations) } ->
+                  match (meth, Derived.parsed Scim.update_of_json call.body) with
+                  | "PUT", _ -> Option.bind (Result.to_option (Derived.parsed Derived.Foreign.of_json call.body)) Scim.ended_in
+                  | _, Ok { operations = Some (Derived.Sifted.Sifted operations) } ->
                       List.find_map
                         (fun operation ->
                           match Derived.Foreign.read Scim.operation_of_json operation with
-                          | Ok { path = Specified (`String "active"); value = Some (Derived.Foreign.Foreign (`Bool false)) } -> Some `Deactivate
-                          | Ok { path = Unspecified; value = Some value } ->
-                              (match Derived.Foreign.read Scim.activity_of_json value with Ok { active = Some false } -> Some `Deactivate | Ok _ | Error _ -> None)
+                          | Ok { path = Specified (`String "active"); value = Some value } -> Scim.ended value
+                          | Ok { path = Unspecified; value = Some value } -> Scim.ended_in value
                           | Ok _ | Error _ -> None)
                         operations
-                  | Ok _ | Error _ -> None
+                  | _, (Ok _ | Error _) -> None
                 in
                 match (change, found id) with
                 | Some `Deactivate, Some _ -> gone id

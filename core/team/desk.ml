@@ -94,12 +94,20 @@ let rule t (permit : Permit.t) ~need ~stands_for item verdict =
   | { right = Rule; member } ->
       Lwt_mutex.with_lock t.lock (fun () ->
           let known = review t.log in
+          let carried (standing : Policy.standing) =
+            match (standing, verdict) with
+            | Approved _, _ -> Some (fun () -> t.carry.accept item)
+            | Changes_asked _, Review.Ask_changes note -> Some (fun () -> t.carry.ask_changes item ~note)
+            | (Changes_asked _ | Waiting _), _ -> None
+          in
           let before = Policy.stand need ~stands_for (Review.rulings known item) in
           match opened item with
           | Error problem -> Lwt.return_error problem
-          | Ok () when List.exists (fun (ruling : Review.ruling) -> Handle.compare ruling.by member.profile.handle = 0 && ruling.verdict = verdict) (Review.rulings known item) ->
-              Lwt.return_error (Protocol.Already_ruled { item = Review.Item.to_protocol item })
-          | Ok () -> (
+          | Ok () when List.exists (fun (ruling : Review.ruling) -> Handle.compare ruling.by member.profile.handle = 0 && ruling.verdict = verdict) (Review.rulings known item) -> (
+              match (item, carried before) with
+              | (Diff _ | Layer _ | Access _), Some carrying -> Lwt.map (Result.map (fun () -> before)) (carrying ())
+              | Pull _, _ | _, None -> Lwt.return_error (Protocol.Already_ruled { item = Review.Item.to_protocol item }))
+          | Ok () ->
               t.clock <- Chat.Stamp.next t.clock ~now:(Instant.to_ms (Instant.now ()));
               let ruling = { Review.item; by = member.profile.handle; name = member.profile.name; role = member.role; verdict; stamp = t.clock } in
               ignore
@@ -115,11 +123,5 @@ let rule t (permit : Permit.t) ~need ~stands_for item verdict =
                       }));
               let after = Policy.stand need ~stands_for (Review.rulings (Review.add known ruling) item) in
               if after <> before then ignore (Log.append t.log ~session:t.session (Review_stood { item = Review.Item.to_protocol item; standing = Policy.to_protocol after }));
-              let carried =
-                match (after, verdict) with
-                | Approved _, _ -> t.carry.accept item
-                | Changes_asked _, Ask_changes note -> t.carry.ask_changes item ~note
-                | (Changes_asked _ | Waiting _), _ -> Lwt.return_ok ()
-              in
-              Lwt.map (Result.map (fun () -> after)) carried))
+              Lwt.map (Result.map (fun () -> after)) (Option.fold ~none:(Lwt.return_ok ()) ~some:(fun carrying -> carrying ()) (carried after)))
   | { right; member } -> Lwt.return_error (Protocol.Not_permitted { right = Right.to_string right; role = Role.to_protocol member.role })
