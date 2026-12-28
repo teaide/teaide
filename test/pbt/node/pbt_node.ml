@@ -499,6 +499,122 @@ let link_opened_late () =
       let link, sent = Node.Link.step link Opened in
       Node.Link.state link = Up && List.filter_map (function Node.Link.Transmit { id; _ } -> Some id | Deliver _ | Dial _ -> None) sent = ids)
 
+(** What may happen to a line; a number picks among the channels there were. *)
+type happening = Timer | Dial_fails | Channel_opens | Dial_ends | Process_ends | End_heard | Ask | Serve | Answer | Late of int | Give_up
+[@@deriving show { with_path = false }]
+
+let line_property () =
+  let happening =
+    Gen.(
+      oneof_weighted
+        [
+          (6, pure Timer);
+          (2, pure Dial_fails);
+          (5, pure Channel_opens);
+          (5, pure Dial_ends);
+          (2, pure Process_ends);
+          (3, pure End_heard);
+          (5, pure Ask);
+          (5, pure Serve);
+          (5, pure Answer);
+          (2, map (fun at -> Late at) (int_range 0 5));
+          (1, pure Give_up);
+        ])
+  in
+  Test.make ~name:"a line in any order of dials, channels and their ends answers each call once, has one dial due while it is down, and keeps no channel once given up"
+    ~count:(Pbt.count 1000) ~print:Print.(list show_happening)
+    Gen.(list_size (int_range 0 60) happening)
+    (fun happenings ->
+      let timers = ref 0 and dial = ref `Idle and live = ref [] and ended = ref [] and given = ref [] in
+      let wire = Queue.create () and back = Queue.create () and ran = Hashtbl.create 16 and answered = Hashtbl.create 16 and asked = ref [] in
+      let perform =
+        List.iter (function
+          | Node.Line.Dial { channel } ->
+              if List.mem channel !given then Test.fail_reportf "channel %d is given out twice" channel;
+              given := channel :: !given;
+              dial := `Connecting channel
+          | Dial_after _ -> incr timers
+          | Transmit { channel; id; request } ->
+              if List.mem channel !live then Queue.push (channel, id, request) wire
+              else if not (List.mem channel !ended) then Test.fail_reportf "call %d goes to channel %d, which never opened" id channel
+          | Deliver { id; response } ->
+              if Hashtbl.mem answered id then Test.fail_reportf "call %d is answered twice" id;
+              Hashtbl.replace answered id response
+          | Close { channel } ->
+              if List.mem channel !live then ended := channel :: !ended;
+              live := List.filter (( <> ) channel) !live)
+      in
+      let line, opening = Node.Line.create ~session:"s" in
+      let line = ref line in
+      let step event =
+        let after, actions = Node.Line.step !line event in
+        line := after;
+        perform actions
+      in
+      let late old =
+        List.iter
+          (fun event ->
+            let after, actions = Node.Line.step !line event in
+            if after <> !line || actions <> [] then Test.fail_reportf "channel %d, an old one, changes the line" old)
+          [ Node.Line.Lost { channel = old }; Failed { channel = old }; Finished { channel = old }; Answered { channel = old; id = 1; response = "late" } ]
+      in
+      let holds () =
+        match Node.Line.state !line with
+        | Down _ -> if !timers <> 1 then Test.fail_reportf "%d dials are due while it is down" !timers
+        | Up { channel } -> if not (List.mem channel (!live @ !ended)) then Test.fail_reportf "it is up over channel %d, whose end was heard" channel
+        | Closed _ -> if !live <> [] then Test.fail_reportf "%d channels are left of a line given up" (List.length !live)
+        | Dialing _ -> ()
+      in
+      let happens happening =
+        (match (happening, !dial) with
+        | Timer, _ ->
+            if !timers > 0 then (
+              decr timers;
+              step Due)
+        | Dial_fails, (`Connecting channel | `Joining channel) ->
+            dial := `Idle;
+            step (Failed { channel })
+        | Channel_opens, `Connecting channel ->
+            dial := `Joining channel;
+            live := channel :: !live;
+            step (Ready { channel })
+        | Dial_ends, `Joining channel ->
+            dial := `Idle;
+            step (Finished { channel })
+        | (Dial_fails | Channel_opens | Dial_ends), _ -> ()
+        | Process_ends, _ ->
+            ended := !ended @ !live;
+            live := []
+        | End_heard, _ -> (
+            match !ended with
+            | [] -> ()
+            | channel :: rest ->
+                ended := rest;
+                step (Lost { channel }))
+        | Ask, _ ->
+            let call = Printf.sprintf "call-%d" (List.length !asked) in
+            step (Asked call);
+            asked := (Node.Line.asked !line, call) :: !asked
+        | Serve, _ ->
+            Option.iter
+              (fun (channel, id, call) ->
+                if List.mem channel !live then (
+                  if not (Hashtbl.mem ran id) then Hashtbl.replace ran id ("did " ^ call);
+                  Queue.push (channel, id, Hashtbl.find ran id) back))
+              (Queue.take_opt wire)
+        | Answer, _ -> Option.iter (fun (channel, id, response) -> step (Answered { channel; id; response })) (Queue.take_opt back)
+        | Late at, dial ->
+            let present = match (Node.Line.state !line, dial) with Up { channel }, _ | (Down _ | Dialing _ | Closed _), (`Connecting channel | `Joining channel) -> Some channel | _, `Idle -> None in
+            Option.iter late (List.nth_opt (List.filter (fun channel -> Some channel <> present) !given) at)
+        | Give_up, _ -> step (Abandoned "given up"));
+        holds ()
+      in
+      perform opening;
+      List.iter happens happenings;
+      List.iter happens (List.concat (List.init 4 (fun _ -> [ End_heard; End_heard; End_heard; Timer; Channel_opens; Dial_ends ])));
+      List.iter (fun _ -> List.iter happens [ Serve; Answer ]) (List.init 200 Fun.id);
+      List.for_all (fun (id, call) -> match Hashtbl.find_opt answered id with Some response -> response = "did " ^ call || response = "given up" | None -> false) !asked)
+
 let shell_words =
   Gen.(
     oneof
@@ -674,6 +790,7 @@ let () =
       link_property ();
       link_abandoned ();
       link_opened_late ();
+      line_property ();
       link_again ();
       (let project =
          Gen.map3

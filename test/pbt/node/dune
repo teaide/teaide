@@ -1,7 +1,9 @@
 (test
  (name pbt_node)
  (modules pbt_node)
- (libraries pbt protocol node apps cloud_wire unix yojson qcheck-core))
+ (libraries pbt protocol node apps cloud_wire unix yojson qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))
 
 (test
  (name pbt_remote_files)

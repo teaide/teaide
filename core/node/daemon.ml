@@ -113,9 +113,9 @@ type host = {
 and connection = {
   host : host;
   ssh : Ssh.t;
-  mutable link : (Control.request, (Yojson.Safe.t, Yojson.Safe.t) result) Link.t;
+  mutable line : (Control.request, (Yojson.Safe.t, Yojson.Safe.t) result) Line.t;
   waiters : (int, (Yojson.Safe.t, Yojson.Safe.t) result Lwt.u) Hashtbl.t;
-  mutable channel : Lwt_process.process option;
+  channels : (int, Lwt_process.process) Hashtbl.t;  (** The process of each open channel, by its number in [line]. *)
   mutable master : Lwt_process.process_full option;
   mutable forwards : (int * string) list;  (** Remote ports forwarded through the current master, and their sockets. *)
   forwarding : Lwt_mutex.t;  (** One forward is set up at a time, so two connections never race for one socket. *)
@@ -462,9 +462,9 @@ let program argv = match swapped argv with first :: _ as argv -> (first, Array.o
 
 let described host =
   let state, attempt, error =
-    match Option.map (fun connection -> Link.state connection.link) host.connection with
+    match Option.map (fun connection -> Line.state connection.line) host.connection with
     | None -> (Idle, None, None)
-    | Some Up -> (Connected, None, None)
+    | Some (Up _) -> (Connected, None, None)
     | Some (Down { attempt = 0 } | Dialing { attempt = 0 }) -> (Connecting, None, None)
     | Some (Down { attempt } | Dialing { attempt }) -> (Reconnecting, Some attempt, None)
     | Some (Closed (Error error)) -> (Gave_up, None, Some (Derived.Foreign.taken error))
@@ -485,18 +485,16 @@ let described host =
   }
 
 let carried_on connection next =
-  match Link.state connection.link with Down _ | Dialing _ | Up -> next () | Closed _ -> Lwt.return_error (Fault.json { (Fault.coded Disconnected) with host = Some connection.host.key })
+  match Line.state connection.line with Down _ | Dialing _ | Up _ -> next () | Closed _ -> Lwt.return_error (Fault.json { (Fault.coded Disconnected) with host = Some connection.host.key })
 
 let release connection =
-  Option.iter (fun (channel : Lwt_process.process) -> channel#terminate) connection.channel;
-  connection.channel <- None;
   Option.iter (fun (master : Lwt_process.process_full) -> master#kill Sys.sigterm) connection.master;
   connection.forwards <- []
 
 let rec perform t connection actions =
   List.iter
     (function
-      | Link.Transmit { id; request } ->
+      | Line.Transmit { channel; id; request } ->
           Option.iter
             (fun (channel : Lwt_process.process) ->
               Lwt.async (fun () ->
@@ -507,37 +505,35 @@ let rec perform t connection actions =
                             (Lwt_io.write_line output (Yojson.Safe.to_string (Control.envelope_to_json { id = string_of_int id; host = None; request })))
                             (fun () -> Lwt_io.flush output))
                         channel#stdin)))
-            connection.channel
+            (Hashtbl.find_opt connection.channels channel)
       | Deliver { id; response } ->
           Option.iter
             (fun resolver ->
               Hashtbl.remove connection.waiters id;
               Lwt.wakeup_later resolver response)
             (Hashtbl.find_opt connection.waiters id)
-      | Dial { after; _ } ->
-          Lwt.async (fun () ->
-              let* () = Duration.sleep after in
-              match Link.state connection.link with
-              | Down _ ->
-                  step t connection Link.Dialed;
-                  dial t connection
-              | Dialing _ | Up | Closed _ -> Lwt.return_unit))
+      | Dial_after after ->
+          connection.forwards <- [];
+          Lwt.async (fun () -> Lwt.map (fun () -> step t connection Line.Due) (Duration.sleep after))
+      | Dial { channel } -> Lwt.async (fun () -> dial t connection channel)
+      | Close { channel } ->
+          Option.iter (fun (process : Lwt_process.process) -> process#terminate) (Hashtbl.find_opt connection.channels channel);
+          Hashtbl.remove connection.channels channel)
     actions
 
 and step t connection event =
-  let link, actions = Link.step connection.link event in
-  connection.link <- link;
+  let line, actions = Line.step connection.line event in
+  connection.line <- line;
   perform t connection actions
 
-and dial t connection =
+and dial t connection number =
   let fail error =
-    connection.forwards <- [];
     connection.joining <- None;
     match Fault.code error with
     | Some (Host_key_unknown | Host_key_changed | Auth_failed | Binary_mismatch | Install_failed | Download_failed | Checksum_mismatch | Build_incomplete) ->
-        step t connection (Link.Abandoned (Error error));
+        step t connection (Line.Abandoned (Error error));
         release connection
-    | _ -> step t connection Link.Dropped
+    | _ -> step t connection (Line.Failed { channel = number })
   in
   Lwt.catch
     (fun () ->
@@ -551,12 +547,12 @@ and dial t connection =
           | Error error -> Lwt.return (fail error)
           | Ok () -> (
               connection.joining <- Some Starting;
-              let* opened = channel t connection `Upgrade in
+              let* opened = channel t connection number `Upgrade in
               match opened with
               | Error error -> Lwt.return (fail error)
               | Ok () ->
                   connection.joining <- None;
-                  step t connection Link.Opened;
+                  step t connection (Line.Finished { channel = number });
                   Lwt.return_unit)))
     (fun exn -> Lwt.return (fail (Fault.json { (Fault.coded Ssh_failed) with report = Some (report exn) })))
 
@@ -582,7 +578,7 @@ and master connection =
           (match connection.master with
           | Some current when current == process ->
               connection.master <- None;
-              Option.iter (fun (channel : Lwt_process.process) -> channel#terminate) connection.channel
+              Hashtbl.iter (fun _ (channel : Lwt_process.process) -> channel#terminate) connection.channels
           | Some _ | None -> ());
           Lwt.return_unit);
       let patience = Duration.of_seconds 20. and pause = Duration.of_ms 200 in
@@ -803,7 +799,7 @@ and install t connection =
           | None, Ok platform, _ -> Option.fold ~none:(kept `Build) ~some:(fun published -> released published platform) (Published.of_platform ~version:Version.number platform)
           | None, Error _, _ -> kept `Build))
 
-and channel t connection upgrade =
+and channel t connection number upgrade =
   let home = remote_home connection in
   let command =
     Printf.sprintf "exec $SHELL -l -c '%s'"
@@ -820,7 +816,7 @@ and channel t connection upgrade =
           | Error (`Derived _) -> hello ()))
   in
   let* greeted = Duration.timeout (Duration.of_seconds 30.) ~late:None (hello ()) in
-  match (greeted, Link.state connection.link) with
+  match (greeted, Line.state connection.line) with
   | _, Closed _ ->
       process#terminate;
       carried_on connection Lwt.return_ok
@@ -847,54 +843,51 @@ and channel t connection upgrade =
       let* () = Duration.timeout (Duration.of_seconds 5.) ~late:() (Lwt.map ignore process#status) in
       process#terminate;
       let* () = Duration.sleep (Duration.of_ms 500) in
-      channel t connection `Settled
+      channel t connection number `Settled
   | Some _, _ ->
       let* () =
-        Lwt_io.write_line process#stdin (Yojson.Basic.to_string (session_to_json { session = Link.session connection.link }))
+        Lwt_io.write_line process#stdin (Yojson.Basic.to_string (session_to_json { session = Line.session connection.line }))
       in
       let* () = Lwt_io.flush process#stdin in
-      connection.channel <- Some process;
+      Hashtbl.replace connection.channels number process;
+      step t connection (Line.Ready { channel = number });
       let rec listen () =
         Lwt.bind (Lwt_io.read_line_opt process#stdout) (function
           | None -> Lwt.return_unit
           | Some line ->
-              (match (Result.bind (try Ok (Yojson.Safe.from_string line) with Yojson.Json_error report -> Error (`Control (Control.Malformed report))) Control.answer_of_json, connection.channel) with
-              | Ok { answered; outcome }, Some current when current == process ->
-                  Option.iter (fun id -> step t connection (Link.Answered { id; response = outcome })) (int_of_string_opt answered)
-              | (Ok _ | Error (`Control _)), (Some _ | None) -> ());
+              Result.iter
+                (fun ({ answered; outcome } : Control.answer) ->
+                  Option.iter (fun id -> step t connection (Line.Answered { channel = number; id; response = outcome })) (int_of_string_opt answered))
+                (Result.bind (try Ok (Yojson.Safe.from_string line) with Yojson.Json_error report -> Error (`Control (Control.Malformed report))) Control.answer_of_json);
               listen ())
       in
       Lwt.async (fun () ->
           let* () = quietly listen in
           process#terminate;
-          (match connection.channel with
-          | Some current when current == process ->
-              connection.channel <- None;
-              connection.forwards <- [];
-              step t connection Link.Dropped
-          | Some _ | None -> ());
+          Hashtbl.remove connection.channels number;
+          step t connection (Line.Lost { channel = number });
           Lwt.return_unit);
       Lwt.return_ok ()
 
 let let_go t connection ~why =
   connection.joining <- None;
-  step t connection (Link.Abandoned (Error why));
+  step t connection (Line.Abandoned (Error why));
   release connection
 
 let ssh_socket host = "h" ^ String.sub Digestif.SHA256.(to_hex (digest_string host.key)) 0 6
 
 let ask t host request =
   let session () = Digestif.SHA256.(to_hex (digest_string (Printf.sprintf "%s%f%d" host.key (Unix.gettimeofday ()) (Unix.getpid ())))) in
-  let begun link =
+  let begun line =
     Option.iter release host.connection;
     t.connections <- t.connections + 1;
     let connection =
       {
         host;
         ssh = Ssh.make host.remote ~control:(Filename.concat t.home.run (Printf.sprintf "%s-%x" (ssh_socket host) t.connections));
-        link;
+        line;
         waiters = Hashtbl.create 8;
-        channel = None;
+        channels = Hashtbl.create 1;
         master = None;
         forwards = [];
         forwarding = Lwt_mutex.create ();
@@ -905,12 +898,12 @@ let ask t host request =
     host.connection <- Some connection;
     connection
   in
-  let link, opening = Link.standing (Option.map (fun connection -> connection.link) host.connection) ~session in
-  let connection = match (host.connection, opening) with Some connection, [] -> connection | (Some _ | None), _ -> begun link in
-  let link, id, actions = Link.ask link request in
-  connection.link <- link;
+  let line, opening = Line.standing (Option.map (fun connection -> connection.line) host.connection) ~session in
+  let connection = match (host.connection, opening) with Some connection, [] -> connection | (Some _ | None), _ -> begun line in
+  let line, actions = Line.step line (Asked request) in
+  connection.line <- line;
   let answer, resolver = Lwt.wait () in
-  Hashtbl.replace connection.waiters id resolver;
+  Hashtbl.replace connection.waiters (Line.asked line) resolver;
   perform t connection (opening @ actions);
   answer
 
@@ -929,8 +922,8 @@ let proxied host project =
             Lwt.return_ok path
         | _ -> Lwt.return_error "ssh did not forward the port") in
   let upstream id () =
-    match (Hashtbl.find_opt host.proxies id, Option.map (fun connection -> (connection, Link.state connection.link)) host.connection) with
-    | Some proxied, Some (connection, Up) ->
+    match (Hashtbl.find_opt host.proxies id, Option.map (fun connection -> (connection, Line.state connection.line)) host.connection) with
+    | Some proxied, Some (connection, Up _) ->
         let rec connect again =
           let* path = forward connection proxied.port in
           match path with
@@ -1057,8 +1050,8 @@ let rec handle t (request : Control.request) =
       let host =
         match Hashtbl.find_opt t.hosts key with
         | Some known ->
-            (match Option.map (fun connection -> Link.state connection.link) known.connection with
-            | Some (Up | Down _ | Dialing _) -> ()
+            (match Option.map (fun connection -> Line.state connection.line) known.connection with
+            | Some (Up _ | Down _ | Dialing _) -> ()
             | Some (Closed _) | None -> known.remote <- remote);
             known
         | None ->
@@ -1216,7 +1209,7 @@ let run home ~executable =
         | Some text -> (
             match host_of t text with
             | None -> Lwt.return_error (Fault.json { (Fault.coded Unknown_host) with host = Some text })
-            | Some host when (match request with Files _ -> Option.map (fun connection -> Link.state connection.link) host.connection <> Some Link.Up | _ -> false) ->
+            | Some host when (match (request, Option.map (fun connection -> Line.state connection.line) host.connection) with Files _, Some (Up _) -> false | Files _, _ -> true | _ -> false) ->
                 Lwt.return_error (offline_to_json { code = Host_offline; host = described host } :> Yojson.Safe.t)
             | Some host -> (
                 let* answer = ask t host request in
