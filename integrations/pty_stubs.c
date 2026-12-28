@@ -12,6 +12,8 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
+#else
+#include <sys/syscall.h>
 #endif
 
 #include <caml/alloc.h>
@@ -22,8 +24,6 @@
 
 #define MOST_PIDS 32768
 #define MOST_SESSIONS 4096
-
-static pid_t listed[MOST_PIDS];
 
 static char **copied(value array)
 {
@@ -69,24 +69,30 @@ static int members(pid_t session, pid_t *out, int most)
   int found = 0;
   pid_t self = getpid();
 #ifdef __APPLE__
+  static pid_t listed[MOST_PIDS];
   int count = proc_listallpids(listed, sizeof listed);
   for (int i = 0; i < count && found < most; i++)
     if (listed[i] > 0 && listed[i] != self && getsid(listed[i]) == session) out[found++] = listed[i];
 #else
-  long highest = 4194304;
-  char text[32];
-  int file = open("/proc/sys/kernel/pid_max", O_RDONLY);
-  if (file >= 0) {
-    ssize_t length = read(file, text, sizeof text - 1);
-    close(file);
-    if (length > 0) {
-      long parsed = 0;
-      for (ssize_t i = 0; i < length && text[i] >= '0' && text[i] <= '9'; i++) parsed = parsed * 10 + (text[i] - '0');
-      if (parsed > 0 && parsed < highest) highest = parsed;
+  struct entry {
+    uint64_t inode;
+    int64_t offset;
+    unsigned short length;
+    unsigned char type;
+    char name[];
+  };
+  _Alignas(struct entry) char entries[32768];
+  int processes = open("/proc", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (processes < 0) return 0;
+  long got;
+  while (found < most && (got = syscall(SYS_getdents64, processes, entries, sizeof entries)) > 0)
+    for (long at = 0; at < got && found < most; at += ((struct entry *)(entries + at))->length) {
+      long pid = 0;
+      const char *digit = ((struct entry *)(entries + at))->name;
+      for (; *digit >= '0' && *digit <= '9' && pid <= 4194304; digit++) pid = pid * 10 + (*digit - '0');
+      if (*digit == '\0' && pid > 0 && pid != self && getsid((pid_t)pid) == session) out[found++] = (pid_t)pid;
     }
-  }
-  for (long pid = 1; pid <= highest && found < most; pid++)
-    if (pid != self && getsid((pid_t)pid) == session) out[found++] = (pid_t)pid;
+  close(processes);
 #endif
   return found;
 }

@@ -205,6 +205,18 @@ let () =
           (String.starts_with ~prefix:ran.output said || Test.fail_report "it shows a character the command never wrote")
           && (Option.fold ~none:false ~some:(fun (cut : Terminal.truncated) -> cut.shown_bytes = String.length ran.output && cut.total_bytes = String.length said) ran.truncated
              || Test.fail_report "the cut is not told as it was"));
+      Test.make ~name:"a session counts the programs beside its first, and looking at it costs next to nothing" ~count:(Pbt.count 6) ~print:Print.int (Gen.int_range 0 5)
+        (fun helpers ->
+          let session = started Session.Terminal (String.concat "" (List.init helpers (fun _ -> "sleep 30 & ")) ^ "echo ready; wait; read -r _") in
+          Fun.protect
+            ~finally:(fun () -> ignore (Session.finish session ~signal:Sys.sighup ~grace:0.5))
+            (fun () ->
+              shown_ready session;
+              let before = Sys.time () in
+              let counts = List.init 20 (fun _ -> (Session.view session).programs) in
+              let spent = Sys.time () -. before in
+              (List.for_all (( = ) helpers) counts || Test.fail_reportf "it counts %s" (Print.(list int) counts))
+              && (spent < 1. || Test.fail_reportf "20 looks take %.1f s of the processor" spent)));
       Test.make ~name:"nothing a session started stays behind once it is finished" ~count:(Pbt.count 6) ~print:Print.(pair int string)
         Gen.(pair (int_range 0 3) (oneof_list [ ""; "trap '' HUP TERM; "; "set -m; " ]))
         (fun (helpers, manner) ->
