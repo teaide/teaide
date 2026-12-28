@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.22 · 2026-12-28
+
+- **Review a pull request in a chat.** Give it the link: the agent opens the pull request in its own folder and suggests comments under the lines. You edit them, add yours, and send one review to GitHub.
+- **Reading GitHub is allowed once for a project.** A change is always asked.
+- **Stop and Skip never end another command** when the one you meant has not started yet.
+
 ## 0.1.21 · 2026-12-27
 
 - **See what your agent runs right now.** A chat shows the command's last lines, how long it has run, and whether it is working or doing nothing.
