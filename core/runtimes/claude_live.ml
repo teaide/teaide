@@ -334,16 +334,18 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
           Lwt.async (fun () ->
               t.standing <- Gone (Told "The turn was stopped.");
               Wire.close t.wire));
-      let* written = write history in
-      (match written with
-      | Error report -> settle (Error report)
-      | Ok () ->
-          control
-            (Some
-               (fun said ->
-                 match Lwt.state finished with
-                 | Sleep -> Lwt.map (Result.map_error Problem.words) (write [ { Llm.role = User; parts = [ Text said ] } ])
-                 | Return _ | Fail _ -> Lwt.return_error "The turn ended before it could take the message.")));
+      Lwt.async (fun () ->
+          let+ written = write history in
+          match (written, Lwt.state finished) with
+          | _, (Return _ | Fail _) -> ()
+          | Error report, Sleep -> settle (Error report)
+          | Ok (), Sleep ->
+              control
+                (Some
+                   (fun said ->
+                     match Lwt.state finished with
+                     | Sleep -> Lwt.map (Result.map_error Problem.words) (write [ { Llm.role = User; parts = [ Text said ] } ])
+                     | Return _ | Fail _ -> Lwt.return_error "The turn ended before it could take the message.")));
       finished
 
 let live t = match t.standing with Open -> `Live | Gone _ -> `Closed

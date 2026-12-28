@@ -148,7 +148,7 @@ let close t =
       (try tape.push None with Lwt_stream.Closed -> ());
       Lwt.return_unit
   | Process { process; recording; _ } ->
-      let* () = Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit) in
+      let* () = Duration.timeout (Duration.of_seconds 1.) ~late:() (Lwt.protected (Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit))) in
       let* () = Lwt.pick [ Lwt.map ignore (Lwt.catch (fun () -> process#status) (fun _ -> Lwt.return (Unix.WEXITED 0))); Lwt.map (fun () -> process#terminate) (Lwt_unix.sleep 5.) ] in
       Option.iter (fun channel -> try Out_channel.close channel with Sys_error _ -> ()) recording;
       Lwt.catch (fun () -> Lwt.map ignore process#close) (fun _ -> Lwt.return_unit)

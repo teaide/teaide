@@ -17,14 +17,18 @@ type ending = Finishes | Dies | Stopped of int [@@deriving show { with_path = fa
 (** What Claude Code asks while no turn runs. *)
 type between = Quiet | Asks_idle of question [@@deriving show { with_path = false }]
 
-type turn = { steps : step list; ending : ending; between : between } [@@deriving show { with_path = false }]
+(** What the person sends: a long message fills the pipe before Claude Code, busy at first, reads it. *)
+type message = Short | Long [@@deriving show { with_path = false }]
+
+type turn = { message : message; steps : step list; ending : ending; between : between } [@@deriving show { with_path = false }]
 
 let () =
   let question = Gen.(oneof [ map (fun person -> Their_server person) (oneof_list [ Allows; Declines; Breaks ]); pure Other_tool; pure Unknown_kind ]) in
   let step = Gen.(oneof [ pure Says; pure Runs; map (fun question -> Asks question) question; pure Writes_garbage; pure Tells_news ]) in
   let turn =
-    Gen.map3
-      (fun steps ending between -> { steps; ending; between })
+    Gen.map4
+      (fun message steps ending between -> { message; steps; ending; between })
+      (Gen.oneof_weighted [ (3, Gen.pure Short); (1, Gen.pure Long) ])
       Gen.(list_size (int_range 0 8) step)
       Gen.(oneof_weighted [ (4, pure Finishes); (1, pure Dies); (2, map (fun after -> Stopped after) (int_range 0 120)) ])
       Gen.(oneof_weighted [ (2, pure Quiet); (1, map (fun question -> Asks_idle question) question) ])
@@ -57,8 +61,8 @@ let () =
       | Writes_garbage -> "say 'Warning: {not json'\nsay '[1,2'\nsay ''\nsay 'null'\n"
       | Tells_news -> line {|{"type":"news_of_tomorrow","session_id":"s","request_id":7}|}
     in
-    let one { steps; ending; between } =
-      "asked\n" ^ line {|{"type":"user","isReplay":true,"session_id":"s","uuid":"u"}|}
+    let one { message; steps; ending; between } =
+      (match message with Short -> "" | Long -> "sleep 0.15\n") ^ "asked\n" ^ line {|{"type":"user","isReplay":true,"session_id":"s","uuid":"u"}|}
       ^ String.concat "" (List.map act steps)
       ^ (match ending with
         | Finishes -> line {|{"type":"result","subtype":"success","is_error":false,"session_id":"s","total_cost_usd":0,"result":"Done.","usage":{"input_tokens":1,"output_tokens":1}}|}
@@ -97,9 +101,10 @@ echo $$ > '%s.pid'
           let asked (call : Runtimes.Own_server.t) =
             match call.tool with "allow" -> Lwt.return Runtimes.Own_server.Allowed | "decline" -> Lwt.return Runtimes.Own_server.Declined | _ -> Lwt.fail_with "the page went away"
           in
-          let took { ending; _ } =
+          let took { message; ending; _ } =
+            let text = match message with Short -> "go" | Long -> String.make 100_000 'a' in
             let work =
-              Runtimes.Claude_live.turn ~servers:(Theirs { folder = Trusted; asked }) claude [ { Llm.role = User; parts = [ Text "go" ] } ] ~heard ~control:ignore
+              Runtimes.Claude_live.turn ~servers:(Theirs { folder = Trusted; asked }) claude [ { Llm.role = User; parts = [ Text text ] } ] ~heard ~control:ignore
             in
             let stopping = match ending with Stopped after -> Lwt.bind (Duration.sleep (Duration.of_ms after)) (fun () -> Lwt.cancel work; Lwt.return_unit) | Finishes | Dies -> Lwt.return_unit in
             let settled = Lwt.catch (fun () -> Lwt.map (Result.fold ~ok:(fun _ -> `Finished) ~error:(fun _ -> `Failed)) work) (function Lwt.Canceled -> Lwt.return `Stopped | problem -> Lwt.fail problem) in
