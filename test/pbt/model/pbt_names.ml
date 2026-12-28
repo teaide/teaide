@@ -42,11 +42,19 @@ let () =
       Test.make ~name:"names: a version not offered never becomes another" ~count:1000 models ~print (fun (one, others) ->
           let offered = List.filter (fun other -> not (other.kind = one.kind && other.major = one.major && other.minor = one.minor)) others in
           Model_name.meant (Printf.sprintf "%s %d.%d" one.kind one.major one.minor) (List.map candidate offered) = Nobody);
-      Test.make ~name:"names: a kind alone means its model when there is one, and asks when there are several" ~count:1000 models ~print (fun (one, others) ->
+      Test.make ~name:"names: a kind alone means its newest model, and asks only when several makers have it" ~count:2000 models ~print (fun (one, others) ->
           let offered = List.sort_uniq compare (one :: others) in
           let same = List.filter (fun other -> other.kind = one.kind) offered in
-          match (Model_name.meant one.kind (List.map candidate offered), same) with
-          | One found, [ only ] -> found.pick = only
+          let makers = List.sort_uniq String.compare (List.map (fun other -> other.maker) same) in
+          match (Model_name.meant one.kind (List.map candidate offered), makers) with
+          | One found, [ _ ] -> found.pick.kind = one.kind && List.for_all (fun other -> compare (other.major, other.minor) (found.pick.major, found.pick.minor) <= 0) same
           | Several several, _ :: _ :: _ -> List.length several = List.length same
           | (One _ | Several _ | Nobody), _ -> false);
+      Test.make ~name:"names: a kind and its first number mean the newest of that number" ~count:2000 models ~print (fun (one, others) ->
+          let one = { one with maker = "claude" } in
+          let offered = List.sort_uniq compare (one :: List.map (fun other -> { other with maker = "claude" }) others) in
+          let same = List.filter (fun other -> other.kind = one.kind && other.major = one.major) offered in
+          match Model_name.meant (Printf.sprintf "%s %d" one.kind one.major) (List.map candidate offered) with
+          | One found -> List.mem found.pick same && List.for_all (fun other -> other.minor <= found.pick.minor) same
+          | Several _ | Nobody -> false);
     ]

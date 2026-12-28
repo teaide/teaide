@@ -66,8 +66,8 @@ try {
   await chip.getByText("Fable 5.2").waitFor({ timeout: 5000 }).catch(() => undefined);
   check("and back as easily", /Fable 5\.2/.test(await chip.innerText()) && turns().length === 4, await chip.innerText());
 
-  await ask("Now the tests\nby: opus");
-  await thread.getByText(/opus fits several models: .*claude-opus-5-5.*claude-opus-5-6/).waitFor({ timeout: 20000 });
+  await ask("Now the tests\nby: claude");
+  await thread.getByText(/claude fits several models: .*claude-opus-5-5.*claude-opus-5-6/).waitFor({ timeout: 20000 });
   check("a name that fits several is asked about, and nothing changes", /Fable 5\.2/.test(await chip.innerText()) && turns().length === 5, await chip.innerText());
 
   await ask("Now the docs\nby: Fable 5.2");

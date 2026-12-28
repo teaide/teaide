@@ -24,4 +24,10 @@ let meant words candidates =
       match (very, fitting (List.equal String.equal said), fitting (holds said)) with
       | [ one ], _, _ | [], [ one ], _ | [], [], [ one ] -> One one
       | [], [], [] -> Nobody
-      | (_ :: _ as several), _, _ | [], (_ :: _ as several), _ | [], [], several -> Several several)
+      | (first :: _ as several), _, _ | [], (first :: _ as several), _ | [], [], (first :: _ as several) -> (
+          let letters one = List.filter (fun part -> Option.is_none (int_of_string_opt part)) (parts one.code) in
+          let version one = List.filter_map int_of_string_opt (parts one.name) in
+          let newest = List.fold_left (fun newest one -> if List.compare Int.compare (version one) (version newest) > 0 then one else newest) first several in
+          match List.filter (fun one -> List.equal Int.equal (version one) (version newest)) several with
+          | [ one ] when List.for_all (fun other -> List.equal String.equal (letters other) (letters one)) several -> One one
+          | _ -> Several several))
