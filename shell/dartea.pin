@@ -1,3 +1,3 @@
 # The Dartea compiler that builds shell/www/main.js, and the only one: $DARTEA names it, and the build checks it is
 # this commit (or "version X.Y.Z" once Dartea tags a release). docs/dev.md, "The pinned Dartea".
-commit a79cfd836f1a71c26a3e8d16e0dca28873f19c6b
+commit 24f3dc518e2bd2d9e2464c2a23acdba0d544c87d
