@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.24 · 2026-12-28
+
+- **Have another model do a piece of the work.** Say "have Opus 5.6 check this" and the agent starts a helper on that model, from any provider set up in the project. Several can work at once, and your chat stays on its own model.
+- **Each helper is a row in the chat:** its model, what it does now and its time. Open it to see its steps or stop it. Its answer stays in the chat.
+- **The chat itself changes model only when you ask for that.**
+- **A question from one project is no longer hidden** by an answer you gave in another. It showed "Sending your answer" for good.
+- **An app from the Store can only write inside its own folder.** Before, a harmful package could write outside it during install. Please update.
+- **Fewer needless questions** for commands that only read, and stricter reading of commands that could show secrets.
+- **The terminal keeps a program's last output,** and never joins another terminal after a restart.
+- **When a server does not connect, TeaIDE says why** in plain words.
+
 ## 0.1.23 · 2026-12-28
 
 - **Ask for another model in your own words.** Say "do this with Opus 5.6" and the chat moves to it. The same request goes on there with everything said so far, and you go back the same way.
