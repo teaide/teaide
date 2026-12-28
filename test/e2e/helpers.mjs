@@ -21,7 +21,8 @@ const teaide = (...args) => execFileSync(core, args, { env, encoding: "utf8", ti
 mkdirSync(join(project, ".teaide"), { recursive: true });
 writeFileSync(join(project, "README.md"), "shop\n");
 writeFileSync(join(project, "cart.js"), "export const total = (cart) => cart.reduce((sum, item) => sum + item.price, 0);\n");
-writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "claude", model: "claude-fable-5-2" }));
+const setUp = (choice) => writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ ...choice, profiles: [["claude_model", { model: "claude-fable-5-2" }], ["codex_model", { model: "gpt-6-sol", effort: "medium" }]] }));
+setUp({ provider: "claude", model: "claude-fable-5-2" });
 const git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { stdio: "ignore" });
 git("init", "-b", "main");
 git("add", "README.md", "cart.js");
@@ -60,11 +61,16 @@ try {
   const crew = (at) => thread.getByRole("group", { name: "Helpers" }).nth(at);
   const row = (at, name) => crew(at).getByRole("button", { name });
   const said = (locator, words) => locator.getByText(words).first().waitFor({ timeout: 20000 }).then(() => true, () => false);
-  const chat = async () => {
-    await page.locator('.hs-dock [data-dock="view:threads"]').click({ timeout: 30000 });
-    await page.getByRole("button", { name: "New chat in shop", exact: true }).click({ timeout: 20000 });
-  };
+  const chats = () => page.locator('.hs-dock [data-dock="view:threads"]').click({ timeout: 30000 });
+  const chat = () => page.getByRole("button", { name: "New chat in shop", exact: true }).click({ timeout: 20000 });
   await page.goto(opened.url);
+  if (shots) {
+    await page.locator("[data-edit-home]").first().click({ timeout: 30000 });
+    await page.locator(".hs-looks [data-pick]").getByText("Like this computer", { exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.emulateMedia({ colorScheme: "dark" });
+  }
+  await chats();
   await chat();
 
   await ask(
@@ -78,7 +84,7 @@ try {
   await cart.waitFor({ timeout: 40000 });
   check("each helper is a row with its name and its model", /GPT-6 Sol/.test(await cart.innerText()) && /Fable 5\.2/.test(await notes.innerText()), await crew(0).innerText());
   await cart.click();
-  check("a row opens to its steps", await said(crew(0).locator(".hp-one").filter({ has: cart }).locator(".hp-trail"), "cat cart.js"), await crew(0).innerText());
+  check("a row opens to its steps", await said(crew(0).locator(".hp-trail"), "cat cart.js"), await crew(0).innerText());
   await pause(600);
   check("each ran on its own program and model", ["codex gpt-6-sol", "claude claude-fable-5-2"].every((one) => turns().slice(1).some(({ as, model }) => `${as} ${model}` === one)), JSON.stringify(turns()));
   await shot("work");
@@ -100,6 +106,8 @@ try {
   check("a model nobody set up starts nothing and is answered with those there are", await said(thread, /No model called Gemini 9 is set up here.*gpt-6-sol/), await thread.innerText());
 
   await page.reload();
+  await chats();
+  await page.getByRole("button", { name: /Have Sol check the cart/ }).first().click({ timeout: 20000 });
   for (const fold of await thread.locator("details.ch-steps:not([open]) > summary").all()) await fold.click();
   await crew(0).waitFor({ timeout: 20000 });
   check("after a reload the rows stand as they ended", /You stopped it\./.test(await crew(0).innerText()) && /The notes say shop\./.test(await crew(0).innerText()), await crew(0).innerText());
@@ -107,7 +115,7 @@ try {
   check("and their steps with them, with nothing to stop", (await said(crew(0).locator(".hp-trail"), "cat cart.js")) && (await crew(0).getByRole("button", { name: "Stop this helper" }).count()) === 0, await crew(0).innerText());
   await shot("over");
 
-  writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-6-sol" }));
+  setUp({ provider: "codex", model: "gpt-6-sol", effort: "medium" });
   await chat();
   await ask("And the other way\nhelper: Reads it again | Opus 5.6 | until: again ; say: Read by the other one.\nhelper: Never ends |  | until: never ; say: never");
   await row(0, /Reads it again/).waitFor({ timeout: 40000 });

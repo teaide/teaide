@@ -1805,7 +1805,7 @@ let meant t ~owner ~thread ~turn model =
   let+ _ = Model.offered ~project:t.project in
   let candidates = Model.pickable ~project:t.project session in
   let listed (candidates : Protocol.configured_model Model_name.candidate list) =
-    String.concat ", " (List.sort_uniq String.compare (List.map (fun ({ code; name; _ } : _ Model_name.candidate) -> if String.equal code name then code else code ^ " (" ^ name ^ ")") candidates))
+    String.concat ", " (List.sort_uniq String.compare (List.map (fun ({ code; name; _ } : _ Model_name.candidate) -> if String.equal code name then code else code ^ " (" ^ name ^ ")") (Model_name.distinct candidates)))
   in
   let affordable ({ name; pick; _ } as candidate : Protocol.configured_model Model_name.candidate) =
     let asker =

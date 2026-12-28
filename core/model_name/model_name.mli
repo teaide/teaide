@@ -7,4 +7,7 @@ type 'pick candidate = { code : string; name : string; pick : 'pick }
     and numbers in a row, else none or several. One code offered twice is one model, the first. *)
 type 'pick meant = One of 'pick candidate | Several of 'pick candidate list | Nobody
 
+(** One of each code, the first. *)
+val distinct : 'pick candidate list -> 'pick candidate list
+
 val meant : string -> 'pick candidate list -> 'pick meant
