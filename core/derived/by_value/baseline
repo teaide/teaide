@@ -23,7 +23,6 @@ core/assist/rules.ml 3 2 0 0 0
 core/attachments/attachments.ml 1 4 0 0 0
 core/bin/app_verbs.ml 0 0 0 1 0
 core/bin/cloud_verbs.ml 0 0 1 0 0
-core/bin/main.ml 0 0 3 0 0
 core/bin/mcp_verb.ml 2 0 0 0 0
 core/bin/seen.ml 1 0 1 0 0
 core/bin/verbs.ml 1 1 2 0 0

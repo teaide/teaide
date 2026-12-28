@@ -1,5 +1,19 @@
 (test
  (name pbt_codex_live)
+ (modules pbt_codex_live)
  (libraries pbt runtimes streaming derived duration teagent.llm lwt lwt.unix unix yojson qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))
+
+(executable
+ (name fake_codex)
+ (modules fake_codex)
+ (libraries duration yojson lwt lwt.unix unix))
+
+(test
+ (name pbt_codex_long)
+ (modules pbt_codex_long)
+ (deps fake_codex.exe)
+ (libraries pbt runtimes streaming duration lwt lwt.unix unix qcheck-core)
  (preprocess
   (pps ppx_deriving.show)))

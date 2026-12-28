@@ -12,3 +12,6 @@ val path : string
 
 (** Asks the core at a seat, not counting the asker's [own] connections. A core that does not say is [Working]. *)
 val asked : own:int -> Seat.t -> t Lwt.t
+
+(** How long a core is given to answer. *)
+val patience : Duration.t

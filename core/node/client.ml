@@ -1,7 +1,7 @@
 let unreachable report = Fault.json { (Fault.coded Daemon_unreachable) with report = Some report }
 
 let request ~socket ?host request =
-  let fd = Lwt_unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  let fd = Stream_socket.opened Unix.PF_UNIX in
   let closing () = Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit) in
   Lwt.catch
     (fun () ->

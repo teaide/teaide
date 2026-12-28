@@ -62,7 +62,7 @@ let forwarding answering =
     Filename.concat (Filename.get_temp_dir_name ())
       (Printf.sprintf "teaide-%s.sock" (String.sub (Digest.to_hex (Digest.string (Printf.sprintf "%d %.6f %d" (Unix.getpid ()) (Unix.gettimeofday ()) (Random.bits ())))) 0 12))
   in
-  let listening = Lwt_unix.socket PF_UNIX SOCK_STREAM 0 in
+  let listening = Stream_socket.opened PF_UNIX in
   Lwt.catch
     (fun () ->
       let* () = Lwt_unix.bind listening (ADDR_UNIX socket) in
@@ -95,7 +95,7 @@ let forwarding answering =
         Lwt.catch lines (fun _ -> Lwt.return_unit)
       in
       let rec accepting () =
-        let* connection, _ = Lwt_unix.accept listening in
+        let* connection, _ = Stream_socket.accepted listening in
         Lwt.async (fun () -> served connection);
         accepting ()
       in

@@ -3,4 +3,4 @@
  (public_name teaide.resting)
  (preprocess
   (pps jsonkit.ppx ppx_deriving.eq))
- (libraries digestif.c re derived duration jsonkit yojson lwt lwt.unix unix))
+ (libraries stream_socket digestif.c re derived duration jsonkit yojson lwt lwt.unix unix))

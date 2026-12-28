@@ -52,7 +52,8 @@ let answered ~keyed carrier =
           Result.map (fun channel -> (invite, made carrier channel)) (agreed pending Answerer key theirs))
 
 let send t plain =
-  Lwt_mutex.with_lock t.sending (fun () ->
+  Lwt.protected
+  @@ Lwt_mutex.with_lock t.sending (fun () ->
       match Cloud_seal.Channel.seal t.channel plain with
       | Error _ -> t.carrier.close ()
       | Ok (channel, sealed) ->

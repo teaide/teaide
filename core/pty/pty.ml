@@ -65,7 +65,7 @@ let route hub ~path ~query =
       Lwt.map (fun () -> `Ours) (say (Wire.refused_to_json { refused }))
     in
     let relay id port key =
-      let fd = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+      let fd = Stream_socket.opened Unix.PF_INET in
       let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
       let frame kind payload =
         let head = Bytes.create 5 in

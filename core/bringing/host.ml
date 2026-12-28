@@ -15,6 +15,7 @@ type others =
 
 type brought = {
   conversation : Protocol.conversation_id;
+  runtime : Protocol.brought_runtime;
   key : string;
   rights : Brought.Rights.t;
   others : others;
@@ -35,7 +36,9 @@ type guest = {
   mutable next : int;
   turns : (int, (string, string) result Lwt.u) Hashtbl.t;
   asks : (int, Brought.Wire.answer Lwt.u * brought) Hashtbl.t;  (** What her agent asks her, open until she answers on her page or her terminal. *)
+  calls : Works.t;  (** What the turn under way asked TeaIDE's MCP server and waits for. *)
   mutable bringing : Brought.Wire.up Lwt.u option;
+  brings : Lwt_mutex.t;  (** One runtime at a time is asked of her device. *)
 }
 
 type t = {
@@ -53,7 +56,15 @@ type t = {
 let create log ~session ~rooms ~agents ~door ~veil ~chat = { log; session; rooms; agents; door; veil; chat; guests = Hashtbl.create 4; ledger = Brought.Ledger.empty }
 let keyed (Protocol.Conversation_id key) = key
 let append t body = ignore (Log.append t.log ~session:t.session body)
-let sent t guest down = Link.send guest.link (Yojson.Safe.to_string (Team.Veil.drawn t.veil Guest (Brought.Wire.down_to_json down :> Yojson.Safe.t)))
+let closed guest = Lwt.catch (fun () -> Link.close guest.link) (fun (_ : exn) -> Lwt.return_unit)
+
+let sent t guest down =
+  match guest.standing with
+  | Gone -> Lwt.return_unit
+  | Linked ->
+      Lwt.catch
+        (fun () -> Link.send guest.link (Yojson.Safe.to_string (Team.Veil.drawn t.veil Guest (Brought.Wire.down_to_json down :> Yojson.Safe.t))))
+        (function Lwt.Canceled -> Lwt.fail Lwt.Canceled | (_ : exn) -> closed guest)
 let room_owner t = Team.Handle.to_string (Team.Door.owner t.door).profile.handle
 
 let rules t conversation =
@@ -69,8 +80,31 @@ let settled t guest ~ask ~(by : Protocol.steerer) (answer : Brought.Wire.answer)
       append t
         (Room_owner_answered
            { conversation = agent.conversation; agent = agent.key; ask; answer = (match answer with Yes -> Owner_yes | No -> Owner_no | Always -> Owner_always); by });
+      Lwt.async (fun () -> sent t guest (Ask_over { ask }));
       Lwt.wakeup_later waiting answer)
     (Hashtbl.find_opt guest.asks ask)
+
+let unasked t guest =
+  Lwt.async (fun () -> Works.ended guest.calls);
+  List.iter (fun ask -> settled t guest ~ask ~by:guest.owner Brought.Wire.No) (List.of_seq (Hashtbl.to_seq_keys guest.asks))
+
+let replied t guest turn outcome =
+  Option.iter
+    (fun waiting ->
+      Hashtbl.remove guest.turns turn;
+      unasked t guest;
+      Lwt.wakeup_later waiting outcome)
+    (Hashtbl.find_opt guest.turns turn)
+
+let dropped t guest why =
+  List.iter
+    (fun turn ->
+      Lwt.async (fun () -> sent t guest (Turn_over { turn }));
+      replied t guest turn (Error why))
+    (List.of_seq (Hashtbl.to_seq_keys guest.turns));
+  unasked t guest
+
+let taken_back = "This agent left the room before it answered."
 
 let away = "the guest's device went away"
 
@@ -171,7 +205,9 @@ let linked t carrier =
               next = 0;
               turns = Hashtbl.create 2;
               asks = Hashtbl.create 2;
+              calls = Works.create ();
               bringing = None;
+              brings = Lwt_mutex.create ();
             }
           in
           let ended guest =
@@ -179,18 +215,15 @@ let linked t carrier =
             | Gone -> ()
             | Linked ->
                 guest.standing <- Gone;
-                Hashtbl.iter (fun _ waiting -> Lwt.wakeup_later waiting (Error away)) guest.turns;
-                Hashtbl.reset guest.turns;
+                dropped t guest away;
                 Option.iter (fun waiting -> Lwt.wakeup_later waiting (Brought.Wire.Not_brought { why = away })) guest.bringing;
                 guest.bringing <- None;
-                List.iter (fun ask -> settled t guest ~ask ~by:guest.owner Brought.Wire.No) (Hashtbl.fold (fun ask _ asks -> ask :: asks) guest.asks []);
                 Option.iter
                   (fun agent ->
                     Rooms.reached t.rooms agent.conversation ~agent:agent.key None;
                     append t (Room_agent_paused { conversation = agent.conversation; agent = agent.key; state = Brought_paused; by = guest.owner }))
                   guest.agent
           in
-          let closed guest = Lwt.catch (fun () -> Link.close guest.link) (fun (_ : exn) -> Lwt.return_unit) in
           Option.iter
             (fun earlier ->
               ended earlier;
@@ -213,19 +246,15 @@ let linked t carrier =
                     ~some:(fun agent -> Option.fold ~none:Lwt.return_none ~some:(Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key)) (Json_rpc.read message))
                     guest.agent
                 in
-                match guest.standing with
-                | Gone -> Lwt.return_unit
-                | Linked -> sent t guest (Mcp_answer { call; answer = Option.map (fun answer -> Derived.Foreign.Foreign (Json_rpc.to_json Versioned answer)) answer })
+                sent t guest (Mcp_answer { call; answer = Option.map (fun answer -> Derived.Foreign.Foreign (Json_rpc.to_json Versioned answer)) answer })
               in
-              Lwt.async (fun () -> Lwt.catch answered (fun (_ : exn) -> closed guest));
+              Works.kept guest.calls ~failed:(fun _ -> closed guest) call (fun _ -> answered ());
               Lwt.return_unit
           | Replied { turn; text } ->
-              Option.iter (fun waiting -> Lwt.wakeup_later waiting (Ok text)) (Hashtbl.find_opt guest.turns turn);
-              Hashtbl.remove guest.turns turn;
+              replied t guest turn (Ok text);
               Lwt.return_unit
           | Turn_failed { turn; why } ->
-              Option.iter (fun waiting -> Lwt.wakeup_later waiting (Error why)) (Hashtbl.find_opt guest.turns turn);
-              Hashtbl.remove guest.turns turn;
+              replied t guest turn (Error why);
               Lwt.return_unit
           | Owner_answered { ask; answer } ->
               settled t guest ~ask ~by:guest.owner answer;
@@ -253,6 +282,7 @@ let linked t carrier =
                 guest.agent;
               Lwt.return_unit
           | Taken_back ->
+              dropped t guest taken_back;
               Option.iter
                 (fun agent ->
                   Rooms.reached t.rooms agent.conversation ~agent:agent.key None;
@@ -321,8 +351,9 @@ let bring t ~(by : Protocol.steerer) conversation runtime (terms : Protocol.brou
       | Error Room_agent_only -> Lwt.return_error (refused "This room takes only its own agent.")
       | Error (Cannot_drive role) -> Lwt.return_error (refused ("A " ^ Team.Role.to_string role ^ " does not bring agents here."))
       | Ok rights -> (
+          Lwt_mutex.with_lock guest.brings @@ fun () ->
           let answer, answered = Lwt.wait () in
-          guest.bringing <- Some answered;
+          (match guest.standing with Linked -> guest.bringing <- Some answered | Gone -> Lwt.wakeup_later answered (Brought.Wire.Not_brought { why = away }));
           let* () =
             sent t guest
               (Bring_asked
@@ -343,19 +374,23 @@ let bring t ~(by : Protocol.steerer) conversation runtime (terms : Protocol.brou
               let device = Option.fold ~none:"" ~some:(fun offer -> offer.device) guest.offer in
               Option.iter
                 (fun (earlier : brought) ->
+                  dropped t guest "Its owner brought another agent before it answered.";
+                  guest.agent <- None;
                   Rooms.reached t.rooms earlier.conversation ~agent:earlier.key None;
                   append t (Room_agent_paused { conversation = earlier.conversation; agent = earlier.key; state = Brought_paused; by = guest.owner }))
-                (Option.bind guest.agent (fun (held : brought) -> if held.conversation = conversation then None else Some held));
+                (Option.bind guest.agent (fun (held : brought) -> if held.conversation = conversation && held.runtime = runtime then None else Some held));
               let* joined =
                 Rooms.brought t.rooms ~chat:(t.chat conversation) conversation ~owner:guest.owner ~name ~brand ~model
                   { device; email; runtime; terms; skills = shared; state = Brought_working }
               in
               match (joined, guest.standing) with
               | Error problem, _ -> Lwt.return_error problem
-              | Ok _, Gone -> Lwt.return_error (refused away)
+              | Ok key, Gone ->
+                  append t (Room_agent_paused { conversation; agent = key; state = Brought_paused; by = guest.owner });
+                  Lwt.return_error (refused away)
               | Ok key, Linked ->
                   let others = Option.fold ~none:(On_her_key { requests = rights.requests; always = [] }) ~some:(fun plan -> Owner_only plan) planned in
-                  let agent = { conversation; key; rights; others; name = guest.owner.name ^ "’s " ^ name; running = `Asks } in
+                  let agent = { conversation; runtime; key; rights; others; name = guest.owner.name ^ "’s " ^ name; running = `Asks } in
                   guest.agent <- Some agent;
                   reach t guest agent;
                   let+ () = sent t guest (Granted { agent = key; lane = "teaide/lane/" ^ keyed conversation ^ "/" ^ key }) in
@@ -388,6 +423,7 @@ let remove t ~by conversation ~agent =
   | Error problem -> Lwt.return_error problem
   | Ok (guest, _) ->
       Rooms.reached t.rooms conversation ~agent None;
+      dropped t guest taken_back;
       guest.agent <- None;
       append t (Room_agent_left { conversation; agent; by });
       let+ () = sent t guest Take_back_asked in

@@ -5,6 +5,7 @@ type holder = { pid : int; since : float; at : whereabouts; home : string option
 type t = { path : string; holder : holder }
 type taken = Held of t | Running of holder
 type standing = Live of holder | Stale
+type gone = Never_served | Left
 type error = Unwritable of string
 
 (** The lock file: the address is null while the core starts. *)
@@ -72,6 +73,22 @@ let take ~project ~home =
     | exception Sys_error report -> Error (`Lock (Unwritable report))
   in
   attempt 3
+
+let rec followed ~project ~served (holder : holder) =
+  let looking = Duration.of_seconds 1. and starting = Duration.of_ms 200 in
+  let rec attached address =
+    Unix.sleepf (Duration.to_seconds looking);
+    match current ~project with
+    | Live ({ pid; at = Serving still; _ } : holder) when pid = holder.pid && String.equal still address -> attached address
+    | Live _ | Stale -> Left
+  in
+  match holder.at with
+  | Serving address ->
+      served holder address;
+      attached address
+  | Starting -> (
+      Unix.sleepf (Duration.to_seconds starting);
+      match current ~project with Live later when later.pid = holder.pid -> followed ~project ~served later | Live _ | Stale -> Never_served)
 
 let serving t address =
   match read t.path with

@@ -384,10 +384,10 @@ let old_claude () =
 
 let last_words =
   Test.make ~name:"a runtime that ends before it answers is told by its exit code and the last lines it wrote on stderr" ~count:(Pbt.count 25)
-    Gen.(triple (int_range 0 120) (list_size (int_range 0 14) (string_size ~gen:(char_range 'a' 'z') (int_range 1 30))) (oneof_list [ Native_session.Claude_code; Codex ]))
+    Gen.(triple (int_range 0 120) (list_size (int_range 0 14) (map (String.concat "") (list_size (int_range 1 30) (oneof_weighted [ (12, oneof_list [ "a"; "é"; "ж"; "語"; "👩‍💻"; "nothing to see " ]); (1, oneof_list [ "\xff"; "\xd0" ]); (1, pure (String.concat "" (List.init 130 (fun _ -> "ошибка")))) ])))) (oneof_list [ Native_session.Claude_code; Codex ]))
     (fun (code, lines, runtime) ->
       let wire =
-        Runtimes.Wire.spawned ~name:"stub" "/bin/sh" ("-c" :: "code=$1; shift; for line in \"$@\"; do echo \"$line\" >&2; done; exit $code" :: "stub" :: string_of_int code :: lines)
+        Runtimes.Wire.spawned ~name:"stub" "/bin/sh" ("-c" :: "code=$1; shift; for line in \"$@\"; do printf '%s\\n' \"$line\" >&2; done; exit $code" :: "stub" :: string_of_int code :: lines)
       in
       let ended =
         Lwt_main.run
@@ -398,7 +398,8 @@ let last_words =
       match ended with
       | Error (Ended { status = WEXITED exited; said }) ->
           (exited = code || Test.fail_reportf "exit code %d was told as %d" code exited)
-          && (said = List.drop (max 0 (List.length lines - 8)) lines || Test.fail_reportf "it was told to have said %S" (String.concat "\n" said))
+          && (List.for_all String.is_valid_utf_8 said || Test.fail_report "what it said is not text")
+          && (List.equal (fun told line -> String.length told <= 1200 && String.starts_with ~prefix:(String.sub told 0 (min 390 (String.length told))) (Utf8.of_raw line)) said (List.drop (max 0 (List.length lines - 8)) lines) || Test.fail_reportf "it was told to have said %S" (String.concat "\n" said))
       | Error problem -> Test.fail_reportf "told as %S" (Runtimes.Problem.words problem)
       | Ok () -> Test.fail_report "it answered")
 

@@ -52,13 +52,6 @@ let run ~project ~author ~answers ~say ~relayed link =
                         List.fold_left Filename.concat home [ ".claude"; ".credentials.json" ];
                       ])
               in
-              let up message =
-                match Brought.Wire.Outbound.of_up secrets message with
-                | Ok text -> Link.send link (text :> string)
-                | Error (`Wire Brought.Wire.Outbound.Carries_credential) ->
-                    say "A message up to the room carried one of your credentials; it was not sent.";
-                    Lwt.return_unit
-              in
               let offered =
                 List.filter_map
                   (fun (agent : Model.agent) ->
@@ -89,32 +82,25 @@ let run ~project ~author ~answers ~say ~relayed link =
                 List.filter (fun file -> Sys.file_exists (Filename.concat project file) || Sys.file_exists (Filename.concat codex_home file)) [ "AGENTS.md" ]
               in
               let live = Runtimes.Live.create ~idle:600. in
-              let next = ref Native_session.Opening in
-              let brought = ref None in
-              let pending = Hashtbl.create 8 in
-              let calls = ref 0 in
-              let forwarded message =
-                let answer, answered = Lwt.wait () in
-                incr calls;
-                let call = !calls in
-                Hashtbl.replace pending call answered;
-                let started = Unix.gettimeofday () in
-                let* () = up (Mcp { call; message = Foreign (Json_rpc.to_json Versioned message) }) in
-                let+ answer = answer in
-                relayed
-                  {
-                    meth = (match message with Json_rpc.Request { method_; _ } | Notification { method_; _ } -> method_ | Answer _ | Refusal _ -> "?");
-                    millis = (Unix.gettimeofday () -. started) *. 1000.;
-                  };
-                answer
-              in
-              let thought (_ : Backing.answering) turn text (agent : Model.agent) =
+              let relays : (string, Json_rpc.t -> Json_rpc.t option Lwt.t) Hashtbl.t = Hashtbl.create 2 in
+              let places : (string, Native_session.place) Hashtbl.t = Hashtbl.create 2 in
+              let think (agent : Model.agent) (turn : Serving.turn) =
+                let forwarded message =
+                  let started = Unix.gettimeofday () in
+                  let+ answer = turn.relay message in
+                  relayed
+                    {
+                      meth = (match message with Json_rpc.Request { method_; _ } | Notification { method_; _ } -> method_ | Answer _ | Refusal _ -> "?");
+                      millis = (Unix.gettimeofday () -. started) *. 1000.;
+                    };
+                  answer
+                in
                 let chat =
                   {
                     Model.live;
-                    conversation = "brought";
-                    next = !next;
-                    settled = (fun place -> next := Native_session.Continuing place);
+                    conversation = "brought/" ^ turn.lane;
+                    next = Option.fold ~none:Native_session.Opening ~some:(fun place -> Native_session.Continuing place) (Hashtbl.find_opt places turn.lane);
+                    settled = Hashtbl.replace places turn.lane;
                     servers = Kept_off;
                     own = Shut;
                     tools =
@@ -123,22 +109,26 @@ let run ~project ~author ~answers ~say ~relayed link =
                           (Result.map (fun hosted ->
                                let command, args = Integration.Mcp_host.relay hosted in
                                ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
-                          (Integration.Mcp_host.forwarding forwarded));
+                          (Integration.Mcp_host.forwarding (fun message -> Option.fold ~none:Lwt.return_none ~some:(fun relay -> relay message) (Hashtbl.find_opt relays turn.lane))));
                   }
                 in
-                let* answered =
-                  Model.turn (Model.working_in agent.model ~folder:project) ~cue:(Asking { question = text }) ~chat ~limit:16000 ~system:""
-                    [ { Llm.role = User; parts = [ Text text ] } ]
-                in
-                match answered with
-                | Ok answer ->
-                    let* () = up (Spent { tokens = answer.reply.usage.input + answer.reply.usage.output; cost = answer.cost }) in
-                    up (Replied { turn; text = answer.reply.text })
-                | Error (`Model fault) -> up (Turn_failed { turn; why = Yojson.Basic.to_string (Protocol.model_fault_to_json fault) })
+                Hashtbl.replace relays turn.lane forwarded;
+                Fun.flip Lwt.finalize (fun () ->
+                    Hashtbl.remove relays turn.lane;
+                    Lwt.return_unit)
+                @@ fun () ->
+                Lwt.map
+                  (function
+                    | Ok (answer : Model.answer) ->
+                        Ok { Serving.reply = answer.reply.text; tokens = answer.reply.usage.input + answer.reply.usage.output; cost = answer.cost }
+                    | Error (`Model fault) -> Error (Yojson.Basic.to_string (Protocol.model_fault_to_json fault)))
+                  (Model.turn (Model.working_in agent.model ~folder:project) ~cue:(Asking { question = turn.text }) ~chat ~limit:16000 ~system:""
+                     [ { Llm.role = User; parts = [ Text turn.text ] } ])
               in
-              let* () =
-                up
-                  (Offer
+              let device =
+                {
+                  Serving.offer =
+                    Offer
                      {
                        device = Unix.gethostname ();
                        author = author.name;
@@ -158,76 +148,22 @@ let run ~project ~author ~answers ~say ~relayed link =
                                instructions = (match instructions with [] -> None | files -> Some files);
                              })
                            offered;
-                     })
+                     };
+                  secrets;
+                  agent =
+                    (fun runtime (terms : Protocol.brought_terms) ->
+                      Option.map
+                        (fun (agent : Model.agent) ->
+                          let skills = skills runtime in
+                          let answering =
+                            match terms.skills with
+                            | Skills_off -> { agent with model = Model.without_skills agent.model skills }
+                            | Skills_used_not_shown | Skills_shared -> agent
+                          in
+                          { Serving.name = agent.name; label = agent.label; skills; backing = Model.backing agent.model; think = think answering })
+                        (List.assoc_opt runtime offered));
+                  answers;
+                  say;
+                }
               in
-              say "Linked to the room. Bring your agent from the room's page; this terminal keeps it running.";
-              let rec served () =
-                let* frame = Link.receive link in
-                match Option.map (Derived.parsed Brought.Wire.down_of_json) frame with
-                | None -> Lwt.return_ok ()
-                | Some (Error (`Derived _)) -> served ()
-                | Some (Ok down) -> (
-                    match down with
-                    | Welcome { owner; room = _ } ->
-                        say ("Linked to " ^ owner ^ "'s room.");
-                        served ()
-                    | Bring_asked { runtime; terms } ->
-                        let* () =
-                          match List.assoc_opt runtime offered with
-                          | None -> up (Not_brought { why = "That runtime is not set up on her device." })
-                          | Some agent -> (
-                              let serving =
-                                match (Model.backing agent.model, terms.requests) with
-                                | Key key, _ -> Ok (Backing.Others key)
-                                | Plan plan, Requests_not_taken ->
-                                    say (Backing.only_yours plan);
-                                    Ok Its_owner
-                                | Plan plan, (Requests_ask_me | Requests_allowed) -> Error (Backing.only_yours plan)
-                              in
-                              match serving with
-                              | Error why ->
-                                  say why;
-                                  up (Not_brought { why })
-                              | Ok serving ->
-                                  let hers = skills runtime in
-                                  let agent =
-                                    match terms.skills with
-                                    | Skills_off -> { agent with model = Model.without_skills agent.model hers }
-                                    | Skills_used_not_shown | Skills_shared -> agent
-                                  in
-                                  brought := Some (agent, serving, `Working);
-                                  say ("Bringing " ^ agent.name ^ " (" ^ agent.label ^ ") to the room.");
-                                  up (Brought { runtime; model = agent.label; terms; shared = (match terms.skills with Skills_shared -> hers | Skills_used_not_shown | Skills_off -> []) }))
-                        in
-                        served ()
-                    | Granted { agent; lane } ->
-                        say ("Your agent works in " ^ lane ^ " as " ^ agent ^ ".");
-                        served ()
-                    | Turn { turn; text } ->
-                        (match !brought with
-                        | Some (agent, serving, `Working) -> Lwt.async (fun () -> thought serving turn text agent)
-                        | Some (_, _, `Paused) -> Lwt.async (fun () -> up (Turn_failed { turn; why = "Her agent is paused." }))
-                        | None -> Lwt.async (fun () -> up (Turn_failed { turn; why = "No agent of hers is brought." })));
-                        served ()
-                    | Mcp_answer { call; answer } ->
-                        Option.iter (fun waiting -> Lwt.wakeup_later waiting (Option.bind answer Json_rpc.read)) (Hashtbl.find_opt pending call);
-                        Hashtbl.remove pending call;
-                        served ()
-                    | Pause_asked state ->
-                        brought := Option.map (fun (agent, serving, _) -> (agent, serving, match state with Protocol.Brought_working -> `Working | Brought_paused -> `Paused)) !brought;
-                        say (match state with Brought_working -> "Your agent works again." | Brought_paused -> "Your agent is paused.");
-                        served ()
-                    | Take_back_asked ->
-                        brought := None;
-                        say "Your agent left the room.";
-                        served ()
-                    | Owner_asked { ask; about } ->
-                        Lwt.async (fun () ->
-                            let* answer = answers about in
-                            up (Owner_answered { ask; answer }));
-                        served ()
-                    | Stopped { why } ->
-                        say ("The room stopped the link: " ^ why);
-                        Lwt.return_ok ())
-              in
-              Lwt.finalize served (fun () -> Link.close link)))
+              Lwt.map Result.ok (Lwt.finalize (fun () -> Serving.served device link) Runtimes.Wire.end_all)))

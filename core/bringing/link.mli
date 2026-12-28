@@ -17,6 +17,7 @@ val opened : invite:string -> key:string -> Cloud.Tunnel.carrier -> (t, [> `Link
 (** The owner's side: the invite's id, once [keyed] finds the digest of a live invite by it. *)
 val answered : keyed:(string -> string option) -> Cloud.Tunnel.carrier -> (string * t, [> `Link of error ]) result Lwt.t
 
+(** Cancelling stops the wait for a frame, never the frame: half of one would end the link. *)
 val send : t -> string -> unit Lwt.t
 
 (** The next frame, opened; [None] once the carrier closed or a frame was forged. *)

@@ -24,5 +24,10 @@ type error = Unwritable of string  (** The lock could not be made; the system's 
 
 val take : project:string -> home:string -> (taken, [> `Lock of error ]) result
 val current : project:string -> standing
+
+(** How the core another one follows went: before it served, which leaves the lock to take, or after. *)
+type gone = Never_served | Left
+
+val followed : project:string -> served:(holder -> string -> unit) -> holder -> gone
 val serving : t -> string -> unit
 val release : t -> unit

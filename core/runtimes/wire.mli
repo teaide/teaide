@@ -33,5 +33,5 @@ val close : t -> unit Lwt.t
 (** Ends every runtime started here, whatever it does now; for when TeaIDE itself ends. *)
 val end_all : unit -> unit Lwt.t
 
-(** Every line sent so far, oldest first. *)
+(** Every line sent so far to a tape, oldest first; what goes to a process is not kept. *)
 val sent : t -> Yojson.Basic.t list

@@ -21,6 +21,10 @@ val check : t -> string list
 val exit : t -> string list
 val forward : t -> local:string -> port:int -> string list
 val run : t -> string -> string list
+(** Whose end a status tells: the connection's, when ssh did not connect or was cut, or the command's it ran. *)
+type ended = Connection | Command
+
+val ended : Exit_status.t -> ended
 val quote : string -> string
 val classify : t -> status:int -> string -> error
 val json_of_error : error -> Yojson.Safe.t

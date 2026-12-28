@@ -28,11 +28,13 @@ type down =
   | Bring_asked of { runtime : Protocol.brought_runtime; terms : Protocol.brought_terms }
   | Granted of { agent : string; lane : string }
   | Turn of { turn : int; text : string }
+  | Turn_over of { turn : int }  (** The room waits for that turn no more. *)
   | Mcp_answer of { call : int; answer : Derived.Foreign.t option }  (** The server's answer to that message; none to a notification. *)
   | Pause_asked of Protocol.brought_state
   | Take_back_asked
   | Stopped of { why : string }
   | Owner_asked of { ask : int; about : about }
+  | Ask_over of { ask : int }  (** That question is settled, on her page or because nobody waits for it. *)
 
 val up_to_json : up -> Yojson.Basic.t
 val up_of_json : Yojson.Basic.t -> up

@@ -8,7 +8,7 @@ let heard ~name channel =
       | None -> Lwt.return_unit
       | Some line ->
           prerr_endline (name ^ ": " ^ line);
-          t.lines <- List.take 8 (List.filter (fun line -> String.length (String.trim line) > 0) [ String.sub line 0 (min (String.length line) 400) ] @ t.lines);
+          t.lines <- List.take 8 (List.filter (fun line -> String.length (String.trim line) > 0) [ Utf8.of_raw (Utf8.first (Utf8.Size.bytes 400) line) ] @ t.lines);
           read ())
   in
   Lwt.async (fun () -> Lwt.map (Lwt.wakeup_later finish) (Lwt.catch read (fun _ -> Lwt.return_unit)));

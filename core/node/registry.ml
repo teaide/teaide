@@ -13,6 +13,9 @@ module Folder = struct
         | _ -> Error (`Folder (Not_a_directory path))
         | exception Unix.Unix_error _ -> Error (`Folder (Missing path)))
 
+  type identity = Same | Other
+
+  let compared a b = match a.device = b.device && a.inode = b.inode with true -> Same | false -> Other
   let make ~real ~device ~inode = { real; device; inode }
 
   let json_of_error error =
@@ -38,7 +41,7 @@ let open_ t (folder : Folder.t) =
     ({ next = t.next + 1; entries = entries @ [ entry ] }, entry)
   in
   match
-    ( List.find_opt (fun (known : entry) -> known.folder.device = folder.device && known.folder.inode = folder.inode) t.entries,
+    ( List.find_opt (fun (known : entry) -> match Folder.compared known.folder folder with Same -> true | Other -> false) t.entries,
       List.find_opt (fun (known : entry) -> known.folder.real = folder.real) t.entries )
   with
   | Some known, _ when known.folder.real = folder.real -> (t, Known known)

@@ -23,11 +23,13 @@ type down =
   | Bring_asked of { runtime : Protocol.brought_runtime; terms : Protocol.brought_terms } [@name "bring_asked"]
   | Granted of { agent : string; lane : string } [@name "granted"]
   | Turn of { turn : int; text : string } [@name "turn"]
+  | Turn_over of { turn : int } [@name "turn_over"]
   | Mcp_answer of { call : int; answer : Derived.Foreign.t option [@option] } [@name "mcp_answer"]
   | Pause_asked of Protocol.brought_state [@name "pause_asked"]
   | Take_back_asked [@name "take_back_asked"]
   | Stopped of { why : string } [@name "stopped"]
   | Owner_asked of { ask : int; about : about } [@name "owner_asked"]
+  | Ask_over of { ask : int } [@name "ask_over"]
 [@@deriving json] [@@compact_variants]
 
 module Secrets = struct

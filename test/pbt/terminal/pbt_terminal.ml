@@ -50,7 +50,7 @@ let () =
       Test.make ~name:"the first bytes of a text are whole characters, as many as fit" ~count:(Pbt.count 1000) ~print:Print.(pair int string)
         Gen.(pair (int_range 0 20) (oneof [ Pbt.utf8; string_size (int_range 0 30) ]))
         (fun (bytes, text) ->
-          let first = Utf8.first ~bytes text in
+          let first = Utf8.first (Utf8.Size.bytes bytes) text in
           let lost = min bytes (String.length text) - String.length first in
           String.starts_with ~prefix:first text && lost >= 0 && lost <= 3
           && ((not (String.is_valid_utf_8 text)) || (String.is_valid_utf_8 first && (lost = 0 || String.length first + Uchar.utf_decode_length (String.get_utf_8_uchar text (String.length first)) > bytes))));

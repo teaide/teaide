@@ -37,7 +37,7 @@ let start (credentials : Credentials.t) ~peer:name ~route ~say =
       let rec direct (peer : Cloud_wire.Peer.t) = function
         | [] -> Lwt.return_none
         | (candidate : Cloud_wire.Candidate.t) :: rest -> (
-            let socket = Lwt_unix.socket (Unix.domain_of_sockaddr (Unix.ADDR_INET (candidate.host, candidate.port))) Unix.SOCK_STREAM 0 in
+            let socket = Stream_socket.opened (Unix.domain_of_sockaddr (Unix.ADDR_INET (candidate.host, candidate.port))) in
             let* connected = within 2. (Lwt.catch (fun () -> Lwt.map Result.ok (Lwt_unix.connect socket (Unix.ADDR_INET (candidate.host, candidate.port)))) (fun _ -> Lwt.return_error ())) in
             let* way =
               match connected with
@@ -67,7 +67,7 @@ let start (credentials : Credentials.t) ~peer:name ~route ~say =
             | None -> Lwt.return_error "no path to the core"
             | Some (carrier, channel, path) ->
                 say (Printf.sprintf "cloud: a connection to %s goes %s" (Cloud_wire.Name.to_string peer.device.name) path);
-                let ours, theirs = Lwt_unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+                let ours, theirs = Stream_socket.pair () in
                 Lwt.async (fun () -> Tunnel.pump channel carrier theirs);
                 Lwt.return_ok ours)
       in

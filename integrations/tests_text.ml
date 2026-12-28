@@ -30,7 +30,7 @@ let message text =
   let rec kept = function [] -> [] | line :: _ when frame line -> [] | line :: rest -> line :: kept rest in
   let shown = stripped (String.concat "\n" (kept (lines text))) in
   let most = 4000 in
-  Utf8.first ~bytes:most shown
+  Utf8.first (Utf8.Size.bytes most) shown
 
 let compared text =
   let all = lines text in

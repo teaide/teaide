@@ -219,6 +219,7 @@ type t = {
   mutable ear : ear;
   changing : (string, string list) Hashtbl.t;  (** The paths each edit under way changes, by its item. *)
   mutable standing : standing;
+  mutable stopping : unit Lwt.t;  (** Resolves once Codex let go of the last turn that was stopped: until then it would take a new one's words into that. *)
   gone : Problem.t Lwt.t;  (** Resolves once the wire closed. *)
 }
 
@@ -234,7 +235,7 @@ let request t method_ params =
       Hashtbl.replace t.requests id (method_, resolve);
       Lwt.catch
         (fun () ->
-          let* () = Wire.send t.wire (Json_rpc.to_json Bare (Json_rpc.request ~id ~params method_)) in
+          let* () = Lwt.protected (Wire.send t.wire (Json_rpc.to_json Bare (Json_rpc.request ~id ~params method_))) in
           result)
         (fun problem ->
           Hashtbl.remove t.requests id;
@@ -247,7 +248,7 @@ let request t method_ params =
 let opened wire =
   let gone, go = Lwt.wait () in
   let t =
-    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; ear = Idle; changing = Hashtbl.create 4; standing = Open; gone }
+    { wire; requests = Hashtbl.create 8; next = 0; loaded = Hashtbl.create 4; ear = Idle; changing = Hashtbl.create 4; standing = Open; stopping = Lwt.return_unit; gone }
   in
   let answered id ~over work =
     let send said =
@@ -364,6 +365,10 @@ let models t =
            (List.map (fun ({ model; display; _ } : offer) -> { Offered.model; name = Option.value ~default:model display; age = Current }) (first @ others))))
     (from [] None)
 
+let closed t =
+  t.standing <- Gone (Told "The Codex app server was stopped.");
+  Wire.close t.wire
+
 let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : settings) ~thread ~operation ~heard ~control =
   let ( let*? ) promise run = Lwt.bind promise (function Ok value -> run value | Error _ as error -> Lwt.return error) in
   let input ?(images = []) text =
@@ -428,6 +433,12 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
         Option.to_result ~none:(Problem.Told "Codex did not identify its thread.")
           (Option.bind (Option.bind answer (fun answer -> answer.thread)) (fun (thread : identified) -> thread.id))
   in
+  let*? () =
+    let* let_go = Duration.timeout (Duration.of_seconds 10.) ~late:`Works_on (Lwt.map (fun () -> `Let_go) (Lwt.protected t.stopping)) in
+    match let_go with
+    | `Let_go -> Lwt.return_ok ()
+    | `Works_on -> Lwt.bind (closed t) (fun () -> Lwt.return_error (Problem.Told "Codex did not stop its last turn, so it was ended; send the message again."))
+  in
   let*? thread_id =
     match thread with
     | Resumed id when Hashtbl.mem t.loaded id -> Lwt.return_ok id
@@ -461,7 +472,9 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
     control None;
     t.ear <- Idle
   in
-  let interrupted turn = Lwt.async (fun () -> Lwt.map ignore (request t "turn/interrupt" (interrupt_to_json { thread = thread_id; turn }))) in
+  let stopping, stopped = Lwt.wait () in
+  let let_go () = match Lwt.is_sleeping stopping with true -> Lwt.wakeup_later stopped () | false -> () in
+  let interrupted turn = Lwt.async (fun () -> Lwt.map (fun _ -> let_go ()) (request t "turn/interrupt" (interrupt_to_json { thread = thread_id; turn }))) in
   let settle outcome =
     match Lwt.state finished with
     | Sleep ->
@@ -595,6 +608,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
       };
   Lwt.on_cancel finished (fun () ->
       left ();
+      t.stopping <- stopping;
       Option.iter interrupted !native_turn);
   let started =
     match operation with
@@ -604,10 +618,14 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
   Lwt.async (fun () ->
       Lwt.map
         (function
-          | Error report -> settle (Error report)
+          | Error report ->
+              let_go ();
+              settle (Error report)
           | Ok started -> (
               match Option.bind (Option.bind (told begun_of_json started) (fun begun -> begun.turn)) (fun (turn : progress) -> turn.id) with
-              | None -> settle (Error (Problem.Told "Codex did not identify its turn."))
+              | None ->
+                  let_go ();
+                  settle (Error (Problem.Told "Codex did not identify its turn."))
               | Some turn_id -> (
                   let unknown = Option.is_none !native_turn in
                   native_turn := Some turn_id;
@@ -629,7 +647,3 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
   finished
 
 let live t = match t.standing with Open -> `Live | Gone _ -> `Closed
-
-let closed t =
-  t.standing <- Gone (Told "The Codex app server was stopped.");
-  Wire.close t.wire

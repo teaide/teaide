@@ -29,6 +29,12 @@ let forward t ~local ~port =
 
 let run t command = [ "ssh"; "-S"; t.control ] @ common t @ [ "--"; Target.host_text t.target; command ]
 
+type ended = Connection | Command
+
+let ended (status : Exit_status.t) =
+  let own = Exit_status.Exited 255 in
+  match status with Signalled _ -> Connection | Exited _ -> ( match status = own with true -> Connection | false -> Command)
+
 let quote text =
   "'" ^ String.concat "'\\''" (String.split_on_char '\'' text) ^ "'"
 

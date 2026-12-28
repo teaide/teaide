@@ -205,9 +205,20 @@ let rec after t seq =
   if last t > seq then Lwt.return (since t seq)
   else Lwt.bind (Lwt_condition.wait t.grown) (fun () -> after t seq)
 
-let rec awaited t ~from pick =
-  Lwt.bind (after t from) (fun events ->
-      Option.fold
-        ~none:(awaited t ~from:(from + List.length events) pick)
-        ~some:Lwt.return
-        (List.find_map (fun (event : Protocol.event) -> pick event.body) events))
+let awaited t ~from pick =
+  let answer, answered = Lwt.task () in
+  let rec looked from =
+    Lwt.bind (after t from) (fun events ->
+        match Lwt.state answer with
+        | Return _ | Fail _ -> Lwt.return_unit
+        | Sleep -> (
+            match List.find_map (fun (event : Protocol.event) -> pick event.body) events with
+            | None -> looked (from + List.length events)
+            | Some found ->
+                Lwt.wakeup_later answered found;
+                Lwt.return_unit))
+  in
+  let looking = looked from in
+  Lwt.on_failure looking (fun problem -> match Lwt.state answer with Sleep -> Lwt.wakeup_later_exn answered problem | Return _ | Fail _ -> ());
+  Lwt.on_cancel answer (fun () -> Lwt.cancel looking);
+  answer

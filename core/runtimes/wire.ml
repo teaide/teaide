@@ -14,6 +14,7 @@ type said = { from : Derived.Foreign.t } [@@deriving json] [@@disallow_extra_fie
 type tape = {
   mutable rest : line list;
   mutable ids : (Yojson.Basic.t * Yojson.Basic.t) list;
+  mutable sent : Yojson.Basic.t list;  (** What TeaIDE sent so far, the last first. *)
   released : Derived.Foreign.t Lwt_stream.t;
   push : Derived.Foreign.t option -> unit;
 }
@@ -22,7 +23,7 @@ type source =
   | Process of { process : Lwt_process.process_full; stderr : Last_words.t; recording : Out_channel.t option }
   | Played of tape
 
-type t = { source : source; mutable sent : Yojson.Basic.t list }
+type t = source
 
 let recorded recording line =
   Option.iter
@@ -53,7 +54,7 @@ let spawned =
               Some channel
             with Sys_error _ -> None))
     in
-    { source = Process { process; stderr = Last_words.heard ~name process#stderr; recording }; sent = [] }
+    Process { process; stderr = Last_words.heard ~name process#stderr; recording }
 
 let release tape =
   let rec next () =
@@ -76,9 +77,9 @@ let release tape =
 
 let taped lines =
   let released, push = Lwt_stream.create () in
-  let tape = { rest = lines; ids = []; released; push } in
+  let tape = { rest = lines; ids = []; sent = []; released; push } in
   release tape;
-  { source = Played tape; sent = [] }
+  Played tape
 
 let tape_of_file path =
   List.filter_map
@@ -89,12 +90,12 @@ let tape_of_file path =
     (List.filter (fun line -> String.trim line <> "") (In_channel.with_open_text path In_channel.input_lines))
 
 let send t json =
-  t.sent <- t.sent @ [ json ];
-  match t.source with
+  match t with
   | Process { process; recording; _ } ->
       recorded recording (given_to_json { to_ = Foreign json });
       Lwt_io.write_line process#stdin (Yojson.Basic.to_string json)
   | Played tape -> (
+      tape.sent <- json :: tape.sent;
       let rec fits expected actual =
         match (expected, actual) with
         | `Assoc wanted, `Assoc given -> List.for_all (fun (key, value) -> Option.fold ~none:false ~some:(fits value) (List.assoc_opt key given)) wanted
@@ -115,7 +116,7 @@ let send t json =
       | From _ :: _ | [] -> Lwt.fail_with ("the tape expected nothing more but TeaIDE sent " ^ Yojson.Basic.to_string json))
 
 let receive t =
-  match t.source with
+  match t with
   | Played tape -> Lwt_stream.get tape.released
   | Process { process; recording; _ } ->
       let rec next () =
@@ -132,7 +133,7 @@ let receive t =
       next ()
 
 let ended t : Problem.ended Lwt.t =
-  match t.source with
+  match t with
   | Played _ -> Lwt.return { Problem.status = WEXITED 0; said = [] }
   | Process { process; stderr; _ } ->
       let* () = Duration.timeout (Duration.of_seconds 2.) ~late:() (Lwt.map ignore (Lwt.protected process#status)) in
@@ -142,7 +143,7 @@ let ended t : Problem.ended Lwt.t =
       { Problem.status; said }
 
 let close t =
-  match t.source with
+  match t with
   | Played tape ->
       tape.rest <- [];
       (try tape.push None with Lwt_stream.Closed -> ());
@@ -162,5 +163,5 @@ let end_all () =
   in
   Lwt.join (List.map (fun process -> Lwt.catch (fun () -> ended process) (fun _ -> Lwt.return_unit)) (List.of_seq (Hashtbl.to_seq_values running)))
 
-let pid t = match t.source with Played _ -> None | Process { process; _ } -> Some process#pid
-let sent t = t.sent
+let pid t = match t with Played _ -> None | Process { process; _ } -> Some process#pid
+let sent t = match t with Played tape -> List.rev tape.sent | Process _ -> []

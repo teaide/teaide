@@ -222,7 +222,7 @@ let answered (host : _ host) (carrier : Tunnel.carrier) ~pair ~admit channel pla
   | Some (Speaks _, (({ opens = Socket | Fetch; _ } as opening), target)), Bridged serve ->
       let* admitted = admit opening.pass in
       Result.fold admitted ~error:refused ~ok:(fun () ->
-      let ours, theirs = Lwt_unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+      let ours, theirs = Stream_socket.pair () in
       Lwt.async (fun () -> Lwt.catch (fun () -> serve theirs) (fun _ -> Lwt.return_unit));
       let input = Lwt_io.of_fd ~mode:Lwt_io.input ours and output = Lwt_io.of_fd ~mode:Lwt_io.output ours in
       let closed () =

@@ -1,5 +1,5 @@
 (library
  (name pty)
  (public_name teaide.pty)
- (libraries collab derived integration jsonkit yojson lwt lwt.unix unix)
+ (libraries stream_socket collab derived integration jsonkit yojson lwt lwt.unix unix)
  (preprocess (pps jsonkit.ppx)))

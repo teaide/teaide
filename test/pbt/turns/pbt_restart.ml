@@ -1,5 +1,6 @@
 (* TeaIDE is killed at any moment while a chat works and words wait in its queue, once or more, and starts again over the
-   same folder: no turn stays under way, every turn ends once, and queued words are said once or shown as not sent. *)
+   same folder: no turn stays under way, every turn ends once, queued words are said once or shown as not sent, and words the
+   chat took from the person are in it. *)
 open QCheck2
 open Lwt.Syntax
 
@@ -42,7 +43,11 @@ let lived dir =
                Lwt.return_unit
            | Say takes ->
                Lwt.async (fun () ->
-                   Lwt.map ignore (Converse.sent world.converse ~author:world.author ~by:Chat_world.by ~attachments:[] ~context:`Null ~delivery:None conversation (words (at + 1) takes)));
+                   let text = words (at + 1) takes in
+                   Lwt.map
+                     (Result.iter (fun (_ : Converse.sent) ->
+                          Out_channel.with_open_gen [ Open_append; Open_creat; Open_binary ] 0o600 (Filename.concat dir "taken") (fun channel -> output_string channel (text ^ "\n"))))
+                     (Converse.sent world.converse ~author:world.author ~by:Chat_world.by ~attachments:[] ~context:`Null ~delivery:None conversation text));
                Lwt.return_unit)
          (List.mapi (fun at step -> (at, step)) steps)
      in
@@ -105,6 +110,8 @@ let survives runs =
           | said, unsent -> Test.fail_reportf "%S was said %d times%s" text said (if unsent then " and is shown as not sent" else ""))
       | _ -> ())
     all;
+  let taken = match In_channel.with_open_bin (within "taken") In_channel.input_lines with lines -> lines | exception Sys_error _ -> [] in
+  List.iter (fun text -> if times text = 0 && not (List.mem text failed) then Test.fail_reportf "%S was taken from the person and is nowhere" text) taken;
   List.iter (fun text -> if times text > 1 then Test.fail_reportf "%S is in the chat twice" text) spoken;
   List.length (List.sort_uniq String.compare reached) = List.length reached || Test.fail_reportf "the program got the same words twice: %s" (String.concat " " reached)
 

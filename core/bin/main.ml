@@ -55,44 +55,29 @@ let () =
       | Ok () | Error (`Telemetry Telemetry.Started) -> ()
       | Error (`Telemetry (Telemetry.Unwritable { path; problem })) ->
           Printf.eprintf "teaide: telemetry is off, %s: %s\n%!" path (Unix.error_message problem));
-      let lock =
+      let rec locked () =
         match Node.Lock.take ~project ~home:(Node.Home.resolve ()).root with
         | Ok (Held lock) -> lock
         | Error (`Lock (Node.Lock.Unwritable report)) ->
             prerr_endline ("teaide: cannot lock the project for this core: " ^ report);
             exit 1
         | Ok (Running holder) ->
-            let rec attached (holder : Node.Lock.holder) =
-              match (holder.at, Node.Lock.current ~project) with
-              | Starting, Live later when later.pid = holder.pid ->
-                  Unix.sleepf 0.2;
-                  attached later
-              | Serving _, Live later when later.pid = holder.pid && later.at = holder.at ->
-                  Unix.sleepf 1.;
-                  attached holder
-              | (Starting | Serving _), (Live _ | Stale) ->
-                  prerr_endline "teaide: the core this one attached to is gone; start TeaIDE again";
-                  exit 1
-            in
-            let rec served (holder : Node.Lock.holder) =
-              match (holder.at, Node.Lock.current ~project) with
-              | Serving address, _ ->
+            let gone =
+              Node.Lock.followed ~project holder ~served:(fun (holder : Node.Lock.holder) address ->
                   Printf.eprintf "teaide: a core already runs on %s (pid %d, since %s); this one attaches to it at its address and writes nothing\n%!"
                     project holder.pid
                     (let at = Unix.localtime holder.since in
                      Printf.sprintf "%04d-%02d-%02d %02d:%02d" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min);
                   Printf.printf "TeaIDE: %s\n%!" address;
-                  shown address;
-                  attached holder
-              | Starting, Live later when later.pid = holder.pid ->
-                  Unix.sleepf 0.2;
-                  served later
-              | Starting, (Live _ | Stale) ->
-                  prerr_endline "teaide: the core that was starting on this project is gone; start TeaIDE again";
-                  exit 1
+                  shown address)
             in
-            served holder
+            match gone with
+            | Never_served -> locked ()
+            | Left ->
+                prerr_endline "teaide: the core this one attached to is gone; start TeaIDE again";
+                exit 1
       in
+      let lock = locked () in
       at_exit (fun () -> Node.Lock.release lock);
       match Log.open_ ~dir:project with
       | Error (`Log (Log.Unreadable report)) ->

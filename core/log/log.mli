@@ -30,4 +30,5 @@ val after : t -> int -> Protocol.event list Lwt.t
     and the last stay. A page that folds them ends as it would on them all. *)
 val settled : Protocol.event list -> Protocol.event list
 
+(** The first event after [from] that [pick] takes. Cancelled, it is over at once, whatever the log does meanwhile. *)
 val awaited : t -> from:int -> (Protocol.body -> 'a option) -> 'a Lwt.t

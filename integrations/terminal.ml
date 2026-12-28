@@ -114,7 +114,7 @@ let execute root ~folder ~seconds command =
       Unix.close over;
       let ended = Option.fold ~none:0 ~some:(fun status -> Exit_status.code (Exit_status.of_unix status)) (Atomic.get status) in
       let code, timed_out = match ending with `Timed_out -> (124, Some { seconds }) | `Finished | `Cancelled -> (ended, None) in
-      let shown = Utf8.first ~bytes:limit (Buffer.contents output) in
+      let shown = Utf8.first (Utf8.Size.bytes limit) (Buffer.contents output) in
       {
         exit_code = code;
         output = Utf8.of_raw shown;
@@ -247,7 +247,7 @@ end = struct
         (match drawn with Returned -> clear t | Forward -> ());
         if Buffer.length t.text <= limit then Buffer.add_char t.text c
 
-  let view t = if Buffer.length t.text = 0 then None else Some (Line.of_raw (Utf8.first ~bytes:limit (Buffer.contents t.text)))
+  let view t = if Buffer.length t.text = 0 then None else Some (Line.of_raw (Utf8.first (Utf8.Size.bytes limit) (Buffer.contents t.text)))
 end
 
 (** A long-running process the server owns: a named session, on a terminal or a pipe, with the last lines it printed. *)

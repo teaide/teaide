@@ -25,8 +25,9 @@ val empty : rooms
 val step : rooms -> Protocol.event -> rooms
 val of_events : Protocol.event list -> rooms
 
-(** The ends of the turns the run before this one left open. *)
-val cut_off : Protocol.event list -> Protocol.body list
+(** The ends of the turns the run before this one left open, and of the one it never began for a person's last words
+    ([words], a chat's messages in order). *)
+val cut_off : words:(Protocol.conversation_id -> Catchup.message list) -> Protocol.event list -> Protocol.body list
 val find : rooms -> Protocol.conversation_id -> t option
 val agent : t -> string -> Protocol.room_agent option
 

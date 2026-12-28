@@ -174,7 +174,7 @@ let http () =
                               (fun at -> { name = String.sub line 0 at; value = String.trim (String.sub line (at + 1) (String.length line - at - 1)) })
                               (String.index_opt line ':'))
                           (match lines with _ :: rest -> rest | [] -> []);
-                      body = Utf8.of_raw (Utf8.first ~bytes:limit body);
+                      body = Utf8.of_raw (Utf8.first (Utf8.Size.bytes limit) body);
                       bytes = String.length body;
                       took = Duration.of_seconds seconds;
                     }))

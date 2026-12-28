@@ -114,13 +114,27 @@ let called room ~(by : Protocol.steerer) name =
 
 let of_events events = List.fold_left step empty events
 
-let cut_off events =
+let cut_off ~words events =
+  let ended room agent why = Protocol.Room_turn_ended { conversation = room.conversation; agent; failure = Some why } in
+  let unheard room =
+    let turned =
+      List.fold_left
+        (fun turned (event : Protocol.event) ->
+          match event.body with
+          | (Room_opened { conversation; _ } | Room_turn_began { conversation; _ } | Room_turn_ended { conversation; _ }) when conversation = room.conversation -> Float.max turned event.ts
+          | _ -> turned)
+        Float.neg_infinity events
+    in
+    match List.rev (words room.conversation) with
+    | { Catchup.speaker = Person _; at; _ } :: _ when at > turned ->
+        [ ended room (Option.fold ~none:"" ~some:(fun (agent : Protocol.room_agent) -> agent.key) (List.nth_opt room.agents 0)) "No agent had taken the last message when TeaIDE closed. Write it again." ]
+    | _ -> []
+  in
   List.concat_map
     (fun room ->
-      List.map
-        (fun (work : Protocol.room_work) ->
-          Protocol.Room_turn_ended { conversation = room.conversation; agent = work.agent; failure = Some "TeaIDE closed while this agent worked. Write to it to go on." })
-        room.working)
+      match room.working with
+      | [] -> unheard room
+      | working -> List.map (fun (work : Protocol.room_work) -> ended room work.agent "TeaIDE closed while this agent worked. Write to it to go on.") working)
     (of_events events)
 
 let shown room : Protocol.room =

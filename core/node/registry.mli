@@ -8,6 +8,10 @@ module Folder : sig
     | Missing of string  (** Nothing at that path. *)
     | Not_a_directory of string
 
+  (** Whether two are one folder, wherever each was found. *)
+  type identity = Same | Other
+
+  val compared : t -> t -> identity
   val resolve : string -> (t, [> `Folder of error ]) result
   val make : real:string -> device:int -> inode:int -> t
   val json_of_error : error -> Yojson.Safe.t

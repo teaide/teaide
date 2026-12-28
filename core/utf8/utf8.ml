@@ -9,7 +9,14 @@ let of_raw raw =
   decode 0;
   Buffer.contents text
 
-let first ~bytes text =
+module Size = struct
+  type t = int
+
+  let bytes count = count
+  let kib count = count * 1024
+end
+
+let first (bytes : Size.t) text =
   if String.length text <= bytes then text
   else
     let kept = String.sub text 0 bytes in

@@ -362,8 +362,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
   let connected = ref 0 in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
-    let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
-    Lwt_unix.set_close_on_exec socket;
+    let socket = Stream_socket.opened Unix.PF_INET in
     Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
     Lwt.catch
       (fun () ->
@@ -1512,8 +1511,7 @@ let start ?callback ~root ~kept ~log ?collab ?pty ?linked ?pairing ?wifi ?notifi
             Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
       in
       let rec accept side socket ended =
-        Lwt.bind (Lwt_unix.accept socket) (fun (fd, _) ->
-            Lwt_unix.set_close_on_exec fd;
+        Lwt.bind (Stream_socket.accepted socket) (fun (fd, _) ->
             (try Lwt_unix.setsockopt fd Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
             Lwt.async (fun () -> Lwt.pick [ connection side fd; Lwt.protected ended ]);
             accept side socket ended)

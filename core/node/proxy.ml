@@ -18,8 +18,7 @@ let rewrite ~local ~remote head =
 let quietly f = Lwt.catch f (fun _ -> Lwt.return_unit)
 
 let held ?seat () =
-  let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
-  Lwt_unix.set_close_on_exec socket;
+  let socket = Stream_socket.opened Unix.PF_INET in
   Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
   Lwt.catch
     (fun () -> Lwt.map (fun () -> Lwt_unix.listen socket 64; socket) (Lwt_unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, Option.fold ~none:0 ~some:(fun (seat : Resting.Seat.t) -> seat.port) seat))))
@@ -77,7 +76,7 @@ let start ~upstream ~remote =
   in
   let accepting =
     let rec accept () =
-      Lwt.bind (Lwt_unix.accept listener) (fun (client, _) ->
+      Lwt.bind (Stream_socket.accepted listener) (fun (client, _) ->
           (try Lwt_unix.setsockopt client Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
           Lwt.async (fun () -> quietly (fun () -> serve client));
           accept ())

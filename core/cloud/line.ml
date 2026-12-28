@@ -22,7 +22,7 @@ let tcp ~host ~port =
       match addresses with
       | [] -> Lwt.return_error (`Line (Unreachable ("no address for " ^ host)))
       | address :: _ ->
-          let socket = Lwt_unix.socket address.ai_family Unix.SOCK_STREAM 0 in
+          let socket = Stream_socket.opened address.ai_family in
           Lwt.catch
             (fun () ->
               let* () = Lwt_unix.connect socket address.ai_addr in

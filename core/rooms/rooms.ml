@@ -32,7 +32,7 @@ type heard = Not_a_room | Taken of (unit, Protocol.problem) result Lwt.t
 let hops_allowed = 6
 
 let create log ~session ~agents ~project ~words ~sight =
-  List.iter (fun body -> ignore (Log.append log ~session body)) (Lanes.Room.cut_off (Log.since log 0));
+  List.iter (fun body -> ignore (Log.append log ~session body)) (Lanes.Room.cut_off ~words (Log.since log 0));
   {
     log;
     session;
@@ -580,9 +580,9 @@ let heard t ~by ~chat ~said ~addressed conversation text =
       (let open Lwt_result.Syntax in
        let* chat = chat () in
        Hashtbl.replace t.places (keyed conversation) chat;
+       let* () = one_at_a_time t.joining conversation (fun () -> opened t conversation chat) in
        let* () = said () in
        one_at_a_time t.joining conversation @@ fun () ->
-       let* () = opened t conversation chat in
        let* () =
          Option.fold ~none:(Lwt.return_ok ()) ~some:(fun model -> Lwt_result.map ignore (joined ~chat ~owner:chat.owner model)) chat.agent
        in

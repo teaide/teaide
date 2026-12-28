@@ -66,7 +66,7 @@ let connect ~heard ~port ~token =
       | _ -> next pieces
     in
     Lwt.catch (fun () -> next []) (fun _ -> Lwt.return_none) in
-  let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  let socket = Stream_socket.opened Unix.PF_INET in
   Lwt.catch
     (fun () ->
       let* () = Lwt_unix.connect socket (Unix.ADDR_INET (Unix.inet_addr_loopback, port)) in

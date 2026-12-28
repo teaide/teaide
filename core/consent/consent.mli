@@ -66,7 +66,8 @@ val widget_remembered : Log.t -> widget -> question -> unit option
 
 val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> unit
 
-(** Who waited for a card and is gone: a turn that ended, or every turn and agent of the run before this one. *)
+(** Who waited for a card and is gone: a turn that ended, or everybody of the run before this one. An offer ({!offer}) waits
+    for the person alone, so it outlives the run. *)
 type gone = Turn of Protocol.question_id | Last_run
 
 val withdraw : Log.t -> session:Protocol.session_id -> gone -> unit

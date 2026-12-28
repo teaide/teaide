@@ -141,7 +141,7 @@ let start credentials role ~say =
                 Tunnel.pump channel carrier socket))
   in
   let listen core reach host =
-    let listener = Lwt_unix.socket (Unix.domain_of_sockaddr (Unix.ADDR_INET (host, 0))) Unix.SOCK_STREAM 0 in
+    let listener = Stream_socket.opened (Unix.domain_of_sockaddr (Unix.ADDR_INET (host, 0))) in
     Lwt_unix.setsockopt listener Unix.SO_REUSEADDR true;
     Lwt.catch
       (fun () ->
@@ -149,7 +149,7 @@ let start credentials role ~say =
         Lwt_unix.listen listener 64;
         t.listeners <- listener :: t.listeners;
         let rec accept () =
-          let* client, _ = Lwt_unix.accept listener in
+          let* client, _ = Stream_socket.accepted listener in
           Lwt.async (fun () -> Lwt.catch (fun () -> serve core ~path:"direct" ~known:(known t) (Tunnel.direct client)) (fun _ -> Lwt.return_unit));
           accept ()
         in

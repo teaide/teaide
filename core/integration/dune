@@ -2,6 +2,7 @@
  (name integration)
  (public_name teaide.integration)
  (libraries
+  stream_socket
   children
   elm_source
   derived

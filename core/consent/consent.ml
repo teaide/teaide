@@ -163,27 +163,27 @@ let unsettled events =
     (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> not (Hashtbl.mem answered consent) | _ -> false)
     events
 
-type gone = Turn of Protocol.question_id | Last_run
-
-let withdraw log ~session gone =
-  let left asker question =
-    match (gone, (asker : Protocol.asker), question) with
-    | Turn over, _, Some known -> known = over
-    | Turn _, _, None -> false
-    | Last_run, For_agent _, _ | Last_run, _, Some _ -> true
-    | Last_run, (For_widget _ | For_review _ | For_teaide), None -> false
-  in
-  List.iter
-    (fun (event : Protocol.event) ->
-      match event.body with
-      | Consent_asked { consent; asker; question; _ } when left asker question -> ignore (Log.append log ~session (Consent_answered { consent; grant = Grant_revoked; by = None }))
-      | _ -> ())
-    (unsettled (Log.since log 0))
-
 (** One caller waiting for the answer of a card. *)
 type waiter = { log : Log.t; consent : Protocol.consent_id }
 
 let waiters : waiter list ref = ref []
+
+type gone = Turn of Protocol.question_id | Last_run
+
+let withdraw log ~session gone =
+  let left consent (call : Protocol.consent_call) question =
+    match (gone, call) with
+    | Turn over, _ -> question = Some over
+    | Last_run, (Toolchain_switch _ | App_rights _) -> Option.is_some question
+    | Last_run, (Integration_call _ | Command_call _ | Command_proposal _ | Teagent_question _ | Microphone_call _ | App_install _) ->
+        not (List.exists (fun waiter -> waiter.log == log && waiter.consent = consent) !waiters)
+  in
+  List.iter
+    (fun (event : Protocol.event) ->
+      match event.body with
+      | Consent_asked { consent; call; question; _ } when left consent call question -> ignore (Log.append log ~session (Consent_answered { consent; grant = Grant_revoked; by = None }))
+      | _ -> ())
+    (unsettled (Log.since log 0))
 
 let answered log ~session ~from consent pick =
   let waiter = { log; consent } in

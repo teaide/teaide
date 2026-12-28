@@ -12,7 +12,7 @@ let patience = Duration.of_seconds 10.
 
 let asked ~own (seat : Seat.t) =
   let read () =
-    let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+    let socket = Stream_socket.opened Unix.PF_INET in
     Lwt.finalize
       (fun () ->
         let* () = Lwt_unix.connect socket (Unix.ADDR_INET (Unix.inet_addr_loopback, seat.port)) in

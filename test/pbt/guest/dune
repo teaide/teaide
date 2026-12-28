@@ -1,0 +1,5 @@
+(test
+ (name pbt_guest)
+ (libraries pbt bringing brought backing cloud derived json_rpc protocol duration yojson base64 str lwt lwt.unix unix qcheck-core)
+ (preprocess
+  (pps ppx_deriving.show)))
