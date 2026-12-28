@@ -236,6 +236,24 @@ module Steering = struct
   [@@deriving of_json] [@@compact_variants]
 end
 
+(** A value that makes a steering variable run nothing: the plain pager, or a switch. *)
+module Still = struct
+  type t = Unset [@name ""] | Cat [@name "cat"] | Zero [@name "0"] | One [@name "1"] | True [@name "true"] | False [@name "false"] [@@deriving of_json] [@@compact_variants]
+end
+
+(** A long option that makes a reading program run or write, and [--pretty], which begins as one of them does. *)
+module Long_option = struct
+  type t = Pre [@name "--pre"] | Pretty [@name "--pretty"] | Hostname_bin [@name "--hostname-bin"] | Compile [@name "--compile"] | Target [@name "--target"]
+  [@@deriving to_json] [@@compact_variants]
+
+  let begins option text = String.starts_with ~prefix:(Derived.Word.said to_json option) text
+end
+
+(** The word for the folder a shell stood in before. *)
+module Folder_before = struct
+  type t = Before [@name "-"] [@@deriving of_json] [@@compact_variants]
+end
+
 exception Unread of string
 
 let literal word = match word.parts with [] -> Some "" | [ Text text ] -> Some text | _ -> None
@@ -519,9 +537,11 @@ let rec items text =
         parse ~within ~standing rest (match current = empty with true -> (match joint with Seq | Behind -> next | _ -> joint) | false -> next) empty kept
     | (Out | In | Dups) :: Word target :: rest ->
         let descriptor word =
-          Option.fold ~none:false ~some:(fun text -> text <> "" && String.for_all (function '0' .. '9' | '-' -> true | _ -> false) text) (literal word)
+          match Option.map String.to_seq (literal word) with
+          | Some digits when not (Seq.is_empty digits) && Seq.for_all (function '0' .. '9' | '-' -> true | _ -> false) digits -> `Descriptor
+          | Some _ | None -> `File
         in
-        let redirect = match List.hd tokens with Out -> Into target | In -> From target | _ -> (match descriptor target with true -> Dup | false -> Into target) in
+        let redirect = match List.hd tokens with Out -> Into target | In -> From target | _ -> (match descriptor target with `Descriptor -> Dup | `File -> Into target) in
         parse ~within ~standing rest joint { current with redirects = current.redirects @ [ redirect ] } items
     | (Out | In | Dups) :: _ -> raise (Unread "a redirect without a target")
     | Body index :: rest -> parse ~within ~standing rest joint { current with redirects = current.redirects @ [ Here (Option.value ~default:[] (Hashtbl.find_opt bodies index)) ] } items
@@ -544,6 +564,8 @@ let rec items text =
   in
   parse (unrolled `Starting (lex 0 [])) Seq empty []
 
+let program_of word = Option.bind (literal word) (Derived.Word.read Program.of_json)
+
 (** What a shell holds as a script goes on: [seen] answers what a command does in it, [changed] how it leaves it. *)
 let traced ~merged ~start ~seen ~changed items =
   let rec go here after frames = function
@@ -561,7 +583,7 @@ let traced ~merged ~start ~seen ~changed items =
         let behind = List.exists (fun (joint, _) -> joint = Behind) rest in
         let chained = (joint = And && command.standing = Later) || behind in
         let either = merged after next in
-        let leaves = List.mem (Option.bind (List.nth_opt command.words 0) literal) [ Some "exit"; Some "return" ] in
+        let leaves = List.mem (Option.bind (List.nth_opt command.words 0) program_of) Program.[ Some Exit; Some Return ] in
         let here', after' =
           match (piped, joint, command.standing) with
           | true, _, _ -> (either, either)
@@ -576,7 +598,7 @@ let traced ~merged ~start ~seen ~changed items =
 (** The names a command gives a value or takes one from, beyond its own run. *)
 let renamed command =
   let named = List.filter_map (fun word -> List.nth_opt (String.split_on_char '=' (rendered word)) 0) in
-  match (command.words, Option.bind (Option.bind (List.nth_opt command.words 0) literal) (Derived.Word.read Program.of_json)) with
+  match (command.words, Option.bind (List.nth_opt command.words 0) program_of) with
   | [], _ -> List.map fst command.assigns
   | _ :: args, Some (Program.Read | Export | Unset) -> named args
   | _ :: _, _ -> []
@@ -610,7 +632,7 @@ let rec of_script script =
   in
   let lettered letter arg =
     let text = rendered arg in
-    String.starts_with ~prefix:"-" text && (not (String.starts_with ~prefix:"--" text)) && String.contains text letter
+    match (String.to_seq text |> Seq.take 2 |> List.of_seq) with '-' :: '-' :: _ -> false | '-' :: _ -> String.contains text letter | _ -> false
   in
   let rec run scratch ~stdin name args =
     let paths = List.filter (fun arg -> not (String.starts_with ~prefix:"-" (rendered arg))) args in
@@ -622,9 +644,9 @@ let rec of_script script =
         | Whoami | Arch | Sw_vers | Printenv ) ->
         Reads
     | Some Rg ->
-        let runs text = List.exists (fun flag -> String.starts_with ~prefix:flag text) [ "--pre"; "--hostname-bin" ] && not (String.starts_with ~prefix:"--pretty" text) in
+        let runs text = Long_option.(begins Hostname_bin text || (begins Pre text && not (begins Pretty text))) in
         if List.exists (fun arg -> runs (rendered arg)) args then Changes (Runs name) else Reads
-    | Some File -> if List.exists (fun arg -> lettered 'C' arg || String.starts_with ~prefix:"--compile" (rendered arg)) args then Changes (Writes_into name) else Reads
+    | Some File -> if List.exists (fun arg -> lettered 'C' arg || Long_option.(begins Compile) (rendered arg)) args then Changes (Writes_into name) else Reads
     | Some Env -> (match args with [] -> Reads | _ :: _ -> Changes (Runs name))
     | Some Opam -> (
         match List.map (fun arg -> Option.bind (literal arg) (Derived.Word.read Opam_read.of_json)) args with
@@ -652,7 +674,7 @@ let rec of_script script =
     | Some (Touch | Mkdir | Tee) -> all_scratch (fun path -> Writes_into path)
     | Some (Mv | Install) -> all_scratch (fun path -> Moves path)
     | Some Ln -> Changes (Moves (Option.fold ~none:name ~some:rendered (List.nth_opt (List.rev paths) 0)))
-    | Some Cp when List.exists (fun arg -> lettered 't' arg || String.starts_with ~prefix:"--target" (rendered arg)) args -> Changes (Moves name)
+    | Some Cp when List.exists (fun arg -> lettered 't' arg || Long_option.(begins Target) (rendered arg)) args -> Changes (Moves name)
     | Some Cp -> (
         match List.rev paths with last :: _ when scratched scratch last = `Scratch -> Reads | last :: _ -> Changes (Moves (rendered last)) | [] -> Changes (Moves name))
     | Some Git -> (
@@ -696,7 +718,7 @@ let rec of_script script =
           let family = List.exists (fun prefix -> String.starts_with ~prefix name) [ "GIT_"; "LD_"; "DYLD_"; "GH_"; "RIPGREP_"; "BASH_FUNC_" ] in
           match (Derived.Word.read Steering.of_json name, literal value) with
           | None, _ when not family -> None
-          | (None | Some (Pager | Editor | Visual | Browser)), Some still when List.mem still [ ""; "cat"; "0"; "1"; "true"; "false" ] -> None
+          | (None | Some (Pager | Editor | Visual | Browser)), Some still when Option.is_some (Derived.Word.read Still.of_json still) -> None
           | (None | Some _), _ -> Some (Changes (Unfollowed ("another " ^ name))))
         (command.assigns
         @ List.filter_map
@@ -739,14 +761,14 @@ let rec of_script script =
     let fleeting = unsteady items in
     let changed scratch ~rest command =
       let guard =
-        match rest with (Or, { words = guard :: _; standing = Later; _ }) :: _ when List.mem (literal guard) [ Some "exit"; Some "return" ] -> `Guarded | _ -> `Unguarded
+        match rest with (Or, { words = guard :: _; standing = Later; _ }) :: _ when List.mem (program_of guard) Program.[ Some Exit; Some Return ] -> `Guarded | _ -> `Unguarded
       in
       let made (name, (value : word)) =
         match (value.parts, guard, command.words) with
         | [ Sub inner ], `Guarded, [] when not (List.mem name fleeting) -> (
             match lexed inner with
             | [ (_, { words = made :: flags; assigns = []; redirects = []; _ }) ]
-              when literal made = Some "mktemp" && List.for_all (fun flag -> List.mem (literal flag) [ Some "-d"; Some "-q" ]) flags ->
+              when program_of made = Some Program.Mktemp && List.for_all (fun flag -> List.mem (literal flag) [ Some "-d"; Some "-q" ]) flags ->
                 Some name
             | _ | (exception Unread _) -> None)
         | _ -> None
@@ -954,7 +976,7 @@ let exposure ground reading =
               (fun word ->
                 match word.parts with
                 | Text shown :: rest ->
-                    let from at = { word with parts = (match String.sub shown at (String.length shown - at) with "" -> rest | text -> Text text :: rest) } in
+                    let from at = { word with parts = List.filter (fun part -> part <> Text "") (Text (String.sub shown at (String.length shown - at)) :: rest) } in
                     (match (String.index_opt shown '=', rest) with
                     | Some equals, _ -> Some (from (equals + 1))
                     | None, _ :: _ -> Some { word with parts = rest }
@@ -1016,7 +1038,7 @@ let exposure ground reading =
         match (value.parts, command.words) with
         | [ Sub inner ], [] when not (List.mem name fleeting) -> (
             match items inner with
-            | [ (_, { words = made :: _; _ }) ] when Option.bind (literal made) (Derived.Word.read Program.of_json) = Some Program.Mktemp -> Some name
+            | [ (_, { words = made :: _; _ }) ] when program_of made = Some Program.Mktemp -> Some name
             | _ | (exception Unread _) -> None)
         | _ -> None
       in
@@ -1030,7 +1052,7 @@ let exposure ground reading =
         | Some _ -> []
       in
       let folder cwd =
-        match (List.exists (fun word -> literal word = Some "-") args, List.filter (fun word -> not (flagged word)) args) with
+        match (List.exists (fun word -> Option.is_some (Option.bind (literal word) (Derived.Word.read Folder_before.of_json))) args, List.filter (fun word -> not (flagged word)) args) with
         | true, _ | false, _ :: _ :: _ -> None
         | false, [] -> if List.mem (Derived.Word.said Login.to_json Home) state.renewed then None else Some ground.home
         | false, [ folder ] -> (
