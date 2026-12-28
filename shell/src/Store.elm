@@ -306,13 +306,13 @@ refreshed model =
 {-| The Store opened on what the person's words asked for.
 -}
 said : Protocol.StoreView -> String -> Model -> ( Model, List Command )
-said asked words model =
-    case asked of
-        Protocol.StoreBrowse browse ->
-            opened Browse { model | search = browse.search, shelf = Maybe.withDefault AllApps (Maybe.map OfKind browse.kind), notice = Just (Said words) }
+said request words model =
+    case request of
+        Protocol.StoreBrowse wanted ->
+            opened Browse { model | search = wanted.search, shelf = Maybe.withDefault AllApps (Maybe.map OfKind wanted.kind), notice = Just (Said words) }
 
-        Protocol.StoreAppPage page ->
-            opened (Page page.app) { model | notice = Just (Said words) }
+        Protocol.StoreAppPage wanted ->
+            opened (Page wanted.app) { model | notice = Just (Said words) }
 
         Protocol.StoreInstalledApps ->
             opened Owned { model | notice = Just (Said words) }
@@ -399,8 +399,8 @@ update msg model =
                     []
     in
     case msg of
-        Searched text ->
-            ( { model | search = text, showing = Browse }, [], Nothing )
+        Searched typed ->
+            ( { model | search = typed, showing = Browse }, [], Nothing )
 
         Picked shelf ->
             ( { model | shelf = shelf, showing = Browse }, [], Nothing )
@@ -444,8 +444,8 @@ update msg model =
 
         Remove name ->
             case model.removal of
-                Removing removing data ->
-                    ( { model | removal = NotRemoving, notice = Just (Said ("Removing " ++ removing ++ "…")) }
+                Removing leaving data ->
+                    ( { model | removal = NotRemoving, notice = Just (Said ("Removing " ++ leaving ++ "…")) }
                     , [ call ("remove:" ++ name)
                             "remove"
                             [ ( "name", Encode.string name )
@@ -904,13 +904,13 @@ answered key outcome model =
     case ( String.split ":" (String.dropLeft 6 key), outcome ) of
         ( [ "installed" ], Ok value ) ->
             case Decode.decodeValue (Decode.field "apps" (Decode.list installedDecoder)) value of
-                Ok owned ->
+                Ok apps ->
                     let
                         ( next, commands ) =
-                            asked { model | owned = Loaded owned }
+                            asked { model | owned = Loaded apps }
 
                         fresh =
-                            Maybe.andThen (\name -> List.head (List.filter (\app -> app.name == name) owned)) model.installing
+                            Maybe.andThen (\name -> List.head (List.filter (\app -> app.name == name) apps)) model.installing
                     in
                     ( Maybe.withDefault next (Maybe.map (\_ -> { next | installing = Nothing }) fresh), commands, Maybe.map (\app -> Arrived { opens = app.opens, landing = Maybe.withDefault InTheStore (Maybe.map (\_ -> OnItsScreen) app.connecting) }) fresh )
 
@@ -1004,8 +1004,8 @@ tag colour label =
 sealLine : Seal -> Html msg
 sealLine seal =
     let
-        line glyph tone words =
-            Html.span [ class ("store-seal cds--type-body-compact-01 " ++ tone) ] [ Widget.icon glyph [], Html.span [] [ Html.text words ] ]
+        line icon tone words =
+            Html.span [ class ("store-seal cds--type-body-compact-01 " ++ tone) ] [ Widget.icon icon [], Html.span [] [ Html.text words ] ]
     in
     case seal of
         Verified author ->

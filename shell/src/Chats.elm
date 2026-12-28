@@ -81,8 +81,6 @@ type alias Numbered =
     { project : String, number : String }
 
 
-{-| A chat looked up by its key: in the list, not in it, or the list not read yet.
--}
 {-| Who looks at the chats: one of the computer's own people, or a guest of a project's chats or of one chat, with the line they read while there is no chat to be in. A guest starts no chat; a guest of one chat sees no list.
 -}
 type Seat
@@ -91,6 +89,8 @@ type Seat
     | GuestOfChat String
 
 
+{-| A chat looked up by its key: in the list, not in it, or the list not read yet.
+-}
 type Lookup
     = Listed Chat
     | NotListed
@@ -298,7 +298,7 @@ empty =
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
 roomed act model =
     let
-        called tool fields =
+        calling tool fields =
             Maybe.andThen
                 (\chat ->
                     case chat.session of
@@ -369,7 +369,7 @@ roomed act model =
             case model.roomSheet of
                 Giving giving ->
                     ( { model | roomSheet = RoomBare }
-                    , called "give"
+                    , calling "give"
                         ([ ( "task", Encode.int giving.task ), ( "agent", Encode.string agentKey ) ]
                             ++ Maybe.withDefault [] (Maybe.map (\lease -> [ ( "lease", Encode.int lease ) ]) giving.lease)
                         )
@@ -385,10 +385,10 @@ roomed act model =
             ( { model | roomSheet = RoomBare }, Nothing )
 
         RolesSet set ->
-            ( model, called "roles" [ ( "agent", Encode.string set.agent ), ( "roles", roles set.roles ) ] )
+            ( model, calling "roles" [ ( "agent", Encode.string set.agent ), ( "roles", roles set.roles ) ] )
 
         Narrowed narrowed ->
-            ( model, called "narrow" (( "agent", Encode.string narrowed.agent ) :: Maybe.withDefault [] (Maybe.map (\allowed -> [ ( "allowed", roles allowed ) ]) narrowed.allowed)) )
+            ( model, calling "narrow" (( "agent", Encode.string narrowed.agent ) :: Maybe.withDefault [] (Maybe.map (\allowed -> [ ( "allowed", roles allowed ) ]) narrowed.allowed)) )
 
         ServingStopped name ->
             ( { model | stopped = name :: model.stopped }
@@ -631,8 +631,8 @@ routed model command =
                 Protocol.DiffFileRule _ ->
                     relayed
 
-                Protocol.ToolCall called ->
-                    if called.integration == "agents" && List.member called.tool [ "chat_tree", "chat_file", "chat_search" ] then
+                Protocol.ToolCall call ->
+                    if call.integration == "agents" && List.member call.tool [ "chat_tree", "chat_file", "chat_search" ] then
                         relayed
 
                     else
@@ -764,8 +764,8 @@ looked seen model =
         patience =
             5
 
-        held key pressed =
-            List.any (\command -> command.key == key && command.seconds - pressed < patience) seen.commands
+        held command_ pressed =
+            List.any (\command -> command.key == command_ && command.seconds - pressed < patience) seen.commands
     in
     case seen.commands of
         [] ->
@@ -778,7 +778,7 @@ looked seen model =
 {-| The person ends one command: its button says so until the command is gone, or some seconds pass and it still runs.
 -}
 skipping : String -> Model -> Model
-skipping key model =
+skipping skipped model =
     { model
         | running =
             Maybe.map
@@ -786,7 +786,7 @@ skipping key model =
                     { known
                         | ending =
                             Dict.union known.ending
-                                (Dict.fromList (List.filterMap (\command -> if command.key == key then Just ( key, command.seconds ) else Nothing) known.commands))
+                                (Dict.fromList (List.filterMap (\command -> if command.key == skipped then Just ( skipped, command.seconds ) else Nothing) known.commands))
                     }
                 )
                 model.running
@@ -809,7 +809,7 @@ numbered number model =
 helperShown : Protocol.QuestionId -> Ui.Helpers.Fold -> Model -> Model
 helperShown helper fold model =
     let
-        key =
+        toggled =
             numbered (Protocol.questionIdToString helper) model
 
         helpers =
@@ -817,10 +817,10 @@ helperShown helper fold model =
     in
     case fold of
         Ui.Helpers.Open ->
-            { model | helpers = { helpers | open = key :: helpers.open } }
+            { model | helpers = { helpers | open = toggled :: helpers.open } }
 
         Ui.Helpers.Folded ->
-            { model | helpers = { helpers | open = List.filter ((/=) key) helpers.open } }
+            { model | helpers = { helpers | open = List.filter ((/=) toggled) helpers.open } }
 
 
 helperStopping : Protocol.QuestionId -> Model -> Model
@@ -833,23 +833,23 @@ helperStopping helper model =
 
 
 outputShown : String -> Ui.Running.Extent -> Model -> Model
-outputShown key extent model =
-    { model | running = Maybe.map (\known -> { known | outputs = unfolded key extent known.outputs }) model.running }
+outputShown output extent model =
+    { model | running = Maybe.map (\known -> { known | outputs = unfolded output extent known.outputs }) model.running }
 
 
 commandShown : String -> Ui.Running.Extent -> Model -> Model
-commandShown key extent model =
-    { model | running = Maybe.map (\known -> { known | lines = unfolded key extent known.lines }) model.running }
+commandShown line extent model =
+    { model | running = Maybe.map (\known -> { known | lines = unfolded line extent known.lines }) model.running }
 
 
 unfolded : String -> Ui.Running.Extent -> List String -> List String
-unfolded key extent keys =
+unfolded entry extent keys =
     case extent of
         Ui.Running.Whole ->
-            key :: keys
+            entry :: keys
 
         Ui.Running.Brief ->
-            List.filter ((/=) key) keys
+            List.filter ((/=) entry) keys
 
 
 {-| How often the agents of the chat shown put it on another model, as its thread tells.
@@ -1150,8 +1150,8 @@ returned model =
 
 
 waitingAsked : String -> Model -> ( Model, Protocol.Command )
-waitingAsked key model =
-    begun "" (Just key) model
+waitingAsked chat model =
+    begun "" (Just chat) model
 
 
 worded : String -> Model -> ( Model, Protocol.Command )
@@ -1282,8 +1282,8 @@ say you delivery partner model =
                     Maybe.andThen
                         (\found ->
                             case found.chosen of
-                                ToAgent agent ->
-                                    Just agent
+                                ToAgent named ->
+                                    Just named
 
                                 ToEveryone ->
                                     Nothing
@@ -1301,7 +1301,7 @@ say you delivery partner model =
                 shown.thread
                     |> Maybe.andThen .queued
                     |> Maybe.andThen List.head
-                    |> Maybe.map (\first -> ( model, Protocol.ChatSay { text = "", session = Just shown.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = Just first.number }), addressed = Nothing, groomWith = Nothing } ))
+                    |> Maybe.map (\queued -> ( model, Protocol.ChatSay { text = "", session = Just shown.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = Just queued.number }), addressed = Nothing, groomWith = Nothing } ))
 
             _ ->
                 Nothing
@@ -1340,20 +1340,20 @@ typed text model =
         lowered =
             String.toLower text
 
-        called =
+        mentioned =
             Maybe.andThen
-                (\( _, ( first, rest ) ) ->
+                (\( _, ( leading, rest ) ) ->
                     List.head
                         (List.filterMap
-                            (\agent ->
+                            (\candidate ->
                                 let
                                     token =
-                                        "@" ++ String.toLower agent.name ++ " "
+                                        "@" ++ String.toLower candidate.name ++ " "
                                 in
-                                Maybe.map (\at -> { agent = agent.key, at = at, length = String.length token })
+                                Maybe.map (\at -> { agent = candidate.key, at = at, length = String.length token })
                                     (List.head (List.filter (\at -> at == 0 || String.isEmpty (String.trim (String.slice (at - 1) at text))) (String.indexes token lowered)))
                             )
-                            (first :: rest)
+                            (leading :: rest)
                         )
                 )
                 (crowded model)
@@ -1372,7 +1372,7 @@ typed text model =
                 addressing (ToPicked (ToAgent found.agent))
                     (wrote (String.left found.at text ++ String.dropLeft (found.at + found.length) text) { model | dictation = Silent, mention = Offering 0 })
             )
-            called
+            mentioned
         )
 
 
@@ -1383,8 +1383,8 @@ crowded model =
             Maybe.andThen
                 (\room ->
                     case room.agents of
-                        first :: second :: rest ->
-                            Just ( chatKey shown, ( first, second :: rest ) )
+                        leading :: second :: rest ->
+                            Just ( chatKey shown, ( leading, second :: rest ) )
 
                         _ ->
                             Nothing
@@ -1398,15 +1398,15 @@ crowded model =
 addressees : String -> Model -> Maybe { agents : ( Protocol.RoomAgent, List Protocol.RoomAgent ), chosen : Recipient }
 addressees you model =
     Maybe.map
-        (\( chat, ( first, rest ) ) ->
+        (\( chat, ( leading, rest ) ) ->
             let
                 agents =
-                    first :: rest
+                    leading :: rest
 
                 present recipient =
                     case recipient of
-                        ToAgent agent ->
-                            if List.any (\here -> here.key == agent) agents then
+                        ToAgent named ->
+                            if List.any (\here -> here.key == named) agents then
                                 Just recipient
 
                             else
@@ -1435,7 +1435,7 @@ addressees you model =
                             Nothing
 
                 ( owned, others ) =
-                    List.partition (\agent -> agent.owner.name == you) agents
+                    List.partition (\member -> member.owner.name == you) agents
 
                 yours =
                     Maybe.map (ToAgent << .key) (List.head owned)
@@ -1446,9 +1446,9 @@ addressees you model =
                         ( lead, after )
 
                     [] ->
-                        ( first, rest )
+                        ( leading, rest )
             , chosen =
-                Maybe.withDefault (ToAgent first.key)
+                Maybe.withDefault (ToAgent leading.key)
                     (List.head (List.filterMap identity [ Maybe.andThen present (Dict.get chat model.to), yours, answeredLast ]))
             }
         )
@@ -1534,12 +1534,12 @@ offersAsked model =
 
 
 roomOffered : { conversation : Protocol.ConversationId, device : Maybe String, offers : List Protocol.AgentOffer, rules : Protocol.RoomAgents } -> Model -> Model
-roomOffered offered model =
+roomOffered offer model =
     let
         bringing =
             model.bringing
     in
-    { model | bringing = { bringing | offered = Just offered } }
+    { model | bringing = { bringing | offered = Just offer } }
 
 
 bring : BringAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -1553,7 +1553,7 @@ bring act model =
     in
     case act of
         Ruled agents ->
-            ( { model | bringing = { bringing | offered = Maybe.map (\offered -> { offered | rules = agents }) bringing.offered } }
+            ( { model | bringing = { bringing | offered = Maybe.map (\offer -> { offer | rules = agents }) bringing.offered } }
             , within (\conversation -> Protocol.RoomAgentsRule { conversation = conversation, agents = agents })
             )
 
@@ -1570,11 +1570,11 @@ bring act model =
                 (Maybe.withDefault (Maybe.andThen (List.head << List.map .runtime << .offers) bringing.offered) (Maybe.map Just bringing.runtime))
             )
 
-        PausedBrought agent state ->
-            ( model, within (\conversation -> Protocol.RoomAgentPause { conversation = conversation, agent = agent, state = state }) )
+        PausedBrought brought state ->
+            ( model, within (\conversation -> Protocol.RoomAgentPause { conversation = conversation, agent = brought, state = state }) )
 
-        RemovedBrought agent ->
-            ( model, within (\conversation -> Protocol.RoomAgentRemove { conversation = conversation, agent = agent }) )
+        RemovedBrought brought ->
+            ( model, within (\conversation -> Protocol.RoomAgentRemove { conversation = conversation, agent = brought }) )
 
 
 called : String -> Model -> Maybe Protocol.Command
@@ -1676,11 +1676,11 @@ roster event chosen model =
                         model.callable
                 , bringing =
                     Maybe.map
-                        (\offered -> { device = offered.device, offers = offered.offers, rules = offered.rules, terms = model.bringing.terms, runtime = model.bringing.runtime })
+                        (\offer -> { device = offer.device, offers = offer.offers, rules = offer.rules, terms = model.bringing.terms, runtime = model.bringing.runtime })
                         (Maybe.andThen
-                            (\offered ->
-                                if Just offered.conversation == shownConversation model then
-                                    Just offered
+                            (\offer ->
+                                if Just offer.conversation == shownConversation model then
+                                    Just offer
 
                                 else
                                     Nothing
@@ -1733,7 +1733,7 @@ missingWords missing =
 
 
 dictated : Ui.Chat.Dictated -> Model -> ( Model, Maybe Protocol.Command )
-dictated told model =
+dictated heard model =
     let
         now dictation =
             ( { model | dictation = dictation }, Nothing )
@@ -1762,7 +1762,7 @@ dictated told model =
                 _ ->
                     ( model, Nothing )
     in
-    case ( told, model.dictation ) of
+    case ( heard, model.dictation ) of
         ( Ui.Chat.DictationPressed Ui.Chat.BrowserDeaf _, _ ) ->
             now (Unable "Dictation needs a microphone this browser can use.")
 
@@ -2020,10 +2020,10 @@ heardIn model =
 refused : Refusal -> Model -> Maybe Model
 refused refusal model =
     let
-        ofChat key refusing =
+        ofChat chat refusing =
             case refusal of
                 Unopened unopened ->
-                    if Maybe.withDefault unopened.key key == unopened.key then
+                    if Maybe.withDefault unopened.key chat == unopened.key then
                         refusing
 
                     else
@@ -2233,26 +2233,26 @@ removalAsked asked model =
 removed : { chat | project : String, conversation : Protocol.ConversationId } -> Model -> ( Model, Protocol.Command )
 removed { project, conversation } model =
     let
-        key =
+        gone =
             chatKey { project = project, session = ThreadSession { conversation = conversation } }
 
         command =
             Protocol.ConversationSet { conversation = conversation, setting = Protocol.SetDeleted }
 
-        listed =
-            { model | removing = Nothing, leaving = key :: model.leaving }
+        relisting =
+            { model | removing = Nothing, leaving = gone :: model.leaving }
     in
-    ( if shownKey model == Just key then
-        back listed
+    ( if shownKey model == Just gone then
+        back relisting
 
       else
-        listed
+        relisting
     , case routeOf model project of
         InWindow ->
             command
 
-        InProject elsewhere ->
-            Protocol.ChatRelay { project = elsewhere, command = Protocol.encodeCommand command }
+        InProject relayed ->
+            Protocol.ChatRelay { project = relayed, command = Protocol.encodeCommand command }
     )
 
 
@@ -2531,23 +2531,23 @@ markOf chosen row =
                 Ui.Chat.Plain
     in
     case chosen row.session of
-        Just (Protocol.CodexModel chosen) ->
-            Ui.Chat.Brand { brand = "openai", model = chosen.model }
+        Just (Protocol.CodexModel codex) ->
+            Ui.Chat.Brand { brand = "openai", model = codex.model }
 
-        Just (Protocol.ClaudeModel chosen) ->
-            Ui.Chat.Brand { brand = "claude", model = chosen.model }
+        Just (Protocol.ClaudeModel claude) ->
+            Ui.Chat.Brand { brand = "claude", model = claude.model }
 
-        Just (Protocol.AnthropicModel chosen) ->
-            Ui.Chat.Brand { brand = "claude", model = chosen.model }
+        Just (Protocol.AnthropicModel anthropic) ->
+            Ui.Chat.Brand { brand = "claude", model = anthropic.model }
 
-        Just (Protocol.BrandModel chosen) ->
-            named chosen.model
+        Just (Protocol.BrandModel brand) ->
+            named brand.model
 
-        Just (Protocol.OpenaiModel chosen) ->
-            named chosen.model
+        Just (Protocol.OpenaiModel openai) ->
+            named openai.model
 
-        Just (Protocol.CommandModel chosen) ->
-            named chosen.command
+        Just (Protocol.CommandModel custom) ->
+            named custom.command
 
         Just (Protocol.ReplayModel _) ->
             Ui.Chat.Plain
@@ -2596,8 +2596,8 @@ browsed model =
                                 , steps = steps
                                 , stop =
                                     case thread.state of
-                                        ChatWorking working ->
-                                            Maybe.withDefault (Maybe.map StopGoal working.goal) (Maybe.map (Just << StopQuestion) working.question)
+                                        ChatWorking current ->
+                                            Maybe.withDefault (Maybe.map StopGoal current.goal) (Maybe.map (Just << StopQuestion) current.question)
 
                                         _ ->
                                             Nothing
@@ -2764,9 +2764,9 @@ view event drawn =
                 Protocol.PartyAgent found ->
                     Maybe.withDefault found.agent (Maybe.map .name (roomAgent found.agent))
 
-        spoken key_ answering inner =
+        spokenBy key_ whom inner =
             Maybe.withDefault inner
-                (Maybe.map (\found -> Ui.Chat.By { face = markedOf found, lane = Just (personOf found.owner), answering = Maybe.map partyNamed answering } inner) (roomAgent key_))
+                (Maybe.map (\found -> Ui.Chat.By { face = markedOf found, lane = Just (personOf found.owner), answering = Maybe.map partyNamed whom } inner) (roomAgent key_))
 
         planned =
             Maybe.withDefault []
@@ -2973,8 +2973,8 @@ view event drawn =
                         Ui.Chat.Worktree { name = lastPart checkout.path, branch = Maybe.withDefault "detached" (branchOf checkout.head) }
             }
 
-        placeOf place =
-            Maybe.withDefault Ui.Chat.Unfiled (Maybe.map (\found -> Ui.Chat.Placed (workspaceOf { key = found.project, name = found.name } found.kind found.checkout)) place)
+        placeOf located =
+            Maybe.withDefault Ui.Chat.Unfiled (Maybe.map (\found -> Ui.Chat.Placed (workspaceOf { key = found.project, name = found.name } found.kind found.checkout)) located)
 
         shownThread =
             case model.pane of
@@ -2985,7 +2985,7 @@ view event drawn =
                     Nothing
 
         shownProject =
-            Maybe.andThen (\thread -> Maybe.andThen (\place -> List.head (List.filter (\project -> project.key == place.project) projects.listed)) thread.place) shownThread
+            Maybe.andThen (\thread -> Maybe.andThen (\located -> List.head (List.filter (\project -> project.key == located.project) projects.listed)) thread.place) shownThread
 
         projectNamed folder =
             Maybe.withDefault (lastPart folder) (Maybe.map .name (List.head (List.filter (\project -> project.folder == folder) projects.listed)))
@@ -3015,8 +3015,8 @@ view event drawn =
                 ChatNeedsConsent _ ->
                     Ui.Chat.NeedsYou
 
-                ChatWorking working ->
-                    case permissions project working.goal of
+                ChatWorking current ->
+                    case permissions project current.goal of
                         [] ->
                             Ui.Chat.Working
 
@@ -3108,39 +3108,39 @@ view event drawn =
                     , output = ""
                     }
 
-                Protocol.ActionLooked looked ->
+                Protocol.ActionLooked search ->
                     { kind = Steps.Looked
                     , target =
-                        (if List.isEmpty looked.within then
+                        (if List.isEmpty search.within then
                             "the projects TeaIDE knows"
 
                          else
-                            String.join ", " (List.map tilde looked.within)
+                            String.join ", " (List.map tilde search.within)
                         )
                             ++ " for "
-                            ++ looked.name
+                            ++ search.name
                     , said = Nothing
                     , trouble = Ui.Chat.Fine
                     , result =
-                        if List.isEmpty looked.found then
+                        if List.isEmpty search.found then
                             "nothing"
 
                         else
-                            "found " ++ String.join ", " (List.map tilde looked.found)
+                            "found " ++ String.join ", " (List.map tilde search.found)
                     , output = ""
                     }
 
-                Protocol.ActionListed listed ->
+                Protocol.ActionListed listing ->
                     { kind = Steps.Listed
-                    , target = tilde listed.path
+                    , target = tilde listing.path
                     , said = Nothing
                     , trouble = Ui.Chat.Fine
                     , result =
-                        if listed.folders == 1 then
+                        if listing.folders == 1 then
                             "1 folder"
 
                         else
-                            String.fromInt listed.folders ++ " folders"
+                            String.fromInt listing.folders ++ " folders"
                     , output = ""
                     }
 
@@ -3175,22 +3175,22 @@ view event drawn =
                     , output = read.output
                     }
 
-                Protocol.ActionBrowsed browsed ->
+                Protocol.ActionBrowsed visit ->
                     { kind = Steps.Browsed
-                    , target = browsed.step
+                    , target = visit.step
                     , said = Nothing
                     , trouble = Ui.Chat.Fine
                     , result =
                         let
                             page =
-                                String.replace "https://" "" (String.replace "http://" "" browsed.url)
+                                String.replace "https://" "" (String.replace "http://" "" visit.url)
                         in
-                        if String.contains page browsed.step then
+                        if String.contains page visit.step then
                             ""
 
                         else
                             page
-                    , output = browsed.output
+                    , output = visit.output
                     }
 
                 Protocol.ActionCloned cloned ->
@@ -3214,17 +3214,17 @@ view event drawn =
                 Protocol.ActionModelSwitched switched ->
                     { kind = Steps.SwitchedModel, target = "to " ++ switched.model, said = Nothing, trouble = Ui.Chat.Fine, result = "", output = "" }
 
-                Protocol.ActionCalled called ->
+                Protocol.ActionCalled call ->
                     let
                         ( kind, trouble ) =
-                            case called.outcome of
+                            case call.outcome of
                                 Protocol.CallAnswered ->
                                     ( Steps.Used, Ui.Chat.Fine )
 
                                 Protocol.CallFailed ->
                                     ( Steps.ToolFailed, Ui.Chat.Went "failed" )
                     in
-                    { kind = kind, target = called.call, said = Nothing, result = "", trouble = trouble, output = called.output }
+                    { kind = kind, target = call.call, said = Nothing, result = "", trouble = trouble, output = call.output }
 
                 Protocol.ActionFailed failed ->
                     { kind = Steps.Failed
@@ -3246,15 +3246,15 @@ view event drawn =
                 Protocol.ActionCallsSpent _ ->
                     { kind = Steps.Failed, target = "this turn's calls", said = Nothing, result = "spent", trouble = Ui.Chat.Fine, output = "" }
 
-                Protocol.ActionKept kept ->
-                    { kind = Steps.Ran, target = kept.command, said = Nothing, result = "already fails here, edits kept", trouble = Ui.Chat.Fine, output = kept.first }
+                Protocol.ActionKept keeping ->
+                    { kind = Steps.Ran, target = keeping.command, said = Nothing, result = "already fails here, edits kept", trouble = Ui.Chat.Fine, output = keeping.first }
 
-                Protocol.ActionOpened opened ->
+                Protocol.ActionOpened opening ->
                     { kind = Steps.Opened
-                    , target = projectNamed opened.folder
+                    , target = projectNamed opening.folder
                     , said = Nothing
                     , trouble = Ui.Chat.Fine
-                    , result = tilde opened.folder
+                    , result = tilde opening.folder
                     , output = ""
                     }
 
@@ -3322,8 +3322,8 @@ view event drawn =
                 Protocol.ActionFailed failed ->
                     Ui.Chat.Acted (acted action) :: undone "the program failed" failed.unwritten
 
-                Protocol.ActionKept kept ->
-                    [ Ui.Chat.Filed { text = kept.command ++ " already fails on this machine without this edit: " ++ kept.first ++ " The edit is kept.", keep = Nothing } ]
+                Protocol.ActionKept keeping ->
+                    [ Ui.Chat.Filed { text = keeping.command ++ " already fails on this machine without this edit: " ++ keeping.first ++ " The edit is kept.", keep = Nothing } ]
 
                 Protocol.ActionChangesShown ->
                     case changedFiles (List.filter (\change -> change.standing /= Protocol.ChangeDiscarded) (Maybe.withDefault [] shownChanges)) of
@@ -3398,8 +3398,8 @@ view event drawn =
                                     ( Protocol.ReviewSent _, 0 ) ->
                                         "Review sent · " ++ Ui.Editor.comments (List.length review.remarks)
 
-                                    ( _, waiting ) ->
-                                        "Your review · " ++ Ui.Editor.comments waiting ++ ", not sent yet"
+                                    ( _, unsent ) ->
+                                        "Your review · " ++ Ui.Editor.comments unsent ++ ", not sent yet"
                             , open = event (Surfaced Surface.ToReview)
                             }
                         ]
@@ -3575,7 +3575,7 @@ view event drawn =
                     let
                         shown helper =
                             let
-                                key =
+                                helperKey =
                                     Protocol.questionIdToString helper.helper
 
                                 step action =
@@ -3610,7 +3610,7 @@ view event drawn =
                                     , took = done.result
                                     }
                             in
-                            { key = key
+                            { key = helperKey
                             , name = helper.name
                             , model = helper.model
                             , brand = helper.brand
@@ -3620,7 +3620,7 @@ view event drawn =
                             , state =
                                 case helper.standing of
                                     Protocol.HelperWorks { doing } ->
-                                        if List.member (numbered key model) model.helpers.stopping then
+                                        if List.member (numbered helperKey model) model.helpers.stopping then
                                             Ui.Helpers.Stopping { doing = doing }
 
                                         else
@@ -3655,7 +3655,7 @@ view event drawn =
                                                 Ui.Helpers.Broke ("Not finished: " ++ faultText fault)
                             , did = List.map step helper.did
                             , fold =
-                                if List.member (numbered key model) model.helpers.open then
+                                if List.member (numbered helperKey model) model.helpers.open then
                                     Ui.Helpers.Open
 
                                 else
@@ -3664,8 +3664,8 @@ view event drawn =
                             }
                     in
                     case List.map shown helpers of
-                        first :: rest ->
-                            [ Ui.Chat.Helped first rest ]
+                        leading :: rest ->
+                            [ Ui.Chat.Helped leading rest ]
 
                         [] ->
                             []
@@ -3728,17 +3728,17 @@ view event drawn =
                 ChatPaused paused ->
                     [ Ui.Chat.Filed { text = "Paused: used its budget of " ++ Agents.grouped paused.budget ++ " tokens. Continue?", keep = Just { label = "Continue", onPress = event (ContinueGoal paused.goal paused.next) } } ]
 
-                ChatWorkspaces found ->
+                ChatWorkspaces workspaces ->
                     let
                         choice target =
                             { label = target.label, path = target.path, open = event (OpenWorkspace target.path) }
                     in
-                    case ( found.direct, found.choices ) of
+                    case ( workspaces.direct, workspaces.choices ) of
                         ( Just folder, _ ) ->
                             [ Ui.Chat.Acted { kind = Steps.Opened, target = projectNamed folder, said = Nothing, result = tilde folder, trouble = Ui.Chat.Fine, output = "" } ]
 
-                        ( Nothing, first :: rest ) ->
-                            [ Ui.Chat.WorkspaceChoices { project = found.project, first = choice first, rest = List.map choice rest } ]
+                        ( Nothing, leading :: rest ) ->
+                            [ Ui.Chat.WorkspaceChoices { project = workspaces.project, first = choice leading, rest = List.map choice rest } ]
 
                         ( Nothing, [] ) ->
                             []
@@ -3748,7 +3748,7 @@ view event drawn =
                         diff =
                             Protocol.diffIdToString edited.diff
 
-                        touched path before after standing verb =
+                        touched path before after state verb =
                             let
                                 counted =
                                     Unified.counts before after
@@ -3762,18 +3762,18 @@ view event drawn =
                                         , path = path
                                         , before = before
                                         , after = after
-                                        , standing = standing
+                                        , standing = state
                                         }
 
                                 opener =
-                                    Maybe.andThen (\widget -> List.head (List.filter (\found -> found.widget == widget) drawn.inChats.openers)) drawn.inChats.always
+                                    Maybe.andThen (\widget -> List.head (List.filter (\candidate -> candidate.widget == widget) drawn.inChats.openers)) drawn.inChats.always
                             in
                             { verb = verb
                             , path = path
                             , added = counted.added
                             , removed = counted.removed
                             , looking = lookingAt (Trail.DiffOf { diff = diff, path = path })
-                            , open = Maybe.withDefault builtIn (Maybe.map (\found -> event (OpenedWith { widget = found.widget, subject = subject })) opener)
+                            , open = Maybe.withDefault builtIn (Maybe.map (\choice -> event (OpenedWith { widget = choice.widget, subject = subject })) opener)
                             , with =
                                 case drawn.inChats.openers of
                                     [] ->
@@ -3791,26 +3791,26 @@ view event drawn =
                                             , toggle = event (OpenWith path)
                                             , choices =
                                                 { title = "Editor", mark = "built in", note = "diff beside the chat", open = builtIn }
-                                                    :: List.map (\found -> { title = found.title, mark = "yours", note = "claims file.changed", open = event (OpenedWith { widget = found.widget, subject = subject }) }) openers
+                                                    :: List.map (\widget -> { title = widget.title, mark = "yours", note = "claims file.changed", open = event (OpenedWith { widget = widget.widget, subject = subject }) }) openers
                                             , always =
                                                 List.filterMap
-                                                    (\found ->
-                                                        if Just found.widget == Maybe.map .widget opener then
+                                                    (\widget ->
+                                                        if Just widget.widget == Maybe.map .widget opener then
                                                             Nothing
 
                                                         else
-                                                            Just { label = "Always open changed files with " ++ found.title, set = event (AlwaysWith (Just found.widget)) }
+                                                            Just { label = "Always open changed files with " ++ widget.title, set = event (AlwaysWith (Just widget.widget)) }
                                                     )
                                                     openers
                                                     ++ List.map (\_ -> { label = "Always open changed files with Editor", set = event (AlwaysWith Nothing) }) (List.filterMap identity [ opener ])
                                             }
                             }
 
-                        listed =
+                        files =
                             List.filter (\change -> change.diff == edited.diff) (Maybe.withDefault [] shownChanges)
                     in
                     [ Ui.Chat.Edited
-                        (if List.isEmpty listed then
+                        (if List.isEmpty files then
                             List.map
                                 (\hunk ->
                                     touched hunk.file
@@ -3844,20 +3844,20 @@ view event drawn =
                                                 "Deleted"
                                         )
                                 )
-                                listed
+                                files
                         )
                     ]
 
-                ChatOffered offered ->
-                    [ Ui.Chat.Offer { label = "Do it", onPress = event (DidIt offered.text) } ]
+                ChatOffered offer ->
+                    [ Ui.Chat.Offer { label = "Do it", onPress = event (DidIt offer.text) } ]
 
                 ChatAgentSaid said ->
-                    [ spoken said.agent said.answering (Ui.Chat.Answer (Markdown.view (reading session) said.text)) ]
+                    [ spokenBy said.agent said.answering (Ui.Chat.Answer (Markdown.view (reading session) said.text)) ]
 
                 ChatAgentActed done ->
                     case done.action of
                         Protocol.ActionServed served ->
-                            [ spoken done.agent
+                            [ spokenBy done.agent
                                 done.answering
                                 (if List.member served.name model.stopped then
                                     Ui.Chat.Filed { text = served.command ++ " stopped.", keep = Nothing }
@@ -3871,10 +3871,10 @@ view event drawn =
                             ]
 
                         other ->
-                            List.map (spoken done.agent done.answering) (actedLines other)
+                            List.map (spokenBy done.agent done.answering) (actedLines other)
 
                 ChatAgentEdited edited ->
-                    [ spoken edited.agent edited.answering (Ui.Chat.Line { verb = "Edited", target = edited.path, counts = Just { added = edited.added, removed = edited.removed }, by = "", git = Nothing }) ]
+                    [ spokenBy edited.agent edited.answering (Ui.Chat.Line { verb = "Edited", target = edited.path, counts = Just { added = edited.added, removed = edited.removed }, by = "", git = Nothing }) ]
 
                 ChatGave gave ->
                     [ Ui.Chat.By { face = Ui.Os.Lettered (personOf gave.by), lane = Nothing, answering = Nothing }
@@ -3894,7 +3894,7 @@ view event drawn =
                     planned
 
                 ChatCheckpoint point ->
-                    [ spoken point.agent Nothing (Ui.Chat.Line (checkpointed point)) ]
+                    [ spokenBy point.agent Nothing (Ui.Chat.Line (checkpointed point)) ]
 
                 ChatMade made ->
                     [ let
@@ -4025,8 +4025,8 @@ view event drawn =
                                         []
                                     ]
 
-                                extent key keys =
-                                    if List.member key keys then
+                                extent item keys =
+                                    if List.member item keys then
                                         Ui.Running.Whole
 
                                     else
@@ -4060,8 +4060,8 @@ view event drawn =
                                     }
                             in
                             case Maybe.map (\running -> ( running, Just running.question == doing.question, running.commands )) model.running of
-                                Just ( running, True, first :: rest ) ->
-                                    [ Ui.Chat.Doing (live running first) (List.map (live running) rest) ]
+                                Just ( running, True, leading :: rest ) ->
+                                    [ Ui.Chat.Doing (live running leading) (List.map (live running) rest) ]
 
                                 _ ->
                                     if List.any helping (Maybe.withDefault [] (Maybe.map .entries shownThread)) then
@@ -4240,8 +4240,8 @@ view event drawn =
                                                     ChatSaid _ ->
                                                         []
 
-                                                    ChatAnswered answered ->
-                                                        suggested ++ Markdown.applicable (reading thread.session) answered.text
+                                                    ChatAnswered answer ->
+                                                        suggested ++ Markdown.applicable (reading thread.session) answer.text
 
                                                     _ ->
                                                         suggested
@@ -4290,7 +4290,7 @@ view event drawn =
                                         else
                                             []
 
-                                    ( seenAll, lastTurn, ( turns, built ) ) =
+                                    ( seenAll, lastTurn, ( shownTurns, built ) ) =
                                         List.foldl
                                             (\found ( seen, inTurn, ( turn, done ) ) ->
                                                 case found of
@@ -4326,7 +4326,7 @@ view event drawn =
                                             []
 
                                         _ ->
-                                            reviewed turns
+                                            reviewed shownTurns
                                      )
                                         ++ (case ( thread.state, List.filter (\change -> List.member change.diff lastTurn && change.standing == Protocol.ChangeUndecided) (Maybe.withDefault [] shownChanges) ) of
                                         ( ChatWorking _, [] ) ->
@@ -4479,7 +4479,7 @@ view event drawn =
                         Protocol.RoomTester ->
                             ( "Tester", "Runs the tests and writes new ones for others’ work." )
 
-                listed words =
+                enumerated words =
                     case List.reverse words of
                         [] ->
                             "no role"
@@ -4511,15 +4511,15 @@ view event drawn =
                         builders =
                             List.filter (\found -> List.member Protocol.RoomBuilder (effective found)) room.agents
 
-                        picked =
+                        chosen =
                             Maybe.withDefault (Maybe.withDefault "" (Maybe.map .key (List.head (List.filter (\found -> Just found.key /= Maybe.map .agent holder) builders))))
                                 giving.agent
 
                         pickedAgent =
-                            roomAgent picked
+                            roomAgent chosen
 
                         before =
-                            List.filter (\found -> found.key /= picked) builders
+                            List.filter (\found -> found.key /= chosen) builders
 
                         option found =
                             Ui.Os.Choosable { label = agentNamed found.key, onPick = event (Roomed (GivePicked found.key)) }
@@ -4527,7 +4527,7 @@ view event drawn =
                         split =
                             List.foldl
                                 (\found ( ahead, behind, seen ) ->
-                                    if found.key == picked then
+                                    if found.key == chosen then
                                         ( ahead, behind, True )
 
                                     else if seen then
@@ -4556,7 +4556,7 @@ view event drawn =
                                 { chooser = Ui.Os.Switcher
                                 , label = Maybe.withDefault "" (Maybe.map (\found -> String.fromInt found.number ++ " · " ++ found.title) task)
                                 , before = optionsBefore
-                                , picked = { label = agentNamed picked, onPick = event (Roomed (GivePicked picked)) }
+                                , picked = { label = agentNamed chosen, onPick = event (Roomed (GivePicked chosen)) }
                                 , after = optionsAfter
                                 , helper =
                                     if List.length before > 0 then
@@ -4584,7 +4584,7 @@ view event drawn =
                                                             ++ String.fromInt held.lease
                                                             ++ " → "
                                                             ++ String.fromInt room.nextLease
-                                                    , detail = agentNamed held.agent ++ " lets go of it; only " ++ Maybe.withDefault picked (Maybe.map .name pickedAgent) ++ " changes it from now on."
+                                                    , detail = agentNamed held.agent ++ " lets go of it; only " ++ Maybe.withDefault chosen (Maybe.map .name pickedAgent) ++ " changes it from now on."
                                                     , presses = []
                                                     }
                                                 ]
@@ -4616,7 +4616,7 @@ view event drawn =
 
                                             Nothing ->
                                                 "Assign"
-                                  , onPress = event (Roomed (Gave picked))
+                                  , onPress = event (Roomed (Gave chosen))
                                   }
                                 ]
                             ]
@@ -4658,7 +4658,7 @@ view event drawn =
                                                 (List.map
                                                     (\role ->
                                                         let
-                                                            ( title, detail ) =
+                                                            ( heading, detail ) =
                                                                 roleWords role
 
                                                             has =
@@ -4673,7 +4673,7 @@ view event drawn =
                                                                      else
                                                                         "checkbox"
                                                                     )
-                                                            , title = title
+                                                            , title = heading
                                                             , detail = detail
                                                             , presses =
                                                                 if owns then
@@ -4740,7 +4740,7 @@ view event drawn =
                                               else
                                                 [ Ui.Os.lede (room.owner.name ++ ", the room’s owner, can narrow these here, never widen them.") ]
                                              )
-                                                ++ [ Ui.Os.helper ("In this room " ++ found.name ++ " is " ++ listed (List.map (Tuple.first << roleWords) (effective found)) ++ ".") ]
+                                                ++ [ Ui.Os.helper ("In this room " ++ found.name ++ " is " ++ enumerated (List.map (Tuple.first << roleWords) (effective found)) ++ ".") ]
                                             )
                                         , Ui.Os.presses [ { weight = Ui.Os.Lead, label = "Done", onPress = closed } ]
                                         ]
@@ -4990,43 +4990,43 @@ view event drawn =
                             Maybe.map
                                 (\found ->
                                     let
-                                        picked recipient =
+                                        addressed recipient =
                                             event (Addressing (ToPicked recipient))
 
-                                        row agent =
+                                        row member =
                                             let
                                                 ( whose, pays ) =
-                                                    if agent.owner.name == drawn.you.name then
+                                                    if member.owner.name == drawn.you.name then
                                                         ( "yours", "you pay" )
 
                                                     else
-                                                        ( agent.owner.name ++ "’s", agent.owner.name ++ " pays" )
+                                                        ( member.owner.name ++ "’s", member.owner.name ++ " pays" )
                                             in
-                                            { leader = Ui.Chat.AgentLed (markedOf agent)
-                                            , name = agent.name ++ " · " ++ whose
+                                            { leader = Ui.Chat.AgentLed (markedOf member)
+                                            , name = member.name ++ " · " ++ whose
                                             , detail =
                                                 Maybe.withDefault
-                                                    ((if agent.owner.name == drawn.you.name then
+                                                    ((if member.owner.name == drawn.you.name then
                                                         "your lane"
 
                                                       else
-                                                        agent.owner.name ++ "’s lane"
+                                                        member.owner.name ++ "’s lane"
                                                      )
                                                         ++ " · "
                                                         ++ pays
                                                     )
-                                                    (Maybe.map (\host -> "thinks on " ++ host.device ++ " · " ++ pays) agent.host)
-                                            , onPick = picked (ToAgent agent.key)
+                                                    (Maybe.map (\host -> "thinks on " ++ host.device ++ " · " ++ pays) member.host)
+                                            , onPick = addressed (ToAgent member.key)
                                             }
 
                                         everyone =
-                                            { leader = Ui.Chat.AllLed, name = "Everyone here", detail = "the agents share it by the plan", onPick = picked ToEveryone }
+                                            { leader = Ui.Chat.AllLed, name = "Everyone here", detail = "the agents share it by the plan", onPick = addressed ToEveryone }
                                     in
                                     { rows = ( row (Tuple.first found.agents), List.map row (Tuple.second found.agents) ++ [ everyone ] )
                                     , chosen =
                                         case found.chosen of
-                                            ToAgent agent ->
-                                                Maybe.withDefault 0 (List.head (List.filterMap identity (List.indexedMap (\at here -> if here.key == agent then Just at else Nothing) (Tuple.first found.agents :: Tuple.second found.agents))))
+                                            ToAgent named ->
+                                                Maybe.withDefault 0 (List.head (List.filterMap identity (List.indexedMap (\at here -> if here.key == named then Just at else Nothing) (Tuple.first found.agents :: Tuple.second found.agents))))
 
                                             ToEveryone ->
                                                 List.length (Tuple.second found.agents) + 1
@@ -5047,15 +5047,15 @@ view event drawn =
                                         found =
                                             Maybe.withDefault []
                                                 (Maybe.map
-                                                    (\listed ->
+                                                    (\people ->
                                                         List.map
                                                             (\here ->
                                                                 callee here.face
                                                                     here.name
                                                                     (Maybe.withDefault "in this chat" (Maybe.map (\owner -> "in this chat · " ++ owner ++ "’s lane") here.lane))
                                                             )
-                                                            listed.here
-                                                            ++ List.map (\callable -> callee callable.face callable.name "on this Mac · add it to the chat") listed.callable
+                                                            people.here
+                                                            ++ List.map (\callable -> callee callable.face callable.name "on this Mac · add it to the chat") people.callable
                                                     )
                                                     (roster event drawn.chosen model)
                                                 )
@@ -5070,9 +5070,9 @@ view event drawn =
                                                     drawn.present
                                     in
                                     case List.filter (\each -> String.startsWith (String.toLower word.prefix) (String.toLower each.name)) found of
-                                        first :: rest ->
+                                        leading :: rest ->
                                             Just
-                                                { callees = ( first, rest )
+                                                { callees = ( leading, rest )
                                                 , pointed =
                                                     case model.mention of
                                                         Offering at ->
@@ -5147,11 +5147,11 @@ view event drawn =
                                                             (Maybe.withDefault [] thread.queued)
                                                 in
                                                 case thread.state of
-                                                    ChatWorking working ->
+                                                    ChatWorking current ->
                                                         Ui.Chat.DuringWork
                                                             { queued = queued
                                                             , stop =
-                                                                case ( drawn.seat, working.question, working.goal ) of
+                                                                case ( drawn.seat, current.question, current.goal ) of
                                                                     ( AtHome, Just question, _ ) ->
                                                                         Just (event (StopQuestion question))
 
@@ -5162,13 +5162,13 @@ view event drawn =
                                                                         Nothing
                                                             }
 
-                                                    ChatNeedsConsent waiting ->
+                                                    ChatNeedsConsent pending ->
                                                         Ui.Chat.DuringWork
                                                             { queued = queued
                                                             , stop =
                                                                 case drawn.seat of
                                                                     AtHome ->
-                                                                        Just (event (StopQuestion waiting.question))
+                                                                        Just (event (StopQuestion pending.question))
 
                                                                     _ ->
                                                                         Nothing

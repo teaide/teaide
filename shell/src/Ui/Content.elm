@@ -77,7 +77,7 @@ clickableTile onPress blocks =
 
 
 codeSnippet : Snippet -> Copying -> String -> Ui.Block msg
-codeSnippet kind copying code =
+codeSnippet kind copying said =
     Ui.embed
         (Html.node "cds-code-snippet"
             (attribute "type"
@@ -99,7 +99,7 @@ codeSnippet kind copying code =
                             [ attribute "hide-copy-button" "" ]
                    )
             )
-            [ Html.text code ]
+            [ Html.text said ]
         )
 
 

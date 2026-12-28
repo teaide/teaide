@@ -243,13 +243,13 @@ type alias App msg =
 app : App msg -> Html msg
 app shown =
     let
-        panelOf form panel =
+        panelOf writing panel =
             case panel of
                 PinsPanel [] ->
                     [ Html.p [ class "br-quiet" ] [ Html.text "No open pins. Tap the hand above to point at something." ] ]
 
                 PinsPanel rows ->
-                    List.map (pinRow form) rows
+                    List.map (pinRow writing) rows
 
                 StepsPanel steps ->
                     (if String.isEmpty steps.head then
@@ -365,7 +365,7 @@ app shown =
                                         some
                                         ++ [ Html.button [ class "hs-ghost br-forget", attribute "type" "button", Html.Events.onClick sites.forget ] [ Html.text "Forget all" ] ]
                            )
-                        ++ (case form of
+                        ++ (case writing of
                                 Wide ->
                                     Html.p [ class "br-sites-head" ] [ Html.text "Agents may open, without asking again" ]
                                         :: List.map (\origin -> Html.p [ class "br-mono br-allowed" ] [ Html.text origin ]) sites.allowed
@@ -375,16 +375,16 @@ app shown =
                                     []
                            )
 
-        composerOf shown composer =
+        composerOf screen composer =
             let
                 left =
-                    clamp 16 (toFloat shown.width - 360 - 16) (composer.box.x + composer.box.width - 360)
+                    clamp 16 (toFloat screen.width - 360 - 16) (composer.box.x + composer.box.width - 360)
 
                 below =
                     composer.box.y + composer.box.height + 16
 
                 top =
-                    if below + 232 <= toFloat shown.height then
+                    if below + 232 <= toFloat screen.height then
                         below
 
                     else
@@ -459,13 +459,13 @@ app shown =
                             :: extra
                         )
             in
-            case shown.form of
+            case screen.form of
                 Wide ->
                     Html.section
                         [ class "br-composer"
                         , attribute "role" "dialog"
                         , attribute "aria-label" label
-                        , attribute "style" ("left: " ++ percent left shown.width ++ "; top: " ++ percent top shown.height)
+                        , attribute "style" ("left: " ++ percent left screen.width ++ "; top: " ++ percent top screen.height)
                         , Html.Events.stopPropagationOn "pointerdown" (Json.Decode.succeed ( composer.typed composer.draft, True ))
                         ]
                         [ head []
@@ -528,7 +528,7 @@ app shown =
                                ]
                         )
 
-        loupeOf shown loupe =
+        loupeOf screen loupe =
             let
                 zoom =
                     2.6
@@ -539,7 +539,7 @@ app shown =
             Html.span
                 [ class "br-loupe-anchor"
                 , attribute "data-ov" "loupe"
-                , attribute "style" ("left: " ++ percent loupe.x shown.width ++ "; top: " ++ percent loupe.y shown.height)
+                , attribute "style" ("left: " ++ percent loupe.x screen.width ++ "; top: " ++ percent loupe.y screen.height)
                 ]
                 [ Html.span
                     [ class "br-loupe"
@@ -548,22 +548,22 @@ app shown =
                         ("--zoom: "
                             ++ String.fromFloat zoom
                             ++ "; --at-x: "
-                            ++ String.fromFloat (loupe.x / toFloat (max 1 shown.width))
+                            ++ String.fromFloat (loupe.x / toFloat (max 1 screen.width))
                             ++ "; --at-y: "
-                            ++ String.fromFloat (loupe.y / toFloat (max 1 shown.height))
+                            ++ String.fromFloat (loupe.y / toFloat (max 1 screen.height))
                         )
                     ]
                     [ Html.span [ class "br-loupe-page" ]
-                        (Maybe.withDefault (Html.text "") (Maybe.map (\image -> Html.img [ class "br-shot", attribute "src" image, attribute "alt" "" ] []) shown.frame)
-                            :: List.map (overlay shown.width shown.height) loupe.overlays
+                        (Maybe.withDefault (Html.text "") (Maybe.map (\image -> Html.img [ class "br-shot", attribute "src" image, attribute "alt" "" ] []) screen.frame)
+                            :: List.map (overlay screen.width screen.height) loupe.overlays
                         )
                     ]
                 ]
 
-        glass shown =
+        glass screen =
             let
                 at toMsg =
-                    Json.Decode.map4 (\x y width height -> toMsg (x * toFloat shown.width / max 1 width) (y * toFloat shown.height / max 1 height))
+                    Json.Decode.map4 (\x y width height -> toMsg (x * toFloat screen.width / max 1 width) (y * toFloat screen.height / max 1 height))
                         (Json.Decode.field "offsetX" Json.Decode.float)
                         (Json.Decode.field "offsetY" Json.Decode.float)
                         (Json.Decode.at [ "target", "clientWidth" ] Json.Decode.float)
@@ -574,15 +574,15 @@ app shown =
                         |> Json.Decode.andThen
                             (\option ->
                                 if option then
-                                    at shown.glass.optioned
+                                    at screen.glass.optioned
 
                                 else
-                                    at shown.glass.pressed
+                                    at screen.glass.pressed
                             )
 
                 wheel =
                     Json.Decode.map3 (\toMsg dx dy -> ( toMsg dx dy, True ))
-                        (at shown.glass.wheeled)
+                        (at screen.glass.wheeled)
                         (Json.Decode.field "deltaX" Json.Decode.float)
                         (Json.Decode.field "deltaY" Json.Decode.float)
 
@@ -598,7 +598,7 @@ app shown =
                                     Json.Decode.fail "a shortcut"
 
                                 else
-                                    Json.Decode.succeed ( shown.glass.keyed key, True )
+                                    Json.Decode.succeed ( screen.glass.keyed key, True )
                             )
 
                 chorded =
@@ -630,15 +630,15 @@ app shown =
                 , attribute "tabindex" "0"
                 , attribute "role" "application"
                 , attribute "aria-label" "The page"
-                , Html.Events.on "pointermove" (at shown.glass.moved)
+                , Html.Events.on "pointermove" (at screen.glass.moved)
                 , Html.Events.on "pointerdown" pressing
-                , Html.Events.on "pointerup" (at shown.glass.released)
-                , Html.Events.on "pointerleave" (Json.Decode.succeed shown.glass.left)
+                , Html.Events.on "pointerup" (at screen.glass.released)
+                , Html.Events.on "pointerleave" (Json.Decode.succeed screen.glass.left)
                 , Html.Events.preventDefaultOn "wheel" wheel
                 , Html.Events.preventDefaultOn "keydown" keyed
-                , Html.Events.on "page-chord" (Json.Decode.map shown.glass.chorded chorded)
-                , Html.Events.on "page-pasted" (Json.Decode.map shown.glass.pasted (Json.Decode.at [ "detail", "text" ] Json.Decode.string))
-                , Html.Events.preventDefaultOn "contextmenu" (Json.Decode.succeed ( shown.glass.left, True ))
+                , Html.Events.on "page-chord" (Json.Decode.map screen.glass.chorded chorded)
+                , Html.Events.on "page-pasted" (Json.Decode.map screen.glass.pasted (Json.Decode.at [ "detail", "text" ] Json.Decode.string))
+                , Html.Events.preventDefaultOn "contextmenu" (Json.Decode.succeed ( screen.glass.left, True ))
                 ]
                 []
 

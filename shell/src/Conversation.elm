@@ -298,9 +298,9 @@ view actions talk shown =
                                             ]
                                        )
 
-                            Answered answered ->
-                                Html.div [ class "ask-answer" ] [ Markdown.view { root = Nothing, widget = \_ -> Nothing, file = \_ -> Nothing, apply = \_ -> Nothing, say = \_ -> Nothing } answered.text ]
-                                    :: sources answered.sources
+                            Answered answer ->
+                                Html.div [ class "ask-answer" ] [ Markdown.view { root = Nothing, widget = \_ -> Nothing, file = \_ -> Nothing, apply = \_ -> Nothing, say = \_ -> Nothing } answer.text ]
+                                    :: sources answer.sources
                                     ++ [ Html.div []
                                             [ Html.node "cds-button"
                                                 [ attribute "kind" "ghost", attribute "size" "sm", class "conversation-fork", Html.Events.onClick (actions.fork turn.id) ]
@@ -324,7 +324,7 @@ view actions talk shown =
                 Nothing ->
                     []
 
-        followUp draft =
+        followUp text =
             Html.div [ class "cds--stack-vertical cds--stack-scale-3 conversation-follow-up" ]
                 [ Html.node "cds-text-input"
                     [ id "conversation-follow-up"
@@ -332,7 +332,7 @@ view actions talk shown =
                     , attribute "placeholder" "Ask a follow-up about the project"
                     , attribute "helper-text" "Enter sends. The earlier turns go with it, the newest first when they do not all fit."
                     , attribute "size" "md"
-                    , property "value" (Encode.string draft)
+                    , property "value" (Encode.string text)
                     , Html.Events.on "input" (Decode.map actions.draft (Decode.at [ "target", "value" ] Decode.string))
                     , Html.Events.on "keydown"
                         (Decode.field "key" Decode.string

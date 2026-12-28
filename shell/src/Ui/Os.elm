@@ -868,11 +868,11 @@ agents ( lead, rest ) =
 steering : Steered msg -> Html msg
 steering each =
     let
-        ( tone, said ) =
+        ( tone, status ) =
             stated each.agent.state
     in
     Html.div [ class "hs-island-agent" ]
-        [ Html.span [ class "hs-island-head" ] [ Html.span [] [ Html.text each.agent.name ], word tone said ]
+        [ Html.span [ class "hs-island-head" ] [ Html.span [] [ Html.text each.agent.name ], word tone status ]
         , Html.span [ class "hs-island-step" ] [ Html.text each.agent.step ]
         , Html.span [ class "hs-island-foot" ]
             (Html.span [ class "hs-island-track" ] [ Html.span [ class ("hs-island-bar " ++ toneClass tone), attribute "style" ("width:" ++ String.fromInt each.agent.spent ++ "%") ] [] ]
@@ -1124,11 +1124,11 @@ adder size adding =
     let
         ( label, onPress ) =
             case adding of
-                AddsAgent pressed ->
-                    ( "Add an agent", pressed )
+                AddsAgent onAdd ->
+                    ( "Add an agent", onAdd )
 
-                BringsAgent pressed ->
-                    ( "Bring your agent", pressed )
+                BringsAgent onBring ->
+                    ( "Bring your agent", onBring )
     in
     Html.button
         [ class
@@ -1236,13 +1236,13 @@ pill line shown =
                         ]
                     ]
 
-                ( 0, Just first, _ ) ->
-                    [ Html.span [ class ("hs-island-extra" ++ extraTone first.app) ] (Html.text (first.app.glyph ++ " ") :: reading first.app) ]
+                ( 0, Just foremost, _ ) ->
+                    [ Html.span [ class ("hs-island-extra" ++ extraTone foremost.app) ] (Html.text (foremost.app.glyph ++ " ") :: reading foremost.app) ]
 
-                ( needing, Just first, _ ) ->
+                ( needing, Just foremost, _ ) ->
                     word Asking ("▲ " ++ String.fromInt needing ++ " needs you")
                         :: (if line.agents == 0 then
-                                [ Html.span [ class ("hs-island-extra" ++ extraTone first.app) ] (Html.text (first.app.glyph ++ " ") :: reading first.app) ]
+                                [ Html.span [ class ("hs-island-extra" ++ extraTone foremost.app) ] (Html.text (foremost.app.glyph ++ " ") :: reading foremost.app) ]
 
                             else
                                 []
@@ -1362,7 +1362,7 @@ pill line shown =
 
 
 prompt : Where -> { draft : String, model : String -> Html msg, onInput : String -> msg, onEnter : msg, below : List (Html msg) } -> Html msg
-prompt where_ field =
+prompt where_ asked =
     let
         named =
             case where_ of
@@ -1390,14 +1390,14 @@ prompt where_ field =
             , attribute "autocorrect" "off"
             , attribute "spellcheck" "false"
             , attribute "writingsuggestions" "false"
-            , property "value" (Json.Encode.string field.draft)
-            , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
+            , property "value" (Json.Encode.string asked.draft)
+            , Html.Events.on "input" (Json.Decode.map asked.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
             , Html.Events.on "keydown"
                 (Json.Decode.field "key" Json.Decode.string
                     |> Json.Decode.andThen
                         (\key ->
                             if key == "Enter" then
-                                Json.Decode.succeed field.onEnter
+                                Json.Decode.succeed asked.onEnter
 
                             else
                                 Json.Decode.fail key
@@ -1405,9 +1405,9 @@ prompt where_ field =
                 )
             ]
             []
-        , field.model ("ms-home-" ++ named)
+        , asked.model ("ms-home-" ++ named)
         ]
-            ++ field.below
+            ++ asked.below
         )
 
 
@@ -1459,12 +1459,12 @@ decision rise card =
 agent : { key : String, onOpen : msg, onHold : msg } -> Agent -> Html msg
 agent at shown =
     let
-        ( tone, said ) =
+        ( tone, status ) =
             stated shown.state
     in
     Html.button [ class "hs-widget hs-agent", attribute "type" "button", attribute "data-widget" at.key, Html.Events.onClick at.onOpen, Html.Events.on "hold" (Json.Decode.succeed at.onHold) ]
         [ Html.span [ class "hs-agent-head" ]
-            [ Html.span [] [ Html.text "Agent · ", word tone said ]
+            [ Html.span [] [ Html.text "Agent · ", word tone status ]
             , Html.span [ class "hs-mono" ] [ Html.text shown.tokens ]
             ]
         , Html.span [ class "hs-agent-body" ] [ Html.span [ class "hs-agent-name" ] [ Html.text shown.name ], Html.span [ class "hs-agent-step" ] [ Html.text shown.step ] ]
@@ -1781,7 +1781,7 @@ appBar drawn =
                         (\shown ->
                             Html.button
                                 ([ class "hs-face-button", attribute "type" "button", attribute "aria-label" (whose shown).name ]
-                                    ++ Maybe.withDefault [] (Maybe.map (\pressed -> [ Html.Events.onClick pressed ]) onPress)
+                                    ++ Maybe.withDefault [] (Maybe.map (\message -> [ Html.Events.onClick message ]) onPress)
                                 )
                                 [ drawFace Face24 shown ]
                         )
@@ -1790,7 +1790,7 @@ appBar drawn =
                     )
                 ]
 
-        step glyph named direction shown =
+        step arrow named direction shown =
             Html.button
                 (class "hs-bar-button hs-bar-step"
                     :: attribute "type" "button"
@@ -1798,7 +1798,7 @@ appBar drawn =
                     :: Maybe.withDefault [ attribute "aria-label" named, attribute "disabled" "" ]
                         (Maybe.map (\action -> [ attribute "aria-label" (named ++ ": " ++ action.label), Html.Events.onClick action.onPress ]) shown)
                 )
-                [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text glyph ] ]
+                [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text arrow ] ]
     in
     case drawn.bar of
         HomeOnly bar ->
@@ -1896,7 +1896,7 @@ app shown =
             )
         ]
         (Maybe.withDefault [] (Maybe.map (\action -> [ ( "step", Html.button [ class "hs-app-step", attribute "type" "button", attribute "data-step" "back", attribute "aria-label" ("Back: " ++ action.label), Html.Events.onClick action.onPress ] [ Html.text ("‹ " ++ action.label) ] ) ]) shown.history.back)
-            ++ Maybe.withDefault [] (Maybe.map (\held -> [ ( "banner", held ) ]) shown.banner)
+            ++ Maybe.withDefault [] (Maybe.map (\strip -> [ ( "banner", strip ) ]) shown.banner)
             ++ (case shown.body of
                     Slot surface ->
                         [ ( "slot", Html.node "x-slot" [ attribute "surface" surface, class "wb-slot hs-app-slot" ] [] ) ]
@@ -2198,7 +2198,7 @@ fact shown =
         , Html.span [ class "hs-fact-text" ]
             (Html.span [] [ Html.text shown.title ]
                 :: Html.small [] [ Html.text shown.detail ]
-                :: List.map (\said -> Html.small [ class "hs-amber" ] [ Html.text said ]) shown.cautions
+                :: List.map (\warned -> Html.small [ class "hs-amber" ] [ Html.text warned ]) shown.cautions
             )
         ]
             ++ List.map (pressed "hs-press-small") shown.presses
@@ -2244,12 +2244,12 @@ obstacle shown =
                 [ only ] ->
                     [ Html.p [] (Html.b [] [ Html.text shown.title ] :: Html.text " " :: phrased only ++ linked) ]
 
-                first :: rest ->
-                    Html.p [] (Html.b [] [ Html.text shown.title ] :: Html.text " " :: phrased first)
+                opening :: rest ->
+                    Html.p [] (Html.b [] [ Html.text shown.title ] :: Html.text " " :: phrased opening)
                         :: List.indexedMap
-                            (\at said ->
+                            (\at written ->
                                 Html.p []
-                                    (phrased said
+                                    (phrased written
                                         ++ (if at == List.length rest - 1 then
                                                 linked
 
@@ -2307,8 +2307,8 @@ brandMark brand =
                                         "" ->
                                             []
 
-                                        colour ->
-                                            [ VirtualDom.attribute "fill" colour ]
+                                        ink ->
+                                            [ VirtualDom.attribute "fill" ink ]
                                    )
                             )
                             []
@@ -2378,23 +2378,23 @@ scan shown =
 
 
 entry : { label : String, helper : String, text : String, onInput : String -> msg, onSubmit : String -> msg, slot : String } -> Html msg
-entry field =
+entry line =
     Html.label [ class "hs-entry" ]
-        (Html.span [ class "hs-entry-label" ] [ Html.text field.label ]
+        (Html.span [ class "hs-entry-label" ] [ Html.text line.label ]
             :: Html.input
             [ class "hs-entry-input"
-            , id field.slot
+            , id line.slot
             , attribute "type" "text"
             , attribute "autocomplete" "name"
-            , property "value" (Json.Encode.string field.text)
-            , Html.Events.onInput field.onInput
+            , property "value" (Json.Encode.string line.text)
+            , Html.Events.onInput line.onInput
             , Html.Events.on "keydown"
                 (Json.Decode.field "key" Json.Decode.string
                     |> Json.Decode.andThen
                         (\key ->
                             case key of
                                 "Enter" ->
-                                    Json.Decode.map field.onSubmit (Json.Decode.at [ "target", "value" ] Json.Decode.string)
+                                    Json.Decode.map line.onSubmit (Json.Decode.at [ "target", "value" ] Json.Decode.string)
 
                                 _ ->
                                     Json.Decode.fail key
@@ -2402,11 +2402,11 @@ entry field =
                 )
             ]
             []
-            :: (if String.isEmpty field.helper then
+            :: (if String.isEmpty line.helper then
                     []
 
                 else
-                    [ Html.span [ class "hs-helper" ] [ Html.text field.helper ] ]
+                    [ Html.span [ class "hs-helper" ] [ Html.text line.helper ] ]
                )
         )
 
@@ -2455,18 +2455,18 @@ pressing option =
 
 
 segmented : String -> String -> List (Offering msg) -> Html msg
-segmented kind label options =
+segmented kind label offered =
     Html.div [ class kind, attribute "role" "radiogroup", attribute "aria-label" label ]
         (List.map
             (\option -> Html.button ([ attribute "type" "button", attribute "role" "radio", checked option, attribute "data-pick" (labelOf option) ] ++ pressing option) [ Html.text (labelOf option) ])
-            options
+            offered
         )
 
 
 choice : { chooser : Chooser, label : String, before : List (Choice msg), picked : { label : String, onPick : msg }, after : List (Choice msg), helper : String } -> Html msg
 choice shown =
     let
-        options =
+        choices =
             List.map Other shown.before ++ Picked shown.picked :: List.map Other shown.after
 
         group kind body =
@@ -2475,7 +2475,7 @@ choice shown =
         control =
             case shown.chooser of
                 Switcher ->
-                    segmented "hs-cs" shown.label options
+                    segmented "hs-cs" shown.label choices
 
                 Radios ->
                     group "hs-radios"
@@ -2484,7 +2484,7 @@ choice shown =
                                 Html.button ([ class "hs-radio", attribute "type" "button", attribute "role" "radio", checked option, attribute "data-pick" (labelOf option) ] ++ pressing option)
                                     [ Html.span [ class "hs-radio-dot", attribute "aria-hidden" "true" ] [], Html.text (labelOf option) ]
                             )
-                            options
+                            choices
                         )
 
                 Dropdown ->
@@ -2496,7 +2496,7 @@ choice shown =
                                 (Json.Decode.at [ "target", "selectedIndex" ] Json.Decode.int
                                     |> Json.Decode.andThen
                                         (\index ->
-                                            case List.head (List.drop index options) of
+                                            case List.head (List.drop index choices) of
                                                 Just (Picked picked) ->
                                                     Json.Decode.succeed picked.onPick
 
@@ -2523,7 +2523,7 @@ choice shown =
                                         )
                                         [ Html.text (labelOf option) ]
                                 )
-                                options
+                                choices
                             )
                         , glyph "chevron--down"
                         ]
@@ -2543,8 +2543,8 @@ choice shown =
 options : { label : String, before : List (Option msg), picked : Option msg, after : List (Option msg) } -> Html msg
 options shown =
     let
-        drawn checked option =
-            Html.button [ class "hs-radio", attribute "type" "button", attribute "role" "radio", attribute "aria-checked" checked, attribute "data-pick" option.label, tapped option.onPick ]
+        drawn state option =
+            Html.button [ class "hs-radio", attribute "type" "button", attribute "role" "radio", attribute "aria-checked" state, attribute "data-pick" option.label, tapped option.onPick ]
                 [ Html.span [ class "hs-radio-dot", attribute "aria-hidden" "true" ] []
                 , Html.span [ class "hs-row-text" ] [ Html.span [] [ Html.text option.label ], Html.small [] [ Html.text option.detail ] ]
                 ]
@@ -2594,7 +2594,7 @@ hereNow present =
 
 
 caution : Caution -> String -> Html msg
-caution kind said =
+caution kind words =
     Html.p
         [ class
             (case kind of
@@ -2605,7 +2605,7 @@ caution kind said =
                     "hs-caution hs-caution-passing"
             )
         ]
-        [ Html.span [ class "hs-caution-mark", attribute "aria-hidden" "true" ] [], Html.text said ]
+        [ Html.span [ class "hs-caution-mark", attribute "aria-hidden" "true" ] [], Html.text words ]
 
 
 command : String -> Html msg
@@ -3109,13 +3109,13 @@ waitingFeed feed =
                 MenuShut ->
                     "false"
 
-        cards first items =
+        cards leading items =
             List.indexedMap
                 (\index item ->
                     card
                         (case index of
                             0 ->
-                                first
+                                leading
 
                             _ ->
                                 "hs-wait-ter"

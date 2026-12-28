@@ -11465,8 +11465,8 @@ eventDecoder =
         (Decode.field "kind" Decode.string |> Decode.andThen (\kind -> Decode.field "payload" (bodyDecoder kind)))
 
 bodyDecoder : String -> Decode.Decoder Body
-bodyDecoder kind =
-    case kind of
+bodyDecoder messageKind =
+    case messageKind of
         "goal.created" ->
             Decode.map2
                 (\goal text -> GoalCreated { goal = goal, text = text })
@@ -12542,11 +12542,11 @@ bodyDecoder kind =
                 (Decode.field "driver" browserDriverDecoder)
                 (Decode.field "said" Decode.string)
         _ ->
-            Decode.succeed (Unknown kind)
+            Decode.succeed (Unknown messageKind)
 
 replyDecoder : String -> Decode.Decoder Reply
-replyDecoder kind =
-    case kind of
+replyDecoder messageKind =
+    case messageKind of
         "problem" ->
             Decode.map
                 (\problem -> Problem { problem = problem })
@@ -12794,7 +12794,7 @@ replyDecoder kind =
                 (Decode.field "network" (Decode.list browserRequestDecoder))
                 (Decode.field "sites" (Decode.list browserSiteDecoder))
         _ ->
-            Decode.fail ("unknown reply " ++ kind)
+            Decode.fail ("unknown reply " ++ messageKind)
 
 encodeCommand : Command -> Encode.Value
 encodeCommand command =

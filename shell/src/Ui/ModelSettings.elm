@@ -471,16 +471,16 @@ offers model kind =
                 [] ->
                     told .claude
 
-                listed ->
-                    listed
+                names ->
+                    names
 
         Brand BrandOpenai ->
             case told .codex of
                 [] ->
                     known [ "gpt-6.3-astra" ]
 
-                listed ->
-                    listed
+                names ->
+                    names
 
         Brand BrandOpenrouter ->
             known [ "anthropic/claude-sonnet-5.6", "openai/gpt-6.3-astra", "qwen/qwen3-coder", "deepseek/deepseek-chat" ]
@@ -1086,10 +1086,10 @@ form event apps model =
 
                 sources =
                     List.map
-                        (\( listed, heading, description ) ->
+                        (\( groupName, heading, description ) ->
                             ( heading
                             , description
-                            , List.filter (\kind -> group kind == listed) [ Anthropic, Brand BrandOpenai, Brand BrandOpenrouter, Brand BrandQwen, Brand BrandDeepseek, Brand BrandGemini, Compatible, Claude, Codex, Command, Replay ]
+                            , List.filter (\kind -> group kind == groupName) [ Anthropic, Brand BrandOpenai, Brand BrandOpenrouter, Brand BrandQwen, Brand BrandDeepseek, Brand BrandGemini, Compatible, Claude, Codex, Command, Replay ]
                             )
                         )
                         ([ ( WithKey, "With a key", "TeaIDE calls the provider with your API key." )
@@ -1112,7 +1112,7 @@ form event apps model =
                         Dictating ->
                             "Dictation"
 
-                row candidate named description glyph =
+                row candidate caption description glyph =
                     Html.label [ class "ms-provider" ]
                         [ Html.input
                             [ type_ "radio"
@@ -1133,7 +1133,7 @@ form event apps model =
                             ]
                             []
                         , Html.span [ class "ms-source-name" ]
-                            ([ glyph, Html.strong [] [ Html.text named ] ] ++ Maybe.withDefault [] (Maybe.map (\words -> [ Html.small [] [ Html.text words ] ]) description))
+                            ([ glyph, Html.strong [] [ Html.text caption ] ] ++ Maybe.withDefault [] (Maybe.map (\words -> [ Html.small [] [ Html.text words ] ]) description))
                         ]
 
                 grouped key heading description rows =
@@ -1451,7 +1451,7 @@ quick event model =
                 disabledWhileSaving =
                     disabled (shown.phase == Saving)
 
-                row title detail marker action =
+                row caption detail marker action =
                     Html.button
                         ([ type_ "button", class "ms-option", disabledWhileSaving, onClick (event action) ]
                             ++ (case marker of
@@ -1465,7 +1465,7 @@ quick event model =
                                         [ attribute "aria-pressed" "false" ]
                                )
                         )
-                        [ Html.span [] [ Html.text title, Html.small [] [ Html.text detail ] ]
+                        [ Html.span [] [ Html.text caption, Html.small [] [ Html.text detail ] ]
                         , Html.span [ attribute "aria-hidden" "true" ] [ Html.text marker ]
                         ]
 

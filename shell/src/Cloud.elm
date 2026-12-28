@@ -302,7 +302,7 @@ heard =
                     Decode.map SignInFailed (Decode.maybe way)
 
                 "choosing" ->
-                    Decode.map3 (\account via macs -> Choosing { account = account, via = via, macs = macs })
+                    Decode.map3 (\account route macs -> Choosing { account = account, via = route, macs = macs })
                         (Decode.field "account" Decode.string)
                         (Decode.maybe (Decode.field "via" via))
                         (Decode.field "macs" (Decode.list mac))
@@ -982,7 +982,7 @@ view wrap cloud =
                             { heading = "This invite has ended"
                             , said =
                                 Maybe.withDefault "The person who invited you ended it, or it ran out. Ask them for a new link."
-                                    (Maybe.map (\named -> named ++ " ended it, or it ran out. Ask " ++ named ++ " for a new link.") ended.by)
+                                    (Maybe.map (\person -> person ++ " ended it, or it ran out. Ask " ++ person ++ " for a new link.") ended.by)
                             }
                         )
 

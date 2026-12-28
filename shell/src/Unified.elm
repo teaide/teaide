@@ -118,15 +118,15 @@ hunks before after =
 lines : String -> String -> List Line
 lines before after =
     let
-        split text =
-            if String.isEmpty text then
+        split contents =
+            if String.isEmpty contents then
                 []
 
-            else if String.endsWith "\n" text then
-                String.lines (String.dropRight 1 text)
+            else if String.endsWith "\n" contents then
+                String.lines (String.dropRight 1 contents)
 
             else
-                String.lines text
+                String.lines contents
 
         a =
             Array.fromList (split before)

@@ -82,7 +82,7 @@ let mapped indent build (fields : Schema.field list) =
             fields))
 
 let kind_decoder name result (messages : Schema.message list) fallback =
-  Printf.sprintf "%s : String -> Decode.Decoder %s\n%s kind =\n    case kind of\n%s        _ ->\n            %s\n" name
+  Printf.sprintf "%s : String -> Decode.Decoder %s\n%s messageKind =\n    case messageKind of\n%s        _ ->\n            %s\n" name
     result name
     (String.concat ""
        (List.map
@@ -248,8 +248,8 @@ let module_ (schema : Schema.t) =
         "type Inbound\n    = Logged Event\n    | Replied Reply\n";
         "inboundDecoder : Decode.Decoder Inbound\ninboundDecoder =\n    Decode.oneOf\n        [ Decode.map Logged (Decode.field \"event\" eventDecoder)\n        , Decode.map Replied (Decode.field \"reply\" (Decode.field \"kind\" Decode.string |> Decode.andThen (\\kind -> Decode.field \"payload\" (replyDecoder kind))))\n        ]\n";
         "eventDecoder : Decode.Decoder Event\neventDecoder =\n    Decode.map4 Event\n        (Decode.field \"seq\" Decode.int)\n        (Decode.field \"ts\" Decode.float)\n        (Decode.field \"session\" (Decode.map SessionId Decode.string))\n        (Decode.field \"kind\" Decode.string |> Decode.andThen (\\kind -> Decode.field \"payload\" (bodyDecoder kind)))\n";
-        kind_decoder "bodyDecoder" "Body" schema.events "Decode.succeed (Unknown kind)";
-        kind_decoder "replyDecoder" "Reply" schema.replies "Decode.fail (\"unknown reply \" ++ kind)";
+        kind_decoder "bodyDecoder" "Body" schema.events "Decode.succeed (Unknown messageKind)";
+        kind_decoder "replyDecoder" "Reply" schema.replies "Decode.fail (\"unknown reply \" ++ messageKind)";
         "encodeCommand : Command -> Encode.Value\nencodeCommand command =\n    case command of\n"
         ^ String.concat "" (List.map command_case (List.map Schema.message_of_command schema.commands));
       ])

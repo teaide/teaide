@@ -811,8 +811,8 @@ evidence board active =
 
                                     where_ =
                                         case shot.target of
-                                            Protocol.ShotOfPage page ->
-                                                page.url
+                                            Protocol.ShotOfPage captured ->
+                                                captured.url
 
                                             Protocol.ShotOfFile file ->
                                                 file.path

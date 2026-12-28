@@ -297,7 +297,7 @@ decoder wiring =
         tilesOf =
             Decode.map (List.filterMap identity)
                 (Decode.list
-                    (Decode.map2 (\key size -> Maybe.map (\found -> { key = found, size = size }) key)
+                    (Decode.map2 (\pinned size -> Maybe.map (\found -> { key = found, size = size }) pinned)
                         (Decode.field "pin" pinOf)
                         (Decode.field "size"
                             (Decode.map
@@ -363,7 +363,7 @@ decoder wiring =
                     )
                 )
 
-        whenOf =
+        whenOf () =
             tagged
                 |> Decode.andThen
                     (\tag ->
@@ -372,13 +372,13 @@ decoder wiring =
                                 Decode.map InLayout (Decode.index 1 Decode.string)
 
                             "Unless" ->
-                                Decode.map Unless (Decode.index 1 (Decode.lazy (\_ -> whenOf)))
+                                Decode.map Unless (Decode.index 1 (Decode.lazy (\_ -> whenOf ())))
 
                             "AllOf" ->
-                                Decode.map AllOf (Decode.index 1 (Decode.list (Decode.lazy (\_ -> whenOf))))
+                                Decode.map AllOf (Decode.index 1 (Decode.list (Decode.lazy (\_ -> whenOf ()))))
 
                             "AnyOf" ->
-                                Decode.map AnyOf (Decode.index 1 (Decode.list (Decode.lazy (\_ -> whenOf))))
+                                Decode.map AnyOf (Decode.index 1 (Decode.list (Decode.lazy (\_ -> whenOf ()))))
 
                             _ ->
                                 Decode.succeed Always
@@ -421,18 +421,18 @@ decoder wiring =
             Decode.map3 (\chord run when -> Maybe.map (\running -> { chord = chord, run = running, when = when }) run)
                 (Decode.field "chord" chordOf)
                 (Decode.field "run" (Widget.actionOf wiring [ key "keys", int index, key "run" ]))
-                (Decode.field "when" whenOf)
+                (Decode.field "when" (whenOf ()))
 
-        named =
+        named () =
             Decode.oneOf
                 [ Decode.string
                 , Decode.map String.fromInt Decode.int
-                , Decode.map (String.join " ") (Decode.list (Decode.lazy (\_ -> named)))
+                , Decode.map (String.join " ") (Decode.list (Decode.lazy (\_ -> named ())))
                 , Decode.succeed ""
                 ]
 
         bound =
-            optional "keys" (Decode.list (Decode.map2 Tuple.pair (Decode.field "run" named) (Decode.field "chord" chordOf)))
+            optional "keys" (Decode.list (Decode.map2 Tuple.pair (Decode.field "run" (named ())) (Decode.field "chord" chordOf)))
 
         leading =
             Decode.map List.head
@@ -472,8 +472,8 @@ decoder wiring =
                 )
                 (Decode.field "id" Decode.string)
                 (Decode.field "title" Decode.string)
-                (Decode.field "run" (Decode.map2 Tuple.pair named (Widget.actionOf wiring [ key "commands", int index, key "run" ])))
-                (Decode.field "when" whenOf)
+                (Decode.field "run" (Decode.map2 Tuple.pair (named ()) (Widget.actionOf wiring [ key "commands", int index, key "run" ])))
+                (Decode.field "when" (whenOf ()))
 
         ruleOf index =
             Decode.map2 (\on run -> Maybe.map (\running -> ( on, running )) run)

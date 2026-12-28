@@ -263,7 +263,7 @@ view actions at drawn board =
                         )
                     ]
                     (List.map
-                        (\( filter, count ) ->
+                        (\( filter, total ) ->
                             Html.node "cds-content-switcher-item"
                                 ([ attribute "value" (External.filterKey filter), attribute "data-filter" (External.filterKey filter) ]
                                     ++ (if filter == at.filter then
@@ -285,7 +285,7 @@ view actions at drawn board =
                                             External.vendorName vendor
                                      )
                                         ++ " "
-                                        ++ String.fromInt count
+                                        ++ String.fromInt total
                                     )
                                 ]
                         )

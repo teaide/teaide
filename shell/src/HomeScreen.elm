@@ -234,12 +234,12 @@ view config drawn =
                         }
             )
 
-        widgetPage where_ index shown =
+        widgetPage where_ index page =
             let
                 on columns =
                     List.map
                         (\found -> ( found.key, { columns = columns, x = found.x, y = found.y, width = found.width, height = found.height } ))
-                        (Springboard.place (Springboard.Columns columns) shown)
+                        (Springboard.place (Springboard.Columns columns) page)
 
                 placesOf key =
                     List.filterMap
@@ -274,7 +274,7 @@ view config drawn =
                 { index = index
                 , mode = mode
                 , prompt = prompt where_
-                , cells = List.map (\tile -> cell (placesOf tile.key) tile) (Springboard.tiles shown)
+                , cells = List.map (\tile -> cell (placesOf tile.key) tile) (Springboard.tiles page)
                 , adding =
                     case mode of
                         Ui.Os.Editing ->
@@ -319,8 +319,8 @@ view config drawn =
                 later index screen =
                     widgetPage (Ui.Os.OnWidgets index) index screen
 
-                apart shown =
-                    Ui.Os.first [ prompt Ui.Os.OnTop, shown ] :: List.indexedMap (\index -> later (index + 1)) screens
+                apart face =
+                    Ui.Os.first [ prompt Ui.Os.OnTop, face ] :: List.indexedMap (\index -> later (index + 1)) screens
             in
             case pageOne of
                 Pairs card ->
@@ -538,20 +538,20 @@ view config drawn =
         unshare =
             event (Start.Shared Start.Unshared)
 
-        switch title detail label choices current onPick =
+        switch title detail label choices chosen onPick =
             let
                 at =
-                    Maybe.withDefault 0 (List.head (List.filterMap (\( index, ( value, _ ) ) -> if value == current then Just index else Nothing) (List.indexedMap Tuple.pair choices)))
+                    Maybe.withDefault 0 (List.head (List.filterMap (\( index, ( value, _ ) ) -> if value == chosen then Just index else Nothing) (List.indexedMap Tuple.pair choices)))
 
-                choosable ( value, shown ) =
-                    Ui.Os.Choosable { label = shown, onPick = onPick value }
+                choosable ( value, words ) =
+                    Ui.Os.Choosable { label = words, onPick = onPick value }
             in
             Ui.Os.Switched
                 { title = title
                 , detail = detail
                 , label = label
                 , before = List.map choosable (List.take at choices)
-                , picked = Maybe.withDefault { label = "", onPick = onPick current } (Maybe.map (\( value, shown ) -> { label = shown, onPick = onPick value }) (List.head (List.drop at choices)))
+                , picked = Maybe.withDefault { label = "", onPick = onPick chosen } (Maybe.map (\( value, words ) -> { label = words, onPick = onPick value }) (List.head (List.drop at choices)))
                 , after = List.map choosable (List.drop (at + 1) choices)
                 }
 

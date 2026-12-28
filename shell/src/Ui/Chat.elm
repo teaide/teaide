@@ -557,17 +557,17 @@ trash name removal =
 
 
 confirm : Maybe String -> { question : String, detail : String, verb : String, onKeep : msg, onGo : Maybe String -> msg } -> Html msg
-confirm next asked =
+confirm next confirmation =
     Html.div
         [ class "ch-confirm"
         , attribute "role" "group"
-        , attribute "aria-label" asked.question
+        , attribute "aria-label" confirmation.question
         , Html.Events.custom "keydown"
             (Json.Decode.andThen
                 (\key ->
                     case key of
                         "Escape" ->
-                            Json.Decode.succeed { message = asked.onKeep, stopPropagation = True, preventDefault = True }
+                            Json.Decode.succeed { message = confirmation.onKeep, stopPropagation = True, preventDefault = True }
 
                         _ ->
                             Json.Decode.fail key
@@ -575,10 +575,10 @@ confirm next asked =
                 (Json.Decode.field "key" Json.Decode.string)
             )
         ]
-        [ Html.span [ class "ch-confirm-text" ] [ Html.strong [] [ Html.text asked.question ], Html.small [] [ Html.text asked.detail ] ]
+        [ Html.span [ class "ch-confirm-text" ] [ Html.strong [] [ Html.text confirmation.question ], Html.small [] [ Html.text confirmation.detail ] ]
         , Html.span [ class "ch-confirm-acts" ]
-            [ Html.button [ class "hs-press hs-press-medium", id keepId, attribute "type" "button", Html.Events.onClick asked.onKeep ] [ Html.text "Cancel" ]
-            , Html.button [ class "hs-press hs-press-medium hs-press-destroying", attribute "type" "button", Html.Events.onClick (asked.onGo next) ] [ Html.text asked.verb ]
+            [ Html.button [ class "hs-press hs-press-medium", id keepId, attribute "type" "button", Html.Events.onClick confirmation.onKeep ] [ Html.text "Cancel" ]
+            , Html.button [ class "hs-press hs-press-medium hs-press-destroying", attribute "type" "button", Html.Events.onClick (confirmation.onGo next) ] [ Html.text confirmation.verb ]
             ]
         ]
 
@@ -701,7 +701,7 @@ list shown =
                     )
                     :: Maybe.withDefault [] (Maybe.map (\each -> [ trash (trashId row.key) each ]) removal)
                 )
-                (Maybe.map (\asked -> [ confirm (order shown.folders row.key) asked ]) (Maybe.andThen .asked removal))
+                (Maybe.map (\confirmation -> [ confirm (order shown.folders row.key) confirmation ]) (Maybe.andThen .asked removal))
               )
 
         group found =
@@ -942,7 +942,7 @@ thread shown =
             List.foldl
                 (\piece ( before, drawnSoFar ) ->
                     let
-                        now =
+                        speaking =
                             spoken piece
 
                         drawnPiece =
@@ -986,9 +986,9 @@ thread shown =
                                         , Html.div [] (List.map drawn (folded.first :: folded.rest))
                                         ]
                     in
-                    ( now
+                    ( speaking
                     , drawnSoFar
-                        ++ (case ( together, now, before ) of
+                        ++ (case ( together, speaking, before ) of
                                 ( _, Spoken key, Spoken previous ) ->
                                     if key == previous then
                                         [ drawnPiece ]
@@ -1055,10 +1055,10 @@ thread shown =
 
         icon kind =
             let
-                { tone, glyph } =
+                mark =
                     Steps.mark kind
             in
-            Html.span [ class "ch-act-icon", attribute "data-step" tone ] [ Ui.Os.glyph glyph ]
+            Html.span [ class "ch-act-icon", attribute "data-step" mark.tone ] [ Ui.Os.glyph mark.glyph ]
 
         verb kind =
             Html.span [ class "ch-act-verb" ] [ Html.text (Steps.phrase kind).verb ]
@@ -1503,15 +1503,15 @@ thread shown =
                             ]
                         ]
 
-                Capability asked ->
-                    case asked.capability of
+                Capability request ->
+                    case request.capability of
                         Protocol.CapabilityReading reading ->
                             drawn
                                 ( at
                                 , Decision
                                     { id = ""
-                                    , question = asked.why
-                                    , command = asked.command
+                                    , question = request.why
+                                    , command = request.command
                                     , choices =
                                         [ { label =
                                                 case reading.reading of
@@ -1520,9 +1520,9 @@ thread shown =
 
                                                     Protocol.ReadingOpens ->
                                                         "Allow it"
-                                          , onPress = asked.answer Protocol.CapabilityOnce
+                                          , onPress = request.answer Protocol.CapabilityOnce
                                           }
-                                        , { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                        , { label = "Not now", onPress = request.answer Protocol.CapabilityNotNow }
                                         ]
                                     }
                                 )
@@ -1531,13 +1531,13 @@ thread shown =
                             Html.section [ class "ch-decision", placed, attribute "aria-label" "Decision", attribute "data-capability" "server" ]
                                 (List.concat
                                     [ [ Html.p [ class "ch-decision-label" ] [ Html.text "Needs you" ]
-                                      , Html.p [ class "ch-decision-question" ] [ Html.text asked.why ]
+                                      , Html.p [ class "ch-decision-question" ] [ Html.text request.why ]
                                       ]
-                                    , List.map (\given -> Html.code [ class "ch-blocked-code" ] [ Html.text given ]) (Maybe.withDefault [] (Maybe.map List.singleton asked.command))
+                                    , List.map (\given -> Html.code [ class "ch-blocked-code" ] [ Html.text given ]) (Maybe.withDefault [] (Maybe.map List.singleton request.command))
                                     , [ Html.div [ class "ch-decision-actions" ]
-                                            [ button "hs-primary" { label = "Allow once", onPress = asked.answer Protocol.CapabilityOnce }
-                                            , button "hs-secondary" { label = "Always allow in " ++ asked.place, onPress = asked.answer Protocol.CapabilityAlways }
-                                            , button "hs-secondary" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                            [ button "hs-primary" { label = "Allow once", onPress = request.answer Protocol.CapabilityOnce }
+                                            , button "hs-secondary" { label = "Always allow in " ++ request.place, onPress = request.answer Protocol.CapabilityAlways }
+                                            , button "hs-secondary" { label = "Not now", onPress = request.answer Protocol.CapabilityNotNow }
                                             ]
                                       ]
                                     ]
@@ -1549,7 +1549,7 @@ thread shown =
                                     case github.use of
                                         Protocol.GithubReads ->
                                             ( "It only reads. It runs outside the project sandbox, signed in as you."
-                                            , [ button "hs-secondary" { label = "Always allow reading GitHub", onPress = asked.answer Protocol.CapabilityAlways } ]
+                                            , [ button "hs-secondary" { label = "Always allow reading GitHub", onPress = request.answer Protocol.CapabilityAlways } ]
                                             )
 
                                         Protocol.GithubMayChange ->
@@ -1558,29 +1558,29 @@ thread shown =
                             Html.section [ class "ch-github", placed, attribute "aria-label" "Needs you: run a command", attribute "data-capability" "github" ]
                                 (List.concat
                                     [ [ Html.p [ class "ch-github-label" ] [ Html.text "Needs you" ]
-                                      , Html.p [ class "ch-github-question" ] [ Html.text asked.why ]
+                                      , Html.p [ class "ch-github-question" ] [ Html.text request.why ]
                                       ]
-                                    , Maybe.withDefault [] (Maybe.map (\line -> [ Html.code [ class "ch-github-line" ] [ Html.text line ] ]) asked.command)
+                                    , Maybe.withDefault [] (Maybe.map (\line -> [ Html.code [ class "ch-github-line" ] [ Html.text line ] ]) request.command)
                                     , [ Html.p [ class "ch-github-what" ] [ Html.text what ]
-                                      , Html.div [ class "ch-github-actions", attribute "role" "group", attribute "aria-label" asked.why ]
-                                            (button "hs-primary" { label = "Run it", onPress = asked.answer Protocol.CapabilityOnce }
+                                      , Html.div [ class "ch-github-actions", attribute "role" "group", attribute "aria-label" request.why ]
+                                            (button "hs-primary" { label = "Run it", onPress = request.answer Protocol.CapabilityOnce }
                                                 :: always
-                                                ++ [ button "hs-ghost" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow } ]
+                                                ++ [ button "hs-ghost" { label = "Not now", onPress = request.answer Protocol.CapabilityNotNow } ]
                                             )
                                       ]
                                     ]
                                 )
 
                         Protocol.CapabilityCalls calls ->
-                            drawn ( at, Filed { text = "Paused: used its " ++ String.fromInt calls.used ++ " calls. Continue?", keep = Just { label = "Continue", onPress = asked.answer Protocol.CapabilityOnce } } )
+                            drawn ( at, Filed { text = "Paused: used its " ++ String.fromInt calls.used ++ " calls. Continue?", keep = Just { label = "Continue", onPress = request.answer Protocol.CapabilityOnce } } )
 
                         Protocol.CapabilityProjects projects ->
                             Html.section [ class "ch-trust", placed, attribute "aria-label" "Find projects in a folder" ]
                                 [ Html.h3 [] [ Html.text "Let TeaIDE find projects in this folder?" ]
                                 , Html.p [] [ Html.text "TeaIDE can look for and open projects under ", Html.code [] [ Html.text projects.folder ], Html.text " for this session." ]
                                 , Html.div [ class "ch-decision-actions" ]
-                                    [ button "hs-primary" { label = "Allow search", onPress = asked.answer Protocol.CapabilityOnce }
-                                    , button "hs-secondary" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                    [ button "hs-primary" { label = "Allow search", onPress = request.answer Protocol.CapabilityOnce }
+                                    , button "hs-secondary" { label = "Not now", onPress = request.answer Protocol.CapabilityNotNow }
                                     ]
                                 ]
 
@@ -1589,21 +1589,21 @@ thread shown =
                                 [ Html.h3 [] [ Html.text "Let the agent search the web?" ]
                                 , Html.p []
                                     [ Html.text "To answer, the agent wants to search the web for "
-                                    , Html.code [] [ Html.text asked.why ]
+                                    , Html.code [] [ Html.text request.why ]
                                     , Html.text " and read the pages it finds. This chat cannot reach the web yet."
                                     ]
                                 , Html.p [ class "ch-trust-small" ] [ Html.text "The search service sees the query, and the pages see a visit from this computer. Without it the agent answers from what it already knows and says it did not check. Places where the web is always allowed are listed in Settings › Projects." ]
                                 , Html.div [ class "ch-decision-actions" ]
-                                    [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-capability-once", Html.Events.onClick (asked.answer Protocol.CapabilityOnce) ] [ Html.text "Allow once" ]
-                                    , button "hs-secondary" { label = "Always allow in " ++ asked.place, onPress = asked.answer Protocol.CapabilityAlways }
-                                    , button "hs-secondary" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                    [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-capability-once", Html.Events.onClick (request.answer Protocol.CapabilityOnce) ] [ Html.text "Allow once" ]
+                                    , button "hs-secondary" { label = "Always allow in " ++ request.place, onPress = request.answer Protocol.CapabilityAlways }
+                                    , button "hs-secondary" { label = "Not now", onPress = request.answer Protocol.CapabilityNotNow }
                                     ]
                                 ]
 
                         Protocol.CapabilityBrowser browser ->
                             Html.section [ class "ch-decision", placed, attribute "aria-label" "Decision", attribute "data-capability" "browser" ]
                                 [ Html.p [ class "ch-decision-label" ] [ Html.text "▲ Needs you" ]
-                                , Html.p [ class "ch-decision-question" ] [ Html.text (asked.agent ++ " wants the browser for this goal, signed in as you on " ++ browser.origin) ]
+                                , Html.p [ class "ch-decision-question" ] [ Html.text (request.agent ++ " wants the browser for this goal, signed in as you on " ++ browser.origin) ]
                                 , Html.ul [ class "ch-decision-list" ]
                                     [ Html.li [] [ Html.text "It opens pages and clicks in TeaIDE's browser. You see every step here and can take the page at any time." ]
                                     , Html.li []
@@ -1618,15 +1618,15 @@ thread shown =
                                                     else
                                                         " is a site on the web. "
                                                    )
-                                                ++ asked.agent
+                                                ++ request.agent
                                                 ++ " will use your sign-in there. It never sees the password or cookies."
                                             )
                                         ]
                                     , Html.li [] [ Html.text "It cannot change your project's files. A page on another site asks you first." ]
                                     ]
                                 , Html.div [ class "ch-decision-actions" ]
-                                    [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-capability-once", Html.Events.onClick (asked.answer Protocol.CapabilityOnce) ] [ Html.text "Allow for this goal" ]
-                                    , button "hs-secondary" { label = "Deny", onPress = asked.answer Protocol.CapabilityNotNow }
+                                    [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-capability-once", Html.Events.onClick (request.answer Protocol.CapabilityOnce) ] [ Html.text "Allow for this goal" ]
+                                    , button "hs-secondary" { label = "Deny", onPress = request.answer Protocol.CapabilityNotNow }
                                     ]
                                 ]
 
@@ -1769,9 +1769,9 @@ thread shown =
                                         [ Html.h4 [] [ Html.text "Requested access" ]
                                         , Html.ul []
                                             (List.map
-                                                (\row ->
+                                                (\line ->
                                                     Maybe.withDefault
-                                                        (case String.split " — " row.detail of
+                                                        (case String.split " — " line.detail of
                                                             said :: aside :: _ ->
                                                                 Html.li []
                                                                     [ Html.text said
@@ -1779,11 +1779,11 @@ thread shown =
                                                                     ]
 
                                                             _ ->
-                                                                Html.li [] [ Html.text row.detail ]
+                                                                Html.li [] [ Html.text line.detail ]
                                                         )
                                                         (Maybe.map
-                                                            (\label -> Html.li [ attribute "data-labelled" "" ] [ Html.strong [] [ Html.text label ], Html.span [] [ Html.text row.detail ] ])
-                                                            row.label
+                                                            (\label -> Html.li [ attribute "data-labelled" "" ] [ Html.strong [] [ Html.text label ], Html.span [] [ Html.text line.detail ] ])
+                                                            line.label
                                                         )
                                                 )
                                                 rows
@@ -2287,14 +2287,14 @@ composer field =
                 )
                 addressees
 
-        queued messages =
-            if List.isEmpty messages then
+        queued waiting =
+            if List.isEmpty waiting then
                 []
 
             else
                 [ Html.section [ class "ch-queued", attribute "aria-label" "Message queue" ]
                     [ Html.div [ class "ch-queued-head" ]
-                        [ Html.strong [] [ Html.text ("Queued · " ++ String.fromInt (List.length messages)) ]
+                        [ Html.strong [] [ Html.text ("Queued · " ++ String.fromInt (List.length waiting)) ]
                         , Html.span [ class "ch-queued-note" ] [ Html.text "Anyone here can reorder, send now or remove" ]
                         ]
                     , Html.ol []
@@ -2325,7 +2325,7 @@ composer field =
                                         )
                                     ]
                             )
-                            messages
+                            waiting
                         )
                     ]
                 ]
@@ -2717,7 +2717,7 @@ composer field =
                     )
                     field.calling
                 )
-            ++ Maybe.withDefault [] (Maybe.map (\list -> [ ( "to", list ) ]) toList)
+            ++ Maybe.withDefault [] (Maybe.map (\value -> [ ( "to", value ) ]) toList)
             ++ [ ( "box"
                  , Html.Keyed.node "x-chat-attach"
                     [ class
@@ -2787,7 +2787,7 @@ composer field =
                     Owning ->
                         []
                )
-        )
+                )
 
 
 unopened : String -> Protocol.UnopenedCause -> String

@@ -28,8 +28,8 @@ type Setup
 decoder : Decode.Decoder Setup
 decoder =
     let
-        text key =
-            Decode.oneOf [ Decode.field key Decode.string, Decode.succeed "" ]
+        text member =
+            Decode.oneOf [ Decode.field member Decode.string, Decode.succeed "" ]
 
         provider =
             Decode.field "provider" Decode.string

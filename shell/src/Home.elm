@@ -235,7 +235,7 @@ refresh =
 keys : Decode.Decoder Msg
 keys =
     Decode.map4
-        (\key held shifted alted -> { key = String.toLower key, held = held, shifted = shifted, alted = alted })
+        (\key control shifted alted -> { key = String.toLower key, held = control, shifted = shifted, alted = alted })
         (Decode.field "key" Decode.string)
         (Decode.map2 (||) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool))
         (Decode.field "shiftKey" Decode.bool)
@@ -279,8 +279,8 @@ known model =
     , now = model.now
     , recents =
         case model.projects of
-            Loaded projects ->
-                List.map (\project -> { name = project.name, path = project.path }) projects
+            Loaded found ->
+                List.map (\project -> { name = project.name, path = project.path }) found
 
             Loading ->
                 []
@@ -392,8 +392,8 @@ groups model =
 
         recents =
             case model.projects of
-                Loaded projects ->
-                    projects
+                Loaded found ->
+                    found
 
                 Loading ->
                     []
@@ -989,8 +989,8 @@ answered key outcome model =
 
         project =
             Decode.map7
-                (\( id, path ) name branch activity running waiting setup ->
-                    { id = id, path = path, name = name, branch = branch, activity = activity, running = running, waiting = waiting, model = setup }
+                (\( id, path ) name branch activity running waiting backing ->
+                    { id = id, path = path, name = name, branch = branch, activity = activity, running = running, waiting = waiting, model = backing }
                 )
                 (Decode.map2 Tuple.pair (Decode.field "id" Decode.string) (Decode.field "path" Decode.string))
                 (Decode.field "name" Decode.string)

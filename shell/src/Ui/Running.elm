@@ -55,7 +55,7 @@ view first rest =
                 Whole ->
                     ( "true", Brief )
 
-        mark state =
+        markOf state =
             case state of
                 DoesNothing _ ->
                     Html.span [ class "rc-mark rc-warn" ] [ Ui.Os.glyph "warning--alt--filled" ]
@@ -204,7 +204,7 @@ view first rest =
         one shown =
             Html.section [ class "rc-one", attribute "aria-label" shown.said ]
                 (Html.div [ class "rc-top" ]
-                    ([ mark shown.state
+                    ([ markOf shown.state
                      , Html.strong
                         [ class
                             (case shown.state of

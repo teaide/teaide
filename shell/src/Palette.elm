@@ -245,8 +245,8 @@ catalog value =
                 (Decode.oneOf [ Decode.field "about" Decode.string, Decode.succeed "" ])
                 (Decode.maybe (Decode.field "default" Decode.value))
 
-        tool integration title =
-            Decode.map4 (\name about access form -> { integration = integration, title = title, name = name, about = about, access = access, form = form })
+        tool owner title =
+            Decode.map4 (\name about access form -> { integration = owner, title = title, name = name, about = about, access = access, form = form })
                 (Decode.field "name" Decode.string)
                 (Decode.oneOf [ Decode.field "about" Decode.string, Decode.succeed "" ])
                 (Decode.field "access" Decode.string

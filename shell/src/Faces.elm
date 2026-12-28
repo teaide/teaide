@@ -715,22 +715,22 @@ treeInner hooks compositor icon name size tree =
                 string field json =
                     Result.toMaybe (Decode.decodeValue (Decode.field field Decode.string) json)
 
-                walk json found =
-                    if found.seen > 600 || (List.length found.rows >= 12 && List.length found.figures >= 4) then
-                        found
+                walk json gathered =
+                    if gathered.seen > 600 || (List.length gathered.rows >= 12 && List.length gathered.figures >= 4) then
+                        gathered
 
                     else
                         case Decode.decodeValue (Decode.list Decode.value) json of
                             Ok items ->
                                 let
                                     counted =
-                                        { found | seen = found.seen + 1 }
+                                        { gathered | seen = gathered.seen + 1 }
                                 in
                                 case items of
                                     tag :: rest ->
                                         case Decode.decodeValue Decode.string tag of
-                                            Ok name ->
-                                                List.foldl walk (noticed name rest counted) rest
+                                            Ok kind ->
+                                                List.foldl walk (noticed kind rest counted) rest
 
                                             Err _ ->
                                                 List.foldl walk counted items
@@ -740,13 +740,13 @@ treeInner hooks compositor icon name size tree =
 
                             Err _ ->
                                 List.foldl
-                                    (\name more ->
-                                        Result.withDefault more (Result.map (\child -> walk child more) (Decode.decodeValue (Decode.field name Decode.value) json))
+                                    (\part more ->
+                                        Result.withDefault more (Result.map (\child -> walk child more) (Decode.decodeValue (Decode.field part Decode.value) json))
                                     )
-                                    { found | seen = found.seen + 1 }
+                                    { gathered | seen = gathered.seen + 1 }
                                     [ "body", "items", "rows", "cells", "panels", "panes", "choices", "footer", "nodes" ]
 
-                noticed name rest found =
+                noticed kind rest gathered =
                     let
                         record =
                             List.head rest
@@ -754,26 +754,26 @@ treeInner hooks compositor icon name size tree =
                         textOf field =
                             Maybe.andThen (string field) record
                     in
-                    case name of
+                    case kind of
                         "Screen" ->
-                            { found | title = orElse found.title (textOf "title") }
+                            { gathered | title = orElse gathered.title (textOf "title") }
 
                         "PageHeader" ->
-                            { found | title = orElse found.title (textOf "title") }
+                            { gathered | title = orElse gathered.title (textOf "title") }
 
                         "Card" ->
-                            { found | title = orElse found.title (textOf "title") }
+                            { gathered | title = orElse gathered.title (textOf "title") }
 
                         "Heading" ->
-                            { found | title = orElse found.title (Maybe.andThen (\json -> Result.toMaybe (Decode.decodeValue Decode.string json)) record) }
+                            { gathered | title = orElse gathered.title (Maybe.andThen (\json -> Result.toMaybe (Decode.decodeValue Decode.string json)) record) }
 
                         "Stat" ->
-                            { found | figures = found.figures ++ List.filterMap identity [ Maybe.map2 (\label value -> ( value, label )) (textOf "label") (textOf "value") ] }
+                            { gathered | figures = gathered.figures ++ List.filterMap identity [ Maybe.map2 (\label value -> ( value, label )) (textOf "label") (textOf "value") ] }
 
                         "BigNumber" ->
-                            { found
+                            { gathered
                                 | figures =
-                                    found.figures
+                                    gathered.figures
                                         ++ List.filterMap identity
                                             [ Maybe.map2 (\label value -> ( String.fromFloat value, label ))
                                                 (textOf "label")
@@ -782,19 +782,19 @@ treeInner hooks compositor icon name size tree =
                             }
 
                         "Table" ->
-                            { found | figures = found.figures ++ List.filterMap identity [ Maybe.map (\json -> Result.withDefault [] (Result.map (\rows -> [ ( String.fromInt (List.length rows), "rows" ) ]) (Decode.decodeValue (Decode.field "rows" (Decode.list Decode.value)) json))) record |> Maybe.andThen List.head ] }
+                            { gathered | figures = gathered.figures ++ List.filterMap identity [ Maybe.map (\json -> Result.withDefault [] (Result.map (\lines -> [ ( String.fromInt (List.length lines), "rows" ) ]) (Decode.decodeValue (Decode.field "rows" (Decode.list Decode.value)) json))) record |> Maybe.andThen List.head ] }
 
                         "ListRow" ->
-                            { found | rows = found.rows ++ List.filterMap identity [ textOf "title" ] }
+                            { gathered | rows = gathered.rows ++ List.filterMap identity [ textOf "title" ] }
 
                         "Notification" ->
-                            { found | rows = found.rows ++ List.filterMap identity [ textOf "title" ] }
+                            { gathered | rows = gathered.rows ++ List.filterMap identity [ textOf "title" ] }
 
                         "Indicator" ->
-                            { found | rows = found.rows ++ List.filterMap identity [ textOf "label" ] }
+                            { gathered | rows = gathered.rows ++ List.filterMap identity [ textOf "label" ] }
 
                         _ ->
-                            found
+                            gathered
 
                 orElse first second =
                     case first of

@@ -424,14 +424,14 @@ closed path model =
 
                 left group =
                     let
-                        (Tabs before now after) =
+                        (Tabs preceding now following) =
                             group.tabs
                     in
                     if kept now then
-                        Just { group | tabs = Tabs (List.filter kept before) now (List.filter kept after) }
+                        Just { group | tabs = Tabs (List.filter kept preceding) now (List.filter kept following) }
 
                     else
-                        case ( List.filter kept after, List.reverse (List.filter kept before) ) of
+                        case ( List.filter kept following, List.reverse (List.filter kept preceding) ) of
                             ( next :: rest, earlier ) ->
                                 Just { group | tabs = Tabs (List.reverse earlier) next rest }
 
@@ -678,8 +678,8 @@ picked key tabs =
 
 
 dropped : String -> Tabs -> Maybe Tabs
-dropped key (Tabs before shown after) =
-    if tabKey shown == key then
+dropped key (Tabs before current after) =
+    if tabKey current == key then
         case ( after, List.reverse before ) of
             ( next :: rest, _ ) ->
                 Just (Tabs before next rest)
@@ -691,7 +691,7 @@ dropped key (Tabs before shown after) =
                 Nothing
 
     else
-        Just (Tabs (List.filter (\tab -> tabKey tab /= key) before) shown (List.filter (\tab -> tabKey tab /= key) after))
+        Just (Tabs (List.filter (\tab -> tabKey tab /= key) before) current (List.filter (\tab -> tabKey tab /= key) after))
 
 
 fresh : String -> Showing -> Tab

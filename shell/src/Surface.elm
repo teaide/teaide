@@ -1298,7 +1298,7 @@ view context model =
                         target hunk index =
                             Maybe.withDefault (hunk.new + max 0 (hunk.newCount - 1)) (List.head (List.filterMap newLine (List.drop index hunk.lines)))
 
-                        cellOf hunkIndex hunk ( index, line ) side =
+                        cellOf hunkIndex hunk ( index, line ) half =
                             let
                                 key =
                                     String.fromInt hunkIndex ++ ":" ++ String.fromInt index
@@ -1309,7 +1309,7 @@ view context model =
                                 made number kind text =
                                     { number = number, kind = kind, text = text, looking = lookingAt key, onPick = PickedRow { key = key, line = at, at = List.head (spots line) }, onOpen = OpenedAt at, onComment = commentOn line }
                             in
-                            case ( line, side ) of
+                            case ( line, half ) of
                                 ( Unified.Same old _ text, Before ) ->
                                     made old Ui.Editor.Kept text
 
@@ -1492,7 +1492,7 @@ view context model =
 
         keys =
             Decode.map3
-                (\key chord focus -> { key = key, chord = chord, focus = focus })
+                (\key chord target -> { key = key, chord = chord, focus = target })
                 (Decode.field "key" Decode.string)
                 (Decode.map3
                     (\meta control shift ->
@@ -1511,8 +1511,8 @@ view context model =
                     (Decode.field "shiftKey" Decode.bool)
                 )
                 (Decode.map2
-                    (\tag editable ->
-                        if tag == "INPUT" || tag == "TEXTAREA" || editable then
+                    (\tag typing ->
+                        if tag == "INPUT" || tag == "TEXTAREA" || typing then
                             InField
 
                         else
@@ -1580,10 +1580,10 @@ view context model =
         railItem panel label keyName glyph count =
             { label = label, keys = keyName, glyph = glyph, looking = lookedIf (model.panel == Just panel), badge = count, onPress = Railed panel }
 
-        desk shown =
+        desk screen =
             case context.device of
                 Desk ->
-                    shown
+                    screen
 
                 Phone ->
                     Nothing

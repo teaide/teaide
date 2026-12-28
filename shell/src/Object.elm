@@ -165,8 +165,8 @@ decoded encoded =
             else
                 [ 240 + code // 262144, 128 + modBy 64 (code // 4096), 128 + modBy 64 (code // 64), 128 + modBy 64 code ]
 
-        bytes chars =
-            case chars of
+        bytes letters =
+            case letters of
                 [] ->
                     Just []
 

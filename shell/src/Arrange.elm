@@ -220,7 +220,7 @@ loaded arranged =
                                 )
                       , picks = Dict.fromList (List.map (\pick -> ( pick.host, pick.item )) sheet.picks)
                       , marks = Dict.fromList (List.map (\marks -> ( marks.review, marks.files )) sheet.marks)
-                      , home = Maybe.map (\kept -> { hidden = kept.hidden, added = List.map (\tile -> { key = tile.key, size = mosaicSize tile.size }) kept.added }) sheet.home
+                      , home = Maybe.map (\layout -> { hidden = layout.hidden, added = List.map (\tile -> { key = tile.key, size = mosaicSize tile.size }) layout.added }) sheet.home
                       }
                     )
                 )

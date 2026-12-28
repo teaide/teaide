@@ -658,10 +658,10 @@ table root titles sides rows =
 
         read text =
             let
-                spans =
+                inlined =
                     inline root text
             in
-            case spans of
+            case inlined of
                 [] ->
                     Absent text
 
@@ -670,26 +670,26 @@ table root titles sides rows =
                         Absent words
 
                     else if numeric words then
-                        Number spans
+                        Number inlined
 
                     else if machine words then
-                        Technical spans
+                        Technical inlined
 
                     else
-                        Prose spans
+                        Prose inlined
 
                 [ Code words ] ->
                     if numeric words then
-                        Number spans
+                        Number inlined
 
                     else
-                        Technical spans
+                        Technical inlined
 
                 [ File _ _ ] ->
-                    Technical spans
+                    Technical inlined
 
                 _ ->
-                    Prose spans
+                    Prose inlined
 
         read_ =
             List.map (\row -> List.take width (List.map read row ++ List.repeat (width - List.length row) (Absent ""))) rows

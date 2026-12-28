@@ -136,6 +136,7 @@ const context = vm.createContext({
   document,
   performance: { now: () => 0 },
   queueMicrotask,
+  setTimeout,
   requestAnimationFrame: () => 0,
   console,
 });

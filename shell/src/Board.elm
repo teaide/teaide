@@ -542,7 +542,7 @@ placed list board =
         path =
             Decode.oneOf [ Decode.field "path" Decode.string, Decode.succeed "" ]
 
-        standing =
+        standingDecoder =
             Decode.field "built" Decode.string
                 |> Decode.andThen
                     (\built ->
@@ -561,7 +561,7 @@ placed list board =
                     )
 
         listed =
-            Dict.fromList (Result.withDefault [] (Decode.decodeValue (Decode.list (Decode.map2 Tuple.pair (Decode.field "name" Decode.string) standing)) list))
+            Dict.fromList (Result.withDefault [] (Decode.decodeValue (Decode.list (Decode.map2 Tuple.pair (Decode.field "name" Decode.string) standingDecoder)) list))
     in
     { board | hosted = Dict.map (\key hosted -> { hosted | standing = Maybe.withDefault Here (Dict.get key listed) }) board.hosted }
 
@@ -1435,16 +1435,16 @@ settle ts body board =
         ClipChanged _ ->
             board
 
-        BarPlaced placed ->
+        BarPlaced moved ->
             let
                 others =
-                    List.filter (\app -> app /= placed.app) board.outOfBar
+                    List.filter (\app -> app /= moved.app) board.outOfBar
             in
             { board
                 | outOfBar =
-                    case placed.standing of
+                    case moved.standing of
                         Protocol.OutOfBar ->
-                            placed.app :: others
+                            moved.app :: others
 
                         Protocol.InBar ->
                             others

@@ -194,8 +194,6 @@ type alias Rulings =
     }
 
 
-{-| What the person is about to stop, waiting for their yes: a running goal with its words, its agents still at work and what becomes of its branch, or one agent with its title.
--}
 {-| What stopping a goal leaves of its branch, and the files of the diffs it drops.
 -}
 type Leftover
@@ -204,6 +202,8 @@ type Leftover
     | DroppedBranch { branch : String, staged : List String }
 
 
+{-| What the person is about to stop, waiting for their yes: a running goal with its words, its agents still at work and what becomes of its branch, or one agent with its title.
+-}
 type Halt
     = HaltGoal { goal : Protocol.GoalId, text : String, working : Int, branch : Leftover }
     | HaltAgent { agent : Protocol.AgentId, title : String }
@@ -904,17 +904,17 @@ main =
                                 (Maybe.map
                                     (\desktop ->
                                         List.foldl
-                                            (\( trigger, run ) ( done, issued ) ->
+                                            (\( trigger, run ) ( done, sending ) ->
                                                 case trigger of
                                                     Rules.ChangeStaged ->
                                                         let
                                                             ( next, more ) =
                                                                 update run done
                                                         in
-                                                        ( next, Cmd.batch [ issued, more ] )
+                                                        ( next, Cmd.batch [ sending, more ] )
 
                                                     _ ->
-                                                        ( done, issued )
+                                                        ( done, sending )
                                             )
                                             ( arrangedNow, Cmd.none )
                                             desktop.rules
@@ -936,12 +936,12 @@ main =
                                                         Rules.fired (Maybe.withDefault "" (Maybe.map .name (Chrome.scene (layoutName stagedNow) desktop))) desktop.rules stagedNow.ruled.seen
                                                 in
                                                 List.foldl
-                                                    (\run ( model, issued ) ->
+                                                    (\run ( model, sending ) ->
                                                         let
                                                             ( next, more ) =
                                                                 update run model
                                                         in
-                                                        ( next, Cmd.batch [ issued, more ] )
+                                                        ( next, Cmd.batch [ sending, more ] )
                                                     )
                                                     ( { stagedNow | ruled = { seen = seen, at = Just (layoutName stagedNow) } }, Cmd.none )
                                                     runs
@@ -1474,10 +1474,10 @@ update msg model =
                             (Chats.surfaced (deviceOf model) opening model.chats)
                         )
 
-                Chats.InSurface msg ->
+                Chats.InSurface inner ->
                     let
                         ( chats, commands ) =
-                            Chats.inSurface (deviceOf model) msg model.chats
+                            Chats.inSurface (deviceOf model) inner model.chats
                     in
                     ( { model | chats = chats }
                     , Cmd.batch
@@ -1800,10 +1800,10 @@ update msg model =
                 SpanPlace path Nothing ->
                     Maybe.withDefault (acted (Widget.OpenRef (Widget.FileRef path)) model)
                         (Maybe.map
-                            (\file ->
+                            (\changed ->
                                 let
                                     ( code, commands ) =
-                                        Code.openChanges file Code.Head model.code
+                                        Code.openChanges changed Code.Head model.code
                                 in
                                 ( { model | code = code }, Cmd.batch (List.map send commands) )
                             )
@@ -1902,15 +1902,15 @@ update msg model =
 
             else if changed.source == noticesSource model.viewer then
                 case Decode.decodeValue Notices.decodeFeed changed.value of
-                    Ok feed ->
+                    Ok arriving ->
                         let
                             ( notices, fresh ) =
-                                Notices.arrived feed model.notices
+                                Notices.arrived arriving model.notices
 
                             announced =
                                 case ( model.permission, model.attention ) of
                                     ( Notices.Granted, Notices.Away ) ->
-                                        List.take 3 (List.filter (\notice -> not (List.member notice.kind model.settings.muted)) fresh)
+                                        List.take 3 (List.filter (\each -> not (List.member each.kind model.settings.muted)) fresh)
 
                                     _ ->
                                         []
@@ -1918,14 +1918,14 @@ update msg model =
                         ( { model | notices = notices }
                         , Cmd.batch
                             (List.map
-                                (\notice ->
+                                (\each ->
                                     browser
                                         (Encode.object
                                             [ ( "action", Encode.string "notify" )
-                                            , ( "title", Encode.string (Notices.title notice) )
-                                            , ( "body", Encode.string (Notices.body notice) )
-                                            , ( "tag", Encode.string ("teaide-" ++ String.fromInt notice.seq) )
-                                            , ( "target", Notices.encodeTarget notice.target )
+                                            , ( "title", Encode.string (Notices.title each) )
+                                            , ( "body", Encode.string (Notices.body each) )
+                                            , ( "tag", Encode.string ("teaide-" ++ String.fromInt each.seq) )
+                                            , ( "target", Notices.encodeTarget each.target )
                                             ]
                                         )
                                 )
@@ -2038,16 +2038,16 @@ update msg model =
                         ( next, commands )
                         (case ( event.body, event.seq > model.board.last ) of
                             ( Protocol.GoalArranged arranged, True ) ->
-                                reached arranged
+                                objectsReached arranged
 
                             ( Protocol.QuestionArranged arranged, True ) ->
-                                reached arranged
+                                objectsReached arranged
 
                             _ ->
                                 []
                         )
 
-                reached arranged =
+                objectsReached arranged =
                     Object.reaching
                         (case model.me of
                             Just { person, role } ->
@@ -3531,21 +3531,21 @@ update msg model =
 
         FollowUpDrafted text ->
             case model.overlay of
-                Conversing (Conversation.Talking talking) ->
-                    ( { model | overlay = Conversing (Conversation.Talking { talking | draft = text }) }, Cmd.none )
+                Conversing (Conversation.Talking conversation) ->
+                    ( { model | overlay = Conversing (Conversation.Talking { conversation | draft = text }) }, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
 
         FollowedUp ->
             case model.overlay of
-                Conversing (Conversation.Talking talking) ->
-                    if String.isEmpty (String.trim talking.draft) then
+                Conversing (Conversation.Talking conversation) ->
+                    if String.isEmpty (String.trim conversation.draft) then
                         ( notice Caution "Write the follow-up first." model, Cmd.none )
 
                     else
-                        ( { model | overlay = Conversing (Conversation.Talking { talking | draft = "" }) }
-                        , feed (ConversationReply { conversation = ConversationId talking.id, text = String.trim talking.draft, context = Encode.list identity [] })
+                        ( { model | overlay = Conversing (Conversation.Talking { conversation | draft = "" }) }
+                        , feed (ConversationReply { conversation = ConversationId conversation.id, text = String.trim conversation.draft, context = Encode.list identity [] })
                         )
 
                 _ ->
@@ -3553,9 +3553,9 @@ update msg model =
 
         ForkedAt turn ->
             case model.overlay of
-                Conversing (Conversation.Talking talking) ->
+                Conversing (Conversation.Talking conversation) ->
                     ( { model | overlay = Conversing (Conversation.Starting "Forking the thread"), thread = Nothing }
-                    , feed (ConversationFork { conversation = ConversationId talking.id, turn = turn })
+                    , feed (ConversationFork { conversation = ConversationId conversation.id, turn = turn })
                     )
 
                 _ ->
@@ -3865,8 +3865,8 @@ update msg model =
                         )
                         model
 
-                Widget.Answer decision choice ->
-                    update (Answer (Protocol.DecisionId decision) choice) model
+                Widget.Answer question choice ->
+                    update (Answer (Protocol.DecisionId question) choice) model
 
                 Widget.Allow consent ->
                     update (Consent (Protocol.ConsentId consent) Once) model
@@ -4239,8 +4239,8 @@ update msg model =
                 ( Nothing, HomeShown ) ->
                     ( { model | homeWait = HomeAwaited 0 }, Cmd.none )
 
-                ( Nothing, HomeAwaited seconds ) ->
-                    ( { model | homeWait = HomeAwaited (seconds + 2) }, Cmd.none )
+                ( Nothing, HomeAwaited waited ) ->
+                    ( { model | homeWait = HomeAwaited (waited + 2) }, Cmd.none )
 
         HomeTick ->
             ( model, homeOrders Home.refresh )
@@ -4706,13 +4706,13 @@ startEvent event model =
 
                         else if String.startsWith "integration:" key then
                             let
-                                ( shown, focus ) =
+                                ( shown, refocused ) =
                                     shownAs key "view:integrations"
 
                                 ( chosen, choosing ) =
                                     rearranged "" [ Arrange.Picked "IdeIntegrations/integration" (String.dropLeft 12 key) ] shown
                             in
-                            ( chosen, Cmd.batch [ focus, choosing ] )
+                            ( chosen, Cmd.batch [ refocused, choosing ] )
 
                         else if String.startsWith "view:" key then
                             case Chrome.opening (String.dropLeft 5 key) now.desktop of
@@ -4726,13 +4726,13 @@ startEvent event model =
                             case Start.reference key of
                                 Just ref ->
                                     let
-                                        ( shown, focus ) =
+                                        ( shown, refocused ) =
                                             shownAs key key
 
                                         ( done, doing ) =
                                             acted (Widget.OpenRef ref) shown
                                     in
-                                    ( { done | start = shown.start }, Cmd.batch [ focus, doing ] )
+                                    ( { done | start = shown.start }, Cmd.batch [ refocused, doing ] )
 
                                 Nothing ->
                                     ( with calm, Cmd.none )
@@ -4886,8 +4886,8 @@ startEvent event model =
                     Start.Trayed fold ->
                         ( with { session | tray = fold }, Cmd.none )
 
-                    Start.Barred opened ->
-                        ( with { session | extra = opened }, Cmd.none )
+                    Start.Barred barred ->
+                        ( with { session | extra = barred }, Cmd.none )
 
                     Start.Accounted fold ->
                         ( with { session | account = fold }, Cmd.none )
@@ -5703,8 +5703,8 @@ objectOpened object model =
         ThreadObject thread ->
             acted (Widget.OpenRef (Widget.ThreadRef thread)) model
 
-        ViewObject view ->
-            acted (Widget.ShowView view) model
+        ViewObject chosenView ->
+            acted (Widget.ShowView chosenView) model
 
         WidgetObject name ->
             acted (Widget.ShowView ("widget:" ++ name)) model
@@ -6209,8 +6209,8 @@ packView model toasting =
 
         starting text =
             case model.homeWait of
-                HomeAwaited seconds ->
-                    if seconds >= 10 then
+                HomeAwaited waited ->
+                    if waited >= 10 then
                         let
                             why =
                                 case Maybe.map .shown (Dict.get "Home" model.board.hosted) of
@@ -6233,7 +6233,7 @@ packView model toasting =
                                         "The core has not reported Home at all yet."
                         in
                         told "Home is taking longer than it should"
-                            ("The core has not sent Home in " ++ String.fromInt seconds ++ " s. " ++ why)
+                            ("The core has not sent Home in " ++ String.fromInt waited ++ " s. " ++ why)
                             (Stack Column [ Skeleton 3, details (Code (text ++ "\n" ++ why)) ])
 
                     else
@@ -6627,7 +6627,7 @@ packView model toasting =
                                                                             "Store"
 
                                                                         ( "view:browser", _, _ ) ->
-                                                                            "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
+                                                                            "Browser" ++ Maybe.withDefault "" (Maybe.map (\address -> " · " ++ address) (Browsing.address model.browsing))
 
                                                                         _ ->
                                                                             Maybe.withDefault (Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key))) (Maybe.map .title (storeWindow key)))
@@ -7028,7 +7028,7 @@ packView model toasting =
                                                                             )
                                                                             consent.said
 
-                                                                    details =
+                                                                    particulars =
                                                                         case consent.call of
                                                                             Protocol.AppRights app ->
                                                                                 app.rights
@@ -7036,7 +7036,7 @@ packView model toasting =
                                                                             _ ->
                                                                                 List.drop 1 (String.lines (Maybe.withDefault "" consent.said))
                                                                 in
-                                                                Maybe.map (Ui.Os.detailed details)
+                                                                Maybe.map (Ui.Os.detailed particulars)
                                                                     (Ui.Os.notice
                                                                     { key = pendingKey pending
                                                                     , held = Ui.Os.Consent
@@ -7085,23 +7085,23 @@ packView model toasting =
 
                                                     owed =
                                                         List.filterMap
-                                                            (\asked ->
+                                                            (\question ->
                                                                 let
                                                                     owedKey =
-                                                                        "owed:" ++ Protocol.conversationIdToString asked.conversation ++ "/" ++ asked.agent ++ "/" ++ String.fromInt asked.ask
+                                                                        "owed:" ++ Protocol.conversationIdToString question.conversation ++ "/" ++ question.agent ++ "/" ++ String.fromInt question.ask
                                                                 in
-                                                                if asked.owner.name == Maybe.withDefault (Maybe.withDefault "" (Maybe.map .name model.me)) (Maybe.map .name model.start.here.you) then
+                                                                if question.owner.name == Maybe.withDefault (Maybe.withDefault "" (Maybe.map .name model.me)) (Maybe.map .name model.start.here.you) then
                                                                     Ui.Os.notice
-                                                                        (case asked.about of
+                                                                        (case question.about of
                                                                             Protocol.AboutRunning running ->
                                                                                 { key = owedKey
                                                                                 , held = Ui.Os.Consent
-                                                                                , about = "Your " ++ asked.name
-                                                                                , text = "Your " ++ asked.name ++ " wants to run " ++ running.command ++ " in its lane"
+                                                                                , about = "Your " ++ question.name
+                                                                                , text = "Your " ++ question.name ++ " wants to run " ++ running.command ++ " in its lane"
                                                                                 , answers =
-                                                                                    [ { label = "Allow once", onPress = AnswerOwed asked Protocol.OwnerYes }
-                                                                                    , { label = "Always in its lane", onPress = AnswerOwed asked Protocol.OwnerAlways }
-                                                                                    , { label = "Deny", onPress = AnswerOwed asked Protocol.OwnerNo }
+                                                                                    [ { label = "Allow once", onPress = AnswerOwed question Protocol.OwnerYes }
+                                                                                    , { label = "Always in its lane", onPress = AnswerOwed question Protocol.OwnerAlways }
+                                                                                    , { label = "Deny", onPress = AnswerOwed question Protocol.OwnerNo }
                                                                                     ]
                                                                                 , aside = { label = "Not now", onPress = Hushed owedKey }
                                                                                 }
@@ -7109,12 +7109,12 @@ packView model toasting =
                                                                             Protocol.AboutRequest request ->
                                                                                 { key = owedKey
                                                                                 , held = Ui.Os.Consent
-                                                                                , about = request.from ++ " asks your " ++ asked.name
-                                                                                , text = request.from ++ " asks your " ++ asked.name ++ ": " ++ request.text
+                                                                                , about = request.from ++ " asks your " ++ question.name
+                                                                                , text = request.from ++ " asks your " ++ question.name ++ ": " ++ request.text
                                                                                 , answers =
-                                                                                    [ { label = "Accept", onPress = AnswerOwed asked Protocol.OwnerYes }
-                                                                                    , { label = "Decline", onPress = AnswerOwed asked Protocol.OwnerNo }
-                                                                                    , { label = "Accept and always from " ++ request.from ++ " in this room", onPress = AnswerOwed asked Protocol.OwnerAlways }
+                                                                                    [ { label = "Accept", onPress = AnswerOwed question Protocol.OwnerYes }
+                                                                                    , { label = "Decline", onPress = AnswerOwed question Protocol.OwnerNo }
+                                                                                    , { label = "Accept and always from " ++ request.from ++ " in this room", onPress = AnswerOwed question Protocol.OwnerAlways }
                                                                                     ]
                                                                                 , aside = { label = "Not now", onPress = Hushed owedKey }
                                                                                 }
@@ -7125,7 +7125,7 @@ packView model toasting =
                                                             )
                                                             (Dict.values model.board.owed)
 
-                                                    told =
+                                                    answered =
                                                         List.filterMap
                                                             (\toast ->
                                                                 case toast.severity of
@@ -7171,7 +7171,7 @@ packView model toasting =
                                                             []
                                                      )
                                                         ++ owed
-                                                        ++ told
+                                                        ++ answered
                                                         ++ setAside
                                                     )
                                             , stop = \key -> Ruled (Widget.StopGoal (String.dropLeft 6 key))
@@ -9737,7 +9737,7 @@ workbench model =
 
         queueSheet position board =
             Html.Split.view (Queue.skeleton CloseQueue)
-            (\( openReview, ( at, drawn ), board ) ->
+            (\( openReview, ( at, body ), boarded ) ->
                 Queue.view
                     { close = CloseQueue
                     , browse = Browse
@@ -9760,8 +9760,8 @@ workbench model =
                     , noted = Noted
                     }
                     at
-                    drawn
-                    board
+                    body
+                    boarded
             )
             ( Just ReviewPull
             , ( { frame = Maybe.withDefault Queue.InModal (Maybe.map (\_ -> Queue.InSheet) (homeShown model)), position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }, model.arguments )
@@ -9806,7 +9806,7 @@ workbench model =
 
                         else
                             [ Html.Split.view (Conversation.skeleton (Pressing Leave))
-                                (\( talking, shown ) -> Conversation.view { close = Pressing Leave, open = Cited, goal = Pursued, draft = FollowUpDrafted, send = FollowedUp, fork = ForkedAt } talking shown)
+                                (\( conversation, shown ) -> Conversation.view { close = Pressing Leave, open = Cited, goal = Pursued, draft = FollowUpDrafted, send = FollowedUp, fork = ForkedAt } conversation shown)
                                 ( talk, model.thread )
                             ]
 
@@ -10846,13 +10846,13 @@ drawn drawing scope hosted =
     in
     Maybe.withDefault mounts
         (Maybe.map
-            (\notice ->
+            (\strip ->
                 case mounts of
                     Skeleton _ ->
-                        notice
+                        strip
 
                     _ ->
-                        Stack Column [ notice, mounts ]
+                        Stack Column [ strip, mounts ]
             )
             (Outage.shown drawing.catalog hosted.source KeepSecret)
         )

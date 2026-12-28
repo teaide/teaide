@@ -28,12 +28,12 @@ parse info lines =
 
         finite written =
             Maybe.andThen
-                (\value ->
-                    if isNaN value || isInfinite value then
+                (\number ->
+                    if isNaN number || isInfinite number then
                         Nothing
 
                     else
-                        Just value
+                        Just number
                 )
                 (String.toFloat written)
 
@@ -42,7 +42,7 @@ parse info lines =
                 ( False, "limit" :: rest ) ->
                     case List.reverse rest of
                         written :: (_ :: _ as name) ->
-                            Maybe.map (\value -> { name = String.join " " (List.reverse name), value = value }) (finite written)
+                            Maybe.map (\number -> { name = String.join " " (List.reverse name), value = number }) (finite written)
 
                         _ ->
                             Nothing

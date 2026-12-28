@@ -246,8 +246,6 @@ type alias Panel msg =
     { label : String, aside : List (Widget msg), body : Widget msg }
 
 
-{-| A pick of one value among strings.
--}
 {-| Whether a data table's rows are picked: not at all, or one row whose pick goes to the compositor.
 -}
 type RowPick msg
@@ -915,13 +913,13 @@ view widget =
 
         seated items =
             List.foldr
-                (\item ( held, beside ) ->
+                (\item ( held, others ) ->
                     case seat item of
                         InToolbar found ->
-                            ( found :: held, beside )
+                            ( found :: held, others )
 
                         Beside other ->
-                            ( held, other :: beside )
+                            ( held, other :: others )
                 )
                 ( [], [] )
                 (present items)
@@ -1757,7 +1755,7 @@ view widget =
 
         DataTable data ->
             let
-                ( held, beside ) =
+                ( held, others ) =
                     seated data.toolbar
             in
             Ui.blockHtml
@@ -1774,7 +1772,7 @@ view widget =
                     { label = Maybe.withDefault (String.join ", " data.columns) (List.head (List.filter (not << String.isEmpty) [ data.title ]))
                     , title = data.title
                     , description = data.description
-                    , toolbar = List.map .block held ++ List.map (Ui.embed << view) beside
+                    , toolbar = List.map .block held ++ List.map (Ui.embed << view) others
                     , columns = data.columns
                     , rows =
                         List.map
@@ -2077,7 +2075,7 @@ view widget =
                                         )
                                         (Maybe.withDefault [] (Maybe.map List.singleton files.naming))
 
-                                picked =
+                                marked =
                                     Encode.bool (files.selected == Just branch.id)
                             in
                             ( if List.isEmpty branch.children then
@@ -2099,8 +2097,8 @@ view widget =
                                             "collapsed"
                                     )
                                 , property "isExpanded" (Encode.bool (branch.fold == Expanded))
-                                , property "selected" picked
-                                , property "active" picked
+                                , property "selected" marked
+                                , property "active" marked
                                 ]
                                 (Maybe.withDefault [] (Maybe.map (\shape -> [ ( " icon", icon (iconName shape) (attribute "slot" "icon" :: iconTone shape) ) ]) branch.icon)
                                     ++ List.map (\shown -> ( " change", Html.span [ attribute "slot" "icon", class "w-change cds--type-label-01" ] [ Html.text shown ] )) (List.filter (\shown -> shown /= "") [ letter ])
@@ -2250,14 +2248,14 @@ view widget =
             let
                 took =
                     let
-                        whole =
+                        seconds =
                             max 1 (round turn.seconds)
                     in
-                    if whole < 60 then
-                        String.fromInt whole ++ " s"
+                    if seconds < 60 then
+                        String.fromInt seconds ++ " s"
 
                     else
-                        String.fromInt (whole // 60) ++ " min " ++ String.fromInt (modBy 60 whole) ++ " s"
+                        String.fromInt (seconds // 60) ++ " min " ++ String.fromInt (modBy 60 seconds) ++ " s"
             in
             if String.isEmpty (String.trim turn.thinking) then
                 Html.p [ class "w-thought w-thought-quiet cds--type-helper-text-01", attribute "data-thought" "done" ] [ Html.text ("Answered in " ++ took) ]
@@ -2718,18 +2716,18 @@ view widget =
 
         Toolbar items ->
             let
-                ( held, beside ) =
+                ( held, others ) =
                     seated items
             in
-            case ( held, beside ) of
+            case ( held, others ) of
                 ( [], _ ) ->
-                    stack Column beside
+                    stack Column others
 
                 ( _, [] ) ->
                     Ui.blockHtml (toolbarOf held)
 
                 _ ->
-                    Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing05 [ Ui.embed (stack Column beside), toolbarOf held ])
+                    Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing05 [ Ui.embed (stack Column others), toolbarOf held ])
 
         Timeline moments ->
             Html.node "cds-progress-indicator"
@@ -3146,7 +3144,7 @@ decoded depth wiring path =
         float name =
             Decode.field name Decode.float
 
-        whole name =
+        integer name =
             Decode.field name Decode.int
 
         strings name =
@@ -3188,10 +3186,10 @@ decoded depth wiring path =
                     (\tag ->
                         case tag of
                             "CountsTo" ->
-                                at 1 (Decode.map Ui.Os.Running (whole "until"))
+                                at 1 (Decode.map Ui.Os.Running (integer "until"))
 
                             "StandsAt" ->
-                                at 1 (Decode.map Ui.Os.Standing (whole "left"))
+                                at 1 (Decode.map Ui.Os.Standing (integer "left"))
 
                             _ ->
                                 Decode.fail ("unknown clock " ++ tag)
@@ -3281,7 +3279,7 @@ decoded depth wiring path =
         colorOf =
             nullary [ ( "Red", Red ), ( "Magenta", Magenta ), ( "Purple", Purple ), ( "Blue", Blue ), ( "Cyan", Cyan ), ( "Teal", Teal ), ( "Green", Green ), ( "Gray", Gray ), ( "CoolGray", CoolGray ), ( "WarmGray", WarmGray ) ]
 
-        stepOf =
+        progressOf =
             nullary [ ( "Complete", Complete ), ( "Current", Current ), ( "Incomplete", Incomplete ), ( "Invalid", Invalid ) ]
 
         faceOf =
@@ -3307,17 +3305,17 @@ decoded depth wiring path =
         indexed decode =
             Decode.list Decode.value
                 |> Decode.andThen
-                    (\items ->
+                    (\nested ->
                         List.indexedMap
                             (\index item ->
                                 case Decode.decodeValue (decode index) item of
-                                    Ok decoded ->
-                                        Decode.succeed decoded
+                                    Ok widget ->
+                                        Decode.succeed widget
 
                                     Err error ->
                                         Decode.fail (Decode.errorToString error)
                             )
-                            items
+                            nested
                             |> List.foldr (Decode.map2 (::)) (Decode.succeed [])
                     )
 
@@ -3467,7 +3465,7 @@ decoded depth wiring path =
 
                     "WaitsInBar" ->
                         at 1
-                            (Decode.map4 (\glyph reading body links -> InBar { glyph = glyph, reading = reading, body = body, links = links })
+                            (Decode.map4 (\drawing reading body links -> InBar { glyph = drawing, reading = reading, body = body, links = links })
                                 (text "glyph")
                                 (Decode.field "reading" readingOf)
                                 (Decode.field "body" (children [ int 1, key "body" ]))
@@ -3477,8 +3475,8 @@ decoded depth wiring path =
                     "AsksFromBar" ->
                         at 1
                             (Decode.map6
-                                (\glyph reading heading words go others ->
-                                    FromBar { glyph = glyph, reading = reading, heading = heading, text = words, go = { label = go, onPress = pressed [ int 1, key "go", key "onPress" ] }, others = others }
+                                (\drawing reading heading words go others ->
+                                    FromBar { glyph = drawing, reading = reading, heading = heading, text = words, go = { label = go, onPress = pressed [ int 1, key "go", key "onPress" ] }, others = others }
                                 )
                                 (text "glyph")
                                 (Decode.field "reading" readingOf)
@@ -3497,12 +3495,12 @@ decoded depth wiring path =
                     "Ticks" ->
                         at 1
                             (Decode.map2 (\every body -> Ticks { every = max 33 every, onTick = pressed [ int 1, key "onTick" ], body = body })
-                                (whole "every")
+                                (integer "every")
                                 (Decode.field "body" (child [ int 1, key "body" ]))
                             )
 
                     "Grid" ->
-                        Decode.map Grid (at 1 (indexed (\index -> Decode.map2 (\span body -> { span = span, body = body }) (whole "span") (Decode.field "body" (child [ int 1, int index, key "body" ])))))
+                        Decode.map Grid (at 1 (indexed (\index -> Decode.map2 (\span body -> { span = span, body = body }) (integer "span") (Decode.field "body" (child [ int 1, int index, key "body" ])))))
 
                     "Tabs" ->
                         at 1 (Decode.map2 (\all onSelect -> Tabs { key = scoped, panels = all, onSelect = onSelect }) panels selection)
@@ -3555,7 +3553,7 @@ decoded depth wiring path =
                                 (Decode.list
                                     (Decode.map2 (\label step -> { label = label, step = step })
                                         (text "label")
-                                        (Decode.field "step" stepOf)
+                                        (Decode.field "step" progressOf)
                                     )
                                 )
                             )
@@ -3616,10 +3614,10 @@ decoded depth wiring path =
 
                     "Pagination" ->
                         at 1
-                            (Decode.map3 (\page size total -> Pagination { page = page, size = size, total = total, onPage = sent [ int 1, key "onPage" ] })
-                                (whole "page")
-                                (whole "size")
-                                (whole "total")
+                            (Decode.map3 (\current size total -> Pagination { page = current, size = size, total = total, onPage = sent [ int 1, key "onPage" ] })
+                                (integer "page")
+                                (integer "size")
+                                (integer "total")
                             )
 
                     "Breadcrumb" ->
@@ -3736,7 +3734,7 @@ decoded depth wiring path =
                     "Labelled" ->
                         at 1
                             (Decode.map3 (\pitch rows body -> Labelled { pitch = pitch, rows = rows, body = body })
-                                (whole "pitch")
+                                (integer "pitch")
                                 (Decode.field "rows" (Decode.list (Decode.map2 (\label note -> { label = label, note = note }) (text "label") (text "note"))))
                                 (Decode.field "body" (child [ int 1, key "body" ]))
                             )
@@ -3799,8 +3797,8 @@ decoded depth wiring path =
                                 (Decode.list
                                     (at 0 Decode.string
                                         |> Decode.andThen
-                                            (\tag ->
-                                                case tag of
+                                            (\constructor ->
+                                                case constructor of
                                                     "Mono" ->
                                                         Decode.map Ui.Os.Mono (at 1 Decode.string)
 
@@ -3823,8 +3821,8 @@ decoded depth wiring path =
                                 (\row ->
                                     at 0 Decode.string
                                         |> Decode.andThen
-                                            (\tag ->
-                                                case tag of
+                                            (\constructor ->
+                                                case constructor of
                                                     "Confirming" ->
                                                         at 1
                                                             (Decode.map3 (\question detail presses -> Ui.Os.Confirm { question = question, detail = detail, presses = presses })
@@ -3896,7 +3894,7 @@ decoded depth wiring path =
                     "WaitingTile" ->
                         at 1
                             (Decode.map4 (\count rows sources change -> Native (Ui.Os.waitingTile { count = count, rows = rows, sources = sources, change = change }))
-                                (whole "count")
+                                (integer "count")
                                 (Decode.field "rows" (Decode.list (Decode.map3 (\source title age -> { source = source, title = title, age = age }) (text "source") (text "title") (text "age"))))
                                 (Decode.field "sources" (Decode.list (Decode.map2 (\source title -> { source = source, title = title }) (text "source") (text "title"))))
                                 (Decode.field "change"
@@ -3962,7 +3960,7 @@ decoded depth wiring path =
                                             Decode.map4 (\source label count lit -> { source = source, label = label, count = count, lit = lit, onPick = pressed [ int 1, key "chips", int index, key "onPick" ] })
                                                 (Decode.field "source" (Decode.oneOf [ at 1 (Decode.map Just Decode.string), Decode.succeed Nothing ]))
                                                 (text "label")
-                                                (whole "count")
+                                                (integer "count")
                                                 (Decode.field "lit" (nullary [ ( "Picked", Ui.Os.HereNow ), ( "Unpicked", Ui.Os.Elsewhere ) ]))
                                         )
                                     )
@@ -4022,8 +4020,8 @@ decoded depth wiring path =
                                     (\index ->
                                         at 0 Decode.string
                                             |> Decode.andThen
-                                                (\tag ->
-                                                    case tag of
+                                                (\constructor ->
+                                                    case constructor of
                                                         "Choosable" ->
                                                             at 1 (Decode.map (\label -> Ui.Os.Choosable { label = label, onPick = pressed (steps ++ [ int index, int 1, key "onPick" ]) }) (text "label"))
 
@@ -4107,8 +4105,8 @@ decoded depth wiring path =
                             (Decode.list
                                 (at 0 Decode.string
                                     |> Decode.andThen
-                                        (\tag ->
-                                            case tag of
+                                        (\constructor ->
+                                            case constructor of
                                                 "AgentHere" ->
                                                     at 1
                                                         (Decode.map2
@@ -4123,7 +4121,7 @@ decoded depth wiring path =
                                                     at 1 (Decode.map (\( shown, words ) -> { face = Ui.Os.Lettered shown, words = words }) someone)
                                         )
                                 )
-                                |> Decode.map (\present -> Native (Ui.Os.hereNow present))
+                                |> Decode.map (\people -> Native (Ui.Os.hereNow people))
                             )
 
                     "LiveTile" ->
@@ -4233,7 +4231,7 @@ decoded depth wiring path =
                                     (Decode.map3 (\label note step -> { label = label, note = note, step = step })
                                         (text "label")
                                         (text "note")
-                                        (Decode.field "step" stepOf)
+                                        (Decode.field "step" progressOf)
                                     )
                                 )
                             )
@@ -4246,7 +4244,7 @@ decoded depth wiring path =
                                         Decode.map4 (\label note step actions -> { label = label, note = note, step = step, actions = actions })
                                             (text "label")
                                             (text "note")
-                                            (Decode.field "step" stepOf)
+                                            (Decode.field "step" progressOf)
                                             (Decode.field "actions" (children [ int 1, int index, key "actions" ]))
                                     )
                                 )
@@ -4408,7 +4406,7 @@ decoded depth wiring path =
                                         (\index ->
                                             Decode.map3 (\side line body -> { side = side, line = line, body = body })
                                                 (text "side")
-                                                (whole "line")
+                                                (integer "line")
                                                 (Decode.field "body" (child [ int 1, key "threads", int index, key "body" ]))
                                         )
                                     )
@@ -4459,7 +4457,7 @@ decoded depth wiring path =
                                                             )
                                                     )
                                                 )
-                                                (whole "least")
+                                                (integer "least")
                                                 (Decode.field "most" (Decode.oneOf [ Decode.map Just (at 1 Decode.int), Decode.succeed Nothing ]))
                                                 (Decode.field "body" (child [ int 1, key "panes", int index, key "body" ]))
                                         )
@@ -4497,7 +4495,7 @@ decoded depth wiring path =
                                     (Decode.field "pick" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
                                     (Decode.field "run"
                                         (Decode.oneOf
-                                            [ at 1 (Decode.map3 (\tag host item -> if tag == "Choose" then Just ( host, item ) else Nothing) (at 0 Decode.string) (at 1 Decode.string) (at 2 Decode.string))
+                                            [ at 1 (Decode.map3 (\constructor host item -> if constructor == "Choose" then Just ( host, item ) else Nothing) (at 0 Decode.string) (at 1 Decode.string) (at 2 Decode.string))
                                             , Decode.succeed Nothing
                                             ]
                                         )
@@ -4534,7 +4532,7 @@ decoded depth wiring path =
                                     (Decode.field "pick" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
                                     (Decode.field "run"
                                         (Decode.oneOf
-                                            [ at 1 (Decode.map3 (\tag host item -> if tag == "Choose" then Just ( host, item ) else Nothing) (at 0 Decode.string) (at 1 Decode.string) (at 2 Decode.string))
+                                            [ at 1 (Decode.map3 (\constructor host item -> if constructor == "Choose" then Just ( host, item ) else Nothing) (at 0 Decode.string) (at 1 Decode.string) (at 2 Decode.string))
                                             , Decode.succeed Nothing
                                             ]
                                         )
@@ -5113,8 +5111,8 @@ compact widget =
         Stack direction ((PageHeader header) :: rest) ->
             Stack direction (Stack Row (Label header.title :: header.actions) :: rest)
 
-        decoded ->
-            decoded
+        drawable ->
+            drawable
 
 
 iconName : Icon -> String

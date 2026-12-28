@@ -445,10 +445,10 @@ chart spec =
 metrics : { metrics : List { label : String, value : String, unit : String, note : String, change : Maybe { amount : String, way : Way, news : News } }, source : String } -> Html msg
 metrics strip =
     let
-        moved change =
+        moved moving =
             let
                 ( glyph, way ) =
-                    case change.way of
+                    case moving.way of
                         Up ->
                             ( "arrow--up", "Up " )
 
@@ -456,7 +456,7 @@ metrics strip =
                             ( "arrow--down", "Down " )
 
                 ( news, told ) =
-                    case change.news of
+                    case moving.news of
                         Better ->
                             ( "better", ", better" )
 
@@ -469,7 +469,7 @@ metrics strip =
             Html.span [ class "ra-delta", attribute "data-news" news ]
                 [ Ui.Os.glyph glyph
                 , Html.span [ class "cds--visually-hidden" ] [ Html.text way ]
-                , Html.text change.amount
+                , Html.text moving.amount
                 , Html.span [ class "cds--visually-hidden" ] [ Html.text told ]
                 ]
 

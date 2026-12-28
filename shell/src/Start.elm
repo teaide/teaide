@@ -153,12 +153,6 @@ type Tone
     | Gray
 
 
-{-| What a tile draws: its name, its icon, its tone, its face at its size (frames it flips through and its badge), and what keeps its data live (display markers).
--}
-type alias Face msg =
-    { title : String, icon : String, tone : Tone, inner : Html msg, live : List (Html msg) }
-
-
 {-| What a widget draws on the home screen: its name, its icon, its tone, its face at its size (frames it flips through and its badge), and what keeps its data live (display markers).
 -}
 type alias Face msg =

@@ -601,8 +601,8 @@ answered key result model =
 
                     else if String.startsWith "ssh:open:" key then
                         case ( sheet.stage, Result.andThen (Result.mapError Decode.errorToString << Decode.decodeValue (Decode.at [ "project", "url" ] Decode.string)) result ) of
-                            ( Arrived arrival, answered ) ->
-                                case ( arrival.attempt, answered ) of
+                            ( Arrived arrival, reply ) ->
+                                case ( arrival.attempt, reply ) of
                                     ( Launching, Ok url ) ->
                                         ( Closed, [ Joined, Visit url ] )
 
@@ -727,7 +727,7 @@ view toMsg model =
                         installing =
                             "Installing TeaIDE " ++ Maybe.withDefault "" (Maybe.map (\version -> version ++ " ") connecting.version) ++ "on " ++ connecting.target
 
-                        ( signed, install, opening ) =
+                        ( signed, install, folders ) =
                             case connecting.joining of
                                 SigningIn ->
                                     ( { step = Ui.Sheet.Now, text = "Signing in with your SSH keys", aside = shown }
@@ -764,7 +764,7 @@ view toMsg model =
                                     "Connecting to " ++ connecting.target ++ "."
                         , close = toMsg Close
                         , keys = [ ( Ui.Sheet.Escape, toMsg Cancel ) ]
-                        , body = [ Ui.Sheet.steps [ signed, install, { step = opening, text = "Opening its folders", aside = "" } ] ]
+                        , body = [ Ui.Sheet.steps [ signed, install, { step = folders, text = "Opening its folders", aside = "" } ] ]
                         , help =
                             case connecting.joining of
                                 Starting ->
@@ -780,7 +780,7 @@ view toMsg model =
                         there =
                             "Claude Code on " ++ arrival.target
 
-                        named =
+                        folder =
                             Maybe.withDefault arrival.folder (List.head (List.reverse (List.filter ((/=) "") (String.split "/" arrival.folder))))
 
                         claudeRow place =
@@ -832,14 +832,14 @@ view toMsg model =
                         Launching ->
                             Ui.Sheet.waiting
                                 { icon = "virtual-machine"
-                                , title = "Opening " ++ named ++ " on " ++ arrival.target
-                                , said = named ++ " is starting on " ++ arrival.target ++ "."
+                                , title = "Opening " ++ folder ++ " on " ++ arrival.target
+                                , said = folder ++ " is starting on " ++ arrival.target ++ "."
                                 , close = toMsg Close
                                 , keys = [ ( Ui.Sheet.Escape, toMsg Cancel ) ]
                                 , body =
                                     [ Ui.Sheet.steps
                                         [ { step = Ui.Sheet.Done, text = "Connected to " ++ arrival.target, aside = "" }
-                                        , { step = Ui.Sheet.Now, text = "Starting TeaIDE in " ++ named, aside = "" }
+                                        , { step = Ui.Sheet.Now, text = "Starting TeaIDE in " ++ folder, aside = "" }
                                         , { step = Ui.Sheet.Ahead, text = "Opening its window", aside = "" }
                                         ]
                                     ]
