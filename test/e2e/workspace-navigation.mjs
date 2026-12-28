@@ -145,7 +145,7 @@ try {
   }), 1);
   await message.fill(draft);
   const thread = page.locator(".ch-thread");
-  await thread.getByText("Moved to destination — main folder", { exact: true }).waitFor({ state: "attached", timeout: 30000 });
+  await thread.locator(".ch-act").filter({ hasText: /^Moved to destination\s*main folder$/ }).waitFor({ state: "attached", timeout: 30000 });
   await page.locator(".ch-title .ch-workspace").filter({ hasText: /^destination/ }).waitFor({ timeout: 30000 });
   assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   const moved = await thread.innerText();

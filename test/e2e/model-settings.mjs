@@ -279,7 +279,7 @@ try {
   legacyModelReplies.clear();
   await waitForValue(page, "#ch-say", question);
   await draft.press("Enter");
-  await page.locator('.ch-thread [data-steps="doing"]').getByText(/Waiting for the model/).waitFor();
+  await page.locator('.ch-thread [data-steps="doing"] strong').getByText(/Waiting for the model/).waitFor();
   await page.getByText("Reply from first Replay.", { exact: true }).first().waitFor();
   assert.deepEqual(await page.locator('.ch-thread [data-steps="done"] li').evaluateAll((rows) => rows.filter((row) => !/^Read \S/.test(row.textContent))), []);
 
@@ -424,7 +424,7 @@ try {
   await trust.getByRole("button", { name: /^Allow running code in / }).click();
   const conversation = page.locator(".ch-thread");
   await conversation.getByText("I am checking the project files.", { exact: true }).waitFor();
-  await conversation.getByText(/Receiving the model's reply/).waitFor();
+  await conversation.locator(".ch-live strong").getByText(/Receiving the model's reply/).waitFor();
   const ran = conversation.locator("details.ch-act", { hasText: "Ran git ls-files" });
   await conversation.locator(".ch-steps").evaluateAll((folds) => folds.forEach((fold) => (fold.open = true)));
   assert.equal(await ran.locator("summary").innerText(), "Ran git ls-files\n1 s");
@@ -492,7 +492,7 @@ try {
   await newChatHere(page);
   await draft.fill("What about early correction?");
   await draft.press("Enter");
-  await conversation.getByText(/Waiting for the model/).waitFor();
+  await conversation.locator(".ch-live strong").getByText(/Waiting for the model/).waitFor();
   await draft.fill(correction);
   await draft.press("Enter");
   const early = queue.getByText(correction, { exact: true });

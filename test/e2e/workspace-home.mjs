@@ -403,7 +403,7 @@ check("the agent's live step shows text beside a spinner", await settled(() => w
 await newChatHere();
 await page.locator("textarea.ch-wide").fill("make a 2048 widget for the IDE");
 await page.locator("textarea.ch-wide").press("Enter");
-await page.getByText(/Drafting the widget/).waitFor();
+await page.locator(".ch-live strong").getByText(/Drafting the widget/).waitFor();
 check("while the agent works, the composer keeps its words and its place, and Send becomes Stop", await settled(() => {
   const send = document.querySelector(".ch-composer .ch-send");
   return /^Message /.test(document.querySelector("textarea.ch-wide")?.placeholder ?? "") && send?.getAttribute("aria-label") === "Stop" && getComputedStyle(send).backgroundColor === "rgb(57, 57, 57)" &&

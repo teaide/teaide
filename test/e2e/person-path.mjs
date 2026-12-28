@@ -473,13 +473,13 @@ try {
     await own.locator("#ch-say").fill(codedWork[0].words);
     await own.locator("#ch-say").press("Enter");
     const thread = own.locator(".ch-thread");
-    const waiting = thread.getByText(/^Waiting for the model to plan the request · \d+ s$/).first();
+    const waiting = thread.locator(".ch-live").filter({ has: own.getByText("Waiting for the model to plan the request", { exact: true }) }).getByRole("timer").filter({ hasText: / s$/ }).first();
     await waiting.waitFor({ timeout: 60000 }).catch(async (error) => {
       throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
     });
     const first = await waiting.innerText();
     await own.waitForTimeout(2500);
-    const later = await thread.getByText(/^Waiting for the model to plan the request · \d+ s$/).first().innerText().catch(() => first);
+    const later = await waiting.innerText({ timeout: 2000 }).catch(() => first);
     const seconds = (line) => Number(line.match(/(\d+) s$/)[1]);
     check("9", "while Codex plans, the live line says so and counts the seconds", seconds(later) > seconds(first), `${first} → ${later}`);
     const changed = thread.locator(".ch-changed");
@@ -570,7 +570,7 @@ try {
     await thread.getByText(hurriedAnswer, { exact: true }).waitFor({ timeout: 30000 });
     await hurry.waitForTimeout(1500);
     const read = await thread.innerText();
-    const order = [hurriedOpening, "Moved 1 chat", hurriedAsk, "Changed 2 files"].map((words) => read.indexOf(words));
+    const order = [hurriedOpening, "Moved to sqlgg", hurriedAsk, "Changed 2 files"].map((words) => read.indexOf(words));
     check("10", "the thread reads: the first message, the move, the second message, its work", order.every((place, index) => place >= 0 && (index === 0 || place > order[index - 1])), JSON.stringify(order) + " " + read.slice(0, 400).replace(/\s+/g, " "));
     check("10", "each message is said once", read.split(hurriedOpening).length === 2 && read.split(hurriedAsk).length === 2, read.slice(0, 400).replace(/\s+/g, " "));
     check("10", "each message has one answer", read.split("This chat is in hurried now.").length === 2 && read.split(hurriedAnswer).length === 2, read.slice(0, 600).replace(/\s+/g, " "));
