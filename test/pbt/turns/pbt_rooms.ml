@@ -27,6 +27,7 @@ let holds (title, messages) =
   let bodies () = List.map (fun (event : Protocol.event) -> event.body) (Log.since world.log 0) in
   let count f = List.length (List.filter f (bodies ())) in
   let words at = Printf.sprintf "w%d" at in
+  let file at = Printf.sprintf "отчёт %d é.txt" at in
   let afar key (_ : Protocol.room_party) =
     {
       Agents.think =
@@ -36,7 +37,7 @@ let holds (title, messages) =
           let* () = Duration.sleep (Duration.of_ms after) in
           let* repo = lanes (Lanes.Repo.room ~project:dir ~branch:(room ()).branch) in
           let* lane = lanes (Lanes.Repo.lane repo ~name:key) in
-          Out_channel.with_open_bin (Filename.concat (Lanes.Repo.folder lane) (words at ^ ".txt")) (fun channel -> Out_channel.output_string channel (words at));
+          Out_channel.with_open_bin (Filename.concat (Lanes.Repo.folder lane) (file at)) (fun channel -> Out_channel.output_string channel (words at));
           match takes with Answers -> Lwt.return_ok ("Did " ^ words at) | Fails -> Lwt.return_error "it failed" | Breaks -> Lwt.fail_with "it broke");
       runs = (fun _ -> Lwt.return Device.Declines);
     }
@@ -90,10 +91,12 @@ let holds (title, messages) =
       let expected = List.filter_map (fun word -> match (List.nth messages (Scanf.sscanf word "w%d" Fun.id)).takes with Answers -> Some ("Did " ^ word) | Fails | Breaks -> None) mine in
       if answered <> expected then Test.fail_reportf "%s answered %s, not %s" key (String.concat ", " answered) (String.concat ", " expected))
     keys;
+  let edited = List.filter_map (function Protocol.Room_edited { path; _ } -> Some path | _ -> None) (bodies ()) in
+  List.iter (fun path -> if not (List.exists (String.equal path) (List.mapi (fun at _ -> file at) messages)) then Test.fail_reportf "an agent edited %S" path) edited;
   List.for_all
     (fun (at, { takes; _ }) ->
       takes <> Answers
-      || Sys.command (Printf.sprintf "cd %s && git cat-file -e %s 2>/dev/null" (Filename.quote dir) (Filename.quote ((room ()).branch ^ ":" ^ words at ^ ".txt"))) = 0
+      || Sys.command (Printf.sprintf "cd %s && git cat-file -e %s 2>/dev/null" (Filename.quote dir) (Filename.quote ((room ()).branch ^ ":" ^ file at))) = 0
       || Test.fail_reportf "the room's branch lost %s" (words at))
     (List.mapi (fun at message -> (at, message)) messages)
 
