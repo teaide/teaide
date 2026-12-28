@@ -167,7 +167,7 @@ view first rest =
                 ( expanded, next ) =
                     flipped extent
             in
-            Html.button [ class "rc-code", attribute "type" "button", attribute "aria-expanded" expanded, attribute "title" "Show the whole command", onClick (onExtent next) ]
+            Html.button [ class "rc-code", attribute "type" "button", attribute "aria-expanded" expanded, onClick (onExtent next) ]
                 [ Html.code [] (List.map (\( tone, text ) -> Html.span [ attribute "data-tone" tone ] [ Html.text text ]) (toned line)) ]
 
         spoken output =

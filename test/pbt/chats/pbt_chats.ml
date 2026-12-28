@@ -710,7 +710,7 @@ let () =
           match Chats.shown (Chats.of_events log []) (Goal_session { goal = goal g }) with
           | Some { entries = Chat_said { attachments = shown; _ } :: _; _ } -> shown = (match attachments with [] -> None | _ -> Some attachments)
           | Some _ | None -> false);
-      Test.make ~name:"chats: each answer shows under the words it replies to, and the next words after it, whatever order the answers came in" ~count
+      Test.make ~name:"chats: each answer shows under the words it replies to, and the next words after it, whatever order the answers came in, with how long it took" ~count
         Gen.(list_size (int_range 1 4) (int_range 0 10))
         (fun delays ->
           let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
@@ -734,15 +734,20 @@ let () =
           let expected =
             List.concat
               (List.mapi
-                 (fun index _ ->
+                 (fun index delay ->
                    [
                      Protocol.Chat_said { text = Printf.sprintf "words %d" index; attachments = None; by = Some { person = "checkout:p1"; name = "Ada" } };
-                     Chat_answered { text = Printf.sprintf "answer %d" index; worked = None };
+                     Chat_answered { text = Printf.sprintf "answer %d" index; worked = Some (float_of_int (index + 1 + (10 * delay))) };
                    ])
                  delays)
           in
           Option.fold ~none:false
-            ~some:(fun (shown : Protocol.chat_thread) -> shown.entries = expected)
+            ~some:(fun (shown : Protocol.chat_thread) ->
+              let whole = function
+                | Protocol.Chat_answered { text; worked } -> Protocol.Chat_answered { text; worked = Option.map (fun seconds -> Float.round (seconds *. 1000.)) worked }
+                | entry -> entry
+              in
+              List.map whole shown.entries = expected)
             (Chats.shown (Chats.of_events [] [ Chat.Conversation.of_events (event 0 0 (Titled "Asked")) arrived ]) (Thread_session { conversation = thread 0 })));
       Test.make ~name:"chats: a question's actions show after the words that asked it" ~count
         Gen.(list_size (int_range 0 8) action)

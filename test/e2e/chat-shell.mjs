@@ -129,7 +129,7 @@ try {
       await thread.locator(".ch-decision").getByRole("button", { name: "Run it", exact: true }).click();
     }
     await until(`the terminal's command did not start: ${words}`, running);
-    await thread.locator(".ch-live").getByText("Running ", { exact: false }).waitFor();
+    await thread.locator(".ch-live strong").getByText("Running ", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Stop", exact: true }).first().click();
     await until(`Stop left the terminal's command running: ${words}`, () => !running());
     await thread.locator(".ch-live").waitFor({ state: "detached" });

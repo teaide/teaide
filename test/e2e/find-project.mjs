@@ -201,7 +201,7 @@ try {
 
   await start(cases.one);
   let text = await plain("sqlgg");
-  assert.match(text, /Searched .* for sqlgg — found .*Work\/sqlgg/);
+  assert.match(text, /Searched .* for sqlgg\s+found .*Work\/sqlgg/);
   assert.match(text, /Opened sqlgg/);
   assert.match(text, /Moved to sqlgg[^]*\nsqlgg is open\.$/);
   assert.match(text, /Moved to sqlgg/);
@@ -237,7 +237,7 @@ try {
   await shoot("remote");
   await decision.getByRole("button", { name: /^Clone to / }).click();
   text = await plain("cloneme");
-  assert.match(text, /Cloned .*cloneme\.git — .*Work\/cloneme/);
+  assert.match(text, /Cloned .*cloneme\.git\s+.*Work\/cloneme/);
   assert.match(text, /Opened cloneme/);
   assert.equal(execFileSync("git", ["-C", join(home, "Work", "cloneme"), "log", "--format=%s"], { encoding: "utf8" }).trim(), "Fixture");
   console.log("Only on a remote: the model finds it, TeaIDE asks before cloning, then it opens.");
@@ -262,7 +262,7 @@ try {
   text = await plain("hidden");
   assert.match(text, /примерно где-то в Home/);
   assert.match(text, /Where is it\?/);
-  assert.match(text, /Searched .*Home for hidden — found .*Home\/old\/clients\/2019\/hidden/);
+  assert.match(text, /Searched .*Home for hidden\s+found .*Home\/old\/clients\/2019\/hidden/);
   assert.match(text, /Opened hidden/);
   await shoot("vague");
   console.log("A vague answer sends the same goal looking again where it points, and the project opens.");
