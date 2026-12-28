@@ -66,6 +66,27 @@ let () =
           Screen.feed screen (broken ^ word);
           let shown = List.hd (Screen.view screen ~scrollback:0).lines in
           String.ends_with ~suffix:word shown || Test.fail_reportf "shows %S" shown);
+      Test.make ~name:"a window made lower loses no line, whichever screen is shown meanwhile" ~count:(Pbt.count 400)
+        ~print:Print.(triple (list string) (list int) string)
+        Gen.(triple (list_size (int_range 1 20) (string_size ~gen:(char_range 'a' 'z') (int_range 1 8))) (list_size (int_range 1 4) (int_range 1 12)) (oneof_list [ ""; "\x1b[?1049h"; "\x1b[?1049hother\r\nscreen" ]))
+        (fun (lines, heights, meanwhile) ->
+          let screen = Screen.create (sized 8 12) in
+          Screen.feed screen (String.concat "\r\n" lines);
+          Screen.feed screen meanwhile;
+          List.iter (fun rows -> Screen.resize screen (sized 8 rows)) heights;
+          Screen.feed screen (match meanwhile with "" -> "" | _ -> "\x1b[?1049l");
+          Screen.transcript screen = lines || Test.fail_reportf "got %s" (String.concat "|" (Screen.transcript screen)));
+      Test.make ~name:"a sequence the next one cuts short shows none of either" ~count:(Pbt.count 200) ~print:Print.(triple string string string)
+        Gen.(
+          triple
+            (oneof_list [ "\x1b"; "\x1b["; "\x1b[3"; "\x1b]0;title"; "\x1bPq"; "\x1b]0;title\x1b" ])
+            (oneof_list [ "\x1b[1m"; "\x1b]2;name\x07"; "\x1b(B"; "\x1b]2;name\x1b\\" ])
+            (string_size ~gen:(char_range 'a' 'z') (int_range 1 4)))
+        (fun (unfinished, next, word) ->
+          let screen = Screen.create (sized 40 2) in
+          Screen.feed screen (unfinished ^ next ^ word);
+          let shown = List.hd (Screen.view screen ~scrollback:0).lines in
+          String.equal shown word || Test.fail_reportf "shows %S" shown);
       Test.make ~name:"a move of any length stops at the screen's edge" ~count:(Pbt.count 200) ~print:Print.(triple print_size int string)
         Gen.(triple size (int_range 0 30) (oneof_list [ "25"; "1000"; string_of_int max_int; "99999999999999999999" ]))
         (fun (size, start, far) ->

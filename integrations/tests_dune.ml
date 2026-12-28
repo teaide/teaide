@@ -32,7 +32,7 @@ let discover (project : Tests_project.t) =
                     title =
                       Option.fold
                         ~none:(Printf.sprintf "%s:%d" file (index + 1))
-                        ~some:(fun quoted -> Option.fold ~none:quoted ~some:(String.sub quoted 0) (String.index_opt quoted '"'))
+                        ~some:(fun quoted -> Option.value ~default:quoted (Scanf.sscanf_opt rest "%S" Fun.id))
                         (Tests_text.after ~prefix:"\"" rest);
                     line = Some (index + 1);
                   })
@@ -222,14 +222,25 @@ let read (project : Tests_project.t) (suite : Tests_case.suite) ~output (ending 
             | Some header, _, _, _ ->
                 failures acc (Some (List.fold_left (fun path prefix -> Option.value ~default:path (Tests_text.after ~prefix path)) header [ "a/"; "_build/default/" ])) rest
             | None, Some range, Some path, _ ->
-                let start = Option.value ~default:1 (int_of_string_opt (List.hd (String.split_on_char ',' (List.hd (String.split_on_char ' ' range))))) in
-                let rec hunk old changed body = function
-                  | next :: more when next = "" || (String.contains " -+" next.[0] && not (String.starts_with ~prefix:"--- " next)) ->
-                      let marked = next <> "" && next.[0] <> ' ' in
-                      hunk (if next <> "" && next.[0] = '+' then old else old + 1) (match changed with None when marked -> Some old | _ -> changed) (next :: body) more
+                let start, removed, added =
+                  let ranges = Str.regexp "\\([0-9]+\\)\\(,\\([0-9]+\\)\\)? [+][0-9]+\\(,\\([0-9]+\\)\\)?" in
+                  match Str.string_match ranges range 0 with
+                  | false -> (1, 0, 0)
+                  | true ->
+                      let count group = match Str.matched_group group range with exception Not_found -> 1 | digits -> int_of_string digits in
+                      (count 1, count 3, count 5)
+                in
+                let rec hunk old changed body ~removed ~added = function
+                  | next :: more when removed > 0 || added > 0 -> (
+                      let marked () = Some (Option.value ~default:old changed) in
+                      match if next = "" then ' ' else next.[0] with
+                      | '-' -> hunk (old + 1) (marked ()) (next :: body) ~removed:(removed - 1) ~added more
+                      | '+' -> hunk old (marked ()) (next :: body) ~removed ~added:(added - 1) more
+                      | ' ' -> hunk (old + 1) changed (next :: body) ~removed:(removed - 1) ~added:(added - 1) more
+                      | _ -> hunk old changed body ~removed ~added more)
                   | more -> (changed, List.rev body, more)
                 in
-                let changed, body, more = hunk start None [] rest in
+                let changed, body, more = hunk start None [] ~removed ~added rest in
                 let side mark =
                   let kept = List.filter_map (fun l -> if l = "" then Some "" else if l.[0] = mark || l.[0] = ' ' then Some (String.sub l 1 (String.length l - 1)) else None) body in
                   let rec trimmed = function "" :: rest -> trimmed rest | lines -> lines in

@@ -1,4 +1,4 @@
 (library
  (name contained)
  (public_name teaide.contained)
- (libraries duration servers toolchain teagent.os teagent.tools lwt lwt.unix unix))
+ (libraries utf8 duration servers toolchain teagent.os teagent.tools lwt lwt.unix unix))

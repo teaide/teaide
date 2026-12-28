@@ -168,41 +168,18 @@ let listen t heard =
         heard (Reverse { seq; command = Option.value ~default:"" command; arguments = Option.value ~default:nothing arguments })
     | Ok { kind = Some (Response_kind | Request_kind | Other_kind _) | None; _ } -> ()
   in
-  let rec framed unread =
-    let rec header i =
-      if i + 4 > String.length unread then None
-      else if unread.[i] = '\r' && unread.[i + 1] = '\n' && unread.[i + 2] = '\r' && unread.[i + 3] = '\n' then Some i
-      else header (i + 1)
-    in
-    match header 0 with
-    | None -> unread
-    | Some finish -> (
-        let length =
-          List.find_map
-            (fun line ->
-              match String.split_on_char ':' line with
-              | [ key; value ] when String.lowercase_ascii (String.trim key) = "content-length" -> int_of_string_opt (String.trim value)
-              | _ -> None)
-            (String.split_on_char '\n' (String.sub unread 0 finish))
-        in
-        let start = finish + 4 in
-        match length with
-        | None -> framed (String.sub unread start (String.length unread - start))
-        | Some size when String.length unread < start + size -> unread
-        | Some size ->
-            delivered (String.sub unread start size);
-            framed (String.sub unread (start + size) (String.length unread - start - size)))
-  in
   let read () =
-    let chunk = Bytes.create 65536 in
-    let rec loop unread =
+    let chunk = Bytes.create 65536 and frames = Frames.create () in
+    let rec loop () =
       match Unix.read t.input chunk 0 (Bytes.length chunk) with
-      | exception Unix.Unix_error (Unix.EINTR, _, _) -> loop unread
+      | exception Unix.Unix_error (Unix.EINTR, _, _) -> loop ()
       | exception Unix.Unix_error _ -> ()
       | 0 -> ()
-      | count -> loop (framed (unread ^ Bytes.sub_string chunk 0 count))
+      | count ->
+          List.iter delivered (Frames.feed frames (Bytes.sub_string chunk 0 count));
+          loop ()
     in
-    loop "";
+    loop ();
     Mutex.protect t.writing (fun () ->
         Mutex.protect t.lock (fun () -> t.link <- Shut);
         List.iter (fun descriptor -> try Unix.close descriptor with Unix.Unix_error _ -> ()) (List.sort_uniq compare [ t.input; t.output ]));

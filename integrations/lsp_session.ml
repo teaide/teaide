@@ -218,29 +218,11 @@ let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) 
       Error (`Session (Unstartable { program = invocation.program; report = Unix.error_message error }))
   | t -> (
       let listen () =
-        let unread = Buffer.create 65536 and chunk = Bytes.create 65536 in
-        let framed () =
-          let rec header i = if i + 4 > Buffer.length unread then None else if Buffer.sub unread i 4 = "\r\n\r\n" then Some i else header (i + 1) in
-          Option.bind (header 0) (fun finish ->
-              let length =
-                List.find_map
-                  (fun line ->
-                    match String.split_on_char ':' line with
-                    | [ key; value ] when String.lowercase_ascii (String.trim key) = "content-length" -> int_of_string_opt (String.trim value)
-                    | _ -> None)
-                  (String.split_on_char '\n' (Buffer.sub unread 0 finish))
-              in
-              let start = finish + 4 in
-              let size = Option.value ~default:0 length in
-              if Buffer.length unread < start + size then None
-              else
-                let body = Buffer.sub unread start size and rest = Buffer.sub unread (start + size) (Buffer.length unread - start - size) in
-                Buffer.clear unread;
-                Buffer.add_string unread rest;
-                Some
-                  (match Yojson.Basic.from_string body with
-                  | exception Yojson.Json_error _ -> Error (`Derived Derived.Misshapen)
-                  | json -> Derived.Foreign.read Lsp_json.message_of_json (Foreign json)))
+        let frames = Frames.create () and chunk = Bytes.create 65536 in
+        let parsed body =
+          match Yojson.Basic.from_string body with
+          | exception Yojson.Json_error _ -> Error (`Derived Derived.Misshapen)
+          | json -> Derived.Foreign.read Lsp_json.message_of_json (Foreign json)
         in
         let heard message =
           match message with
@@ -299,10 +281,9 @@ let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) 
               | exception Unix.Unix_error (error, _, _) -> ignore (Mutex.protect t.lock (fun () -> down t (Broke (Unix.error_message error))))
               | 0 -> ignore (Mutex.protect t.lock (fun () -> down t Ended))
               | count ->
-                  Buffer.add_subbytes unread chunk 0 count;
+                  let bodies = Frames.feed frames (Bytes.sub_string chunk 0 count) in
                   Mutex.protect t.lock (fun () ->
-                      let rec drained () = Option.iter (fun message -> heard message; drained ()) (framed ()) in
-                      drained ();
+                      List.iter (fun body -> heard (parsed body)) bodies;
                       Condition.broadcast t.heard);
                   loop ())
         in

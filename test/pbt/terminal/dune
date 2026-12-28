@@ -1,0 +1,13 @@
+(copy_files# ../../../integrations/{terminal,session,stream,screen,size,cancelling,tool,answer}.ml)
+(copy_files# ../../../integrations/{session,stream,screen,size}.mli)
+(copy_files# ../../../integrations/pty_stubs.c)
+
+(test
+ (name pbt_terminal)
+ (modules :standard)
+ (foreign_stubs
+  (language c)
+  (names pty_stubs))
+ (libraries pbt qcheck-core derived utf8 duration git_program teaide.exit_status toolchain served telemetry jsonkit yojson unix threads.posix str re)
+ (preprocess
+  (pps jsonkit.ppx)))

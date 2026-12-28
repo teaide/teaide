@@ -17,17 +17,6 @@ type error =
   | Unknown_directory of string
   | Stream_unavailable of Unix.error
 
-let utf8 raw =
-  let text = Buffer.create (String.length raw) in
-  let rec decode i =
-    if i < String.length raw then (
-      let decoded = String.get_utf_8_uchar raw i in
-      Buffer.add_utf_8_uchar text (Uchar.utf_decode_uchar decoded);
-      decode (i + Uchar.utf_decode_length decoded))
-  in
-  decode 0;
-  Buffer.contents text
-
 (** How long a command was let run before it was stopped. *)
 type waited = { seconds : int } [@@deriving to_json, jsonschema]
 
@@ -64,52 +53,74 @@ type start = {
 let execute root ~folder ~seconds command =
   let limit = 200 * 1024 in
   let started = Unix.gettimeofday () in
-  let reading, writing = Unix.pipe ~cloexec:true () in
+  let reading, writing = Unix.pipe ~cloexec:true () and over, ending = Unix.pipe ~cloexec:true () in
   match Unix.fork () with
   | 0 -> (
       try
         ignore (Unix.setsid ());
         Unix.chdir folder;
-        Unix.dup2 ~cloexec:false (Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0) Unix.stdin;
-        Unix.dup2 ~cloexec:false writing Unix.stdout;
-        Unix.dup2 ~cloexec:false writing Unix.stderr;
+        Unix.dup2 (Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0) Unix.stdin;
+        Unix.dup2 writing Unix.stdout;
+        Unix.dup2 writing Unix.stderr;
         let program, arguments = Toolchain.wrapped ~root "/bin/sh" [ "-c"; command ] in
         Unix.execvp program (Array.of_list (program :: arguments))
       with _ -> Unix._exit 127)
   | child ->
       Unix.close writing;
+      let status = Atomic.make None in
+      let reaper =
+        Thread.create
+          (fun () ->
+            let rec reap () = match Unix.waitpid [] child with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
+            Atomic.set status (Some (reap ()));
+            Unix.close ending)
+          ()
+      in
       let output = Buffer.create 4096 and chunk = Bytes.create 65536 in
       let deadline = started +. float_of_int seconds and cancelling = Option.to_list (Cancelling.heard ()) in
-      let rec drain total =
+      let read () =
+        match Unix.read reading chunk 0 (Bytes.length chunk) with
+        | exception Unix.Unix_error (Unix.EINTR, _, _) -> `Nothing
+        | 0 -> `Closed
+        | n ->
+            Buffer.add_subbytes output chunk 0 (max 0 (min n (limit + 1 - Buffer.length output)));
+            `Bytes n
+      in
+      let rec leftover ~until total =
+        match Unix.select [ reading ] [] [] 0. with
+        | exception Unix.Unix_error (Unix.EINTR, _, _) -> leftover ~until total
+        | [], _, _ -> total
+        | _ when Unix.gettimeofday () > until -> total
+        | _ -> ( match read () with `Closed -> total | `Nothing -> leftover ~until total | `Bytes n -> leftover ~until (total + n))
+      in
+      let rec drain watched total =
         let left = deadline -. Unix.gettimeofday () in
         if left <= 0. then (`Timed_out, total)
         else
-          match Unix.select (reading :: cancelling) [] [] left with
-          | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain total
+          match Unix.select (watched @ (over :: cancelling)) [] [] left with
+          | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain watched total
           | [], _, _ -> (`Timed_out, total)
           | ready, _, _ when List.exists (fun heard -> List.mem heard ready) cancelling -> (`Cancelled, total)
-          | _ -> (
-              match Unix.read reading chunk 0 (Bytes.length chunk) with
-              | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain total
-              | 0 -> (`Finished, total)
-              | n ->
-                  Buffer.add_subbytes output chunk 0 (max 0 (min n (limit - Buffer.length output)));
-                  drain (total + n))
+          | ready, _, _ when List.mem over ready ->
+              (`Finished, if List.is_empty watched then total else leftover ~until:(Unix.gettimeofday () +. Duration.to_seconds (Duration.of_seconds 0.5)) total)
+          | _ -> ( match read () with `Closed -> drain [] total | `Nothing -> drain watched total | `Bytes n -> drain watched (total + n))
       in
-      let ending, total = drain 0 in
+      let ending, total = drain [ reading ] 0 in
       Unix.close reading;
       (match ending with
       | `Timed_out | `Cancelled -> List.iter (fun process -> try Unix.kill process Sys.sigkill with Unix.Unix_error _ -> ()) [ -child; child ]
       | `Finished -> ());
-      let rec reap () = match Unix.waitpid [] child with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
-      let status = reap () in
-      let code, timed_out = match ending with `Timed_out -> (124, Some { seconds }) | `Finished | `Cancelled -> (Exit_status.code (Exit_status.of_unix status), None) in
+      Thread.join reaper;
+      Unix.close over;
+      let ended = Option.fold ~none:0 ~some:(fun status -> Exit_status.code (Exit_status.of_unix status)) (Atomic.get status) in
+      let code, timed_out = match ending with `Timed_out -> (124, Some { seconds }) | `Finished | `Cancelled -> (ended, None) in
+      let shown = Utf8.first ~bytes:limit (Buffer.contents output) in
       {
         exit_code = code;
-        output = utf8 (Buffer.contents output);
+        output = Utf8.of_raw shown;
         took = Duration.between started (Unix.gettimeofday ());
         timed_out;
-        truncated = (if total > limit then Some { shown_bytes = limit; total_bytes = total } else None);
+        truncated = (if total > limit then Some { shown_bytes = String.length shown; total_bytes = total } else None);
       }
 
 (** What a package.json says of its scripts. *)
@@ -167,6 +178,9 @@ let tasks root =
 
 let terminal_env = [ ("TERM", "xterm-256color"); ("COLORTERM", "truecolor"); ("TERM_PROGRAM", "TeaIDE") ]
 
+(** Where a line is drawn next: at its end, or from its start again, over what it holds. *)
+type drawn = Forward | Returned
+
 (** A line a process printed, without terminal control sequences, in valid UTF-8. *)
 module Line : sig
   type t
@@ -177,35 +191,63 @@ end = struct
   type t = string
 
   let of_raw raw =
-    let rec ending j = if j > 0 && raw.[j - 1] = '\r' then ending (j - 1) else j in
-    let n = ending (String.length raw) in
+    let n = String.length raw in
     let plain = Buffer.create n in
     let rec control i = if i >= n then n else match raw.[i] with '\x40' .. '\x7e' -> i + 1 | _ -> control (i + 1) in
     let rec command i =
       if i >= n then n
       else match raw.[i] with '\x07' -> i + 1 | '\x1b' when i + 1 < n && raw.[i + 1] = '\\' -> i + 2 | _ -> command (i + 1)
     in
-    let rec walk i =
+    let rec walk drawn i =
       if i < n then
-        match raw.[i] with
-        | '\x1b' when i + 1 < n && raw.[i + 1] = '[' -> walk (control (i + 2))
-        | '\x1b' when i + 1 < n && raw.[i + 1] = ']' -> walk (command (i + 2))
-        | '\x1b' -> walk (i + 2)
-        | '\r' ->
+        match (raw.[i], drawn) with
+        | '\r', _ -> walk Returned (i + 1)
+        | _, Returned ->
             Buffer.clear plain;
-            walk (i + 1)
-        | '\t' ->
+            walk Forward i
+        | '\x1b', Forward when i + 1 < n && raw.[i + 1] = '[' -> walk Forward (control (i + 2))
+        | '\x1b', Forward when i + 1 < n && raw.[i + 1] = ']' -> walk Forward (command (i + 2))
+        | '\x1b', Forward -> walk Forward (i + 2)
+        | '\t', Forward ->
             Buffer.add_char plain '\t';
-            walk (i + 1)
-        | '\x00' .. '\x1f' | '\x7f' -> walk (i + 1)
-        | c ->
+            walk Forward (i + 1)
+        | ('\x00' .. '\x1f' | '\x7f'), Forward -> walk Forward (i + 1)
+        | c, Forward ->
             Buffer.add_char plain c;
-            walk (i + 1)
+            walk Forward (i + 1)
     in
-    walk 0;
-    utf8 (Buffer.contents plain)
+    walk Forward 0;
+    Utf8.of_raw (Buffer.contents plain)
 
   let to_string t = t
+end
+
+(** A line as it is printed: what it was drawn over with replaces it, and only its first bytes are kept. *)
+module Unfinished : sig
+  type t
+
+  val create : unit -> t
+  val add : t -> char -> unit
+  val view : t -> Line.t option
+  val clear : t -> unit
+end = struct
+  type t = { text : Buffer.t; mutable drawn : drawn }
+
+  let limit = 4096
+  let create () = { text = Buffer.create 256; drawn = Forward }
+
+  let clear t =
+    Buffer.clear t.text;
+    t.drawn <- Forward
+
+  let add t c =
+    match (c, t.drawn) with
+    | '\r', _ -> t.drawn <- Returned
+    | _, drawn ->
+        (match drawn with Returned -> clear t | Forward -> ());
+        if Buffer.length t.text <= limit then Buffer.add_char t.text c
+
+  let view t = if Buffer.length t.text = 0 then None else Some (Line.of_raw (Utf8.first ~bytes:limit (Buffer.contents t.text)))
 end
 
 (** A long-running process the server owns: a named session, on a terminal or a pipe, with the last lines it printed. *)
@@ -237,7 +279,7 @@ end = struct
     order : order;
     session : Session.t;
     lock : Mutex.t;
-    pending : Buffer.t;
+    pending : Unfinished.t;
     mutable heard : string option;  (** The first local URL the process printed. *)
     lines : string Queue.t;
   }
@@ -281,20 +323,19 @@ end = struct
   let start ?(lines = 2000) ~root ~id device order =
     Result.map
       (fun session ->
-        let t = { order; session; lock = Mutex.create (); pending = Buffer.create 256; heard = None; lines = Queue.create () } in
-        let heard () =
-          let line = Line.of_raw (Buffer.contents t.pending) in
-          Buffer.clear t.pending;
-          Queue.push (Line.to_string line) t.lines;
+        let t = { order; session; lock = Mutex.create (); pending = Unfinished.create (); heard = None; lines = Queue.create () } in
+        let heard line =
+          Unfinished.clear t.pending;
+          Queue.push line t.lines;
           if Queue.length t.lines > lines then ignore (Queue.pop t.lines);
-          t.heard <- (match t.heard with Some _ as heard -> heard | None -> Served.address (Line.to_string line))
+          t.heard <- (match t.heard with Some _ as heard -> heard | None -> Served.address line)
         in
         ignore
           (Session.watch session (function
             | Session.Output text ->
                 Mutex.protect t.lock (fun () ->
-                    String.iter (function '\n' -> heard () | c -> if Buffer.length t.pending < 4096 then Buffer.add_char t.pending c) text)
-            | Session.Exit _ -> Mutex.protect t.lock (fun () -> if Buffer.length t.pending > 0 then heard ())));
+                    String.iter (function '\n' -> heard (Option.fold ~none:"" ~some:Line.to_string (Unfinished.view t.pending)) | c -> Unfinished.add t.pending c) text)
+            | Session.Exit _ -> Mutex.protect t.lock (fun () -> Option.iter (fun line -> heard (Line.to_string line)) (Unfinished.view t.pending))));
         t)
       (Session.start ~id ~title:order.name
          ~cwd:(Option.fold ~none:root ~some:(fun cwd -> if Filename.is_relative cwd then Filename.concat root cwd else cwd) order.cwd)

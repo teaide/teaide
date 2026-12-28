@@ -26,6 +26,8 @@ type t = {
   started : float;
   lock : Mutex.t;
   writing : Mutex.t;  (** Held while writing or resizing, so the reader never closes the master under a writer. *)
+  typed : string Queue.t;  (** What was typed and the terminal has not taken yet. *)
+  typing : Condition.t;  (** Something was typed, or the output has drained. *)
   mutable master : master;
   mutable life : life;
   mutable output : output;
@@ -99,6 +101,8 @@ let start ~id ?title ~cwd ~env device size program =
           started = Unix.gettimeofday ();
           lock = Mutex.create ();
           writing = Mutex.create ();
+          typed = Queue.create ();
+          typing = Condition.create ();
           master = Open master;
           life = Live;
           output = Flowing;
@@ -114,6 +118,9 @@ let start ~id ?title ~cwd ~env device size program =
         let rec drain () =
           match Unix.read master chunk 0 (Bytes.length chunk) with
           | exception Unix.Unix_error (Unix.EINTR, _, _) -> drain ()
+          | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) ->
+              (try ignore (Unix.select [ master ] [] [] (-1.)) with Unix.Unix_error (Unix.EINTR, _, _) -> ());
+              drain ()
           | exception Unix.Unix_error _ -> ()
           | 0 -> ()
           | n ->
@@ -135,7 +142,39 @@ let start ~id ?title ~cwd ~env device size program =
         Mutex.protect t.writing (fun () ->
             t.master <- Closed;
             Unix.close master);
-        Mutex.protect t.lock (fun () -> t.output <- Drained)
+        Mutex.protect t.lock (fun () ->
+            t.output <- Drained;
+            Condition.broadcast t.typing)
+      in
+      let type_ () =
+        let taken () =
+          Mutex.protect t.lock (fun () ->
+              while Queue.is_empty t.typed && t.output = Flowing do
+                Condition.wait t.typing t.lock
+              done;
+              match t.output with Drained -> None | Flowing -> Queue.take_opt t.typed)
+        in
+        let rec send text at patience =
+          if at < String.length text then
+            match
+              Mutex.protect t.writing (fun () ->
+                  match t.master with
+                  | Closed -> `Gone
+                  | Open master -> (
+                      match Unix.single_write_substring master text at (String.length text - at) with
+                      | exception Unix.Unix_error ((Unix.EINTR | Unix.EAGAIN | Unix.EWOULDBLOCK), _, _) -> `Full
+                      | exception Unix.Unix_error _ -> `Gone
+                      | written -> `Taken written))
+            with
+            | `Gone -> ()
+            | `Taken written -> send text (at + written) Duration.zero
+            | `Full ->
+                let patience = Duration.of_seconds (Float.min 0.05 (Float.max 0.001 (2. *. Duration.to_seconds patience))) in
+                Thread.delay (Duration.to_seconds patience);
+                send text at patience
+        in
+        let rec next () = Option.iter (fun text -> send text 0 Duration.zero; next ()) (taken ()) in
+        next ()
       in
       let wait () =
         let rec reap () = match Unix.waitpid [] pid with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
@@ -173,6 +212,11 @@ let start ~id ?title ~cwd ~env device size program =
         emptied (Unix.gettimeofday () +. 3.);
         Guard.note `Ended pid
       in
+      (match device with
+      | Pipe -> ()
+      | Terminal ->
+          Unix.set_nonblock master;
+          ignore (Thread.create type_ ()));
       ignore (Thread.create read ());
       ignore (Thread.create wait ());
       Ok t
@@ -186,20 +230,14 @@ let view t =
       { id = t.id; title = t.title; program = t.program; cwd = t.cwd; pid = t.pid; started = t.started; size = t.size; state = state t.life; programs = max 0 (Array.length (members t.pid) - 1) })
 
 let write t text =
-  Mutex.protect t.writing (fun () ->
-      match (t.device, t.master) with
-      | Pipe, _ -> Error (`Session Not_a_terminal)
-      | Terminal, Closed -> Error (`Session Not_running)
-      | Terminal, Open master ->
-          let rec send at =
-            if at >= String.length text then Ok ()
-            else
-              match Unix.write_substring master text at (String.length text - at) with
-              | exception Unix.Unix_error (Unix.EINTR, _, _) -> send at
-              | exception Unix.Unix_error _ -> Error (`Session Not_running)
-              | written -> send (at + written)
-          in
-          send 0)
+  Mutex.protect t.lock (fun () ->
+      match (t.device, t.output, t.life) with
+      | Pipe, _, _ -> Error (`Session Not_a_terminal)
+      | Terminal, Drained, _ | Terminal, _, (Reaped _ | Told _) -> Error (`Session Not_running)
+      | Terminal, Flowing, (Live | Asked_to_end) ->
+          Queue.push text t.typed;
+          Condition.signal t.typing;
+          Ok ())
 
 let resize t size =
   Mutex.protect t.writing (fun () ->

@@ -1,4 +1,30 @@
+(** What a block of a Python file holds for pytest: the tests of a class, or nothing it looks into. *)
+type holds = Tests_of of string | Nothing
+
+(** A block open where a line stands, by the indentation of the line that opened it. *)
+type scope = { indent : int; holds : holds }
+
+(** Whether a line starts as code or inside a string of three quotes. *)
+type reading = Code | Quoted of string
+
 let discover (project : Tests_project.t) =
+  let continued reading line =
+    let n = String.length line in
+    let triple i = if i + 3 <= n && (line.[i] = '"' || line.[i] = '\'') && String.sub line i 3 = String.make 3 line.[i] then Some (String.sub line i 3) else None in
+    let rec from reading i =
+      if i >= n then reading
+      else
+        match (reading, line.[i], triple i) with
+        | Quoted _, '\\', _ -> from reading (i + 2)
+        | Quoted quote, _, Some closing when closing = quote -> from Code (i + 3)
+        | Quoted _, _, _ -> from reading (i + 1)
+        | Code, '#', _ -> Code
+        | Code, _, Some quote -> from (Quoted quote) (i + 3)
+        | Code, (('"' | '\'') as quote), None -> from Code (short quote (i + 1))
+        | Code, _, None -> from Code (i + 1)
+    and short quote i = if i >= n then n else if line.[i] = '\\' then short quote (i + 2) else if line.[i] = quote then i + 1 else short quote (i + 1) in
+    from reading 0
+  in
   let testing name = Str.string_match (Str.regexp "\\(test_.*\\|.*_test\\)\\.py$") name 0 in
   let configured =
     List.filter_map
@@ -37,23 +63,28 @@ let discover (project : Tests_project.t) =
                     let file = Tests_case.joined sub name in
                     match (testing name, Tests_project.read project file) with
                     | true, Some text ->
-                        let definition = Str.regexp "\\([ \t]*\\)\\(async[ \t]+\\)?def[ \t]+\\(test[A-Za-z0-9_]*\\)[ \t]*(" in
-                        let declaration = Str.regexp "class[ \t]+\\(Test[A-Za-z0-9_]*\\)" in
-                        snd
-                          (List.fold_left
-                             (fun (inside, found) (index, line) ->
-                               if Str.string_match declaration line 0 then (Some (Str.matched_group 1 line), found)
-                               else if Str.string_match definition line 0 then
-                                 let indented = Str.matched_group 1 line <> "" in
-                                 let title = Str.matched_group 3 line in
-                                 match (indented, inside) with
-                                 | true, Some owner -> (inside, found @ [ { Tests_case.file = Some file; group = [ owner ]; title; line = Some (index + 1) } ])
-                                 | false, _ -> (None, found @ [ { Tests_case.file = Some file; group = []; title; line = Some (index + 1) } ])
-                                 | true, None -> (inside, found)
-                               else if line <> "" && not (String.contains " \t#)" line.[0]) then (None, found)
-                               else (inside, found))
-                             (None, [])
-                             (List.mapi (fun index line -> (index, line)) (String.split_on_char '\n' text)))
+                        let definition = Str.regexp "[ \t]*\\(async[ \t]+\\)?def[ \t]+\\(test[A-Za-z0-9_]*\\)?" in
+                        let declaration = Str.regexp "[ \t]*class[ \t]+\\(Test[A-Za-z0-9_]*\\)?" in
+                        let named group line = match Str.matched_group group line with exception Not_found -> None | name -> Some name in
+                        let step (reading, scopes, found) (index, line) =
+                          let after = continued reading line in
+                          let indent = String.length line - String.length (Str.replace_first (Str.regexp "[ \t]*") "" line) in
+                          let code = match reading with Code -> String.trim line | Quoted _ -> "" in
+                          if code = "" || String.contains "#)]}" code.[0] then (after, scopes, found)
+                          else
+                            let around = List.filter (fun scope -> scope.indent < indent) scopes in
+                            let entered holds = { indent; holds } :: around in
+                            if Str.string_match declaration line 0 then
+                              (after, entered (Option.fold ~none:Nothing ~some:(fun name -> Tests_of name) (named 1 line)), found)
+                            else if Str.string_match definition line 0 then
+                              let title = named 2 line in
+                              let owners = List.fold_left (fun owners scope -> match scope.holds with Tests_of name -> Option.map (List.cons name) owners | Nothing -> None) (Some []) around in
+                              let case = Option.bind owners (fun group -> Option.map (fun title -> { Tests_case.file = Some file; group; title; line = Some (index + 1) }) title) in
+                              (after, entered Nothing, Option.to_list case @ found)
+                            else (after, around, found)
+                        in
+                        let _, _, found = List.fold_left step (Code, [], []) (List.mapi (fun index line -> (index, line)) (String.split_on_char '\n' text)) in
+                        List.rev found
                     | _ -> [])
                   files)
           project.dirs

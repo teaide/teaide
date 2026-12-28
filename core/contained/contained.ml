@@ -8,17 +8,6 @@ let run ~project ~seconds command =
   let program, arguments = Toolchain.wrapped ~root:project "/bin/sh" [ "-c"; command ] in
   Lwt.map
     (fun ((ran : Tools.ran), written, _) ->
-      let kept = String.sub ran.out 0 (min (200 * 1024) (String.length ran.out)) in
-      let text = Buffer.create (String.length kept) in
-      let rec decode at =
-        match at < String.length kept with
-        | false -> ()
-        | true ->
-            let decoded = String.get_utf_8_uchar kept at in
-            Buffer.add_utf_8_uchar text (Uchar.utf_decode_uchar decoded);
-            decode (at + Uchar.utf_decode_length decoded)
-      in
-      decode 0;
       let took = Duration.between started (Unix.gettimeofday ()) in
       let stopped = Printf.sprintf "teagent: the command ran out of its %d seconds and was stopped" seconds in
       let rec holds at =
@@ -26,7 +15,7 @@ let run ~project ~seconds command =
         && (String.equal (String.sub ran.out at (String.length stopped)) stopped || holds (at + 1))
       in
       {
-        output = Buffer.contents text;
+        output = Utf8.of_raw (Utf8.first ~bytes:(200 * 1024) ran.out);
         printed = String.length ran.out;
         ending = (match Duration.compare took (Duration.of_seconds (float_of_int seconds)) >= 0 && holds 0 with true -> Stopped seconds | false -> Exited ran.code);
         took;

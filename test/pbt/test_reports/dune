@@ -1,0 +1,8 @@
+(copy_files# ../../../integrations/{tests_junit,tests_python,tests_dune,tests_project,tests_case,tests_text}.ml)
+
+(test
+ (name pbt_test_reports)
+ (modules :standard)
+ (libraries pbt utf8 duration qcheck-core derived jsonkit yojson unix str)
+ (preprocess
+  (pps jsonkit.ppx)))

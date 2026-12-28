@@ -3,6 +3,6 @@
 (test
  (name pbt_compiler_output)
  (modules :standard)
- (libraries pbt qcheck-core derived jsonkit yojson str)
+ (libraries utf8 pbt qcheck-core derived jsonkit yojson str)
  (preprocess
   (pps jsonkit.ppx)))

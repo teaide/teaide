@@ -3,6 +3,6 @@
 (test
  (name pbt_test_files)
  (modules :standard)
- (libraries pbt qcheck-core derived duration git_program teaide.exit_status toolchain jsonkit yojson unix str re)
+ (libraries pbt qcheck-core derived utf8 duration git_program teaide.exit_status toolchain jsonkit yojson unix str re)
  (preprocess
   (pps jsonkit.ppx)))

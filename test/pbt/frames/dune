@@ -1,0 +1,5 @@
+(copy_files# ../../../integrations/frames.{ml,mli})
+
+(test
+ (name pbt_frames)
+ (libraries pbt re qcheck-core))

@@ -265,7 +265,6 @@ integrations/debug.ml 0 3 0
 integrations/debug_adapter.ml 27 3 8
 integrations/debug_process.ml 0 1 0
 integrations/debug_session.ml 12 2 2
-integrations/debug_wire.ml 0 1 0
 integrations/demo_comms.ml 18 11 4
 integrations/demo_confluence.ml 10 0 0
 integrations/demo_datadog.ml 12 3 2
@@ -292,7 +291,7 @@ integrations/kaiten.ml 0 3 0
 integrations/lsp.ml 0 2 0
 integrations/lsp_json.ml 0 1 0
 integrations/lsp_language.ml 24 0 5
-integrations/lsp_session.ml 3 3 4
+integrations/lsp_session.ml 3 1 4
 integrations/lsp_text.ml 0 1 0
 integrations/ocaml.ml 2 8 0
 integrations/ocaml_output.ml 8 2 0
@@ -307,12 +306,12 @@ integrations/telemetry_server.ml 7 6 6
 integrations/terminal.ml 2 7 0
 integrations/tests.ml 3 1 0
 integrations/tests_case.ml 0 2 6
-integrations/tests_dune.ml 4 11 2
-integrations/tests_junit.ml 19 3 0
+integrations/tests_dune.ml 4 8 2
+integrations/tests_junit.ml 19 2 0
 integrations/tests_node.ml 2 3 2
 integrations/tests_project.ml 3 4 0
-integrations/tests_python.ml 1 3 0
-integrations/tests_text.ml 1 6 0
+integrations/tests_python.ml 1 2 0
+integrations/tests_text.ml 1 5 0
 protocol/schema/elm_out.ml 0 0 8
 protocol/schema/gen.ml 3 0 0
 protocol/schema/names.ml 0 1 0

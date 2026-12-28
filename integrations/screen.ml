@@ -9,7 +9,7 @@ type parse =
   | Designate  (** After ESC and an introducer that takes one more byte, such as a character set. *)
   | Control of Buffer.t  (** Inside CSI: the parameter and intermediate bytes so far. *)
   | Passage  (** Inside OSC, DCS, SOS, PM or APC, skipped up to BEL or ST. *)
-  | Passage_escape  (** ESC inside such a string; a backslash ends it. *)
+  | Passage_escape  (** ESC inside such a string; a backslash ends it, anything else starts the next sequence. *)
 
 (** Whether the next character goes at the cursor, or first wraps because the cursor passed the last column. *)
 type edge = Inside | Beyond
@@ -194,6 +194,7 @@ let feed t chunk =
   let escape byte =
     t.parse <- Ground;
     match byte with
+    | '\x1b' -> t.parse <- Escape
     | '[' -> t.parse <- Control (Buffer.create 16)
     | ']' | 'P' | 'X' | '^' | '_' -> t.parse <- Passage
     | '(' | ')' | '*' | '+' | '-' | '.' | '/' | '#' | '%' | ' ' -> t.parse <- Designate
@@ -271,7 +272,7 @@ let feed t chunk =
           (match byte with '\x07' -> t.parse <- Ground | '\x1b' -> t.parse <- Passage_escape | _ -> ());
           step (i + 1)
       | Passage_escape ->
-          t.parse <- (match byte with '\x1b' -> Passage_escape | _ -> Ground);
+          (match byte with '\\' -> t.parse <- Ground | _ -> escape byte);
           step (i + 1)
   in
   step 0
@@ -284,14 +285,14 @@ let resize t (size : Size.t) =
       grid;
     (next, max 0 (min (size.rows - 1) (row - gone)))
   in
+  let scrolled grid gone = Array.iter (remember t) (Array.sub grid 0 gone) in
   let gone = max 0 (t.row - (size.rows - 1)) in
   (match t.shown with
-  | Primary ->
-      for at = 0 to gone - 1 do
-        remember t t.grid.(at)
-      done
+  | Primary -> scrolled t.grid gone
   | Secondary kept ->
-      let grid, row = regrown kept.grid kept.row ~gone:(max 0 (kept.row - (size.rows - 1))) in
+      let gone = max 0 (kept.row - (size.rows - 1)) in
+      scrolled kept.grid gone;
+      let grid, row = regrown kept.grid kept.row ~gone in
       t.shown <- Secondary { grid; row; column = min kept.column (size.cols - 1) });
   let grid, row = regrown t.grid t.row ~gone in
   t.grid <- grid;

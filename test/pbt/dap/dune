@@ -1,8 +1,9 @@
-(copy_files# ../../../integrations/debug_wire.ml)
+(copy_files# ../../../integrations/{debug_wire,frames}.ml)
+(copy_files# ../../../integrations/frames.mli)
 
 (test
  (name pbt_dap)
  (modules :standard)
- (libraries pbt qcheck-core derived jsonkit yojson unix threads.posix)
+ (libraries pbt re qcheck-core derived jsonkit yojson unix threads.posix)
  (preprocess
   (pps jsonkit.ppx)))

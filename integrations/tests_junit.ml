@@ -4,6 +4,7 @@ type testcase = { name : string; classname : string; file : string option; line 
 let testcases text =
   let n = String.length text in
   let decoded raw =
+    let character code = if Uchar.is_valid code then Uchar.of_int code else Uchar.rep in
     let buffer = Buffer.create (String.length raw) in
     let rec walk i =
       if i < String.length raw then
@@ -16,8 +17,8 @@ let testcases text =
             | "amp", _, _ -> Buffer.add_char buffer '&'
             | "quot", _, _ -> Buffer.add_char buffer '"'
             | "apos", _, _ -> Buffer.add_char buffer '\''
-            | _, Some hex, _ -> Option.iter (fun code -> Buffer.add_utf_8_uchar buffer (Uchar.of_int code)) (int_of_string_opt ("0x" ^ hex))
-            | _, None, Some decimal -> Option.iter (fun code -> Buffer.add_utf_8_uchar buffer (Uchar.of_int code)) (int_of_string_opt decimal)
+            | _, Some hex, _ -> Option.iter (fun code -> Buffer.add_utf_8_uchar buffer (character code)) (int_of_string_opt ("0x" ^ hex))
+            | _, None, Some decimal -> Option.iter (fun code -> Buffer.add_utf_8_uchar buffer (character code)) (int_of_string_opt decimal)
             | _, None, None -> Buffer.add_string buffer ("&" ^ entity ^ ";"));
             walk (close + 1)
         | c, _ ->
@@ -33,30 +34,37 @@ let testcases text =
     at from
   in
   let tag start =
-    let close = Option.value ~default:(n - 1) (find ">" start) in
-    let inside = String.sub text (start + 1) (close - start - 1) in
-    let closing = String.length inside > 0 && inside.[0] = '/' in
-    let empty = String.length inside > 0 && inside.[String.length inside - 1] = '/' in
-    let inside = if empty then String.sub inside 0 (String.length inside - 1) else inside in
-    let name = List.hd (String.split_on_char ' ' (String.trim (if closing then String.sub inside 1 (String.length inside - 1) else inside))) in
-    let attributes =
-      let pairs = Str.regexp "\\([A-Za-z_:][-A-Za-z0-9_:.]*\\)[ \t\n]*=[ \t\n]*\\(\"\\([^\"]*\\)\"\\|'\\([^']*\\)'\\)" in
-      let rec collect i acc =
-        match Str.search_forward pairs inside i with
-        | exception Not_found -> List.rev acc
-        | _ ->
-            let value = try Str.matched_group 3 inside with Not_found -> Str.matched_group 4 inside in
-            collect (Str.match_end ()) ((Str.matched_group 1 inside, decoded value) :: acc)
-      in
-      collect 0 []
+    let rec ending i =
+      if i >= n then None
+      else match text.[i] with '>' -> Some i | ('"' | '\'') as quote -> Option.bind (String.index_from_opt text (i + 1) quote) (fun closed -> ending (closed + 1)) | _ -> ending (i + 1)
     in
-    (name, attributes, (if closing then `Closing else if empty then `Empty else `Opening), close + 1)
+    let read close =
+      let inside = String.sub text (start + 1) (close - start - 1) in
+      let closing = String.length inside > 0 && inside.[0] = '/' in
+      let empty = String.length inside > 0 && inside.[String.length inside - 1] = '/' in
+      let inside = if empty then String.sub inside 0 (String.length inside - 1) else inside in
+      let name = Option.value ~default:"" (List.nth_opt (Str.split (Str.regexp "[ \t\r\n]+") (if closing then String.sub inside 1 (String.length inside - 1) else inside)) 0) in
+      let attributes =
+        let pairs = Str.regexp "\\([A-Za-z_:][-A-Za-z0-9_:.]*\\)[ \t\r\n]*=[ \t\r\n]*\\(\"\\([^\"]*\\)\"\\|'\\([^']*\\)'\\)" in
+        let rec collect i acc =
+          match Str.search_forward pairs inside i with
+          | exception Not_found -> List.rev acc
+          | _ ->
+              let value = try Str.matched_group 3 inside with Not_found -> Str.matched_group 4 inside in
+              collect (Str.match_end ()) ((Str.matched_group 1 inside, decoded value) :: acc)
+        in
+        collect 0 []
+      in
+      (name, attributes, (if closing then `Closing else if empty then `Empty else `Opening), close + 1)
+    in
+    Option.map read (ending (start + 1))
   in
+  let cdata = Str.string_match (Str.regexp_string "<![CDATA[") text in
   let rec walk i current acc =
     match find "<" i with
     | None -> List.rev acc
     | Some start when start + 3 < n && String.sub text start 4 = "<!--" -> walk (Option.fold ~none:n ~some:(fun e -> e + 3) (find "-->" start)) current acc
-    | Some start when start + 8 < n && String.sub text start 9 = "<![CDATA[" ->
+    | Some start when cdata start ->
         let close = Option.value ~default:n (find "]]>" start) in
         let body = String.sub text (start + 9) (close - start - 9) in
         walk (close + 3) (Option.map (fun (case, kind, message, collected) -> (case, kind, message, collected ^ body)) current) acc
@@ -64,8 +72,6 @@ let testcases text =
     | Some start -> (
         let collected = decoded (String.sub text i (start - i)) in
         let current = Option.map (fun (case, kind, message, body) -> (case, kind, message, body ^ collected)) current in
-        let name, attributes, shape, next = tag start in
-        let attribute key = List.assoc_opt key attributes in
         let finished (case, kind, message, body) =
           {
             case with
@@ -85,27 +91,37 @@ let testcases text =
                   Failed { message = Tests_text.message raw; comparison = Tests_text.compared raw });
           }
         in
-        match (name, shape, current) with
-        | "testcase", (`Opening | `Empty), _ ->
-            let case =
-              {
-                name = Option.value ~default:"" (attribute "name");
-                classname = Option.value ~default:"" (attribute "classname");
-                file = attribute "file";
-                line = Option.bind (attribute "line") int_of_string_opt;
-                ms = Option.map (fun seconds -> Duration.to_ms (Duration.of_seconds seconds)) (Option.bind (attribute "time") float_of_string_opt);
-                verdict = Passed;
-              }
-            in
-            let acc = Option.fold ~none:acc ~some:(fun open_case -> finished open_case :: acc) current in
-            (match shape with `Empty -> walk next None (finished (case, `Passed, "", "") :: acc) | `Opening | `Closing -> walk next (Some (case, `Passed, "", "")) acc)
-        | "testcase", `Closing, Some open_case -> walk next None (finished open_case :: acc)
-        | ("failure" | "error"), (`Opening | `Empty), Some (case, _, _, _) -> walk next (Some (case, `Failed, Option.value ~default:"" (attribute "message"), "")) acc
-        | "skipped", (`Opening | `Empty), Some (case, kind, message, body) -> walk next (Some (case, (match kind with `Failed -> `Failed | `Passed | `Skipped -> `Skipped), message, body)) acc
-        | ("system-out" | "system-err"), `Opening, Some (case, kind, message, body) ->
-            let close = Option.value ~default:n (find ("</" ^ name) next) in
-            walk close (Some (case, kind, message, body)) acc
-        | _, _, current -> walk next current acc)
+        match tag start with
+        | None -> List.rev acc
+        | Some (name, attributes, shape, next) -> (
+            let attribute key = List.assoc_opt key attributes in
+            match (name, shape, current) with
+            | "testcase", (`Opening | `Empty), _ ->
+                let case =
+                  {
+                    name = Option.value ~default:"" (attribute "name");
+                    classname = Option.value ~default:"" (attribute "classname");
+                    file = attribute "file";
+                    line = Option.bind (attribute "line") int_of_string_opt;
+                    ms = Option.map (fun seconds -> Duration.to_ms (Duration.of_seconds seconds)) (Option.bind (attribute "time") float_of_string_opt);
+                    verdict = Passed;
+                  }
+                in
+                let acc = Option.fold ~none:acc ~some:(fun open_case -> finished open_case :: acc) current in
+                (match shape with `Empty -> walk next None (finished (case, `Passed, "", "") :: acc) | `Opening | `Closing -> walk next (Some (case, `Passed, "", "")) acc)
+            | "testcase", `Closing, Some open_case -> walk next None (finished open_case :: acc)
+            | ("failure" | "error"), (`Opening | `Empty), Some (case, _, _, _) -> walk next (Some (case, `Failed, Option.value ~default:"" (attribute "message"), "")) acc
+            | "skipped", (`Opening | `Empty), Some (case, kind, message, body) -> walk next (Some (case, (match kind with `Failed -> `Failed | `Passed | `Skipped -> `Skipped), message, body)) acc
+            | ("system-out" | "system-err"), `Opening, Some (case, kind, message, body) ->
+                let rec closing i =
+                  match find "<" i with
+                  | None -> n
+                  | Some at when cdata at -> Option.fold ~none:n ~some:closing (find "]]>" at)
+                  | Some at when Str.string_match (Str.regexp_string ("</" ^ name)) text at -> at
+                  | Some at -> closing (at + 1)
+                in
+                walk (closing next) (Some (case, kind, message, body)) acc
+            | _, _, current -> walk next current acc))
   in
   walk 0 None []
 

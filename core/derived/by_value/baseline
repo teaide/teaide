@@ -236,7 +236,7 @@ integrations/debug.ml 0 0 1 1 0
 integrations/debug_adapter.ml 1 4 0 1 0
 integrations/debug_process.ml 0 0 0 10 0
 integrations/debug_session.ml 0 1 2 1 0
-integrations/debug_wire.ml 1 4 1 0 0
+integrations/debug_wire.ml 0 0 1 0 0
 integrations/demo_comms.ml 0 1 0 9 0
 integrations/demo_datadog.ml 2 0 0 3 0
 integrations/demo_github.ml 13 2 0 11 0
@@ -256,7 +256,7 @@ integrations/git.ml 20 44 0 1 0
 integrations/http.ml 2 2 0 0 0
 integrations/lsp.ml 0 7 0 0 0
 integrations/lsp_language.ml 0 0 0 0 1
-integrations/lsp_session.ml 1 0 0 2 0
+integrations/lsp_session.ml 0 0 0 2 0
 integrations/lsp_text.ml 0 6 0 0 0
 integrations/lsp_uri.ml 0 9 0 0 0
 integrations/ocaml.ml 2 4 0 1 0
@@ -268,7 +268,7 @@ integrations/stream.ml 1 2 0 4 0
 integrations/taxonomy.ml 1 0 0 0 0
 integrations/teaide_mcp.ml 1 0 0 0 0
 integrations/telemetry_server.ml 0 0 0 4 0
-integrations/terminal.ml 1 25 0 4 0
+integrations/terminal.ml 1 25 0 2 0
 integrations/tests.ml 1 0 1 1 0
 integrations/tests_case.ml 2 0 0 0 0
 integrations/tests_dune.ml 0 0 0 1 0

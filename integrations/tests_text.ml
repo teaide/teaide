@@ -26,10 +26,11 @@ let after ~prefix text =
   if String.starts_with ~prefix text then Some (String.sub text (String.length prefix) (String.length text - String.length prefix)) else None
 
 let message text =
-  let frame line = String.starts_with ~prefix:"at " (String.trim line) in
+  let frame line = Str.string_match (Str.regexp "[ \t]+at ") line 0 in
   let rec kept = function [] -> [] | line :: _ when frame line -> [] | line :: rest -> line :: kept rest in
   let shown = stripped (String.concat "\n" (kept (lines text))) in
-  if String.length shown > 4000 then String.sub shown 0 4000 else shown
+  let most = 4000 in
+  Utf8.first ~bytes:most shown
 
 let compared text =
   let all = lines text in
