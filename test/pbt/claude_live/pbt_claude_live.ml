@@ -1,6 +1,6 @@
 (* A chat's turn on a live Claude Code, whatever it does: says things, runs commands, asks what TeaIDE knows and what it
    does not, writes what is no JSON, dies, or is stopped by the person at any moment. The turn always ends as it should,
-   every question is answered once, no command stays shown as running, and a stopped process is gone. *)
+   every question is answered once, what is shown as running is what runs, in the order it began, and a stopped process is gone. *)
 open QCheck2
 
 (** What the person answers to a question, when they do. *)
@@ -9,7 +9,8 @@ type person = Allows | Declines | Breaks [@@deriving show { with_path = false }]
 (** What Claude Code asks: a call of a server of the person's, a tool the chat has not, a kind TeaIDE does not know. *)
 type question = Their_server of person | Other_tool | Unknown_kind [@@deriving show { with_path = false }]
 
-type step = Says | Runs | Asks of question | Writes_garbage | Tells_news [@@deriving show { with_path = false }]
+(** Several commands run at once, and end in the order of these numbers. *)
+type step = Says | Runs of int list | Asks of question | Writes_garbage | Tells_news [@@deriving show { with_path = false }]
 
 (** How the turn ends; a stop comes some milliseconds after its start. *)
 type ending = Finishes | Dies | Stopped of int [@@deriving show { with_path = false }]
@@ -24,7 +25,7 @@ type turn = { message : message; steps : step list; ending : ending; between : b
 
 let () =
   let question = Gen.(oneof [ map (fun person -> Their_server person) (oneof_list [ Allows; Declines; Breaks ]); pure Other_tool; pure Unknown_kind ]) in
-  let step = Gen.(oneof [ pure Says; pure Runs; map (fun question -> Asks question) question; pure Writes_garbage; pure Tells_news ]) in
+  let step = Gen.(oneof [ pure Says; map (fun ends -> Runs ends) (list_size (int_range 1 4) nat_small); map (fun question -> Asks question) question; pure Writes_garbage; pure Tells_news ]) in
   let turn =
     Gen.map4
       (fun message steps ending between -> { message; steps; ending; between })
@@ -34,7 +35,7 @@ let () =
       Gen.(oneof_weighted [ (2, pure Quiet); (1, map (fun question -> Asks_idle question) question) ])
   in
   let script log turns =
-    let count = ref 0 in
+    let count = ref 0 and shown = ref [] in
     let next () =
       incr count;
       !count
@@ -53,10 +54,28 @@ let () =
     in
     let act = function
       | Says -> line (Printf.sprintf {|{"type":"assistant","uuid":"m%d","session_id":"s","message":{"model":"m","content":[{"type":"text","text":"So."}]}}|} (next ()))
-      | Runs ->
-          let id = next () in
-          line (Printf.sprintf {|{"type":"assistant","uuid":"m%d","session_id":"s","message":{"model":"m","content":[{"type":"tool_use","id":"t%d","name":"Bash","input":{"command":"make"}}]}}|} id id)
-          ^ line (Printf.sprintf {|{"type":"user","session_id":"s","message":{"content":[{"type":"tool_result","tool_use_id":"t%d","content":"ok"}]},"tool_use_result":{"stdout":"ok"}}|} id)
+      | Runs ends ->
+          let show running = shown := List.map (Printf.sprintf "t%d") running :: !shown in
+          let begun, running =
+            List.fold_left
+              (fun (said, running) rank ->
+                let id = next () in
+                show (List.map fst running @ [ id ]);
+                ( said
+                  ^ line (Printf.sprintf {|{"type":"assistant","uuid":"m%d","session_id":"s","message":{"model":"m","content":[{"type":"tool_use","id":"t%d","name":"Bash","input":{"command":"make"}}]}}|} id id),
+                  running @ [ (id, rank) ] ))
+              ("", []) ends
+          in
+          let ended, _ =
+            List.fold_left
+              (fun (said, running) (id, _) ->
+                let running = List.filter (fun other -> other <> id) running in
+                show running;
+                (said ^ line (Printf.sprintf {|{"type":"user","session_id":"s","message":{"content":[{"type":"tool_result","tool_use_id":"t%d","content":"ok"}]},"tool_use_result":{"stdout":"ok"}}|} id), running))
+              ("", List.map fst running)
+              (List.stable_sort (fun (_, one) (_, other) -> Int.compare one other) running)
+          in
+          begun ^ ended
       | Asks question -> ask question
       | Writes_garbage -> "say 'Warning: {not json'\nsay '[1,2'\nsay ''\nsay 'null'\n"
       | Tells_news -> line {|{"type":"news_of_tomorrow","session_id":"s","request_id":7}|}
@@ -70,7 +89,8 @@ let () =
         | Stopped _ -> "while next; do :; done\nexit 0\n")
       ^ match between with Quiet -> "" | Asks_idle question -> ask question
     in
-    Printf.sprintf
+    let acted = String.concat "" (List.map one turns) in
+    ( Printf.sprintf
       {|said=0
 say() { printf '%%s\n' "$1"; }
 next() {
@@ -86,7 +106,8 @@ answered() { while ! grep -q "\"$1\"" '%s' 2>/dev/null; do next; done; }
 echo $$ > '%s.pid'
 %s|}
       log log log
-      (String.concat "" (List.map one turns) ^ "while next; do :; done\n")
+      (acted ^ "while next; do :; done\n"),
+      List.rev !shown )
   in
   Pbt.run
     [
@@ -94,10 +115,11 @@ echo $$ > '%s.pid'
         Gen.(list_size (int_range 1 3) turn)
         (fun turns ->
           let log = Filename.concat (Filename.temp_dir "teaide-pbt-claude-" "") "answers" in
-          let wire = Runtimes.Wire.spawned ~name:"claude" "/bin/sh" [ "-c"; script log turns ] in
+          let script, shown = script log turns in
+          let wire = Runtimes.Wire.spawned ~name:"claude" "/bin/sh" [ "-c"; script ] in
           let claude = Runtimes.Claude_live.opened wire in
-          let activity = ref None in
-          let heard = function Streaming.Event.Native_activity now -> activity := now | _ -> () in
+          let activity = ref [] in
+          let heard = function Streaming.Event.Native_activity now -> activity := now :: !activity | _ -> () in
           let asked (call : Runtimes.Own_server.t) =
             match call.tool with "allow" -> Lwt.return Runtimes.Own_server.Allowed | "decline" -> Lwt.return Runtimes.Own_server.Declined | _ -> Lwt.fail_with "the page went away"
           in
@@ -116,19 +138,22 @@ echo $$ > '%s.pid'
             | turn :: rest ->
                 Lwt.bind (took turn) (fun outcome ->
                     if outcome <> expected turn.ending then Test.fail_reportf "a turn that %s" (match outcome with `Hangs -> "never ended" | `Finished -> "finished" | `Failed -> "failed" | `Stopped -> "stopped")
-                    else match turn.ending with Finishes -> if !activity <> None then Test.fail_report "a command stays shown as running" else through rest | Dies | Stopped _ -> Lwt.return `Over)
+                    else match turn.ending with Finishes -> through rest | Dies | Stopped _ -> Lwt.return `Over)
           in
           let rec gone tries =
             match Unix.kill (int_of_string (String.trim (In_channel.with_open_bin (log ^ ".pid") In_channel.input_all))) 0 with
             | exception (Unix.Unix_error _ | Sys_error _) -> Lwt.return_true
             | () -> if tries = 0 then Lwt.return_false else Lwt.bind (Duration.sleep (Duration.of_ms 50)) (fun () -> gone (tries - 1))
           in
-          let left =
+          let left, state =
             Lwt_main.run
               (Lwt.bind (through turns) (fun state ->
-                   Lwt.bind (match state with `Over -> gone 60 | `Alive -> Lwt.return_true) (fun left -> Lwt.map (fun () -> left) (Runtimes.Claude_live.closed claude))))
+                   Lwt.bind (match state with `Over -> gone 60 | `Alive -> Lwt.return_true) (fun left -> Lwt.map (fun () -> (left, state)) (Runtimes.Claude_live.closed claude))))
           in
           let answers = match In_channel.with_open_bin log In_channel.input_lines with lines -> lines | exception Sys_error _ -> [] in
+          let heard = List.rev_map (List.filter_map (function Streaming.Event.Running_command { key; _ } -> Some key | Calling_integration _ | Searching_web -> None)) !activity in
+          let right = match state with `Alive -> heard = shown | `Over -> List.equal (List.equal String.equal) heard (List.take (List.length heard) shown) in
           (left || Test.fail_report "the process outlives its stop")
+          && (right || Test.fail_reportf "shown as running %s, ran %s" (Print.(list (list string)) heard) (Print.(list (list string)) shown))
           && (List.length (List.sort_uniq String.compare answers) = List.length answers || Test.fail_report "a question was answered twice"));
     ]

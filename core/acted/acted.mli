@@ -5,11 +5,11 @@
 (** The most bytes of a command's output a chat keeps: its last ones. *)
 val kept : int
 
-(** A command that ran: its exit code, how long it took and the end of its output. *)
-val ran : command:string -> code:int -> seconds:float -> output:string -> Protocol.chat_action
+(** A command that ran: the agent's own words for it, its exit code, how long it took and the end of its output. *)
+val ran : command:string -> why:string option -> code:int -> seconds:float -> output:string -> Protocol.chat_action
 
 (** A command the person ended while it ran, [seconds] after it began. *)
-val skipped : command:string -> seconds:float -> output:string -> Protocol.chat_action
+val skipped : command:string -> why:string option -> seconds:float -> output:string -> Protocol.chat_action
 
 (** A failed program's value, read back from its Elm text. *)
 type failure = {

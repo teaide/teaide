@@ -470,7 +470,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
     | Return _ | Fail _ -> ()
   in
   let busy () =
-    emit (Native_activity (Option.map snd (List.nth_opt !activity 0)))
+    emit (Native_activity (List.rev_map snd !activity))
   in
   let in_turn (notice : notice) =
     match !native_turn with Some turn -> notice.thread = Some thread_id && Option.value ~default:turn notice.turn_id = turn | None -> false
@@ -513,7 +513,9 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
                             (Own_tool
                                (Command_ran
                                   {
+                                    key = Option.value ~default:"" item.id;
                                     line = Own_tools.script line;
+                                    why = None;
                                     code;
                                     seconds = Option.fold ~none:0. ~some:Duration.to_seconds item.took;
                                     output = Option.value ~default:"" item.output;
@@ -540,7 +542,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t (settings : 
                 Option.iter (fun id -> activity := (id, work) :: List.remove_assoc id !activity; busy ()) item.id
               in
               match item.type_ with
-              | Command_execution -> began (Running_command { key = Option.value ~default:"" item.id; line = Own_tools.script (Option.value ~default:"a command" item.command); runtime = Wire.pid t.wire })
+              | Command_execution -> began (Running_command { key = Option.value ~default:"" item.id; line = Own_tools.script (Option.value ~default:"a command" item.command); why = None; runtime = Wire.pid t.wire })
               | Mcp_tool_call -> began (Calling_integration item.tool)
               | File_change -> Option.iter (fun id -> Hashtbl.replace t.changing id (List.map (fun (changed : changed) -> changed.path) (Option.value ~default:[] item.changes))) item.id
               | Web_search -> began Searching_web

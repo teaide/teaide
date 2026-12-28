@@ -1,4 +1,4 @@
-// The command an agent runs now, in its chat (board `long`): its last lines as it writes them, all of them on request,
+// The commands an agent runs now, in its chat (board G): all of them at once, their last lines, all of them on request,
 // the honest state of a quiet one, and Skip, which ends that command and its helpers while the turn goes on.
 // Usage: node running-command.mjs [build dir] [folder for screenshots].
 import "./lifetime.mjs";
@@ -20,6 +20,7 @@ mkdirSync(join(project, ".teaide"), { recursive: true });
 writeFileSync(join(project, "README.md"), "shop\n");
 writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "claude", model: "claude-opus-5-5" }));
 writeFileSync(join(project, "tests.sh"), 'i=0; while [ $i -lt 400 ]; do i=$((i+1)); printf "\\033[32mok\\033[0m test %d\\n" $i; sleep 0.2; done\n');
+writeFileSync(join(project, "other.sh"), "while :; do sleep 0.3; done\n");
 writeFileSync(join(project, "quiet.sh"), "sleep 7071 & sleep 7071\n");
 const git = (...args) => execFileSync("git", ["-C", project, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { stdio: "ignore" });
 git("init", "-b", "main");
@@ -45,42 +46,52 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
   };
   const card = page.getByRole("region", { name: "Running now" });
-  const log = card.getByRole("log");
   const ask = async (words) => { await page.locator("#ch-say").fill(words); await page.locator("#ch-say").press("Enter"); };
   await page.goto(opened.url);
   await page.locator('.hs-dock [data-dock="view:threads"]').click({ timeout: 30000 });
   await page.getByRole("button", { name: "New chat in shop", exact: true }).click({ timeout: 20000 });
 
-  await ask("run: sh tests.sh");
-  await log.waitFor({ timeout: 20000 });
-  await card.getByRole("button", { name: "Show all output" }).waitFor({ timeout: 20000 });
+  const row = (words) => page.locator(".ch-thread .ch-act").filter({ hasText: words });
+  const step = (words) => card.getByRole("region", { name: words, exact: true });
+  await ask("run: sh tests.sh as: Running the cart tests\nrun: sh other.sh as: Checking what the merge changed");
+  const tests = step("Running the cart tests"), other = step("Checking what the merge changed");
+  await tests.getByRole("button", { name: "Show all output" }).waitFor({ timeout: 20000 });
+  check("two commands at once are both there, each by the agent's own words", (await other.count()) === 1 && (await card.getByRole("button", { name: "Skip this command" }).count()) === 2, await card.innerText());
+  const log = tests.getByRole("log");
   const lines = async () => (await log.innerText()).split("\n");
   const first = await lines();
-  check("the card names the command and shows its last six lines, without colour codes", first.length === 6 && first.every((line) => /^ok test \d+$/.test(line)) && (await card.locator("code").innerText()) === "sh tests.sh", JSON.stringify(first));
+  check("under the words are the command and its last three lines, without colour codes", first.length === 3 && first.every((line) => /^ok test \d+$/.test(line)) && (await tests.locator("code").innerText()) === "sh tests.sh", JSON.stringify(first));
   await pause(2500);
   const later = await lines();
   check("the lines go on while the command writes", Number(later.at(-1).split(" ").at(-1)) > Number(first.at(-1).split(" ").at(-1)), JSON.stringify(later));
-  await shot("output");
-  await card.getByRole("button", { name: "Show all output" }).click();
+  await shot("two");
+  await tests.getByRole("button", { name: "Show all output" }).click();
   check("all of them are there on request", (await lines())[0] === "ok test 1", JSON.stringify((await lines()).slice(0, 3)));
   await shot("all");
-  await card.getByRole("button", { name: "Skip this command" }).click();
+  await tests.getByRole("button", { name: "Skip this command" }).click();
+  check("the press is answered at once", await tests.getByText("Skipping…").waitFor({ timeout: 700 }).then(() => true, () => false) || (await tests.count()) === 0, await card.innerText());
+  await tests.waitFor({ state: "detached", timeout: 10000 });
+  check("Skip ends one command and leaves the other running", (await other.count()) === 1 && (await row("you skipped it").count()) === 1, await page.locator(".ch-thread").innerText());
+  await shot("one-left");
+  await other.getByRole("button", { name: "Skip this command" }).click();
   const answer = page.locator(".ch-thread").getByText("I was told:");
   await answer.waitFor({ timeout: 10000 });
-  const thread = await page.locator(".ch-thread").innerText();
-  check("Skip ends the command and the turn goes on, told what happened", thread.includes("You skipped sh tests.sh after") && /I ended this command while it ran: `?sh tests\.sh/.test(thread), thread.slice(-600));
-  check("one line tells of it, not a failed run beside it", !thread.includes("exit 143"), thread.slice(-600));
+  const told = await answer.innerText();
+  check("the turn goes on, told of both", /I ended this command while it ran: `?sh tests\.sh/.test(told) && /I ended this command while it ran: `?sh other\.sh/.test(told), told);
+  const fold = page.locator(".ch-thread .ch-steps > summary");
+  check("the finished work is one closed line over the answer", /^Worked for \d+ s, 2 steps$/.test(await fold.innerText()), await page.locator(".ch-thread").innerText());
+  await fold.click();
+  check("a row for each tells who ended it, not a failed run beside it", (await row("you skipped it").count()) === 2 && (await row("exit 143").count()) === 0, await page.locator(".ch-thread").innerText());
   await shot("skipped");
 
-  await ask("run: sh quiet.sh");
-  await card.getByText("No output yet, but it is working").waitFor({ timeout: 20000 });
-  await shot("quiet");
-  await card.getByText("No output, and it does nothing. It may be waiting for something").waitFor({ timeout: 45000 });
-  const lasted = await card.innerText();
-  check("a quiet command that does nothing for half a minute is said to do nothing", /3\d s/.test(lasted), lasted);
+  await ask("run: sh quiet.sh as: Waiting for nothing");
+  const quiet = step("Waiting for nothing");
+  await quiet.waitFor({ timeout: 20000 });
+  await quiet.getByText(/^It stopped doing anything 3\d s ago\. It may be waiting/).waitFor({ timeout: 50000 });
+  check("a quiet command that does nothing for half a minute is said to do nothing", true);
   await shot("stuck");
   const before = sleeping();
-  await card.getByRole("button", { name: "Skip this command" }).click();
+  await quiet.getByRole("button", { name: "Skip this command" }).click();
   await page.locator(".ch-thread").getByText("I was told:").nth(1).waitFor({ timeout: 10000 });
   check("Skip ends the command's helpers too", before === 2 && sleeping() === 0, `${before} before, ${sleeping()} after`);
 } catch (problem) {

@@ -7,10 +7,10 @@ let tail output =
       Option.fold ~none:cut ~some:(fun newline -> String.sub cut (newline + 1) (String.length cut - newline - 1)) (String.index_opt cut '\n')
   | _ -> output
 
-let ran ~command ~code ~seconds ~output : Protocol.chat_action =
-  Action_ran { command; outcome = (match code with 0 -> Ran_done { seconds } | code -> Ran_failed { code }); output = tail output }
+let ran ~command ~why ~code ~seconds ~output : Protocol.chat_action =
+  Action_ran { command; why; outcome = (match code with 0 -> Ran_done { seconds } | code -> Ran_failed { code }); output = tail output }
 
-let skipped ~command ~seconds ~output : Protocol.chat_action = Action_ran { command; outcome = Ran_skipped { seconds }; output = tail output }
+let skipped ~command ~why ~seconds ~output : Protocol.chat_action = Action_ran { command; why; outcome = Ran_skipped { seconds }; output = tail output }
 
 type failure = { label : string; said : string }
 
@@ -57,6 +57,6 @@ let of_tool (tool : Value.tool) result ~seconds =
   | Shell command, Ok (V_record fields) -> (
       match (Option.map plain (List.assoc_opt "code" fields), Option.map plain (List.assoc_opt "out" fields)) with
       | Some (V_number code), output ->
-          Some (ran ~command ~code:(Float.to_int code) ~seconds ~output:(match output with Some (V_string text) -> text | Some _ | None -> ""))
+          Some (ran ~command ~why:None ~code:(Float.to_int code) ~seconds ~output:(match output with Some (V_string text) -> text | Some _ | None -> ""))
       | (Some _ | None), _ -> None)
   | (Read _ | Grep _ | Shell _ | Run _ | Write _ | Edit _ | Call _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _), _ -> None

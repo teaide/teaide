@@ -1706,10 +1706,13 @@ update msg model =
                     ( model, send (Chats.routed model.chats (Protocol.QuestionStop { question = question, keep = Nothing })) )
 
                 Chats.SkippedCommand question command ->
-                    ( { model | chats = Chats.looked { question = question, command = Nothing } model.chats }, send (Chats.routed model.chats (Protocol.QuestionSkip { question = question, command = command })) )
+                    ( { model | chats = Chats.skipping command model.chats }, send (Chats.routed model.chats (Protocol.QuestionSkip { question = question, command = command })) )
 
-                Chats.OutputShown extent ->
-                    ( { model | chats = Chats.outputShown extent model.chats }, Cmd.none )
+                Chats.OutputShown key extent ->
+                    ( { model | chats = Chats.outputShown key extent model.chats }, Cmd.none )
+
+                Chats.CommandShown key extent ->
+                    ( { model | chats = Chats.commandShown key extent model.chats }, Cmd.none )
 
                 Chats.StopGoal goal ->
                     ( model, send (Chats.routed model.chats (Protocol.GoalStop { goal = goal })) )

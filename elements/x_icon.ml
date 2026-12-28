@@ -66,7 +66,7 @@ end = struct
       "task/20";
       "code/20";
       "open-panel--bottom/20";
-      "open-panel--left/20";
+      "terminal";
       "keyboard/20";
       "add/20";
       "mobile/20";

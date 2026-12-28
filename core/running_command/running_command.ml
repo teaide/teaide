@@ -99,21 +99,24 @@ module Live = struct
   type t = {
     key : string;
     line : string;
+    why : string option;
     runtime : int option;
     began : float;
+    mutable lasted : Duration.t;
     mutable told : string option;
     mutable written : int;
     mutable found : int option;
     mutable pulse : Pulse.t;
   }
 
-  type look = { state : Pulse.state; lasted : Duration.t; output : string option }
+  type sight = Unfound | Found of Pulse.state
+  type look = { sight : sight; lasted : Duration.t; output : string option }
 
   let kept = 16_000
 
-  let began ~key ~line ~runtime =
+  let began ~key ~line ~why ~runtime =
     let now = Unix.gettimeofday () in
-    { key; line; runtime; began = now; told = None; written = 0; found = None; pulse = Pulse.first ~now }
+    { key; line; why; runtime; began = now; lasted = Duration.zero; told = None; written = 0; found = None; pulse = Pulse.first ~now }
 
   let ending text = String.sub text (max 0 (String.length text - kept)) (min kept (String.length text))
 
@@ -147,8 +150,7 @@ module Live = struct
     kept_from 0;
     Buffer.contents buffer
 
-  let look t =
-    let* processes = processes () in
+  let look processes t =
     let+ file = Option.fold ~none:Lwt.return_none ~some:output (found t processes) in
     let read path =
       In_channel.with_open_bin path (fun channel ->
@@ -160,19 +162,18 @@ module Live = struct
     let written, output = match (t.told, from_file) with Some told, _ -> (t.written, Some told) | None, Some (whole, text) -> (whole, Some text) | None, None -> (0, None) in
     let now = Unix.gettimeofday () in
     Option.iter (fun command -> t.pulse <- Pulse.seen ~now ~written command processes t.pulse) t.found;
-    Option.map
-      (fun command ->
-        let lasted = Option.fold ~none:Duration.zero ~some:(fun each -> each.age) (List.find_opt (fun each -> each.pid = command) processes) in
-        let whole_lines text = Option.fold ~none:text ~some:(fun at -> String.sub text (at + 1) (String.length text - at - 1)) (String.index_opt text '\n') in
-        let shown =
-          Option.bind output (fun text ->
-              match (readable text, written > kept) with
-              | text, _ when String.trim text = "" -> None
-              | text, true -> Some ("… earlier output is not shown\n" ^ whole_lines text)
-              | text, false -> Some text)
-        in
-        { state = Pulse.state ~now t.pulse; lasted; output = shown })
-      t.found
+    Option.iter (fun command -> Option.iter (fun each -> t.lasted <- each.age) (List.find_opt (fun each -> each.pid = command) processes)) t.found;
+    let whole_lines text = Option.fold ~none:text ~some:(fun at -> String.sub text (at + 1) (String.length text - at - 1)) (String.index_opt text '\n') in
+    let shown =
+      Option.bind output (fun text ->
+          match (readable text, written > kept) with
+          | text, _ when String.trim text = "" -> None
+          | text, true -> Some ("… earlier output is not shown\n" ^ whole_lines text)
+          | text, false -> Some text)
+    in
+    match t.found with
+    | Some _ -> { sight = Found (Pulse.state ~now t.pulse); lasted = t.lasted; output = shown }
+    | None -> { sight = Unfound; lasted = Duration.between t.began now; output = shown }
 
   let skipped t = Option.fold ~none:Lwt.return_unit ~some:ended t.found
 end

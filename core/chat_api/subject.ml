@@ -59,7 +59,7 @@ let links text =
 let of_entry ~checkout ~changes (entry : Protocol.chat_entry) : Protocol.chat_subject list =
   match entry with
   | Chat_acted { action = Action_read { path; lines = _ } } -> [ File_read_subject { checkout; path; line = None } ]
-  | Chat_acted { action = Action_ran { command; outcome; output = _ } } -> [ Command_ran_subject { command; outcome } ]
+  | Chat_acted { action = Action_ran { command; outcome; why = _; output = _ } } -> [ Command_ran_subject { command; outcome } ]
   | Chat_acted { action = Action_web_read { url; _ } } -> [ Link_subject { url } ]
   | Chat_acted
       {
@@ -75,9 +75,9 @@ let of_entry ~checkout ~changes (entry : Protocol.chat_entry) : Protocol.chat_su
           | true -> Some (Protocol.File_changed_subject { checkout; path = change.file; before = change.before; after = change.after; standing = change.standing })
           | false -> None)
         changes
-  | Chat_answered { text } | Chat_said { text; _ } -> List.map (fun url -> Protocol.Link_subject { url }) (links text)
+  | Chat_answered { text; _ } | Chat_said { text; _ } -> List.map (fun url -> Protocol.Link_subject { url }) (links text)
   | Chat_agent_said { text; _ } -> List.map (fun url -> Protocol.Link_subject { url }) (links text)
   | Chat_agent_acted { action = Action_read { path; lines = _ }; _ } -> [ File_read_subject { checkout; path; line = None } ]
-  | Chat_agent_acted { action = Action_ran { command; outcome; output = _ }; _ } -> [ Command_ran_subject { command; outcome } ]
+  | Chat_agent_acted { action = Action_ran { command; outcome; why = _; output = _ }; _ } -> [ Command_ran_subject { command; outcome } ]
   | Chat_agent_acted _ | Chat_agent_edited _ | Chat_gave _ | Chat_planned | Chat_checkpoint _ -> []
   | Chat_asked _ | Chat_unanswered _ | Chat_failed_reply _ | Chat_paused _ | Chat_workspaces _ | Chat_made _ | Chat_widget_running _ | Chat_widget_undone _ | Chat_offered _ | Chat_moved_line _ | Chat_activity _ | Chat_groomed _ | Chat_plan _ -> []

@@ -573,7 +573,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .ra-actions.gt > *{height:36px}
 .chats-draft.phone .ra-decision .ra-actions.gt{flex-direction:column}
 .chats-draft.phone .ra-decision .ra-actions.gt > *{height:44px;flex:none;justify-content:center}
-/* What the agent does now (?answers=now), draft 2026-12-28: one block from the first second; plain words first, the command under them. */
+/* What the agent does now (?answers=now), approved 2026-12-28: one block from the first second; plain words first, the command under them. */
 .nw{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:20px;min-width:0}
 .nw-row{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:32px;padding:0 16px;color:var(--chat-secondary)}
 .nw-row>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1249,7 +1249,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </div>
 </sc-if>
 <sc-if value="{{ rich.now }}">
-<!-- What the agent does now (?answers=now&step=run|output|two|stuck|plain|done), draft 2026-12-28. -->
+<!-- What the agent does now (?answers=now&step=run|output|two|stuck|over|plain|done), approved 2026-12-28. -->
 <div class="ra">
 <section class="{{ nw.look }}" aria-label="What I do now">
 <sc-if value="{{ nw.folds }}"><button class="nw-fold" aria-expanded="{{ nw.open }}" onClick="{{ nw.flip }}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M22 16 12 26l-1.4-1.4L19.2 16l-8.6-8.6L12 6z"/></svg><span>{{ nw.foldSaid }}</span></button></sc-if>

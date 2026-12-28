@@ -22,7 +22,7 @@ let () =
         Gen.(quad words (int_range 0 3) (string_size ~gen:(oneof_list [ 'x'; 'y'; '\n' ]) (int_range 0 20_000)) (float_range 0. 100.))
         (fun (command, code, out, seconds) ->
           match Acted.of_tool (Shell command) (Ok (V_record [ ("code", V_number (float_of_int code)); ("out", V_string out) ])) ~seconds with
-          | Some (Action_ran { command = ran; outcome; output }) ->
+          | Some (Action_ran { command = ran; why = _; outcome; output }) ->
               let ends = String.length output <= String.length out && String.ends_with ~suffix:output out in
               ran = command
               && outcome = (if code = 0 then Protocol.Ran_done { seconds } else Ran_failed { code })

@@ -1,4 +1,4 @@
-module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Lookup(..), Model, Recipient(..), Refusal(..), RoomAct, Roster, Route(..), Seat(..), WidgetDrawing(..), WorkspaceFeedback(..), actionStarted, addressing, aged, agent, answered, answering, attached, back, besideShown, bring, browsed, called, changeShown, changed, chatKey, chatOf, consentFor, dictated, doIt, elsewhere, empty, findable, first, groomPicked, heardIn, heardOnly, inSurface, key, landed, listed, looked, lookup, markedOf, mentionShut, missingWords, modelReady, offered, offersAsked, openWithToggled, opened, outputShown, permitted, picked, place, placeRefused, placing, readAgents, reconnected, refused, remoteFolder, removalAsked, removed, requeue, returned, returning, roomOffered, roomed, roster, route, routed, routedModel, say, sayNow, selectedChat, shownKey, shut, sources, started, startedIn, stayed, surfaceAnswered, reviewRefused, surfaceFocus, surfaceWidth, surfaced, takeWorkspace, togglePanel, told, transcribed, trustAsked, trustLater, trustReview, trusted, typed, unattached, unheard, view, waitingAsked, worded, working, workspaceFeedback, wrote)
+module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Lookup(..), Model, Recipient(..), Refusal(..), RoomAct, Roster, Route(..), Seat(..), WidgetDrawing(..), WorkspaceFeedback(..), actionStarted, addressing, aged, agent, answered, answering, attached, back, besideShown, bring, browsed, called, changeShown, changed, chatKey, commandShown, chatOf, consentFor, dictated, doIt, elsewhere, empty, findable, first, groomPicked, heardIn, heardOnly, inSurface, key, landed, listed, looked, lookup, markedOf, mentionShut, missingWords, modelReady, offered, offersAsked, openWithToggled, opened, outputShown, permitted, picked, place, placeRefused, placing, readAgents, reconnected, refused, remoteFolder, removalAsked, removed, requeue, returned, returning, roomOffered, roomed, roster, route, routed, routedModel, say, sayNow, selectedChat, shownKey, shut, skipping, sources, started, startedIn, stayed, surfaceAnswered, reviewRefused, surfaceFocus, surfaceWidth, surfaced, takeWorkspace, togglePanel, told, transcribed, trustAsked, trustLater, trustReview, trusted, typed, unattached, unheard, view, waitingAsked, worded, working, workspaceFeedback, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -214,7 +214,13 @@ type RoomAct
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, the @ picker, and who answers in each room chat with the To chip's list, the chat whose deletion is asked, and those deleted here that the core still lists.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, waited : Waited.Waited, running : Maybe { question : Protocol.QuestionId, command : Protocol.LiveCommand, extent : Ui.Running.Extent }, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), permitting : List Protocol.DecisionId, menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String, picks : Dict ( String, Int ) Int }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, waited : Waited.Waited, running : Maybe Running, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), permitting : List Protocol.DecisionId, menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList, heard : Dict String String, removing : Maybe String, leaving : List String, picks : Dict ( String, Int ) Int }
+
+
+{-| The commands the answer under way runs now, those the person ends with how long each had run at the press, and those whose output or whole line is open, by key.
+-}
+type alias Running =
+    { question : Protocol.QuestionId, commands : List Protocol.LiveCommand, ending : Dict String Float, outputs : List String, lines : List String }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker, chose who answers, asked to delete a chat, kept it or deleted it (with the element that takes the focus).
@@ -246,7 +252,8 @@ type Event
     | Unpinned String
     | StopQuestion Protocol.QuestionId
     | SkippedCommand Protocol.QuestionId String
-    | OutputShown Ui.Running.Extent
+    | OutputShown String Ui.Running.Extent
+    | CommandShown String Ui.Running.Extent
     | StopGoal Protocol.GoalId
     | ContinueGoal Protocol.GoalId Int
     | Trusted (List String)
@@ -739,27 +746,62 @@ answering model =
             Nothing
 
 
-looked : { question : Protocol.QuestionId, command : Maybe Protocol.LiveCommand } -> Model -> Model
+looked : { question : Protocol.QuestionId, commands : List Protocol.LiveCommand } -> Model -> Model
 looked seen model =
     let
-        extent command =
-            case model.running of
-                Just known ->
-                    if known.command.key == command.key then
-                        known.extent
+        known =
+            Maybe.withDefault { question = seen.question, commands = [], ending = Dict.empty, outputs = [], lines = [] } model.running
 
-                    else
-                        Ui.Running.LastLines
+        patience =
+            5
 
-                Nothing ->
-                    Ui.Running.LastLines
+        held key pressed =
+            List.any (\command -> command.key == key && command.seconds - pressed < patience) seen.commands
     in
-    { model | running = Maybe.map (\command -> { question = seen.question, command = command, extent = extent command }) seen.command }
+    case seen.commands of
+        [] ->
+            { model | running = Nothing }
+
+        commands ->
+            { model | running = Just { known | question = seen.question, commands = commands, ending = Dict.filter held known.ending } }
 
 
-outputShown : Ui.Running.Extent -> Model -> Model
-outputShown extent model =
-    { model | running = Maybe.map (\known -> { known | extent = extent }) model.running }
+{-| The person ends one command: its button says so until the command is gone, or some seconds pass and it still runs.
+-}
+skipping : String -> Model -> Model
+skipping key model =
+    { model
+        | running =
+            Maybe.map
+                (\known ->
+                    { known
+                        | ending =
+                            Dict.union known.ending
+                                (Dict.fromList (List.filterMap (\command -> if command.key == key then Just ( key, command.seconds ) else Nothing) known.commands))
+                    }
+                )
+                model.running
+    }
+
+
+outputShown : String -> Ui.Running.Extent -> Model -> Model
+outputShown key extent model =
+    { model | running = Maybe.map (\known -> { known | outputs = unfolded key extent known.outputs }) model.running }
+
+
+commandShown : String -> Ui.Running.Extent -> Model -> Model
+commandShown key extent model =
+    { model | running = Maybe.map (\known -> { known | lines = unfolded key extent known.lines }) model.running }
+
+
+unfolded : String -> Ui.Running.Extent -> List String -> List String
+unfolded key extent keys =
+    case extent of
+        Ui.Running.Whole ->
+            key :: keys
+
+        Ui.Running.Brief ->
+            List.filter ((/=) key) keys
 
 
 selectedChat : Model -> Maybe { session : SessionRef, title : String }
@@ -2958,8 +3000,10 @@ view event drawn =
                 Protocol.ActionRead read ->
                     { kind = Steps.ReadFile
                     , target = read.path
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result =
-                        Maybe.withDefault "read"
+                        Maybe.withDefault ""
                             (Maybe.map
                                 (\lines ->
                                     if lines == 1 then
@@ -2976,6 +3020,8 @@ view event drawn =
                 Protocol.ActionSearched searched ->
                     { kind = Steps.Searched
                     , target = "\"" ++ searched.pattern ++ "\""
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result =
                         if searched.matches == 1 then
                             "1 match"
@@ -2996,6 +3042,8 @@ view event drawn =
                         )
                             ++ " for "
                             ++ looked.name
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result =
                         if List.isEmpty looked.found then
                             "nothing"
@@ -3008,6 +3056,8 @@ view event drawn =
                 Protocol.ActionListed listed ->
                     { kind = Steps.Listed
                     , target = tilde listed.path
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result =
                         if listed.folders == 1 then
                             "1 folder"
@@ -3020,6 +3070,8 @@ view event drawn =
                 Protocol.ActionWebSearched searched ->
                     { kind = Steps.WebSearched
                     , target = "for \"" ++ searched.query ++ "\""
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result =
                         if searched.results == 1 then
                             "1 result"
@@ -3032,6 +3084,8 @@ view event drawn =
                 Protocol.ActionWebRead read ->
                     { kind = Steps.WebRead
                     , target = read.url
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result =
                         if read.words == 1 then
                             "1 word"
@@ -3047,13 +3101,15 @@ view event drawn =
                 Protocol.ActionBrowsed browsed ->
                     { kind = Steps.Browsed
                     , target = browsed.step
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result =
                         let
                             page =
                                 String.replace "https://" "" (String.replace "http://" "" browsed.url)
                         in
                         if String.contains page browsed.step then
-                            "done"
+                            ""
 
                         else
                             page
@@ -3063,6 +3119,8 @@ view event drawn =
                 Protocol.ActionCloned cloned ->
                     { kind = Steps.Cloned
                     , target = String.replace "https://" "" (String.replace "http://" "" cloned.url)
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result = tilde cloned.folder
                     , output = ""
                     }
@@ -3070,83 +3128,94 @@ view event drawn =
                 Protocol.ActionWorktreeMade made ->
                     { kind = Steps.MadeWorktree
                     , target = made.branch
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result = "from " ++ made.base
                     , output = ""
                     }
 
                 Protocol.ActionCalled called ->
                     let
-                        ( kind, result ) =
+                        ( kind, trouble ) =
                             case called.outcome of
                                 Protocol.CallAnswered ->
-                                    ( Steps.Used, "done" )
+                                    ( Steps.Used, Ui.Chat.Fine )
 
                                 Protocol.CallFailed ->
-                                    ( Steps.ToolFailed, "failed" )
+                                    ( Steps.ToolFailed, Ui.Chat.Went "failed" )
                     in
-                    { kind = kind, target = called.call, result = result, output = called.output }
+                    { kind = kind, target = called.call, said = Nothing, result = "", trouble = trouble, output = called.output }
 
                 Protocol.ActionFailed failed ->
                     { kind = Steps.Failed
                     , target = "the program"
-                    , result =
-                        case failed.unwritten of
-                            [] ->
-                                "stopped"
+                    , said = Nothing
+                    , result = ""
+                    , trouble =
+                        Ui.Chat.Went
+                            (case failed.unwritten of
+                                [] ->
+                                    "stopped"
 
-                            _ :: _ ->
-                                "stopped, its edits undone"
+                                _ :: _ ->
+                                    "stopped, its edits undone"
+                            )
                     , output = Maybe.withDefault "" failed.output
                     }
 
                 Protocol.ActionCallsSpent _ ->
-                    { kind = Steps.Failed, target = "this turn's calls", result = "spent", output = "" }
+                    { kind = Steps.Failed, target = "this turn's calls", said = Nothing, result = "spent", trouble = Ui.Chat.Fine, output = "" }
 
                 Protocol.ActionKept kept ->
-                    { kind = Steps.Ran, target = kept.command, result = "already fails here, edits kept", output = kept.first }
+                    { kind = Steps.Ran, target = kept.command, said = Nothing, result = "already fails here, edits kept", trouble = Ui.Chat.Fine, output = kept.first }
 
                 Protocol.ActionOpened opened ->
                     { kind = Steps.Opened
                     , target = projectNamed opened.folder
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result = tilde opened.folder
                     , output = ""
                     }
 
                 Protocol.ActionChangesShown ->
-                    { kind = Steps.Used, target = "the diff", result = "shown", output = "" }
+                    { kind = Steps.Used, target = "the diff", said = Nothing, result = "shown", trouble = Ui.Chat.Fine, output = "" }
 
                 Protocol.ActionPullOpened { pull } ->
-                    { kind = Steps.Used, target = "pull request #" ++ String.fromInt pull.number, result = "opened", output = "" }
+                    { kind = Steps.Used, target = "pull request #" ++ String.fromInt pull.number, said = Nothing, result = "opened", trouble = Ui.Chat.Fine, output = "" }
 
                 Protocol.ActionReviewSuggested ->
-                    { kind = Steps.Used, target = "the review", result = "suggested", output = "" }
+                    { kind = Steps.Used, target = "the review", said = Nothing, result = "suggested", trouble = Ui.Chat.Fine, output = "" }
 
                 Protocol.ActionServed served ->
                     { kind = Steps.Ran
                     , target = served.command
+                    , said = Nothing
+                    , trouble = Ui.Chat.Fine
                     , result = Maybe.withDefault "running" served.url
                     , output = ""
                     }
 
                 Protocol.ActionRan ran ->
-                    { kind = Steps.Ran
-                    , target = ran.command
-                    , result =
-                        case ran.outcome of
-                            Protocol.RanDone done ->
-                                if done.seconds < 1 then
-                                    "done"
+                    let
+                        ( result, trouble ) =
+                            case ran.outcome of
+                                Protocol.RanDone done ->
+                                    ( if done.seconds < 1 then
+                                        ""
 
-                                else
-                                    "done in " ++ String.fromInt (round done.seconds) ++ " s"
+                                      else
+                                        Steps.lasted (toFloat (round done.seconds))
+                                    , Ui.Chat.Fine
+                                    )
 
-                            Protocol.RanFailed failed ->
-                                "failed, exit " ++ String.fromInt failed.code
+                                Protocol.RanFailed failed ->
+                                    ( "", Ui.Chat.Went ("failed, exit " ++ String.fromInt failed.code) )
 
-                            Protocol.RanSkipped after ->
-                                "skipped after " ++ Ui.Running.lasted after.seconds
-                    , output = ran.output
-                    }
+                                Protocol.RanSkipped after ->
+                                    ( Steps.lasted after.seconds, Ui.Chat.Cut "you skipped it" )
+                    in
+                    { kind = Steps.Ran, target = ran.command, said = ran.why, result = result, trouble = trouble, output = ran.output }
 
         actedLines action =
             let
@@ -3267,10 +3336,10 @@ view event drawn =
                     [ Ui.Chat.Filed { text = "Moved to " ++ line.into ++ ".", keep = Nothing } ]
 
                 ( Protocol.MovedByModel, Protocol.GeneralProject ) ->
-                    [ Ui.Chat.Acted { kind = Steps.Moved, target = "to General", result = "no project", output = "" } ]
+                    [ Ui.Chat.Acted { kind = Steps.Moved, target = "to General", said = Nothing, result = "no project", trouble = Ui.Chat.Fine, output = "" } ]
 
                 ( Protocol.MovedByModel, _ ) ->
-                    [ Ui.Chat.Acted { kind = Steps.Moved, target = "to " ++ line.into, result = "main folder", output = "" } ]
+                    [ Ui.Chat.Acted { kind = Steps.Moved, target = "to " ++ line.into, said = Nothing, result = "main folder", trouble = Ui.Chat.Fine, output = "" } ]
 
         homing tile =
             case drawn.seat of
@@ -3370,15 +3439,15 @@ view event drawn =
                     ]
 
                 ChatAnswered answer ->
-                    [ Ui.Chat.Answer (Markdown.view (reading session) answer.text) ]
+                    [ Ui.Chat.Replied { body = Markdown.view (reading session) answer.text, worked = answer.worked } ]
 
                 ChatAsked question ->
                     [ Ui.Chat.Asked question ]
 
                 ChatActivity activity ->
-                    case ( session, activity.steps ) of
-                        ( ThreadSession _, [ step ] ) ->
-                            [ Ui.Chat.Progress step ]
+                    case session of
+                        ThreadSession _ ->
+                            []
 
                         _ ->
                             [ Ui.Chat.Activity activity.steps ]
@@ -3415,14 +3484,6 @@ view event drawn =
                                 , open = event (Surfaced (Surface.ToFile { path = relative read.path, line = 1 }))
                                 }
                             ]
-
-                        Protocol.ActionRan ran ->
-                            case ran.outcome of
-                                Protocol.RanSkipped after ->
-                                    [ Ui.Chat.Answer (Ui.Running.skipped { command = ran.command, seconds = after.seconds }) ]
-
-                                _ ->
-                                    actedLines done.action
 
                         other ->
                             actedLines other
@@ -3495,7 +3556,7 @@ view event drawn =
                     in
                     case ( found.direct, found.choices ) of
                         ( Just folder, _ ) ->
-                            [ Ui.Chat.Acted { kind = Steps.Opened, target = projectNamed folder, result = tilde folder, output = "" } ]
+                            [ Ui.Chat.Acted { kind = Steps.Opened, target = projectNamed folder, said = Nothing, result = tilde folder, trouble = Ui.Chat.Fine, output = "" } ]
 
                         ( Nothing, first :: rest ) ->
                             [ Ui.Chat.WorkspaceChoices { project = found.project, first = choice first, rest = List.map choice rest } ]
@@ -3704,7 +3765,7 @@ view event drawn =
 
         unlessSent ask card =
             if List.member ask model.permitting then
-                Ui.Chat.Doing { step = "Sending your answer", lasted = Nothing }
+                Ui.Chat.Doing (Ui.Running.waiting { step = "Sending your answer", seconds = Nothing }) []
 
             else
                 card
@@ -3724,7 +3785,7 @@ view event drawn =
                             , choices = List.map (\option -> { label = option, onPress = event (Answered id option) }) asked.options
                             }
                         ]
-                        (Maybe.map (\( _, choice ) -> [ Ui.Chat.You { text = choice, attached = [], from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing { step = "Sending your answer", lasted = Nothing } ]) (List.head (List.filter (\( decision, _ ) -> decision == id) model.answering)))
+                        (Maybe.map (\( _, choice ) -> [ Ui.Chat.You { text = choice, attached = [], from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing (Ui.Running.waiting { step = "Sending your answer", seconds = Nothing }) [] ]) (List.head (List.filter (\( decision, _ ) -> decision == id) model.answering)))
 
                 ChatNeedsRun asked ->
                     [ unlessSent asked.ask
@@ -3769,37 +3830,53 @@ view event drawn =
                             let
                                 plainly =
                                     [ Ui.Chat.Doing
-                                        { step = Maybe.withDefault "Preparing the request" doing.step
-                                        , lasted = Maybe.map (\step -> Ui.Running.lasted (toFloat (Waited.seconds step model.waited))) (working model)
-                                        }
+                                        (Ui.Running.waiting
+                                            { step = Maybe.withDefault "Preparing the request" doing.step
+                                            , seconds = Maybe.map (\step -> toFloat (Waited.seconds step model.waited)) (working model)
+                                            }
+                                        )
+                                        []
                                     ]
-                            in
-                            case model.running of
-                                Just running ->
-                                    if Just running.question == doing.question then
-                                        [ Ui.Chat.Answer
-                                            (Ui.Running.view
-                                                { command = running.command.line
-                                                , seconds = running.command.seconds
-                                                , pulse =
-                                                    case running.command.pulse of
-                                                        Protocol.CommandWorking ->
-                                                            Ui.Running.Works
 
-                                                        Protocol.CommandIdle ->
-                                                            Ui.Running.DoesNothing
-                                                , output = running.command.output
-                                                , extent = running.extent
-                                                , onExtent = \extent -> event (OutputShown extent)
-                                                , onSkip = event (SkippedCommand running.question running.command.key)
-                                                }
-                                            )
-                                        ]
+                                extent key keys =
+                                    if List.member key keys then
+                                        Ui.Running.Whole
 
                                     else
-                                        plainly
+                                        Ui.Running.Brief
 
-                                Nothing ->
+                                live running command =
+                                    let
+                                        skip =
+                                            event (SkippedCommand running.question command.key)
+                                    in
+                                    { said = Maybe.withDefault command.line command.why
+                                    , seconds = Just command.seconds
+                                    , state =
+                                        case ( Dict.member command.key running.ending, command.pulse ) of
+                                            ( _, Protocol.CommandOver ) ->
+                                                Ui.Running.Ended
+
+                                            ( True, _ ) ->
+                                                Ui.Running.Ending
+
+                                            ( False, Protocol.CommandWorking ) ->
+                                                Ui.Running.Works { skip = skip }
+
+                                            ( False, Protocol.CommandUnseen ) ->
+                                                Ui.Running.Unseen
+
+                                            ( False, Protocol.CommandIdle idle ) ->
+                                                Ui.Running.DoesNothing { seconds = idle.seconds, skip = skip }
+                                    , command = Maybe.map (\_ -> { line = command.line, extent = extent command.key running.lines, onExtent = \next -> event (CommandShown command.key next) }) command.why
+                                    , output = Maybe.map (\text -> { text = text, extent = extent command.key running.outputs, onExtent = \next -> event (OutputShown command.key next) }) command.output
+                                    }
+                            in
+                            case Maybe.map (\running -> ( running, Just running.question == doing.question, running.commands )) model.running of
+                                Just ( running, True, first :: rest ) ->
+                                    [ Ui.Chat.Doing (live running first) (List.map (live running) rest) ]
+
+                                _ ->
                                     plainly
 
                         ( Nothing, cards ) ->
@@ -3828,7 +3905,7 @@ view event drawn =
                     Ui.Chat.Blocked { title = missing.variable ++ " is not set", body = "Export it in the shell you start TeaIDE from, then start TeaIDE again.", snippets = [], way = Nothing }
 
                 Unconfigured SetupUntrusted ->
-                    Ui.Chat.Doing { step = "Sending", lasted = Nothing }
+                    Ui.Chat.Doing (Ui.Running.waiting { step = "Sending", seconds = Nothing }) []
 
                 Unconfigured HelpersNeedKey ->
                     Ui.Chat.Blocked
@@ -3875,13 +3952,13 @@ view event drawn =
                     progress
 
                 Sending message ->
-                    progress ++ [ bubble message, Ui.Chat.Doing { step = "Sending", lasted = Nothing } ]
+                    progress ++ [ bubble message, Ui.Chat.Doing (Ui.Running.waiting { step = "Sending", seconds = Nothing }) [] ]
 
                 Starting message ->
                     bubble message
                         :: (case progress of
                                 [] ->
-                                    [ Ui.Chat.Doing { step = "Waiting for the model", lasted = Nothing } ]
+                                    [ Ui.Chat.Doing (Ui.Running.waiting { step = "Waiting for the model", seconds = Nothing }) [] ]
 
                                 _ ->
                                     progress
@@ -3950,7 +4027,7 @@ view event drawn =
                         ( Maybe.withDefault "Chat" (Maybe.map .title (List.head (List.filter (\row -> row.session == shown.session) model.rows)))
                         , case shown.saying of
                             Writing ->
-                                [ Ui.Chat.Doing { step = "Opening the chat", lasted = Nothing } ]
+                                [ Ui.Chat.Doing (Ui.Running.waiting { step = "Opening the chat", seconds = Nothing }) [] ]
 
                             saying ->
                                 sayingTurns [] saying
@@ -4090,7 +4167,7 @@ view event drawn =
                                         (Maybe.withDefault [] (Maybe.map List.singleton consentCard)
                                             ++ (case ( thread.state, thread.room ) of
                                                     ( ChatWorking _, Just room ) ->
-                                                        List.map (\work -> Ui.Chat.Doing { step = agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step, lasted = Nothing }) room.working
+                                                        List.map (\work -> Ui.Chat.Doing (Ui.Running.waiting { step = agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step, seconds = Nothing }) []) room.working
 
                                                     _ ->
                                                         case groomNow of
@@ -4132,7 +4209,7 @@ view event drawn =
                     if chat.session == session then
                         case feedback of
                             OpeningWorkspace ->
-                                [ Ui.Chat.Doing { step = "Opening workspace", lasted = Nothing } ]
+                                [ Ui.Chat.Doing (Ui.Running.waiting { step = "Opening workspace", seconds = Nothing }) [] ]
 
                             WorkspaceProblem reason ->
                                 [ Ui.Chat.Broke reason ]

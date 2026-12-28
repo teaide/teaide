@@ -231,8 +231,8 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
           | Some _ | None -> Gated)
       in
       let busy () =
-        let latest = Hashtbl.fold (fun key (call, began) latest -> Option.fold ~none:latest ~some:(fun doing -> max latest (began, Some doing)) (Own_tools.doing ~key ~runtime:(Wire.pid t.wire) call)) working (0., None) in
-        heard (Streaming.Event.Native_activity (snd latest))
+        let begun = List.sort (fun (_, (_, one)) (_, (_, other)) -> Float.compare one other) (List.of_seq (Hashtbl.to_seq working)) in
+        heard (Streaming.Event.Native_activity (List.filter_map (fun (key, (call, _)) -> Own_tools.doing ~key ~runtime:(Wire.pid t.wire) call) begun))
       in
       let traced json =
         Result.iter
@@ -248,7 +248,7 @@ let turn ?(servers = Own_server.Kept_off) ?(own = Own_tools.Shut) t history ~hea
                       (fun (call, began) ->
                         Hashtbl.remove working id;
                         let said = Option.fold ~none:"" ~some:Own_server.said piece.content in
-                        List.iter heard (Own_tools.ended call ~seconds:(Unix.gettimeofday () -. began) ~said ~detail);
+                        List.iter heard (Own_tools.ended ~key:id call ~seconds:(Unix.gettimeofday () -. began) ~said ~detail);
                         busy ())
                       (Hashtbl.find_opt working id);
                     Option.iter

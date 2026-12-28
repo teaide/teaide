@@ -73,9 +73,9 @@ type following = {
     besides the journal, for the self map. *)
 type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string; seen : unit -> Self.Catalogue.seen }
 
-(** The commands of one turn: the one that runs now, those the person ended whose end the runtime has not told yet, and
-    how to tell the runtime of it. *)
-type commands = { mutable now : Running_command.Live.t option; mutable skipped : string list; mutable tell : (string -> (unit, string) result Lwt.t) option }
+(** The commands of one turn: those that run now, the latest begun last, the keys of those the person ended, and how to
+    tell the runtime of it. *)
+type commands = { mutable now : Running_command.Live.t list; mutable skipped : string list; mutable tell : (string -> (unit, string) result Lwt.t) option }
 
 (** The steer channel of one running agent session: its goal, its messages, and how many wait unreceived. *)
 type steer = { goal : Protocol.goal_id; channels : Value.t Kernel.Channels.t; unread : int ref }
@@ -1522,7 +1522,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                             (performed (fun json ->
                                  acted
                                    (let ran = Option.value ~default:{ Called.Said.code = None; output = None } (Called.said Called.Said.ran_of_json json) in
-                                    Acted.ran ~command:line ~code:(Option.value ~default:0 ran.code) ~seconds:(Unix.gettimeofday () -. began) ~output:(Option.value ~default:"" ran.output))))
+                                    Acted.ran ~command:line ~why:None ~code:(Option.value ~default:0 ran.code) ~seconds:(Unix.gettimeofday () -. began) ~output:(Option.value ~default:"" ran.output))))
                             (call ())
                       | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
                       | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
@@ -3888,32 +3888,48 @@ let stop_question t question =
   | None -> Error (Protocol.Question_not_running { question })
 
 let look t question =
-  Option.fold ~none:Lwt.return_none
-    ~some:(fun (live : Running_command.Live.t) ->
-      let+ seen = Running_command.Live.look live in
-      Option.bind seen (fun (seen : Running_command.Live.look) ->
-          Option.map
-            (fun pulse -> { Protocol.key = live.key; line = live.line; seconds = Duration.to_seconds seen.lasted; pulse; output = seen.output })
-            (match seen.state with Working -> Some Protocol.Command_working | Idle _ -> Some Command_idle | Over -> None)))
-    (Option.bind (Hashtbl.find_opt t.question_commands question) (fun commands -> commands.now))
+  match Option.fold ~none:[] ~some:(fun commands -> commands.now) (Hashtbl.find_opt t.question_commands question) with
+  | [] -> Lwt.return []
+  | running ->
+      let* processes = Running_command.processes () in
+      Lwt_list.map_p
+        (fun (live : Running_command.Live.t) ->
+          let+ seen = Running_command.Live.look processes live in
+          {
+            Protocol.key = live.key;
+            line = live.line;
+            why = live.why;
+            seconds = Duration.to_seconds seen.lasted;
+            pulse =
+              (match seen.sight with
+              | Unfound -> Command_unseen
+              | Found Working -> Command_working
+              | Found (Idle { since }) -> Command_idle { seconds = Unix.gettimeofday () -. since }
+              | Found Over -> Command_over);
+            output = seen.output;
+          })
+        running
 
 let skip t question ~command =
-  match Hashtbl.find_opt t.question_commands question with
-  | Some ({ now = Some live; _ } as commands) when String.equal live.key command -> (
-      let* seen = Running_command.Live.look live in
-      match seen with
-      | None | Some { state = Over; _ } -> Lwt.return_error (Protocol.Command_not_running { command = live.line })
-      | Some seen ->
-          commands.now <- None;
-          commands.skipped <- live.line :: commands.skipped;
-          append t (Question_acted { question; action = Acted.skipped ~command:live.line ~seconds:(Duration.to_seconds seen.lasted) ~output:(Option.value ~default:"" seen.output) });
+  let named (live : Running_command.Live.t) = String.equal live.key command in
+  match Option.bind (Hashtbl.find_opt t.question_commands question) (fun commands -> Option.map (fun live -> (commands, live)) (List.find_opt named commands.now)) with
+  | Some (commands, live) -> (
+      let* processes = Running_command.processes () in
+      let* seen = Running_command.Live.look processes live in
+      match seen.sight with
+      | Unfound | Found Over -> Lwt.return_error (Protocol.Command_not_running { command = live.line })
+      | Found (Working | Idle _) when List.mem command commands.skipped -> Lwt.return_ok ()
+      | Found (Working | Idle _) ->
+          commands.now <- List.filter (fun live -> not (named live)) commands.now;
+          commands.skipped <- command :: commands.skipped;
+          append t (Question_acted { question; action = Acted.skipped ~command:live.line ~why:live.why ~seconds:(Duration.to_seconds seen.lasted) ~output:(Option.value ~default:"" seen.output) });
           let words =
             "I ended this command while it ran: `" ^ live.line
             ^ "`. Do not run it again as it is. Go on without it, and if you need what it would have told, get that another way or say in a sentence what stays unknown."
           in
           let* _ = Option.fold ~none:(Lwt.return_ok ()) ~some:(fun tell -> tell words) commands.tell in
           Lwt.map Result.ok (Running_command.Live.skipped live))
-  | Some _ | None -> Lwt.return_error (Protocol.Command_not_running { command })
+  | None -> Lwt.return_error (Protocol.Command_not_running { command })
 
 let close_room t conversation =
   (match Hashtbl.find_opt t.rooms conversation with
@@ -3989,7 +4005,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           (Servers.Meter.quota ~tokens:settings.budget)
       in
       Hashtbl.add t.question_jobs question job;
-      let commands = { now = None; skipped = []; tell = None } in
+      let commands = { now = []; skipped = []; tell = None } in
       Hashtbl.replace t.question_commands question commands;
       let stable = lazy (mapped t ~root:folder ~task:text ~budget:settings.tuning.caps.map ~apis) in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] and reach = reaching t in
@@ -4078,24 +4094,26 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 progressed "Receiving the model's reply";
                 append t (Question_message { question; text; item })
             | Streamed (Thinking _) -> progressed "Thinking"
-            | Streamed (Native_activity (Some (Running_command { key; line; runtime }))) ->
-                (match commands.now with
-                | Some live when String.equal live.key key -> ()
-                | Some _ | None ->
-                    commands.skipped <- List.filter (fun skipped -> not (String.equal skipped line)) commands.skipped;
-                    commands.now <- Some (Running_command.Live.began ~key ~line ~runtime));
-                progressed ("Running " ^ Integration.Hub.clipped (String.concat " " (List.filter_map Derived.Words.spoken (List.map Option.some (String.split_on_char '\n' line)))) 100)
+            | Streamed (Native_activity under_way) ->
+                let begun ({ key; line; why; runtime } : Streaming.Event.running) =
+                  match List.find_opt (fun (live : Running_command.Live.t) -> String.equal live.key key) commands.now with
+                  | Some _ as live -> live
+                  | None when List.mem key commands.skipped -> None
+                  | None -> Some (Running_command.Live.began ~key ~line ~why ~runtime)
+                in
+                commands.now <-
+                  List.filter_map (function Streaming.Event.Running_command running -> begun running | Calling_integration _ | Searching_web -> None) under_way;
+                progressed
+                  (Option.fold ~none:(awaiting_model ())
+                     ~some:(function
+                       | Streaming.Event.Running_command { why = Some why; _ } -> Integration.Hub.clipped why 100
+                       | Running_command { why = None; line; _ } ->
+                           "Running " ^ Integration.Hub.clipped (String.concat " " (List.filter_map Derived.Words.spoken (List.map Option.some (String.split_on_char '\n' line)))) 100
+                       | Calling_integration tool -> Option.fold ~none:"Using an integration" ~some:(fun name -> "Calling " ^ name) tool
+                       | Searching_web -> "Searching the web")
+                     (List.nth_opt (List.rev under_way) 0))
             | Streamed (Command_said { key; more }) ->
-                Option.iter (fun (live : Running_command.Live.t) -> if String.equal live.key key then Running_command.Live.said live more) commands.now
-            | Streamed (Native_activity (Some (Calling_integration tool))) ->
-                commands.now <- None;
-                progressed (Option.fold ~none:"Using an integration" ~some:(fun name -> "Calling " ^ name) tool)
-            | Streamed (Native_activity (Some Searching_web)) ->
-                commands.now <- None;
-                progressed "Searching the web"
-            | Streamed (Native_activity None) ->
-                commands.now <- None;
-                progressed (awaiting_model ())
+                List.iter (fun (live : Running_command.Live.t) -> if String.equal live.key key then Running_command.Live.said live more) commands.now
             | Streamed (Composing name) ->
                 Option.iter
                   (fun (step : Session_tools.Widget.step) ->
@@ -4109,8 +4127,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                        action =
                          Acted.called (server ^ "." ^ tool) (Result.fold ~ok:(fun said -> Ok (Value.V_string said)) ~error:(fun said -> Error (Value.V_string said)) outcome);
                      })
-            | Streamed (Own_tool (Command_ran { line; _ })) when List.mem line commands.skipped ->
-                commands.skipped <- List.filter (fun skipped -> not (String.equal skipped line)) commands.skipped
+            | Streamed (Own_tool (Command_ran { key; _ })) when List.mem key commands.skipped -> ()
             | Streamed (Own_tool step) ->
                 append t
                   (Question_acted
@@ -4122,7 +4139,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                              let inside = !here ^ Filename.dir_sep in
                              Action_read
                                { path = (match String.starts_with ~prefix:inside path with true -> String.sub path (String.length inside) (String.length path - String.length inside) | false -> path); lines }
-                         | Command_ran { line; code; seconds; output } -> Acted.ran ~command:line ~code ~seconds ~output
+                         | Command_ran { key = _; line; why; code; seconds; output } -> Acted.ran ~command:line ~why ~code ~seconds ~output
                          | Page_read { url; output } ->
                              Action_web_read
                                { url; words = List.length (List.filter_map Derived.Words.of_string (String.split_on_char ' ' output)); output = Integration.Hub.clipped output 1_200 }

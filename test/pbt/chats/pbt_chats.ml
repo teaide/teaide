@@ -123,7 +123,7 @@ let action =
         map2 (fun pattern matches -> Protocol.Action_searched { pattern; matches }) word nat_small;
         map3
           (fun command code output ->
-            Protocol.Action_ran { command; outcome = (if code = 0 then Ran_done { seconds = 1. } else Ran_failed { code }); output })
+            Protocol.Action_ran { command; why = None; outcome = (if code = 0 then Ran_done { seconds = 1. } else Ran_failed { code }); output })
           word (int_range 0 2) word;
       ])
 
@@ -297,7 +297,7 @@ let () =
               List.filter_map
                 (function
                   | Chat_activity { steps } -> Some (`Activity steps)
-                  | Chat_answered { text } -> Some (`Words text)
+                  | Chat_answered { text; _ } -> Some (`Words text)
                   | Chat_acted { action } -> Some (`Tool action)
                   | _ -> None)
                 view.entries
@@ -455,7 +455,7 @@ let () =
                    | _ -> event)
           in
           match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal g }) with
-          | Some { entries = [ Chat_said _; Chat_answered { text } ]; _ } -> String.equal text words
+          | Some { entries = [ Chat_said _; Chat_answered { text; _ } ]; _ } -> String.equal text words
           | _ -> false);
       Test.make ~name:"chats: a goal stopped by a missing toolchain says why, with the remedy" ~count
         Gen.(pair (int_range 0 1000) (list_size (int_range 1 4) (string_size ~gen:(char_range 'a' 'z') (int_range 1 12))))
@@ -737,7 +737,7 @@ let () =
                  (fun index _ ->
                    [
                      Protocol.Chat_said { text = Printf.sprintf "words %d" index; attachments = None; by = Some { person = "checkout:p1"; name = "Ada" } };
-                     Chat_answered { text = Printf.sprintf "answer %d" index };
+                     Chat_answered { text = Printf.sprintf "answer %d" index; worked = None };
                    ])
                  delays)
           in
@@ -806,7 +806,7 @@ let () =
           let journal = Chat.Conversation.of_events (event 0 (Titled "Open sqlgg")) (turns @ [ moved ]) in
           Option.fold ~none:false
             ~some:(fun (shown : Protocol.chat_thread) ->
-              (List.filter_map (function Protocol.Chat_said { text; _ } -> Some (`Said text) | Chat_answered { text } -> Some (`Answered text) | _ -> None) shown.entries = written
+              (List.filter_map (function Protocol.Chat_said { text; _ } -> Some (`Said text) | Chat_answered { text; _ } -> Some (`Answered text) | _ -> None) shown.entries = written
               && List.exists (function Protocol.Chat_moved_line _ -> true | _ -> false) shown.entries)
               || Test.fail_reportf "shown %s" (String.concat " | " (List.map (fun entry -> Yojson.Basic.to_string (Protocol.chat_entry_to_json entry)) shown.entries)))
             (Chats.shown (Chats.of_events [] [ journal ]) (Thread_session { conversation = thread 0 })));
@@ -836,7 +836,7 @@ let () =
                   ~some:(fun (shown : Protocol.chat_thread) ->
                     List.filter_map
                       (function
-                        | Protocol.Chat_said { text; _ } | Chat_answered { text } -> Some text
+                        | Protocol.Chat_said { text; _ } | Chat_answered { text; _ } -> Some text
                         | Chat_acted { action = Action_opened { folder } } -> Some ("opened " ^ folder)
                         | Chat_moved_line { into; _ } -> Some ("moved to " ^ into)
                         | _ -> None)
@@ -1088,7 +1088,7 @@ let () =
             List.length spoken + List.length finished
           in
           let rec once = function
-            | Protocol.Chat_answered { text } :: (Chat_answered { text = next } :: _ as rest) -> (text <> next || replies text >= 2) && once rest
+            | Protocol.Chat_answered { text; _ } :: (Chat_answered { text = next; _ } :: _ as rest) -> (text <> next || replies text >= 2) && once rest
             | _ :: rest -> once rest
             | [] -> true
           in
@@ -1108,7 +1108,7 @@ let () =
                 Agent_finished { agent = agent g; summary = reply } ]
           in
           match Chats.shown (Chats.of_events log []) (Goal_session { goal = goal g }) with
-          | Some { entries; _ } -> List.filter_map (function Protocol.Chat_answered { text } -> Some text | _ -> None) entries = [ "Writing the marker."; reply ]
+          | Some { entries; _ } -> List.filter_map (function Protocol.Chat_answered { text; _ } -> Some text | _ -> None) entries = [ "Writing the marker."; reply ]
           | None -> false);
       Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
         (fun (g, a) ->

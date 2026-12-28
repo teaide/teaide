@@ -50,4 +50,4 @@ val called : string -> Derived.Foreign.t option -> call option
 val doing : key:string -> runtime:int option -> call -> Streaming.Event.native_activity option
 
 (** What the finished call did, as the chat shows it, then whether it may have changed files. *)
-val ended : call -> seconds:float -> said:string -> detail:Derived.Foreign.t option -> Streaming.Event.t list
+val ended : key:string -> call -> seconds:float -> said:string -> detail:Derived.Foreign.t option -> Streaming.Event.t list

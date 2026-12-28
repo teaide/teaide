@@ -631,14 +631,15 @@ queuedChatMessageDecoder =
         (Decode.field "by" steererDecoder)
 
 type alias LiveCommand =
-    { key : String, line : String, seconds : Float, pulse : CommandPulse, output : Maybe String }
+    { key : String, line : String, why : Maybe String, seconds : Float, pulse : CommandPulse, output : Maybe String }
 
 liveCommandDecoder : Decode.Decoder LiveCommand
 liveCommandDecoder =
-    Decode.map5
-        (\key line seconds pulse output ->  { key = key, line = line, seconds = seconds, pulse = pulse, output = output })
+    Decode.map6
+        (\key line why seconds pulse output ->  { key = key, line = line, why = why, seconds = seconds, pulse = pulse, output = output })
         (Decode.field "key" Decode.string)
         (Decode.field "line" Decode.string)
+        (Decode.oneOf [ Decode.field "why" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         (Decode.field "seconds" Decode.float)
         (Decode.field "pulse" commandPulseDecoder)
         (Decode.oneOf [ Decode.field "output" (Decode.nullable Decode.string), Decode.succeed Nothing ])
@@ -5197,7 +5198,7 @@ chatStateDecoder =
 
 type ChatEntry
     = ChatSaid { text : String, attachments : Maybe (List ChatAttachment), by : Maybe Steerer }
-    | ChatAnswered { text : String }
+    | ChatAnswered { text : String, worked : Maybe Float }
     | ChatAsked { question : String, command : Maybe String }
     | ChatActed { action : ChatAction }
     | ChatActivity { steps : List String }
@@ -5237,9 +5238,10 @@ chatEntryDecoder =
 
                     "answered" ->
                         Decode.index 1
-                            (Decode.map
-                                (\text -> ChatAnswered { text = text })
+                            (Decode.map2
+                                (\text worked -> ChatAnswered { text = text, worked = worked })
                                 (Decode.field "text" Decode.string)
+                                (Decode.oneOf [ Decode.field "worked" (Decode.nullable Decode.float), Decode.succeed Nothing ])
                             )
 
                     "asked" ->
@@ -5880,7 +5882,9 @@ callOutcomeDecoder =
 
 type CommandPulse
     = CommandWorking
-    | CommandIdle
+    | CommandUnseen
+    | CommandIdle { seconds : Float }
+    | CommandOver
 
 commandPulseDecoder : Decode.Decoder CommandPulse
 commandPulseDecoder =
@@ -5891,8 +5895,18 @@ commandPulseDecoder =
                     "working" ->
                         Decode.succeed CommandWorking
 
+                    "unseen" ->
+                        Decode.succeed CommandUnseen
+
                     "idle" ->
-                        Decode.succeed CommandIdle
+                        Decode.index 1
+                            (Decode.map
+                                (\seconds -> CommandIdle { seconds = seconds })
+                                (Decode.field "seconds" Decode.float)
+                            )
+
+                    "over" ->
+                        Decode.succeed CommandOver
 
                     _ ->
                         Decode.fail ("unknown command_pulse " ++ constructor)
@@ -5901,7 +5915,7 @@ commandPulseDecoder =
 type ChatAction
     = ActionRead { path : String, lines : Maybe Int }
     | ActionSearched { pattern : String, matches : Int }
-    | ActionRan { command : String, outcome : RanOutcome, output : String }
+    | ActionRan { command : String, why : Maybe String, outcome : RanOutcome, output : String }
     | ActionLooked { name : String, within : List String, found : List String }
     | ActionListed { path : String, folders : Int }
     | ActionCloned { url : String, folder : String }
@@ -5943,9 +5957,10 @@ chatActionDecoder =
 
                     "ran" ->
                         Decode.index 1
-                            (Decode.map3
-                                (\command outcome output -> ActionRan { command = command, outcome = outcome, output = output })
+                            (Decode.map4
+                                (\command why outcome output -> ActionRan { command = command, why = why, outcome = outcome, output = output })
                                 (Decode.field "command" Decode.string)
+                                (Decode.oneOf [ Decode.field "why" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                                 (Decode.field "outcome" ranOutcomeDecoder)
                                 (Decode.field "output" Decode.string)
                             )
@@ -11335,7 +11350,7 @@ type Reply
     | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
     | ArrangementLoaded { sheets : List LayoutSheet, documents : Maybe TabDocuments }
     | LayoutSaved { pack : String, name : String, path : String }
-    | QuestionLooked { question : QuestionId, command : Maybe LiveCommand }
+    | QuestionLooked { question : QuestionId, commands : List LiveCommand }
     | PresenceListed { people : List PresencePerson }
     | QueueListed { session : SessionRef, queued : List QueuedChatMessage }
     | SpendListed { conversation : ConversationId, spent : List SpendLine }
@@ -12622,9 +12637,9 @@ replyDecoder kind =
                 (Decode.field "path" Decode.string)
         "question.looked" ->
             Decode.map2
-                (\question command -> QuestionLooked { question = question, command = command })
+                (\question commands -> QuestionLooked { question = question, commands = commands })
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
-                (Decode.oneOf [ Decode.field "command" (Decode.nullable liveCommandDecoder), Decode.succeed Nothing ])
+                (Decode.field "commands" (Decode.list liveCommandDecoder))
         "presence.listed" ->
             Decode.map
                 (\people -> PresenceListed { people = people })

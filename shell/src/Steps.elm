@@ -1,6 +1,6 @@
-module Steps exposing (Kind(..), Piece(..), fold, phrase)
+module Steps exposing (Kind(..), Line(..), Piece(..), fold, lasted, phrase)
 
-{-| The agent's action lines in a thread, and how two or more in a row fold into one summary line ("Read 2 files, ran 1 command"). Pure Elm: the shell draws it in Ui.Chat, and the core's property tests interpret the same module.
+{-| The agent's action lines in a thread, and how two or more in a row fold into one summary line ("Worked for 34 s, 6 steps", or "Read 2 files, ran 1 command" when words part them). Pure Elm: the shell draws it in Ui.Chat, and the core's property tests interpret the same module.
 -}
 
 
@@ -23,14 +23,24 @@ type Kind
     | WebSearched
     | WebRead
     | Browsed
-    | Progressed
 
 
-{-| A piece of the thread: a turn drawn on its own, or the turns of two or more action lines in a row under their summary.
+{-| What a turn is to the folding: the person's words, the answer that ends a turn and how many seconds the turn took, a step with the rows it is drawn as and the kind of each thing it did, what the agent does now, or anything else.
+-}
+type Line
+    = Asks
+    | Answers (Maybe Float)
+    | Step { rows : Int, kinds : List Kind }
+    | Now
+    | Words
+
+
+{-| A piece of the thread: a turn drawn on its own, the turns of two or more steps in a row under their summary, or what the agent does now under the steps before it, the last two of them in sight.
 -}
 type Piece a
     = Alone a
     | Folded { summary : String, first : a, rest : List a }
+    | UnderWay { earlier : List a, recent : List a, now : a }
 
 
 phrase : Kind -> { verb : String, said : String, one : String, many : String }
@@ -84,11 +94,8 @@ phrase kind =
         Browsed ->
             { verb = "Browser", said = "took", one = "browser step", many = "browser steps" }
 
-        Progressed ->
-            { verb = "Updated", said = "recorded", one = "update", many = "updates" }
 
-
-fold : (a -> Maybe (List Kind)) -> List a -> List (Piece a)
+fold : (a -> Line) -> List a -> List (Piece a)
 fold lines items =
     let
         summary kinds =
@@ -137,31 +144,80 @@ fold lines items =
             in
             String.toUpper (String.left 1 text) ++ String.dropLeft 1 text
 
-        flush run pieces =
+        flush words run pieces =
             case List.reverse run of
                 [] ->
                     pieces
 
                 (( first, _ ) :: rest) as ordered ->
                     let
-                        kinds =
-                            List.concatMap Tuple.second ordered
+                        rows =
+                            List.sum (List.map (Tuple.second >> .rows) ordered)
                     in
-                    if List.length kinds > 1 then
-                        Folded { summary = summary kinds, first = first, rest = List.map Tuple.first rest } :: pieces
+                    if rows > 1 then
+                        Folded { summary = Maybe.withDefault (summary (List.concatMap (Tuple.second >> .kinds) ordered)) (Maybe.map (\say -> say rows) words), first = first, rest = List.map Tuple.first rest } :: pieces
 
                     else
                         List.foldl (\( item, _ ) built -> Alone item :: built) pieces ordered
 
-        step item ( run, pieces ) =
+        worked seconds =
+            if seconds >= 1 then
+                Just (\rows -> "Worked for " ++ lasted seconds ++ ", " ++ String.fromInt rows ++ " steps")
+
+            else
+                Nothing
+
+        step item { run, turn, pieces } =
             case lines item of
-                Just kinds ->
-                    ( ( item, kinds ) :: run, pieces )
+                Step taken ->
+                    { run = ( item, taken ) :: run, turn = turn, pieces = pieces }
 
-                Nothing ->
-                    ( [], Alone item :: flush run pieces )
+                Now ->
+                    let
+                        before =
+                            List.map Tuple.first run
+                    in
+                    { run = [], turn = Broken, pieces = UnderWay { earlier = List.reverse (List.drop 2 before), recent = List.reverse (List.take 2 before), now = item } :: pieces }
 
-        ( last, done ) =
-            List.foldl step ( [], [] ) items
+                Asks ->
+                    { run = [], turn = Unbroken, pieces = Alone item :: flush Nothing run pieces }
+
+                Answers seconds ->
+                    let
+                        words =
+                            case turn of
+                                Unbroken ->
+                                    Maybe.andThen worked seconds
+
+                                Broken ->
+                                    Nothing
+                    in
+                    { run = [], turn = Broken, pieces = Alone item :: flush words run pieces }
+
+                Words ->
+                    { run = [], turn = Broken, pieces = Alone item :: flush Nothing run pieces }
+
+        last =
+            List.foldl step { run = [], turn = Broken, pieces = [] } items
     in
-    List.reverse (flush last done)
+    List.reverse (flush Nothing last.run last.pieces)
+
+
+{-| Whether the turn has been nothing but steps since the person's words.
+-}
+type Turn
+    = Unbroken
+    | Broken
+
+
+lasted : Float -> String
+lasted seconds =
+    let
+        whole =
+            max 1 (floor seconds)
+    in
+    if whole < 60 then
+        String.fromInt whole ++ " s"
+
+    else
+        String.fromInt (whole // 60) ++ " min " ++ String.padLeft 2 '0' (String.fromInt (modBy 60 whole)) ++ " s"

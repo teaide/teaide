@@ -1,109 +1,238 @@
-module Ui.Running exposing (Extent(..), Pulse(..), Shown, lasted, skipped, view)
+module Ui.Running exposing (Extent(..), Shown, State(..), view, waiting)
 
-{-| The command an agent runs now (board `long`): how long it has run, whether it is alive, the end of its output, and a way to end only it.
+{-| What the agent does now (board G): one block from the first second. Each command under way has the agent's own words for it, the command, how long it has run, the end of its output, and a way to end only it.
 -}
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class)
 import Html.Events exposing (onClick)
-import Ui.Answer
+import Steps
+import Ui.Os
 
 
-{-| How much of the output is shown.
+{-| How much of the output, or of a long command, is shown.
 -}
 type Extent
-    = LastLines
-    | AllLines
+    = Brief
+    | Whole
 
 
-{-| Whether the command does anything.
+{-| Where the step is: the model is awaited, a command runs, it runs unseen by TeaIDE, the person ends it, it has done nothing for some seconds, or it ended and the agent has not gone on.
 -}
-type Pulse
-    = Works
-    | DoesNothing
+type State msg
+    = Awaited
+    | Works { skip : msg }
+    | Unseen
+    | Ending
+    | DoesNothing { seconds : Float, skip : msg }
+    | Ended
 
 
+{-| One step under way: its words, how long it has lasted, and for a command its line and its output, each with how much of it is shown.
+-}
 type alias Shown msg =
-    { command : String
-    , seconds : Float
-    , pulse : Pulse
-    , output : Maybe String
-    , extent : Extent
-    , onExtent : Extent -> msg
-    , onSkip : msg
+    { said : String
+    , seconds : Maybe Float
+    , state : State msg
+    , command : Maybe { line : String, extent : Extent, onExtent : Extent -> msg }
+    , output : Maybe { text : String, extent : Extent, onExtent : Extent -> msg }
     }
 
 
-view : Shown msg -> Html msg
-view shown =
+waiting : { step : String, seconds : Maybe Float } -> Shown msg
+waiting { step, seconds } =
+    { said = step, seconds = seconds, state = Awaited, command = Nothing, output = Nothing }
+
+
+view : Shown msg -> List (Shown msg) -> Html msg
+view first rest =
     let
-        state =
-            case ( shown.pulse, shown.output ) of
-                ( Works, Just _ ) ->
+        flipped extent =
+            case extent of
+                Brief ->
+                    ( "false", Whole )
+
+                Whole ->
+                    ( "true", Brief )
+
+        mark state =
+            case state of
+                DoesNothing _ ->
+                    Html.span [ class "rc-mark rc-warn" ] [ Ui.Os.glyph "warning--alt--filled" ]
+
+                Ended ->
+                    Html.span [ class "rc-mark" ] [ Ui.Os.glyph "time" ]
+
+                _ ->
+                    Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] []
+
+        skipping words attributes =
+            Html.button (class "hs-ghost rc-skip" :: attribute "type" "button" :: attribute "aria-label" "Skip this command" :: attributes) [ Html.text words ]
+
+        press state =
+            case state of
+                Works { skip } ->
+                    skipping "Skip" [ onClick skip ]
+
+                DoesNothing { skip } ->
+                    skipping "Skip" [ onClick skip ]
+
+                Ending ->
+                    skipping "Skipping…" [ attribute "aria-disabled" "true" ]
+
+                _ ->
+                    Html.span [ class "rc-skip" ] []
+
+        about shown =
+            case ( shown.state, shown.seconds ) of
+                ( DoesNothing { seconds }, _ ) ->
+                    [ Html.p [ class "rc-says" ] [ Html.text ("It stopped doing anything " ++ Steps.lasted seconds ++ " ago. It may be waiting for an answer it cannot get. You can skip it, and I go on without it.") ] ]
+
+                ( Ended, Just seconds ) ->
+                    [ Html.p [ class "rc-says" ] [ Html.text ("It ended after " ++ Steps.lasted seconds ++ ". The agent has not gone on yet.") ] ]
+
+                _ ->
                     []
 
-                ( Works, Nothing ) ->
-                    [ Html.span [] [ Html.text "No output yet, but it is working" ] ]
-
-                ( DoesNothing, Nothing ) ->
-                    [ Html.span [ class "rc-stuck" ] [ Html.text "No output, and it does nothing. It may be waiting for something" ] ]
-
-                ( DoesNothing, Just _ ) ->
-                    [ Html.span [ class "rc-stuck" ] [ Html.text "No new output, and it does nothing. It may be waiting for something" ] ]
-
-        said output =
+        ticking shown =
             let
-                rows =
-                    String.lines (String.trimRight output)
-
-                short =
-                    6
-
-                log extent lines =
-                    Html.div [ class "rc-out", attribute "role" "log", attribute "tabindex" "0", attribute "aria-label" "Its output", attribute "data-extent" extent ]
-                        [ Html.div [] [ Html.text (String.join "\n" lines) ] ]
-
-                foot expanded words next =
-                    Html.div [ class "rc-foot" ]
-                        [ Html.button [ class "hs-ghost", attribute "type" "button", attribute "aria-expanded" expanded, onClick (shown.onExtent next) ] [ Html.text words ] ]
+                seconds =
+                    Maybe.withDefault 0 shown.seconds
             in
-            if List.length rows <= short then
-                [ log "last" rows ]
+            if seconds >= 2 then
+                Html.time [ class "ch-lasted", attribute "role" "timer" ] [ Html.text (Steps.lasted seconds) ]
 
             else
-                case shown.extent of
-                    LastLines ->
-                        [ log "last" (List.drop (List.length rows - short) rows), foot "false" "Show all output" AllLines ]
+                Html.span [] []
 
-                    AllLines ->
-                        [ log "all" rows, foot "true" "Show the last lines" LastLines ]
+        toned line =
+            let
+                ending read =
+                    if String.isEmpty read.word then
+                        read
+
+                    else
+                        let
+                            ( tone, place ) =
+                                if String.startsWith "-" read.word then
+                                    ( "option", read.place )
+
+                                else
+                                    case read.place of
+                                        Program ->
+                                            if String.contains "=" read.word then
+                                                ( "word", Program )
+
+                                            else
+                                                ( "program", Argument )
+
+                                        Argument ->
+                                            ( "word", Argument )
+                        in
+                        { read | word = "", place = place, pieces = ( tone, read.word ) :: read.pieces }
+
+                step letter read =
+                    case read.quote of
+                        Just { mark, text } ->
+                            if letter == mark then
+                                { read | quote = Nothing, pieces = ( "string", text ++ String.fromChar letter ) :: read.pieces }
+
+                            else
+                                { read | quote = Just { mark = mark, text = text ++ String.fromChar letter } }
+
+                        Nothing ->
+                            let
+                                ended =
+                                    ending read
+                            in
+                            if letter == '\'' || letter == '"' then
+                                { ended | quote = Just { mark = letter, text = String.fromChar letter } }
+
+                            else if letter == '|' || letter == ';' || letter == '&' then
+                                { ended | place = Program, pieces = ( "part", String.fromChar letter ) :: ended.pieces }
+
+                            else if letter == ' ' || letter == '\n' || letter == '\t' then
+                                { ended | pieces = ( "word", String.fromChar letter ) :: ended.pieces }
+
+                            else
+                                { read | word = read.word ++ String.fromChar letter }
+
+                over =
+                    ending (String.foldl step { quote = Nothing, word = "", place = Program, pieces = [] } line)
+            in
+            List.reverse (Maybe.withDefault over.pieces (Maybe.map (\{ text } -> ( "string", text ) :: over.pieces) over.quote))
+
+        written { line, extent, onExtent } =
+            let
+                ( expanded, next ) =
+                    flipped extent
+            in
+            Html.button [ class "rc-code", attribute "type" "button", attribute "aria-expanded" expanded, attribute "title" "Show the whole command", onClick (onExtent next) ]
+                [ Html.code [] (List.map (\( tone, text ) -> Html.span [ attribute "data-tone" tone ] [ Html.text text ]) (toned line)) ]
+
+        spoken output =
+            let
+                rows =
+                    String.lines (String.trimRight output.text)
+
+                short =
+                    3
+
+                hidden =
+                    List.length rows - short
+
+                ( expanded, next ) =
+                    flipped output.extent
+
+                ( name, lines, words ) =
+                    case output.extent of
+                        Brief ->
+                            ( "last", List.drop hidden rows, "Show all output" )
+
+                        Whole ->
+                            ( "all", rows, "Show the last lines" )
+            in
+            Html.div [ class "rc-out", attribute "role" "log", attribute "tabindex" "0", attribute "aria-label" "Its output", attribute "data-extent" name ]
+                [ Html.div [] [ Html.text (String.join "\n" lines) ] ]
+                :: (if hidden > 0 then
+                        [ Html.button [ class "hs-ghost rc-all", attribute "type" "button", attribute "aria-expanded" expanded, onClick (output.onExtent next) ] [ Html.text words ] ]
+
+                    else
+                        []
+                   )
+
+        one shown =
+            Html.section [ class "rc-one", attribute "aria-label" shown.said ]
+                (Html.div [ class "rc-top" ]
+                    ([ mark shown.state
+                     , Html.strong
+                        [ class
+                            (case shown.state of
+                                Awaited ->
+                                    "rc-awaited"
+
+                                _ ->
+                                    "rc-said"
+                            )
+                        ]
+                        [ Html.text shown.said ]
+                     , ticking shown
+                     , press shown.state
+                     ]
+                        ++ Maybe.withDefault [] (Maybe.map (List.singleton << written) shown.command)
+                        ++ about shown
+                    )
+                    :: Maybe.withDefault [] (Maybe.map spoken shown.output)
+                )
     in
-    Html.section [ class "rc", attribute "aria-label" "Running now" ]
-        (Html.div [ class "rc-top" ]
-            [ Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] []
-            , Html.span []
-                [ Html.code [] [ Html.text shown.command ]
-                , Html.span [ class "rc-state" ] (Html.span [] [ Html.text (lasted shown.seconds) ] :: state)
-                ]
-            , Html.button [ class "hs-secondary", attribute "type" "button", onClick shown.onSkip ] [ Html.text "Skip this command" ]
-            ]
-            :: Maybe.withDefault [] (Maybe.map said shown.output)
+    Html.section [ class "rc ch-live", attribute "data-steps" "doing", attribute "aria-label" "Running now" ]
+        (Html.span [ class "rc-heard", attribute "role" "status" ] [ Html.text (String.join ", " (List.map .said (first :: rest))) ]
+            :: List.map one (first :: rest)
         )
 
 
-lasted : Float -> String
-lasted seconds =
-    let
-        whole =
-            max 1 (floor seconds)
-    in
-    if whole < 60 then
-        String.fromInt whole ++ " s"
-
-    else
-        String.fromInt (whole // 60) ++ " min " ++ String.padLeft 2 '0' (String.fromInt (modBy 60 whole)) ++ " s"
-
-
-skipped : { command : String, seconds : Float } -> Html msg
-skipped ended =
-    Html.p [ class "rc-skipped" ] [ Html.text "You skipped ", Ui.Answer.inlineCode ended.command, Html.text (" after " ++ lasted ended.seconds) ]
+{-| Whether the next word of a shell line is a program or something given to it.
+-}
+type Place
+    = Program
+    | Argument

@@ -42,17 +42,23 @@ module Live : sig
   type t = private {
     key : string;  (** The runtime's own name for this call. *)
     line : string;
+    why : string option;  (** The agent's own words for it. *)
     runtime : int option;  (** The runtime's process; none when a tape plays. *)
     began : float;
+    mutable lasted : Duration.t;  (** How long it had run when it was last seen. *)
     mutable told : string option;  (** The end of the output, when the runtime tells it. *)
     mutable written : int;
     mutable found : command option;
     mutable pulse : Pulse.t;
   }
 
-  type look = { state : Pulse.state; lasted : Duration.t; output : string option }
+  type sight =
+    | Unfound  (** It cannot be told from the others the runtime started, or has not begun. *)
+    | Found of Pulse.state
 
-  val began : key:string -> line:string -> runtime:int option -> t
+  type look = { sight : sight; lasted : Duration.t; output : string option }
+
+  val began : key:string -> line:string -> why:string option -> runtime:int option -> t
 
   (** The runtime told this much more of its output. *)
   val said : t -> string -> unit
@@ -61,8 +67,7 @@ module Live : sig
       drawn over, and nothing that is not a character. *)
   val readable : string -> string
 
-  (** None when the command cannot be told from the others the runtime started. *)
-  val look : t -> look option Lwt.t
+  val look : process list -> t -> look Lwt.t
 
   (** Ends the command a look has found. *)
   val skipped : t -> unit Lwt.t

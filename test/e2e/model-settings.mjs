@@ -427,7 +427,7 @@ try {
   await conversation.getByText(/Receiving the model's reply/).waitFor();
   const ran = conversation.locator("details.ch-act", { hasText: "Ran git ls-files" });
   await conversation.locator(".ch-steps").evaluateAll((folds) => folds.forEach((fold) => (fold.open = true)));
-  assert.equal(await ran.locator("summary").innerText(), "Ran git ls-files — done in 1 s");
+  assert.equal(await ran.locator("summary").innerText(), "Ran git ls-files\n1 s");
   await ran.locator("summary").click();
   assert.equal((await ran.locator("pre").innerText()).trim(), "README.md");
   assert.doesNotMatch(await conversation.innerText(), /[◐✓▲✕]/);

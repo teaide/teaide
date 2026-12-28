@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Listing(..), Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Removal, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, headTrashId, inkOf, keepId, list, liveWidget, newId, order, reminder, rowId, trashId, thread, tone, unopened, view)
+module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Listing(..), Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Removal, Row, Runs(..), Standing(..), Trouble(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, headTrashId, inkOf, keepId, list, liveWidget, newId, order, reminder, rowId, trashId, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -15,6 +15,7 @@ import Steps
 import Ui.Answer
 import Ui.Editor
 import Ui.Os
+import Ui.Running
 
 
 {-| Who writes in the composer: one of this computer's own people, a guest who may write, told what they may do here, or a guest who only reads, told so in place of the composer.
@@ -244,16 +245,30 @@ type alias Attached =
     { name : String, media : String, picture : Picture, item : Maybe Protocol.WaitingItem }
 
 
-{-| One action as a line: its kind, what it acted on, how it came out, and the output it opens to.
+{-| One action as a line: its kind, what it acted on, the agent's own words for it, a fact told at its end, what kept it from its end, and the output it opens to.
 -}
 type alias Action =
-    { kind : Steps.Kind, target : String, result : String, output : String }
+    { kind : Steps.Kind, target : String, said : Maybe String, result : String, trouble : Trouble, output : String }
+
+
+{-| Whether an action came to its end: it did, it failed, or the person ended it.
+-}
+type Trouble
+    = Fine
+    | Went String
+    | Cut String
 
 
 {-| A file an agent changed, as a line that opens its diff: Created or Edited, its path, the lines added and removed, whether the editor shows it now, and what pressing it does.
 -}
 type alias Touched msg =
     { verb : String, path : String, added : Int, removed : Int, looking : Ui.Editor.Looking, open : msg, with : Maybe (OpenWith msg) }
+
+
+{-| A file an agent read, as a line that opens it.
+-}
+type alias FileRead msg =
+    { path : String, looking : Ui.Editor.Looking, open : msg }
 
 
 {-| Whether an Edited line's Open with menu is open.
@@ -325,8 +340,8 @@ type Turn msg
     = You { text : String, attached : List Attached, from : Voice }
     | Acted Action
     | Activity (List String)
-    | Progress String
-    | Doing { step : String, lasted : Maybe String }
+    | Doing (Ui.Running.Shown msg) (List (Ui.Running.Shown msg))
+    | Replied { body : Html msg, worked : Maybe Float }
     | Stopped
     | Broke String
     | Answer (Html msg)
@@ -334,7 +349,8 @@ type Turn msg
     | Decision { id : String, question : String, command : Maybe String, choices : List (Choice msg) }
     | WorkspaceChoices { project : String, first : { label : String, path : String, open : msg }, rest : List { label : String, path : String, open : msg } }
     | Edited (List (Touched msg))
-    | Read { path : String, looking : Ui.Editor.Looking, open : msg }
+    | Read (FileRead msg)
+    | Reads (FileRead msg) (List (FileRead msg))
     | Changed { files : Int, added : Int, removed : Int, open : msg }
     | Pull { title : String, number : Int, by : String, changed : Maybe { files : Int, added : Int, removed : Int }, checks : Maybe String }
     | Reviewed { said : String, open : msg }
@@ -863,6 +879,13 @@ thread shown =
                 Steps.Folded _ ->
                     Agent
 
+                Steps.UnderWay { recent } ->
+                    if List.isEmpty recent then
+                        Aside
+
+                    else
+                        Agent
+
                 Steps.Alone ( _, turn ) ->
                     case turn of
                         You _ ->
@@ -877,13 +900,16 @@ thread shown =
                         Activity _ ->
                             Agent
 
-                        Progress _ ->
-                            Agent
-
                         Edited _ ->
                             Agent
 
                         Read _ ->
+                            Agent
+
+                        Reads _ _ ->
+                            Agent
+
+                        Replied _ ->
                             Agent
 
                         Changed _ ->
@@ -921,6 +947,35 @@ thread shown =
                             case piece of
                                 Steps.Alone turn ->
                                     drawn turn
+
+                                Steps.UnderWay { earlier, recent, now } ->
+                                    Html.div [ class "ch-now" ]
+                                        ((case earlier of
+                                            [] ->
+                                                []
+
+                                            ( at, _ ) :: _ ->
+                                                [ Html.node "details"
+                                                    [ class "ch-steps", attribute "data-turn" ("steps-" ++ String.fromInt at) ]
+                                                    [ Html.node "summary"
+                                                        []
+                                                        [ Html.text
+                                                            (String.fromInt (List.length earlier)
+                                                                ++ (if List.length earlier == 1 then
+                                                                        " earlier step"
+
+                                                                    else
+                                                                        " earlier steps"
+                                                                   )
+                                                            )
+                                                        ]
+                                                    , Html.div [] (List.map drawn earlier)
+                                                    ]
+                                                ]
+                                         )
+                                            ++ List.map drawn recent
+                                            ++ [ drawn now ]
+                                        )
 
                                 Steps.Folded folded ->
                                     Html.node "details"
@@ -996,10 +1051,84 @@ thread shown =
         button kind choice =
             Html.button [ class kind, attribute "type" "button", Html.Events.onClick choice.onPress ] [ Html.text choice.label ]
 
-        line kind target result =
-            [ Html.span [ class "ch-act-verb" ] [ Html.text (Steps.phrase kind).verb ]
-            , Html.text (" " ++ target)
-            , Html.span [ class "ch-act-out" ] [ Html.text (" — " ++ result) ]
+        icon kind =
+            let
+                ( tone, name ) =
+                    case kind of
+                        Steps.ReadFile ->
+                            ( "read", "document" )
+
+                        Steps.WebRead ->
+                            ( "read", "document" )
+
+                        Steps.Searched ->
+                            ( "read", "search" )
+
+                        Steps.Looked ->
+                            ( "read", "search" )
+
+                        Steps.WebSearched ->
+                            ( "read", "search" )
+
+                        Steps.Listed ->
+                            ( "read", "folder" )
+
+                        Steps.Browsed ->
+                            ( "read", "view" )
+
+                        Steps.Ran ->
+                            ( "ran", "terminal" )
+
+                        Steps.Used ->
+                            ( "ran", "plug" )
+
+                        Steps.ToolFailed ->
+                            ( "ran", "plug" )
+
+                        Steps.Failed ->
+                            ( "ran", "terminal" )
+
+                        Steps.Cloned ->
+                            ( "edit", "branch" )
+
+                        Steps.MadeWorktree ->
+                            ( "edit", "branch" )
+
+                        Steps.Edited ->
+                            ( "edit", "edit" )
+
+                        Steps.Opened ->
+                            ( "plain", "folder" )
+
+                        Steps.Moved ->
+                            ( "plain", "arrow--right" )
+
+            in
+            Html.span [ class "ch-act-icon", attribute "data-step" tone ] [ Ui.Os.glyph name ]
+
+        verb kind =
+            Html.span [ class "ch-act-verb" ] [ Html.text (Steps.phrase kind).verb ]
+
+        row action =
+            [ icon action.kind
+            , Html.span [ class "ch-act-what" ]
+                (case action.said of
+                    Just words ->
+                        [ Html.text words ]
+
+                    Nothing ->
+                        [ verb action.kind, Html.text (" " ++ action.target) ]
+                )
+            , case action.trouble of
+                Fine ->
+                    Html.text ""
+
+                Went words ->
+                    Html.span [ class "ch-act-bad" ] [ Html.text words ]
+
+                Cut words ->
+                    Html.span [ class "ch-act-cut" ] [ Html.text words ]
+            , Html.span [ class "ch-act-out" ] [ Html.text action.result ]
             ]
 
         looking shown_ =
@@ -1096,13 +1225,17 @@ thread shown =
                         )
 
                 Acted action ->
-                    if String.isEmpty action.output then
-                        Html.p [ class "ch-act", placed ] (line action.kind action.target action.result)
+                    let
+                        inside =
+                            Maybe.withDefault "" (Maybe.map (\_ -> "$ " ++ action.target ++ "\n") action.said) ++ action.output
+                    in
+                    if String.isEmpty inside then
+                        Html.p [ class "ch-act ch-step", placed ] (row action)
 
                     else
                         Html.node "details" [ class "ch-act", placed ]
-                            [ Html.node "summary" [] (line action.kind action.target action.result)
-                            , Html.pre [] [ Html.text action.output ]
+                            [ Html.node "summary" [ class "ch-step" ] (row action)
+                            , Html.pre [] [ Html.text inside ]
                             ]
 
                 Activity steps ->
@@ -1112,17 +1245,14 @@ thread shown =
                         , Html.ol [] (List.map (\step -> Html.li [] [ Html.text step ]) steps)
                         ]
 
-                Progress step ->
-                    Html.p [ class "ch-act", placed ] [ Html.text step ]
+                Doing first rest ->
+                    Ui.Running.view first rest
 
-                Doing doing ->
-                    Html.p [ class "ch-live", attribute "data-steps" "doing", attribute "role" "status" ]
-                        (Html.text doing.step
-                            :: Maybe.withDefault [] (Maybe.map (\lasted -> [ Html.span [ class "ch-lasted" ] [ Html.text (" · " ++ lasted) ] ]) doing.lasted)
-                        )
+                Replied { body } ->
+                    Html.div [ class "ch-agent", placed ] [ body ]
 
                 Stopped ->
-                    Html.p [ class "ch-act", placed ] [ Html.text "Stopped" ]
+                    Html.p [ class "ch-act ch-step", placed ] [ Html.span [ class "ch-act-icon" ] [ Ui.Os.glyph "stop--filled" ], Html.span [ class "ch-act-what" ] [ Html.text "Stopped" ] ]
 
                 Broke text ->
                     Html.p [ class "ch-broke", placed, attribute "data-steps" "broke" ] [ Ui.Os.word Ui.Os.Bad text ]
@@ -1175,14 +1305,15 @@ thread shown =
                                 let
                                     edited =
                                         Html.button
-                                            [ class "ch-act ch-open"
+                                            [ class "ch-act ch-step ch-open"
                                             , attribute "type" "button"
                                             , attribute "data-file" file.path
                                             , attribute "data-opens" "diff"
                                             , attribute "aria-current" (looking file.looking)
                                             , Html.Events.onClick file.open
                                             ]
-                                            ([ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text file.verb ], Html.text (" " ++ file.path) ]
+                                            ([ icon Steps.Edited
+                                             , Html.span [ class "ch-act-what" ] [ Html.span [ class "ch-act-verb" ] [ Html.text file.verb ], Html.text (" " ++ file.path) ]
                                              , Html.span [] (counted file)
                                              ]
                                                 ++ Maybe.withDefault [] (Maybe.andThen (\with -> Maybe.map (\via -> [ Html.span [ class "ch-via" ] [ Html.text "opens in ", Html.span [] [ Html.text via ] ] ]) with.via) file.with)
@@ -1241,9 +1372,30 @@ thread shown =
                             files
                         )
 
+                Reads first rest ->
+                    let
+                        files =
+                            first :: rest
+
+                        named =
+                            List.map (\read -> Maybe.withDefault read.path (List.head (List.reverse (String.split "/" read.path)))) files
+
+                        told =
+                            if List.length files <= 3 then
+                                String.join ", " named
+
+                            else
+                                String.join ", " (List.take 2 named) ++ " and " ++ String.fromInt (List.length files - 2) ++ " more"
+                    in
+                    Html.node "details"
+                        [ class "ch-steps ch-act", placed ]
+                        [ Html.node "summary" [ class "ch-step" ] [ icon Steps.ReadFile, Html.span [ class "ch-act-what" ] [ verb Steps.ReadFile, Html.text (" " ++ told) ] ]
+                        , Html.div [] (List.map (\read -> drawn ( at, Read read )) files)
+                        ]
+
                 Read read ->
                     Html.button
-                        [ class "ch-act ch-open"
+                        [ class "ch-act ch-step ch-open"
                         , placed
                         , attribute "type" "button"
                         , attribute "data-file" read.path
@@ -1251,7 +1403,8 @@ thread shown =
                         , attribute "aria-current" (looking read.looking)
                         , Html.Events.onClick read.open
                         ]
-                        [ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text (Steps.phrase Steps.ReadFile).verb ], Html.text (" " ++ read.path) ]
+                        [ icon Steps.ReadFile
+                        , Html.span [ class "ch-act-what" ] [ verb Steps.ReadFile, Html.text (" " ++ read.path) ]
                         , Html.span [ class "ch-open-go" ] [ Ui.Os.glyph "code", Html.text "Open" ]
                         ]
 
@@ -1918,21 +2071,44 @@ thread shown =
                         (\( _, turn ) ->
                             case turn of
                                 Acted action ->
-                                    Just [ action.kind ]
+                                    Steps.Step { rows = 1, kinds = [ action.kind ] }
 
                                 Edited files ->
-                                    Just (List.map (\_ -> Steps.Edited) files)
+                                    Steps.Step { rows = List.length files, kinds = List.map (\_ -> Steps.Edited) files }
 
                                 Read _ ->
-                                    Just [ Steps.ReadFile ]
+                                    Steps.Step { rows = 1, kinds = [ Steps.ReadFile ] }
 
-                                Progress _ ->
-                                    Just [ Steps.Progressed ]
+                                Reads _ rest ->
+                                    Steps.Step { rows = 1, kinds = Steps.ReadFile :: List.map (\_ -> Steps.ReadFile) rest }
+
+                                You _ ->
+                                    Steps.Asks
+
+                                Replied { worked } ->
+                                    Steps.Answers worked
+
+                                Doing _ _ ->
+                                    Steps.Now
 
                                 _ ->
-                                    Nothing
+                                    Steps.Words
                         )
-                        (List.indexedMap Tuple.pair shown.turns)
+                        (List.foldr
+                            (\( at, turn ) after ->
+                                case ( turn, after ) of
+                                    ( Read read, ( _, Read next ) :: rest ) ->
+                                        ( at, Reads read [ next ] ) :: rest
+
+                                    ( Read read, ( _, Reads next more ) :: rest ) ->
+                                        ( at, Reads read (next :: more) ) :: rest
+
+                                    _ ->
+                                        ( at, turn ) :: after
+                            )
+                            []
+                            (List.indexedMap Tuple.pair shown.turns)
+                        )
                     )
                 )
             ]

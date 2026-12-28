@@ -149,7 +149,7 @@ try {
   assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   const moved = await thread.innerText();
   assert.match(moved, /Checking the local workspace registry\./);
-  const found = thread.locator(".ch-steps").filter({ has: page.locator(":scope > summary", { hasText: /^looked for 1 project, .*opened 1 project/i }) });
+  const found = thread.locator(".ch-steps").filter({ has: page.locator(":scope > summary", { hasText: /^(looked for 1 project, .*opened 1 project|Worked for .* steps)/i }) });
   assert.equal(await found.count(), 1);
   await found.locator(":scope > summary").click();
   assert.match(await found.innerText(), /Opened destination/);
@@ -294,7 +294,7 @@ try {
     await thread.getByText(words, { exact: true }).waitFor();
     await page.locator(".ch-title .ch-workspace").filter({ hasText: /^Without a workspace/ }).waitFor();
     const steps = thread.locator(".ch-steps").last();
-    assert.match(await steps.locator(":scope > summary").innerText(), /^Looked for 1 project/);
+    assert.match(await steps.locator(":scope > summary").innerText(), /^(Looked for 1 project|Worked for .* steps)/);
     await steps.locator(":scope > summary").click();
     assert.match(await steps.innerText(), new RegExp("found .*" + name));
     assert.equal(new URL(page.url()).origin, sourceUrl.origin);

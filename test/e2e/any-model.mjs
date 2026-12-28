@@ -243,7 +243,7 @@ const run = async (transport) => {
     await thread.getByText(said.web, { exact: true }).waitFor({ timeout: 60000 });
     const folded = thread.locator(".ch-steps");
     check(transport, "after Allow once the same turn searches and reads, folded into one line",
-      (await folded.count()) === 1 && /searched the web 1 time, read 1 page$/i.test(await folded.locator(":scope > summary").innerText()), await thread.innerText());
+      (await folded.count()) === 1 && /^(Searched the web 1 time, read 1 page|Worked for (?:\d+ min )?\d+ s, 2 steps)$/i.test(await folded.locator(":scope > summary").innerText()), await thread.innerText());
     check(transport, "the web was asked once, in General", logged(general).filter((event) => event.kind === "capability.asked").length === 1);
     await shot("web");
 

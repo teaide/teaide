@@ -149,14 +149,14 @@ try {
   const folded = thread.locator(".ch-steps");
   check(
     "the search and the page read fold into one closed summary line",
-    (await folded.count()) === 1 && /searched the web 1 time, read 1 page$/i.test(await folded.locator(":scope > summary").innerText()) && !(await folded.evaluate((group) => group.open)),
+    (await folded.count()) === 1 && /^(Searched the web 1 time, read 1 page|Worked for (?:\d+ min )?\d+ s, 2 steps)$/i.test(await folded.locator(":scope > summary").innerText()) && !(await folded.evaluate((group) => group.open)),
     await thread.innerText(),
   );
   if (screenshots) await page.screenshot({ path: join(screenshots, "web-folded-1440.png") });
   await folded.locator(":scope > summary").click();
   let text = await thread.innerText();
-  check("after Allow once the same turn searches the web, shown as one line", new RegExp(`Searched the web\\s+for "${soft}"\\s+— 5 results`).test(text), text);
-  check("and reads the page, shown as one line with its words", /Read\s+example\.com\/eggs\s+— \d+ words/.test(text), text);
+  check("after Allow once the same turn searches the web, shown as one line", new RegExp(`Searched the web\\s+for "${soft}"\\s+5 results`).test(text), text);
+  check("and reads the page, shown as one line with its words", /Read\s+example\.com\/eggs\s+\d+ words/.test(text), text);
   check("the card is gone and no receipt line stands", (await card.count()) === 0 && !/Allowed once/.test(text));
   if (screenshots) await page.screenshot({ path: join(screenshots, "web-allowed-1440.png") });
   {
@@ -186,13 +186,13 @@ try {
   await card.getByRole("button", { name: "Always allow in General", exact: true }).click();
   await thread.getByText(answers.quail).waitFor({ timeout: 60000 });
   await thread.locator(".ch-steps").evaluateAll((folds) => folds.forEach((fold) => (fold.open = true)));
-  check("after Always the turn searches", /Searched the web\s+for "quail eggs boiling time"\s+— 3 results/.test(await thread.innerText()));
+  check("after Always the turn searches", /Searched the web\s+for "quail eggs boiling time"\s+3 results/.test(await thread.innerText()));
 
   await ask(questions.poach);
   await thread.getByText(answers.poach).waitFor({ timeout: 60000 });
   await thread.locator(".ch-steps").evaluateAll((folds) => folds.forEach((fold) => (fold.open = true)));
   text = await thread.innerText();
-  check("a later chat in General searches without asking", /Searched the web\s+for "poached egg time"\s+— 2 results/.test(text), text);
+  check("a later chat in General searches without asking", /Searched the web\s+for "poached egg time"\s+2 results/.test(text), text);
 
   const events = readFileSync(join(home, "launcher", ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   const askedEvents = events.filter((event) => event.kind === "capability.asked");

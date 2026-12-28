@@ -176,7 +176,7 @@ let protocol =
         { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String; field "by" (Record "steerer") ] };
         {
           name = "live_command";
-          fields = [ field "key" String; field "line" String; field "seconds" Float; field "pulse" (Variant "command_pulse"); field "output" (Option String) ];
+          fields = [ field "key" String; field "line" String; field "why" (Option String); field "seconds" Float; field "pulse" (Variant "command_pulse"); field "output" (Option String) ];
         };
         {
           name = "presence_person";
@@ -1174,7 +1174,7 @@ let protocol =
           cases =
             [
               named "said" "chat_said" [ field "text" String; field "attachments" (Option (List (Record "chat_attachment"))); field "by" (Option (Record "steerer")) ];
-              named "answered" "chat_answered" [ field "text" String ];
+              named "answered" "chat_answered" [ field "text" String; field "worked" (Option Float) ];
               named "asked" "chat_asked" [ field "question" String; field "command" (Option String) ];
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
               named "activity" "chat_activity" [ field "steps" (List String) ];
@@ -1271,7 +1271,7 @@ let protocol =
         };
         {
           name = "command_pulse";
-          cases = [ named "working" "command_working" []; named "idle" "command_idle" [] ];
+          cases = [ named "working" "command_working" []; named "unseen" "command_unseen" []; named "idle" "command_idle" [ field "seconds" Float ]; named "over" "command_over" [] ];
         };
         {
           name = "chat_action";
@@ -1279,7 +1279,7 @@ let protocol =
             [
               named "read" "action_read" [ field "path" String; field "lines" (Option Int) ];
               named "searched" "action_searched" [ field "pattern" String; field "matches" Int ];
-              named "ran" "action_ran" [ field "command" String; field "outcome" (Variant "ran_outcome"); field "output" String ];
+              named "ran" "action_ran" [ field "command" String; field "why" (Option String); field "outcome" (Variant "ran_outcome"); field "output" String ];
               named "looked" "action_looked" [ field "name" String; field "within" (List String); field "found" (List String) ];
               named "listed" "action_listed" [ field "path" String; field "folders" Int ];
               named "cloned" "action_cloned" [ field "url" String; field "folder" String ];
@@ -2799,7 +2799,7 @@ let protocol =
         { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
         { kind = "arrangement.loaded"; fields = [ field "sheets" (List (Record "layout_sheet")); field "documents" (Option (Record "tab_documents")) ] };
         { kind = "layout.saved"; fields = [ field "pack" String; field "name" String; field "path" String ] };
-        { kind = "question.looked"; fields = [ field "question" (Id "question"); field "command" (Option (Record "live_command")) ] };
+        { kind = "question.looked"; fields = [ field "question" (Id "question"); field "commands" (List (Record "live_command")) ] };
         { kind = "presence.listed"; fields = [ field "people" (List (Record "presence_person")) ] };
         { kind = "queue.listed"; fields = [ field "session" (Variant "session_ref"); field "queued" (List (Record "queued_chat_message")) ] };
         { kind = "spend.listed"; fields = [ field "conversation" (Id "conversation"); field "spent" (List (Record "spend_line")) ] };

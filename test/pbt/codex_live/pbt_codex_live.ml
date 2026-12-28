@@ -98,7 +98,7 @@ answered() { while ! grep -q "\"id\":$1[,}]" answers 2>/dev/null; do next; done;
           let folder = Filename.temp_dir "teaide-pbt-codex-" "" in
           let lines name = match In_channel.with_open_bin (Filename.concat folder name) In_channel.input_lines with lines -> lines | exception Sys_error _ -> [] in
           let wire = Runtimes.Wire.spawned ~name:"codex" "/bin/sh" [ "-c"; script folder turns ] in
-          let activity = ref None in
+          let activity = ref [] in
           let heard = function Streaming.Event.Native_activity now -> activity := now | _ -> () in
           let asked (call : Runtimes.Own_server.t) =
             match call.tool with "allow" -> Lwt.return Runtimes.Own_server.Allowed | "decline" -> Lwt.return Runtimes.Own_server.Declined | _ -> Lwt.fail_with "the page went away"
@@ -123,7 +123,7 @@ answered() { while ! grep -q "\"id\":$1[,}]" answers 2>/dev/null; do next; done;
                     if outcome <> expected turn.ending then Test.fail_reportf "a turn that %s" (match outcome with `Hangs -> "never ended" | `Finished -> "finished" | `Failed -> "failed" | `Stopped -> "stopped")
                     else
                       match turn.ending with
-                      | Completes -> if !activity <> None then Test.fail_report "a command stays shown as running" else through codex (completed + 1) (Runtimes.Codex_server.Resumed "T") rest
+                      | Completes -> if !activity <> [] then Test.fail_report "a command stays shown as running" else through codex (completed + 1) (Runtimes.Codex_server.Resumed "T") rest
                       | Dies -> Lwt.return_unit
                       | Stopped _ -> Lwt.bind (Duration.sleep (Duration.of_ms 100)) (fun () -> unseen completed 60))
           in

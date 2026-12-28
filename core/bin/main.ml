@@ -975,7 +975,7 @@ let () =
                       ~some:(fun revision () -> Agents.keep_preview agents ~question revision) keep
                   in
                   Lwt.bind (stopped ()) (Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem }))));
-              question_look = (fun ~question ~reply -> Lwt.bind (Agents.look agents question) (fun command -> reply (Protocol.Question_looked { question; command })));
+              question_look = (fun ~question ~reply -> Lwt.bind (Agents.look agents question) (fun commands -> reply (Protocol.Question_looked { question; commands })));
               question_skip =
                 (fun ~question ~command ~reply ->
                   Lwt.bind (Agents.skip agents question ~command)

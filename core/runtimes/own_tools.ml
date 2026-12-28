@@ -99,7 +99,7 @@ let script line =
 
 let doing ~key ~runtime { tool; input } =
   match tool with
-  | Bash -> Option.map (fun line -> Streaming.Event.Running_command { key; line; runtime }) input.command
+  | Bash -> Option.map (fun line -> Streaming.Event.Running_command { key; line; why = Derived.Words.spoken input.description; runtime }) input.command
   | Web_fetch | Web_search -> Some Searching_web
   | Read | Edit | Write | Notebook_edit | Network -> None
 
@@ -109,7 +109,7 @@ type shown = { lines : int option [@key "numLines"] [@option] } [@@deriving of_j
 type hits = { content : Derived.Foreign.t list option [@option] } [@@deriving of_json]
 type detail = { file : shown option; [@option] results : Derived.Foreign.t list option [@option] } [@@deriving of_json]
 
-let ended { tool; input } ~seconds ~said ~detail =
+let ended ~key { tool; input } ~seconds ~said ~detail =
   let detail = Option.bind detail (fun detail -> Result.to_option (Derived.Foreign.read detail_of_json detail)) in
   let told step = List.map (fun step -> Streaming.Event.Own_tool step) (Option.to_list step) in
   match tool with
@@ -119,9 +119,10 @@ let ended { tool; input } ~seconds ~said ~detail =
       let output = Option.fold ~none:said ~some:(fun found -> let from = Re.Group.stop found 0 in String.sub said from (String.length said - from)) failed in
       told
         (Option.bind input.command (fun line ->
+             let why = Derived.Words.spoken input.description in
              match (code, detail) with
-             | Some code, _ -> Some (Streaming.Event.Command_ran { line; code; seconds; output })
-             | None, Some _ -> Some (Command_ran { line; code = 0; seconds; output })
+             | Some code, _ -> Some (Streaming.Event.Command_ran { key; line; why; code; seconds; output })
+             | None, Some _ -> Some (Command_ran { key; line; why; code = 0; seconds; output })
              | None, None -> None))
       @ [ Streaming.Event.Files_touched ]
   | Read ->

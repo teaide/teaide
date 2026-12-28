@@ -94,7 +94,7 @@ let codex_tools () =
             (function
               | Ok (turned : Runtimes.Codex_server.turned) ->
                   (Streaming.Reply.text turned.reply = "done" || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
-                  && (!activity = [ None; Some (Calling_integration (Some "lane__run")) ] || Test.fail_report "the MCP call did not start and finish by name")
+                  && (!activity = [ []; [ Calling_integration (Some "lane__run") ] ] || Test.fail_report "the MCP call did not start and finish by name")
               | Error report -> Test.fail_reportf "the turn failed: %s" (Runtimes.Problem.words report))
             (Runtimes.Codex_server.turn server settings ~thread:(Fresh Kept) ~operation:(Prompt { text = "go"; images = [] }) ~heard ~control:ignore)))
 
@@ -278,9 +278,9 @@ let own_tools =
         let foreign json = Derived.Foreign.Foreign json in
         let call = Option.get (Runtimes.Own_tools.called "Bash" (Some (foreign (`Assoc [ ("command", `String "make") ])))) in
         let ended said detail =
-          List.filter_map (function Streaming.Event.Own_tool step -> Some step | _ -> None) (Runtimes.Own_tools.ended call ~seconds:1. ~said ~detail)
+          List.filter_map (function Streaming.Event.Own_tool step -> Some step | _ -> None) (Runtimes.Own_tools.ended ~key:"r" call ~seconds:1. ~said ~detail)
         in
-        let ran code = [ Streaming.Event.Command_ran { line = "make"; code; seconds = 1.; output } ] in
+        let ran code = [ Streaming.Event.Command_ran { key = "r"; line = "make"; why = None; code; seconds = 1.; output } ] in
         ended (Printf.sprintf "Exit code %d\n%s" code output) (Some (foreign (`String "Error"))) = ran code
         && ended output (Some (foreign (`Assoc [ ("stdout", `String output) ]))) = ran 0
         && ended "The person did not allow this" (Some (foreign (`String "Error: no"))) = []);
@@ -511,7 +511,7 @@ let claude_waits () =
         From (foreign {|{"type":"user","isReplay":true,"session_id":"s1","uuid":"u1"}|});
         From (foreign {|{"type":"control_request","request_id":"new-1","request":{"subtype":"a_kind_of_tomorrow","choices":[1]}}|});
         To (foreign {|{"type":"control_response","response":{"subtype":"error","request_id":"new-1"}}|});
-        From (foreign {|{"type":"assistant","uuid":"m1","session_id":"s1","message":{"model":"m","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr view 7"}}]}}|});
+        From (foreign {|{"type":"assistant","uuid":"m1","session_id":"s1","message":{"model":"m","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr view 7","description":"Read the request"}}]}}|});
         From (foreign {|{"type":"user","session_id":"s1","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"open"}]},"tool_use_result":{"stdout":"open"}}|});
         From (foreign {|{"type":"assistant","uuid":"m2","session_id":"s1","message":{"model":"m","content":[{"type":"text","text":"It is open."}]}}|});
         From (foreign {|{"type":"result","subtype":"success","is_error":false,"session_id":"s1","total_cost_usd":0,"result":"It is open.","usage":{"input_tokens":1,"output_tokens":1}}|});
@@ -524,7 +524,7 @@ let claude_waits () =
   | Error report -> Test.fail_reportf "the turn failed: %s" (Runtimes.Problem.words report)
   | Ok turned ->
       (Streaming.Reply.text turned.reply = "It is open." || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
-      && (List.rev !activity = [ Some (Running_command { key = "t1"; line = "gh pr view 7"; runtime = None }); None ] || Test.fail_report "the command was not heard while it ran")
+      && (List.rev !activity = [ [ Running_command { key = "t1"; line = "gh pr view 7"; why = Some "Read the request"; runtime = None } ]; [] ] || Test.fail_report "the command was not heard while it ran")
 
 let codex_offers () =
   let wire =

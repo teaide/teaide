@@ -39,7 +39,7 @@ import notification20 from "@carbon/icons/es/notification/20.js";
 import task20 from "@carbon/icons/es/task/20.js";
 import code20 from "@carbon/icons/es/code/20.js";
 import openPanelBottom20 from "@carbon/icons/es/open-panel--bottom/20.js";
-import openPanelLeft20 from "@carbon/icons/es/open-panel--left/20.js";
+import terminal from "@carbon/icons/es/terminal/16.js";
 import keyboard20 from "@carbon/icons/es/keyboard/20.js";
 import add20 from "@carbon/icons/es/add/20.js";
 import mobile20 from "@carbon/icons/es/mobile/20.js";
@@ -188,7 +188,7 @@ const icons = {
   "task/20": task20,
   "code/20": code20,
   "open-panel--bottom/20": openPanelBottom20,
-  "open-panel--left/20": openPanelLeft20,
+  "terminal": terminal,
   "keyboard/20": keyboard20,
   "add/20": add20,
   "mobile/20": mobile20,

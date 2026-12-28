@@ -651,7 +651,7 @@ let shown t session =
               None
           | Step { text; _ } -> Some (Chat_activity { steps = [ text ] })
           | Acted action -> Some (Chat_acted { action })
-          | Message { text; _ } | Summary text -> Some (Chat_answered { text })
+          | Message { text; _ } | Summary text -> Some (Chat_answered { text; worked = None })
           | Asked { question; command } -> Some (Chat_asked { question; command })
           | Failure { said; report } -> Some (Chat_failed_reply { reason = said; report })
           | Paused { spent; budget } -> Some (Chat_paused { goal = g.id; spent; budget; next = 2 * max spent budget })
@@ -697,7 +697,7 @@ let shown t session =
                           | Progress text -> Some (at, Protocol.Chat_activity { steps = [ text ] })
                           | Called action -> Some (at, Protocol.Chat_acted { action })
                           | Public _ when final = Some record -> None
-                          | Public { text; _ } -> Some (at, Protocol.Chat_answered { text }))
+                          | Public { text; _ } -> Some (at, Protocol.Chat_answered { text; worked = None }))
                         (List.rev q.observations)
                       @ Option.fold ~none:[]
                           ~some:(fun plan ->
@@ -738,7 +738,8 @@ let shown t session =
                   | (Question _ | Setting _ | Addressed _ | Follow _), _ -> None)
               | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> None
             in
-            (at, Answers reply_to, Protocol.Chat_answered { text })
+            let asked = List.find_opt (fun (said : Chat.Conversation.turn) -> said.id = reply_to) c.turns in
+            (at, Answers reply_to, Protocol.Chat_answered { text; worked = Option.map (fun (said : Chat.Conversation.turn) -> Float.max 0. (at -. seconds said.stamp)) asked })
             ::
             (match (List.rev c.turns, c.native) with
             | _, (Continuing _ | Branching _) -> []

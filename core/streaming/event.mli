@@ -2,14 +2,14 @@
     from the Messages API's server-sent events. *)
 
 (** A command the runtime runs now: its own name for the call, and the process of the runtime, when there is one. *)
-type running = { key : string; line : string; runtime : int option }
+type running = { key : string; line : string; why : string option;  (** The agent's own words for it. *) runtime : int option }
 
 type native_activity = Running_command of running | Calling_integration of string option | Searching_web
 
 (** A finished step of a tool the runtime brings itself. *)
 type own_step =
   | File_read of { path : string; lines : int option }
-  | Command_ran of { line : string; code : int; seconds : float; output : string }
+  | Command_ran of { key : string; line : string; why : string option; code : int; seconds : float; output : string }
   | Page_read of { url : string; output : string }
   | Web_searched of { query : string; results : int; output : string }
 
@@ -23,7 +23,7 @@ type t =
       (** A finished call of an MCP server the person set up for the runtime itself, and what it said. *)
   | Own_tool of own_step
   | Files_touched  (** A command or an edit of the runtime's own ended: files of the checkout may have changed. *)
-  | Native_activity of native_activity option
+  | Native_activity of native_activity list  (** All that runs now, the latest begun last; none while the model is awaited. *)
   | Command_said of { key : string; more : string }  (** More of a running command's output. *)
   | Usage of Llm.usage  (** The tokens one model call took so far, as the provider counts them. *)
   | Stopped of string  (** Why the model stopped: [end_turn], [max_tokens] and so on. *)

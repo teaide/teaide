@@ -55,7 +55,7 @@ let messages text =
   let result = `Assoc [ ("content", `List [ `Assoc [ ("type", `String "text"); ("text", `String text) ] ]) ] in
   [
     logged (Room_said { conversation; from = "gleb"; addressed = "Codex"; text; hops = 0 });
-    logged (Question_acted { question = Question_id "q1"; action = Action_ran { command = "cat .env"; outcome = Ran_done { seconds = 0.1 }; output = text } });
+    logged (Question_acted { question = Question_id "q1"; action = Action_ran { command = "cat .env"; why = None; outcome = Ran_done { seconds = 0.1 }; output = text } });
     logged (Question_asked { question = Question_id "q1"; text; items = []; conversation = None; turn = None });
     Protocol.inbound_to_json (Replied (Tool_answered { call = "c1"; result }));
     Protocol.inbound_to_json (Replied (File_opened { path = "README.md"; text; version = "v"; access = Writable }));
@@ -188,7 +188,7 @@ let () =
         (fun (value, secret) ->
           let veil = veil value in
           let session = Protocol.Session_id "s" in
-          let ran = Protocol.Question_acted { question = Question_id "q1"; action = Action_ran { command = "gh auth status"; outcome = Ran_done { seconds = 0.1 }; output = "token: " ^ secret.said ^ "\n" } } in
+          let ran = Protocol.Question_acted { question = Question_id "q1"; action = Action_ran { command = "gh auth status"; why = None; outcome = Ran_done { seconds = 0.1 }; output = "token: " ^ secret.said ^ "\n" } } in
           let events = List.mapi (fun seq body -> { Protocol.seq; ts = float_of_int seq; session; body }) [ ran; ran ] in
           let found = Team.Veil.check veil events Project in
           List.exists (fun (found : Protocol.secret_found) -> found.place = Secret_in_chat { step = "Ran gh auth status" }) found
@@ -203,7 +203,7 @@ let () =
               (fun seq (step, (secret : planted)) ->
                 let body : Protocol.body =
                   match step with
-                  | `Ran -> Question_acted { question = Question_id "q1"; action = Action_ran { command = "echo " ^ secret.said; outcome = Ran_done { seconds = 0.1 }; output = secret.said } }
+                  | `Ran -> Question_acted { question = Question_id "q1"; action = Action_ran { command = "echo " ^ secret.said; why = None; outcome = Ran_done { seconds = 0.1 }; output = secret.said } }
                   | `Answered -> Question_answered { question = Question_id "q1"; answer = "here: " ^ secret.said; sources = []; tokens = 1; cost_usd = None }
                 in
                 { Protocol.seq; ts = float_of_int seq; session; body })
