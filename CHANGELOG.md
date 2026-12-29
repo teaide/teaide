@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.25 · 2026-12-29
 
-- A remote connection that drops while it is being opened now reconnects instead of hanging.
+- **A remote connection that drops while it is being opened now reconnects** instead of hanging.
+- **TeaIDE on Linux no longer keeps a processor busy** while a terminal is open.
+- **An integration that stops right as it starts says so at once.** Before, it could show "starting" for half a minute.
+- **"connect to server" finds the machine you named "server".** Other everyday words work as names too.
 
 ## 0.1.24 · 2026-12-28
 
