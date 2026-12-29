@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.26 · 2026-12-29
+
+- **TeaIDE on Linux no longer stops** when a command with network access ends in a contained shell.
+
 ## 0.1.25 · 2026-12-29
 
 - **A remote connection that drops while it is being opened now reconnects** instead of hanging.
