@@ -15,10 +15,21 @@ let of_platform ~version (platform : Platform.t) =
   | { os = Linux; machine = Aarch64 | Arm64 } -> Some (published Arm64)
   | { os = Darwin; _ } -> None
 
-let digest t sums =
-  List.find_map
-    (fun line ->
-      Option.join
-        (Scanf.sscanf_opt line "%[0-9a-f]%[ *]%[^\r]" (fun hex _ name ->
-             match (String.length hex, String.equal name t.name) with 64, true -> Some hex | _ -> None)))
-    (String.split_on_char '\n' sums)
+type heard = Out of string | Not_out | Unclear of string
+
+let heard t status text =
+  match (Status.kind status, status) with
+  | Successful, _ -> (
+      let listed =
+        List.filter_map
+          (fun line ->
+            Option.join
+              (Scanf.sscanf_opt line "%[0-9a-f]%[ *]%[^\r]" (fun hex _ name ->
+                   match String.length hex with 64 -> Some (name, hex) | _ -> None)))
+          (String.split_on_char '\n' text)
+      in
+      match listed with
+      | [] -> Unclear "the answer was not a list of checksums"
+      | _ :: _ -> Option.fold ~none:Not_out ~some:(fun hex -> Out hex) (List.assoc_opt t.name listed))
+  | _, Named (Not_found | Gone) -> Not_out
+  | _, _ -> Unclear ("HTTP " ^ string_of_int (Status.code status))

@@ -708,92 +708,90 @@ and install t connection =
             (Lwt.map (Result.map_error (fun (`Http (Integration.Http.Unreachable why)) -> why)) (Integration.Http.request Get url))
         in
         let* sums = fetched_here (Duration.of_seconds 30.) published.sums in
-        let* listed =
-          match sums with
-          | Ok { status; body; _ } -> (
-              match Status.kind status with Successful -> Lwt.return (`Listed body) | _ -> Lwt.return `Unpublished)
-          | Error why -> (
+        let* heard =
+          match Result.fold ~ok:(fun ({ status; body; _ } : Integration.Http.response) -> Published.heard published status body) ~error:(fun why -> Published.Unclear why) sums with
+          | (Out _ | Not_out) as heard -> Lwt.return heard
+          | Unclear why -> (
               let* status, out, _ = run_remote connection (Printf.sprintf "curl -fsSL %s 2>/dev/null || wget -q -O - %s" (Filename.quote published.sums) (Filename.quote published.sums)) in
-              match status with Exited 0 -> Lwt.return (`Listed out) | _ -> Lwt.return (`Unreachable why))
+              match (status, Published.heard published (Status.of_named Success) out) with
+              | Exited 0, ((Out _ | Not_out) as heard) -> Lwt.return heard
+              | _ -> Lwt.return (Published.Unclear why))
         in
-        match listed with
-        | `Unpublished -> kept `Release
-        | `Unreachable why -> downloaded (published.sums ^ ": " ^ why)
-        | `Listed sums -> (
-            match Published.digest published sums with
-            | None -> kept `Release
-            | Some digest -> (
-                let settled () =
-                  let* again = probe connection in
-                  match again with
-                  | Ok { version = Some installed; manifest = Some manifest; _ } when String.equal installed Version.number ->
-                      connection.host.installed <- Some (Bundle.build_of_manifest manifest);
-                      Lwt.return_ok ()
-                  | Ok _ -> mismatched ()
-                  | Error error -> Lwt.return_error error
-                in
-                let work = Printf.sprintf "%s/versions/.release-%s" home (String.sub Digestif.SHA256.(to_hex (digest_string (connection.host.key ^ string_of_float (Unix.gettimeofday ())))) 0 12) in
-                let installing (carried : Installing.carried) whole =
-                  connection.joining <- Some (Installing { release = { version = Version.number; platform = Platform.said platform; carried }; moved = Option.map (fun whole -> { Joining.arrived = 0; whole = Some whole }) whole })
-                in
-                let watched running =
-                  let rec poll () =
-                    let* () = Duration.sleep (Duration.of_seconds 1.) in
-                    let* status, out, _ = run_remote connection ("wc -c < " ^ Filename.quote (work ^ "/release.tar.gz") ^ " 2>/dev/null || true") in
-                    (match (status, int_of_string_opt (String.trim out), connection.joining) with
-                    | Exited 0, Some arrived, Some (Installing installing) ->
-                        connection.joining <- Some (Installing { installing with moved = Some { arrived; whole = Option.bind installing.moved (fun (moved : Joining.moved) -> moved.whole) } })
-                    | _ -> ());
-                    poll ()
-                  in
-                  Lwt.pick [ running; poll () ]
-                in
-                let* headed = Duration.timeout (Duration.of_seconds 10.) ~late:None (Lwt.map Result.to_option (Integration.Http.request Head published.url)) in
-                Lwt.finalize
-                  (fun () ->
-                    installing Fetched_there (Option.bind (Option.bind headed (fun headed -> Integration.Http.header headed "content-length")) int_of_string_opt);
-                    connection.fetching <- Some work;
-                    carried_on connection @@ fun () ->
-                    let* status, out, err = watched (run_remote connection ("sh -c '" ^ Bundle.release_script ~home ~work ~published ~digest Fetched ^ "'")) in
-                    match (status, Bundle.outcome out) with
-                    | Exited 0, Some Installed -> settled ()
-                    | Exited 0, Some Mismatched -> mismatched ()
-                    | Exited 0, Some Unfetched -> (
-                        installing Fetched_here None;
-                        let* archive = fetched_here (Duration.of_seconds 600.) published.url in
-                        match Result.map (fun ({ status; body; _ } : Integration.Http.response) -> (Status.kind status, status, body)) archive with
-                        | Error why -> downloaded why
-                        | Ok ((Informational | Redirection | Client_error | Server_error | Nonstandard), status, _) -> downloaded ("HTTP " ^ string_of_int (Status.code status))
-                        | Ok (Successful, _, body) -> (
-                            match Digestif.SHA256.(equal (digest_string body) (of_hex digest)) with
-                            | false -> mismatched ()
-                            | true -> (
-                                let file = Filename.temp_file "teaide-release-" ".tar.gz" in
-                                Out_channel.with_open_bin file (fun channel -> output_string channel body);
-                                let whole = String.length body in
-                                installing Fetched_here (Some whole);
-                                let rec sent before =
-                                  carried_on connection @@ fun () ->
-                                  let* _, held, _ = run_remote connection (Bundle.arrived_script ~home ~digest) in
-                                  let from = min whole (Option.value ~default:0 (int_of_string_opt (String.trim held))) in
-                                  let* status, out, err =
-                                    watched (fed connection ~script:(Bundle.release_script ~home ~work ~published ~digest (Piped { from; whole })) (Printf.sprintf "tail -c +%d %s" (from + 1) (Filename.quote file)))
-                                  in
-                                  match (status, Bundle.outcome out) with
-                                  | Exited 0, Some Installed -> settled ()
-                                  | Exited 0, Some Mismatched -> mismatched ()
-                                  | _ when from > before -> sent from
-                                  | _ -> failed status (out ^ err)
-                                in
-                                Lwt.finalize
-                                  (fun () -> sent (-1))
-                                  (fun () ->
-                                    Sys.remove file;
-                                    Lwt.return_unit))))
-                    | _ -> failed status (out ^ err))
-                  (fun () ->
-                    connection.fetching <- None;
-                    Lwt.return_unit)))
+        match heard with
+        | Not_out -> kept `Release
+        | Unclear why -> downloaded (published.sums ^ ": " ^ why)
+        | Out digest -> (
+            let settled () =
+              let* again = probe connection in
+              match again with
+              | Ok { version = Some installed; manifest = Some manifest; _ } when String.equal installed Version.number ->
+                  connection.host.installed <- Some (Bundle.build_of_manifest manifest);
+                  Lwt.return_ok ()
+              | Ok _ -> mismatched ()
+              | Error error -> Lwt.return_error error
+            in
+            let work = Printf.sprintf "%s/versions/.release-%s" home (String.sub Digestif.SHA256.(to_hex (digest_string (connection.host.key ^ string_of_float (Unix.gettimeofday ())))) 0 12) in
+            let installing (carried : Installing.carried) whole =
+              connection.joining <- Some (Installing { release = { version = Version.number; platform = Platform.said platform; carried }; moved = Option.map (fun whole -> { Joining.arrived = 0; whole = Some whole }) whole })
+            in
+            let watched running =
+              let rec poll () =
+                let* () = Duration.sleep (Duration.of_seconds 1.) in
+                let* status, out, _ = run_remote connection ("wc -c < " ^ Filename.quote (work ^ "/release.tar.gz") ^ " 2>/dev/null || true") in
+                (match (status, int_of_string_opt (String.trim out), connection.joining) with
+                | Exited 0, Some arrived, Some (Installing installing) ->
+                    connection.joining <- Some (Installing { installing with moved = Some { arrived; whole = Option.bind installing.moved (fun (moved : Joining.moved) -> moved.whole) } })
+                | _ -> ());
+                poll ()
+              in
+              Lwt.pick [ running; poll () ]
+            in
+            let* headed = Duration.timeout (Duration.of_seconds 10.) ~late:None (Lwt.map Result.to_option (Integration.Http.request Head published.url)) in
+            Lwt.finalize
+              (fun () ->
+                installing Fetched_there (Option.bind (Option.bind headed (fun headed -> Integration.Http.header headed "content-length")) int_of_string_opt);
+                connection.fetching <- Some work;
+                carried_on connection @@ fun () ->
+                let* status, out, err = watched (run_remote connection ("sh -c '" ^ Bundle.release_script ~home ~work ~published ~digest Fetched ^ "'")) in
+                match (status, Bundle.outcome out) with
+                | Exited 0, Some Installed -> settled ()
+                | Exited 0, Some Mismatched -> mismatched ()
+                | Exited 0, Some Unfetched -> (
+                    installing Fetched_here None;
+                    let* archive = fetched_here (Duration.of_seconds 600.) published.url in
+                    match Result.map (fun ({ status; body; _ } : Integration.Http.response) -> (Status.kind status, status, body)) archive with
+                    | Error why -> downloaded why
+                    | Ok ((Informational | Redirection | Client_error | Server_error | Nonstandard), status, _) -> downloaded ("HTTP " ^ string_of_int (Status.code status))
+                    | Ok (Successful, _, body) -> (
+                        match Digestif.SHA256.(equal (digest_string body) (of_hex digest)) with
+                        | false -> mismatched ()
+                        | true -> (
+                            let file = Filename.temp_file "teaide-release-" ".tar.gz" in
+                            Out_channel.with_open_bin file (fun channel -> output_string channel body);
+                            let whole = String.length body in
+                            installing Fetched_here (Some whole);
+                            let rec sent before =
+                              carried_on connection @@ fun () ->
+                              let* _, held, _ = run_remote connection (Bundle.arrived_script ~home ~digest) in
+                              let from = min whole (Option.value ~default:0 (int_of_string_opt (String.trim held))) in
+                              let* status, out, err =
+                                watched (fed connection ~script:(Bundle.release_script ~home ~work ~published ~digest (Piped { from; whole })) (Printf.sprintf "tail -c +%d %s" (from + 1) (Filename.quote file)))
+                              in
+                              match (status, Bundle.outcome out) with
+                              | Exited 0, Some Installed -> settled ()
+                              | Exited 0, Some Mismatched -> mismatched ()
+                              | _ when from > before -> sent from
+                              | _ -> failed status (out ^ err)
+                            in
+                            Lwt.finalize
+                              (fun () -> sent (-1))
+                              (fun () ->
+                                Sys.remove file;
+                                Lwt.return_unit))))
+                | _ -> failed status (out ^ err))
+              (fun () ->
+                connection.fetching <- None;
+                Lwt.return_unit))
       in
       match (platform, Platform.local (), Bundle.local ~executable:t.executable) with
       | _, _, Error (`Bundle error) -> Lwt.return_error (Bundle.json_of_error error)

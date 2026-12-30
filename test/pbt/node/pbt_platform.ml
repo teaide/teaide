@@ -171,7 +171,17 @@ let () =
           let others = List.filter (fun (name, _, _) -> not (String.equal name published.name)) others in
           let listed = List.filteri (fun index _ -> index < at) others @ [ (published.name, digest, mode) ] @ List.filteri (fun index _ -> index >= at) others in
           let text lines = String.concat "\n" (List.map sums_line lines) ^ "\n" in
-          Node.Published.digest published (text listed) = Some digest && Node.Published.digest published (text others) = None);
+          let heard = Node.Published.heard published (Status.of_named Success) in
+          heard (text listed) = Out digest && (others = [] || heard (text others) = Not_out));
+      Test.make ~name:"a release is called not out only when the site says there is none; any other failure stays a failure" ~count:(Pbt.count 300)
+        Gen.(triple version (int_range 300 599) Pbt.utf8)
+        (fun (version, code, page) ->
+          let published = Option.get (Node.Published.of_platform ~version { os = Linux; machine = X86_64 }) in
+          match (code, Node.Published.heard published (Status.of_code code) page, Node.Published.heard published (Status.of_named Success) ("<html>" ^ page)) with
+          | (404 | 410), Not_out, Unclear _ -> true
+          | (404 | 410), _, _ -> false
+          | _, Unclear why, Unclear _ -> String.equal why (Printf.sprintf "HTTP %d" code)
+          | _ -> false);
       Test.make ~name:"a probe reads the platform, the version and the manifest past a login banner" ~count:(Pbt.count 200)
         Gen.(quad platform (list_size (int_range 0 3) word) (option version) (list_size (int_range 0 4) (pair hex word)))
         (fun (platform, banner, version, manifest) ->

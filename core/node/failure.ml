@@ -74,7 +74,7 @@ let explained =
       "TeaIDE did not install on " ^ host ^ told ~before:". That machine said: " ~after:"" report ^ ". Check the free space and your rights in its home folder there, then connect again."
   | Not_installed { host; cause = Damaged } -> "What arrived on " ^ host ^ " is not the whole of TeaIDE, so it was not started. Connect again to copy it afresh."
   | Not_installed { host; cause = Unfetched why } ->
-      "Neither this computer nor " ^ host ^ " could download TeaIDE" ^ told ~before:" (" ~after:")" why ^ ". Connect again once one of them reaches the internet."
+      "Neither this computer nor " ^ host ^ " could download TeaIDE" ^ told ~before:" (" ~after:")" why ^ ". Check the internet connection and connect again in a minute."
   | No_key { host } -> "ssh could not sign in to " ^ host ^ ": no key in your ssh agent is accepted there. Add one with `ssh-add`; TeaIDE never asks for a password."
   | No_daemon -> "This project does not run under TeaIDE's daemon, so it reaches no other machine. Open it with `teaide open`."
   | Refused { code; report } -> code ^ ": " ^ report
