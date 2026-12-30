@@ -31,7 +31,7 @@ let of_json ~host json =
   let fault = Option.value ~default:(Fault.coded Failed) (Fault.read json) in
   let report = Option.value ~default:"" (List.find_map Fun.id [ fault.report; fault.output; fault.fix ]) in
   match Derived.Word.read Fault.Code.of_json fault.code with
-  | Some (Ssh_failed | Host_unreachable | Core_unreachable | Core_closed) -> Unreachable { host; report }
+  | Some (Ssh_failed | Host_unreachable | Core_unreachable | Core_closed | Core_silent) -> Unreachable { host; report }
   | Some Host_key_unknown -> Key_unknown { host }
   | Some Host_key_changed -> Key_changed { host }
   | Some Binary_mismatch ->

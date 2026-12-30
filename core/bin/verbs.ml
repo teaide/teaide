@@ -154,7 +154,7 @@ let ending_of failure =
       | "unknown_goal" | "unknown_schedule" | "goal_not_running" | "agent_not_running" | "decision_not_found" | "consent_not_found" -> Not_found
       | "unknown_call" | "tool_unknown" | "integration_unknown" -> Unsupported
       | _ -> Refused)
-  | Some (Ssh_failed | Host_unreachable | Core_unreachable | Core_closed) -> Ssh_failed
+  | Some (Ssh_failed | Host_unreachable | Core_unreachable | Core_closed | Core_silent) -> Ssh_failed
   | Some (Host_key_unknown | Host_key_changed) -> Host_key_unknown
   | Some (Binary_mismatch | Install_failed | Download_failed | Checksum_mismatch | Build_incomplete) -> Binary_mismatch
   | Some Auth_failed -> Auth_failed

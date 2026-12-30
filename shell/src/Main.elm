@@ -1204,6 +1204,133 @@ permitting ask answer model =
             ( notice Fault "Not sent: the core is not connected. Press again once it is back." model, Cmd.none )
 
 
+problemHeard : { problem : Protocol.Problem } -> Model -> ( Model, Cmd Msg )
+problemHeard reply model =
+    case reply.problem of
+        Protocol.AdmissionEnded ->
+            ( { model
+                | admission =
+                    Lapsed
+                        (case model.admission of
+                            Invited invited _ ->
+                                Just invited.invitation.host
+
+                            Lapsed host ->
+                                host
+
+                            Seated ->
+                                Nothing
+                        )
+              }
+            , Cmd.none
+            )
+
+        Protocol.HeardUnanswered heard ->
+            case ( model.admission, Chats.heardOnly heard.report model.chats ) of
+                ( Invited _ _, Just chats ) ->
+                    ( { model | chats = chats }, browser (Encode.object [ ( "action", Encode.string "clear-chat-composer" ), ( "draft", Encode.string model.chats.draft ) ]) )
+
+                _ ->
+                    ( { model | chats = Maybe.withDefault model.chats (Chats.refused (Chats.Said (problemText (ownerName model) reply.problem)) model.chats) }, Cmd.none )
+
+        Protocol.ChatPlaceRefused placeRefused ->
+            ( { model | chats = Chats.placeRefused placeRefused.report model.chats }, Cmd.none )
+
+        Protocol.FolderUntrusted _ ->
+            update (FromTrust Trust.Wanted) model
+
+        Protocol.DictationUnavailable _ ->
+            ( { model | chats = Chats.unheard (problemText (ownerName model) reply.problem) model.chats }, Cmd.none )
+
+        Protocol.DictationFailed _ ->
+            ( { model | chats = Chats.unheard (problemText (ownerName model) reply.problem) model.chats }, Cmd.none )
+
+        _ ->
+            case
+                Chats.refused
+                    (case reply.problem of
+                        Protocol.ModelNotConfigured unconfigured ->
+                            Chats.Unconfigured unconfigured.setup
+
+                        Protocol.ProjectUnopened unopened ->
+                            Chats.Unopened unopened
+
+                        other ->
+                            Chats.Said (problemText (ownerName model) other)
+                    )
+                    model.chats
+            of
+                Just chats ->
+                    ( { model | chats = chats }, ownersOnly model (Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed chats) (Chats.trustReview chats))) )
+
+                Nothing ->
+                    let
+                        unopened =
+                            case reply.problem of
+                                Protocol.FileMissing p ->
+                                    Just p.path
+
+                                Protocol.FileBinary p ->
+                                    Just p.path
+
+                                Protocol.FileTooLarge p ->
+                                    Just p.path
+
+                                Protocol.PathOutside p ->
+                                    Just p.path
+
+                                _ ->
+                                    Nothing
+
+                        code =
+                            Maybe.withDefault model.code (Maybe.map (\path -> Code.unopenable path (problemText (ownerName model) reply.problem) model.code) unopened)
+
+                        pins =
+                            case reply.problem of
+                                Protocol.ViewFailed failed ->
+                                    Pin.undrawn failed.call model.pins
+
+                                _ ->
+                                    model.pins
+                    in
+                    Tuple.mapFirst (\next -> { next | code = code, pins = pins, chats = Chats.stayed next.chats }) <|
+                    case model.overlay of
+                        Viewing portal ->
+                            case portal.file of
+                                Loading ->
+                                    ( problemNotice reply.problem
+                                        { model
+                                            | overlay =
+                                                Viewing
+                                                    { portal
+                                                        | file =
+                                                            Missing
+                                                                { reason = problemText (ownerName model) reply.problem
+                                                                , staged =
+                                                                    List.head
+                                                                        (List.filterMap
+                                                                            (\hunk ->
+                                                                                if hunk.file == portal.path then
+                                                                                    Just hunk.after
+
+                                                                                else
+                                                                                    Nothing
+                                                                            )
+                                                                            (List.concatMap .hunks (Dict.values model.board.diffs))
+                                                                        )
+                                                                }
+                                                    }
+                                        }
+                                    , Cmd.none
+                                    )
+
+                                _ ->
+                                    ( problemNotice reply.problem model, Cmd.none )
+
+                        _ ->
+                            ( problemNotice reply.problem model, Cmd.none )
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
@@ -2230,129 +2357,7 @@ update msg model =
             )
 
         FromSocket (Received (Replied (Problem reply))) ->
-            case reply.problem of
-                Protocol.AdmissionEnded ->
-                    ( { model
-                        | admission =
-                            Lapsed
-                                (case model.admission of
-                                    Invited invited _ ->
-                                        Just invited.invitation.host
-
-                                    Lapsed host ->
-                                        host
-
-                                    Seated ->
-                                        Nothing
-                                )
-                      }
-                    , Cmd.none
-                    )
-
-                Protocol.HeardUnanswered heard ->
-                    case ( model.admission, Chats.heardOnly heard.report model.chats ) of
-                        ( Invited _ _, Just chats ) ->
-                            ( { model | chats = chats }, browser (Encode.object [ ( "action", Encode.string "clear-chat-composer" ), ( "draft", Encode.string model.chats.draft ) ]) )
-
-                        _ ->
-                            ( { model | chats = Maybe.withDefault model.chats (Chats.refused (Chats.Said (problemText (ownerName model) reply.problem)) model.chats) }, Cmd.none )
-
-                Protocol.ChatPlaceRefused placeRefused ->
-                    ( { model | chats = Chats.placeRefused placeRefused.report model.chats }, Cmd.none )
-
-                Protocol.FolderUntrusted _ ->
-                    update (FromTrust Trust.Wanted) model
-
-                Protocol.DictationUnavailable _ ->
-                    ( { model | chats = Chats.unheard (problemText (ownerName model) reply.problem) model.chats }, Cmd.none )
-
-                Protocol.DictationFailed _ ->
-                    ( { model | chats = Chats.unheard (problemText (ownerName model) reply.problem) model.chats }, Cmd.none )
-
-                _ ->
-                    case
-                        Chats.refused
-                            (case reply.problem of
-                                Protocol.ModelNotConfigured unconfigured ->
-                                    Chats.Unconfigured unconfigured.setup
-
-                                Protocol.ProjectUnopened unopened ->
-                                    Chats.Unopened unopened
-
-                                other ->
-                                    Chats.Said (problemText (ownerName model) other)
-                            )
-                            model.chats
-                    of
-                        Just chats ->
-                            ( { model | chats = chats }, ownersOnly model (Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed chats) (Chats.trustReview chats))) )
-
-                        Nothing ->
-                            let
-                                unopened =
-                                    case reply.problem of
-                                        Protocol.FileMissing p ->
-                                            Just p.path
-
-                                        Protocol.FileBinary p ->
-                                            Just p.path
-
-                                        Protocol.FileTooLarge p ->
-                                            Just p.path
-
-                                        Protocol.PathOutside p ->
-                                            Just p.path
-
-                                        _ ->
-                                            Nothing
-
-                                code =
-                                    Maybe.withDefault model.code (Maybe.map (\path -> Code.unopenable path (problemText (ownerName model) reply.problem) model.code) unopened)
-
-                                pins =
-                                    case reply.problem of
-                                        Protocol.ViewFailed failed ->
-                                            Pin.undrawn failed.call model.pins
-
-                                        _ ->
-                                            model.pins
-                            in
-                            Tuple.mapFirst (\next -> { next | code = code, pins = pins, chats = Chats.stayed next.chats }) <|
-                            case model.overlay of
-                                Viewing portal ->
-                                    case portal.file of
-                                        Loading ->
-                                            ( problemNotice reply.problem
-                                                { model
-                                                    | overlay =
-                                                        Viewing
-                                                            { portal
-                                                                | file =
-                                                                    Missing
-                                                                        { reason = problemText (ownerName model) reply.problem
-                                                                        , staged =
-                                                                            List.head
-                                                                                (List.filterMap
-                                                                                    (\hunk ->
-                                                                                        if hunk.file == portal.path then
-                                                                                            Just hunk.after
-
-                                                                                        else
-                                                                                            Nothing
-                                                                                    )
-                                                                                    (List.concatMap .hunks (Dict.values model.board.diffs))
-                                                                                )
-                                                                        }
-                                                            }
-                                                }
-                                            , Cmd.none
-                                            )
-
-                                        _ ->
-                                            ( problemNotice reply.problem model, Cmd.none )
-
-                                _ ->
-                                    ( problemNotice reply.problem model, Cmd.none )
+            problemHeard reply { model | chats = Chats.answerRefused reply.problem model.chats }
 
         FromSocket (Received (Replied (ConversationStarted started))) ->
             case model.overlay of

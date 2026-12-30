@@ -1,6 +1,7 @@
 open Jsonkit.Primitives
 
-type error = Unreachable of string | Refused of string | Closed
+type error = Unreachable of string | Refused of string | Closed | Silent
+type awaited = Nothing | Answers
 
 (** A frame of the core, of which only a reply is read here. *)
 type frame = { reply : Protocol.Json.t option [@option] } [@@deriving of_json]
@@ -11,11 +12,13 @@ type waiter =
   | Barrier of Protocol.problem option ref * unit Lwt.u
 
 type t = {
+  socket : Lwt_unix.file_descr;
   output : Lwt_io.output_channel;
   waiting : (string, waiter) Hashtbl.t;
   commands : Lwt_mutex.t;
   mutable problem : Protocol.problem option ref option;
   mutable counter : int;
+  mutable over : error;  (** What whoever waits is told when the connection ends. *)
   ended : unit Lwt.t;
 }
 
@@ -87,19 +90,19 @@ let connect ~heard ~port ~token =
           let* () = headers () in
           let ended, finish = Lwt.wait () in
           let t =
-            { output; waiting = Hashtbl.create 16; commands = Lwt_mutex.create (); problem = None; counter = 0; ended }
+            { socket; output; waiting = Hashtbl.create 16; commands = Lwt_mutex.create (); problem = None; counter = 0; over = Closed; ended }
           in
           let rec listen () =
             Lwt.bind (read_message input) (function
               | None ->
                   Hashtbl.iter
                     (fun _ -> function
-                      | Answer resolver -> Lwt.wakeup_later resolver (Error (`Wire Closed))
+                      | Answer resolver -> Lwt.wakeup_later resolver (Error (`Wire t.over))
                       | Barrier (_, resolver) -> Lwt.wakeup_later resolver ())
                     t.waiting;
                   Hashtbl.reset t.waiting;
                   Lwt.wakeup_later finish ();
-                  Lwt.return_unit
+                  Lwt.catch (fun () -> Lwt_io.close output) (fun _ -> Lwt.return_unit)
               | Some text ->
                   (match Option.bind (Result.to_option (Derived.parsed frame_of_json text)) (fun frame -> Option.bind frame.reply (fun reply -> Result.to_option (Protocol.reply_parsed reply))) with
                   | None -> ()
@@ -136,7 +139,7 @@ let fresh t prefix =
 
 let call t ~integration ~tool arguments =
   match Lwt.state t.ended with
-  | Lwt.Return () -> Lwt.return_error (`Wire Closed)
+  | Lwt.Return () -> Lwt.return_error (`Wire t.over)
   | Lwt.Sleep | Lwt.Fail _ ->
       let id = fresh t "node" in
       let answered, resolver = Lwt.wait () in
@@ -150,7 +153,7 @@ let call t ~integration ~tool arguments =
 let command t command =
   Lwt_mutex.with_lock t.commands (fun () ->
       match Lwt.state t.ended with
-      | Lwt.Return () -> Lwt.return_error (`Wire Closed)
+      | Lwt.Return () -> Lwt.return_error (`Wire t.over)
       | Lwt.Sleep | Lwt.Fail _ ->
           let seen = ref None and id = fresh t "barrier" in
           let settled, resolver = Lwt.wait () in
@@ -166,12 +169,18 @@ let command t command =
                       t.problem <- None;
                       match (!seen, Lwt.state t.ended) with
                       | Some problem, _ -> Error (`Refused problem)
-                      | None, Lwt.Return () -> Error (`Wire Closed)
+                      | None, Lwt.Return () -> Error (`Wire t.over)
                       | None, (Lwt.Sleep | Lwt.Fail _) -> Ok ())
                     settled)))
 
 let post t json = send t (Yojson.Safe.to_string json)
 let closed t = t.ended
+let awaited t = match Hashtbl.length t.waiting with 0 -> Nothing | _ -> Answers
+
+let silenced t =
+  t.over <- Silent;
+  try Lwt_unix.shutdown t.socket Unix.SHUTDOWN_ALL with Unix.Unix_error _ -> ()
+
 let close t = Lwt.catch (fun () -> Lwt_io.close t.output) (fun _ -> Lwt.return_unit)
 
 let json_of_error error =
@@ -179,4 +188,5 @@ let json_of_error error =
     (match error with
     | Unreachable report -> { (Fault.coded Core_unreachable) with report = Some report }
     | Refused status -> { (Fault.coded Core_refused) with status = Some (Foreign (`String status)) }
-    | Closed -> Fault.coded Core_closed)
+    | Closed -> Fault.coded Core_closed
+    | Silent -> { (Fault.coded Core_silent) with report = Some "the project's core is running but does not answer" })

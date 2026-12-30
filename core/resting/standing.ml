@@ -10,7 +10,7 @@ type t =
 let path = "/standing"
 let patience = Duration.of_seconds 10.
 
-let asked ~own (seat : Seat.t) =
+let told ~own (seat : Seat.t) =
   let read () =
     let socket = Stream_socket.opened Unix.PF_INET in
     Lwt.finalize
@@ -25,8 +25,11 @@ let asked ~own (seat : Seat.t) =
             Option.bind (Re.exec_opt headers text) (fun found ->
                 let body = Re.Group.stop found 0 in
                 Result.to_option (Derived.parsed of_json (String.sub text body (String.length text - body))))
-            |> Option.value ~default:Working)
+            |> Option.value ~default:Working
+            |> Option.some)
           (Lwt_io.read input))
       (fun () -> Lwt_unix.close socket)
   in
-  Duration.timeout patience ~late:Working (Lwt.catch read (fun _ -> Lwt.return Working))
+  Duration.timeout patience ~late:None (Lwt.catch read (fun _ -> Lwt.return_none))
+
+let asked ~own seat = Lwt.map (Option.value ~default:Working) (told ~own seat)

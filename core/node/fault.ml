@@ -49,6 +49,7 @@ module Code = struct
     | Core_closed [@name "core_closed"]
     | Core_failed [@name "core_failed"]
     | Core_refused [@name "core_refused"]
+    | Core_silent [@name "core_silent"]
     | Core_unreachable [@name "core_unreachable"]
     | Daemon_failed [@name "daemon_failed"]
     | Daemon_unreachable [@name "daemon_unreachable"]

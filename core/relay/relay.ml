@@ -112,6 +112,7 @@ let rec linked t project =
         match socket with
         | Error (Unreachable report) -> Lwt.return_error (refused ("The project's TeaIDE stopped answering (" ^ report ^ "); TeaIDE keeps trying to reconnect."))
         | Error Closed -> Lwt.return_error (refused "The project's TeaIDE closed the link; TeaIDE keeps trying to reconnect.")
+        | Error Silent -> Lwt.return_error (refused "The project's TeaIDE is running but does not answer; TeaIDE keeps trying to reconnect.")
         | Error (Refused status) -> Lwt.return_error (refused ("The project's TeaIDE refused the link (" ^ status ^ ")."))
         | Ok socket -> (
             let made = { socket; phase = Greeted } in

@@ -34,3 +34,13 @@
   ../../../core/duration/.duration.objs/byte/duration.cmt)
  (action
   (run ocaml-tla check .node_tla.objs/byte/line_tla.cmt -I ../../../core/node/.node.objs/byte -I ../../../core/duration/.duration.objs/byte)))
+
+(rule
+ (alias tla)
+ (deps
+  .node_tla.objs/byte/waits_tla.cmt
+  ../../../core/node/.node.objs/byte/node.cmt
+  ../../../core/node/.node.objs/byte/node__Owing.cmt
+  ../../../core/node/.node.objs/byte/node__Hearing.cmt)
+ (action
+  (run ocaml-tla check .node_tla.objs/byte/waits_tla.cmt -I ../../../core/node/.node.objs/byte)))

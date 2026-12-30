@@ -1,4 +1,4 @@
 (library
  (name stream_socket)
  (public_name teaide.stream_socket)
- (libraries lwt lwt.unix unix))
+ (libraries duration lwt lwt.unix unix))

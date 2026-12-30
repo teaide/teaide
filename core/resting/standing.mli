@@ -10,7 +10,10 @@ type t =
 (** The path a core answers its standing on. *)
 val path : string
 
-(** Asks the core at a seat, not counting the asker's [own] connections. A core that does not say is [Working]. *)
+(** Asks the core at a seat, not counting the asker's [own] connections; [None] when it did not answer in time. *)
+val told : own:int -> Seat.t -> t option Lwt.t
+
+(** As [told], not counting the asker's [own] connections. A core that does not say is [Working]. *)
 val asked : own:int -> Seat.t -> t Lwt.t
 
 (** How long a core is given to answer. *)

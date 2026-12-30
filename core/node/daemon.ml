@@ -420,6 +420,25 @@ let locate t text =
               (fun (entry : Registry.entry) -> match Registry.Folder.compared entry.folder folder with Same -> true | Other -> false)
               (Registry.entries t.registry)))
 
+let wired t project ~port ~token wire =
+  project.wire <- Some wire;
+  let look seat =
+    match Wire.awaited wire with
+    | Nothing -> Lwt.return Hearing.Nothing_awaited
+    | Answers -> Lwt.map (Option.fold ~none:Hearing.Mute ~some:(fun (_ : Resting.Standing.t) -> Hearing.There)) (Resting.Standing.told ~own:1 seat)
+  in
+  let rec listening seat hearing =
+    let* looked = look seat in
+    match Hearing.step hearing looked with
+    | _, Give_up -> Lwt.return (Wire.silenced wire)
+    | hearing, Look_again -> listening seat hearing
+    | hearing, Wait -> Lwt.bind (Duration.sleep t.looking) (fun () -> listening seat hearing)
+  in
+  Result.iter
+    (fun seat ->
+      Lwt.async (fun () -> Lwt.pick [ Wire.closed wire; quietly (fun () -> Lwt.bind (Duration.sleep t.looking) (fun () -> listening seat Hearing.fresh)) ]))
+    (Resting.Seat.make ~port ~token)
+
 let on_core t project act =
   let* ready = running t project in
   match ready with
@@ -430,10 +449,10 @@ let on_core t project act =
         match project.wire with
         | Some wire when Lwt.is_sleeping (Wire.closed wire) -> Lwt.return_ok wire
         | Some _ | None -> (
-            let* opened = Wire.connect ~heard:ignore ~port ~token in
+            let* opened = Duration.timeout Resting.Standing.patience ~late:(Error (`Wire Wire.Silent)) (Wire.connect ~heard:ignore ~port ~token) in
             match opened with
             | Ok wire ->
-                project.wire <- Some wire;
+                wired t project ~port ~token wire;
                 Lwt.return_ok wire
             | Error (`Wire error) -> Lwt.return_error (Wire.json_of_error error))
       in
@@ -1131,7 +1150,7 @@ let locked home = Unix.openfile (Filename.concat home.Home.run "daemon.lock") [ 
 let stop home cores =
   let lock = locked home and pause = Duration.of_ms 50 in
   let rec free () = match Unix.lockf lock Unix.F_TEST 0 with () -> Lwt.return_unit | exception Unix.Unix_error _ -> Lwt.bind (Duration.sleep pause) free in
-  let* answered = Client.request ~socket:(Home.socket home) (Stop cores) in
+  let* answered = Client.prompt ~socket:(Home.socket home) (Stop cores) in
   let+ () = match answered with Ok _ -> Duration.timeout (Duration.of_seconds 15.) ~late:() (free ()) | Error _ -> Lwt.return_unit in
   Unix.close lock;
   answered
@@ -1139,17 +1158,17 @@ let stop home cores =
 let run home ~executable =
   let socket = Home.socket home in
   let lock = locked home in
-  let patience = Duration.of_seconds 15. and pause = Duration.of_ms 100 in
-  let rec taken waited =
+  let until = Unix.gettimeofday () +. 15. and pause = Duration.of_ms 100 in
+  let rec taken () =
     match Unix.lockf lock Unix.F_TLOCK 0 with
     | () -> Lwt.return `Ours
     | exception Unix.Unix_error ((EAGAIN | EACCES), _, _) -> (
-        let* answered = Client.request ~socket Status in
+        let* answered = Client.prompt ~socket Status in
         match answered with
-        | Error _ when Duration.compare waited patience < 0 -> Lwt.bind (Duration.sleep pause) (fun () -> taken (Duration.add waited pause))
+        | Error _ when Unix.gettimeofday () < until -> Lwt.bind (Duration.sleep pause) taken
         | Ok _ | Error _ -> Lwt.return `Another)
   in
-  let* lock = taken Duration.zero in
+  let* lock = taken () in
   match lock with
   | `Another ->
       prerr_endline ("teaide: a daemon already runs on " ^ socket);
@@ -1195,7 +1214,7 @@ let run home ~executable =
         | Ok (wire, port, token) ->
             let parent = Adopted kept.pid in
             project.core <- Running { parent; port; token };
-            project.wire <- Some wire;
+            wired t project ~port ~token wire;
             let rec watch () =
               let* () = Duration.sleep (Duration.of_seconds 2.) in
               match living kept.pid with `Alive -> watch () | `Gone -> exited t project parent
@@ -1236,7 +1255,17 @@ let run home ~executable =
                 | _ -> Lwt.return answer)) in
       let serve fd =
         let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
-        let session = ref None in
+        let session = ref None and owing = ref Owing.fresh in
+        let over, finish = Lwt.wait () in
+        let step event =
+          let next, verdict = Owing.step !owing event in
+          owing := next;
+          match verdict with Close -> Lwt.wakeup_later finish () | Keep -> ()
+        in
+        let answering answer =
+          step Asked;
+          Lwt.async (fun () -> Lwt.finalize answer (fun () -> Lwt.return (step Answered)))
+        in
         let send json =
           quietly (fun () -> Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write_line output (Yojson.Safe.to_string json)) (fun () -> Lwt_io.flush output)) output)
         in
@@ -1259,20 +1288,22 @@ let run home ~executable =
         in
         let rec listen () =
           Lwt.bind (Lwt_io.read_line_opt input) (function
-            | None -> Lwt.return_unit
+            | None ->
+                step Hung_up;
+                over
             | Some line ->
                 (match Yojson.Safe.from_string line with
-                | exception Yojson.Json_error report -> Lwt.async (fun () -> send (Fault.json { (Fault.coded Bad_request) with report = Some report }))
+                | exception Yojson.Json_error report -> answering (fun () -> send (Fault.json { (Fault.coded Bad_request) with report = Some report }))
                 | json -> (
                     match (Derived.read session_of_json json, Control.envelope_of_json json) with
                     | Ok { session = given }, _ -> session := Some given
                     | Error (`Derived _), Error (`Control (Control.Malformed report)) ->
-                        Lwt.async (fun () ->
+                        answering (fun () ->
                             send
                               (Control.answer_to_json
                                  { answered = Option.value ~default:"" (Option.bind (Result.to_option (Derived.read named_of_json json)) (fun ({ id } : named) -> id)); outcome = Error (Fault.json { (Fault.coded Bad_request) with report = Some report }) }))
                     | Error (`Derived _), Ok envelope ->
-                        Lwt.async (fun () ->
+                        answering (fun () ->
                             let* outcome =
                               deduped envelope (fun () ->
                                   Lwt.catch
@@ -1324,7 +1355,7 @@ let run home ~executable =
 
 let start home ~executable =
   let socket = Home.socket home in
-  let* existing = Client.request ~socket Status in
+  let* existing = Client.prompt ~socket Status in
   let ours = Result.to_option (Result.map (fun (bundle : Bundle.t) -> bundle.build) (Bundle.local ~executable)) in
   let older =
     Option.bind (Result.to_option existing) (fun status ->
@@ -1338,7 +1369,7 @@ let start home ~executable =
       ~some:(fun daemon ->
         let cores = List.filter_map (fun (_, (kept : kept)) -> Takeover.of_process ~pid:kept.pid Core) (kept_cores home) in
         prerr_endline "teaide: a TeaIDE daemon from another build runs in this home; this one takes over";
-        let* _ = Client.request ~socket (Stop End_cores) in
+        let* _ = Client.prompt ~socket (Stop End_cores) in
         let* () = Takeover.ended daemon in
         let* () = Lwt_list.iter_p Takeover.terminated cores in
         Lwt.return_error (Client.unreachable "the daemon of another build stopped"))
@@ -1360,17 +1391,17 @@ let start home ~executable =
         | _ -> Unix._exit 0
       in
       let* () = match Unix.fork () with 0 -> ( try detached () with _ -> Unix._exit 127) | child -> Lwt.map ignore (Lwt_unix.waitpid [] child) in
-      let patience = Duration.of_seconds 20. and pause = Duration.of_ms 100 in
-      let rec poll waited =
-        let* answered = Client.request ~socket Status in
+      let until = Unix.gettimeofday () +. 20. and pause = Duration.of_ms 100 in
+      let rec poll () =
+        let* answered = Client.prompt ~socket Status in
         match answered with
         | Ok status -> Lwt.return_ok status
-        | Error _ when Duration.compare waited patience < 0 ->
+        | Error _ when Unix.gettimeofday () < until ->
             let* () = Duration.sleep pause in
-            poll (Duration.add waited pause)
+            poll ()
         | Error error -> Lwt.return_error error
       in
-      poll Duration.zero
+      poll ()
 
 let attach home ~executable =
   let* started = start home ~executable in
@@ -1391,4 +1422,9 @@ let attach home ~executable =
             let* () = Lwt_io.flush into in
             pump from into
       in
-      Lwt.pick [ quietly (fun () -> pump Lwt_io.stdin output); quietly (fun () -> pump input Lwt_io.stdout) ]
+      let asking () =
+        let* () = quietly (fun () -> pump Lwt_io.stdin output) in
+        let* () = quietly (fun () -> Lwt.return (Lwt_unix.shutdown fd Unix.SHUTDOWN_SEND)) in
+        fst (Lwt.task ())
+      in
+      Lwt.pick [ asking (); quietly (fun () -> pump input Lwt_io.stdout) ]

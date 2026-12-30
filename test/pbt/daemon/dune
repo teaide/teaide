@@ -1,7 +1,7 @@
 (executables
  (names fake_teaide fake_ssh)
  (modules fake_teaide fake_ssh)
- (libraries node resting protocol duration derived yojson lwt lwt.unix unix re))
+ (libraries node resting stream_socket protocol duration derived yojson lwt lwt.unix unix re))
 
 (library
  (name machine)
@@ -23,3 +23,9 @@
  (libraries pbt machine node duration uri yojson lwt lwt.unix unix qcheck-core)
  (preprocess
   (pps ppx_deriving.show)))
+
+(test
+ (name pbt_silence)
+ (modules pbt_silence)
+ (deps fake_teaide.exe)
+ (libraries pbt machine node duration derived yojson lwt lwt.unix unix qcheck-core))

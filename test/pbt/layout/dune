@@ -42,3 +42,11 @@
  (action
   (run %{test} ../../../shell/src/FolderFacts.elm ../../../shell/src/Asked.elm))
  (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_answers)
+ (modules pbt_answers)
+ (deps ../../../shell/src/Answers.elm)
+ (action
+  (run %{test} ../../../shell/src/Answers.elm))
+ (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))

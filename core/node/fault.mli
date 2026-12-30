@@ -48,6 +48,7 @@ module Code : sig
     | Core_closed
     | Core_failed
     | Core_refused
+    | Core_silent
     | Core_unreachable
     | Daemon_failed
     | Daemon_unreachable

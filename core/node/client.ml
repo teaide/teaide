@@ -27,3 +27,7 @@ let request ~socket ?host request =
     (fun failure ->
       Lwt.bind (closing ()) (fun () ->
           Lwt.return_error (unreachable (match failure with Unix.Unix_error (code, _, _) -> Unix.error_message code | other -> Printexc.to_string other))))
+
+let prompt ~socket asked =
+  let patience = Duration.of_seconds 10. in
+  Duration.timeout patience ~late:(Error (unreachable ("the daemon is running but gave no answer in " ^ Duration.said patience))) (request ~socket asked)
