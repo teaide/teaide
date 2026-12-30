@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.27 · 2026-12-30
+
+- **A project that stops answering no longer keeps you waiting for good.** In about a minute TeaIDE says that it runs but does not answer. Long work that is still going is not cut.
+- **Starting and stopping TeaIDE no longer hang** when its background process does not answer. You get an error in under a minute.
+- **"Sending your answer" no longer stays for good.** If a permission answer is not accepted, the question comes back.
+- **TeaIDE keeps taking connections** after the computer runs out of open files for a moment. Before, it stopped until a restart.
+- **Connecting to a server says what really went wrong.** A site that is down for a minute is no longer reported as "this version is not published".
+- **A command stopped for running too long always says so.**
+
 ## 0.1.26 · 2026-12-29
 
 - **TeaIDE on Linux no longer stops** when a command with network access ends in a contained shell.
