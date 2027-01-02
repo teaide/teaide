@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.28 · 2027-01-02
+
+- **Opening your changes no longer freezes the window** when the project has long new or rewritten files.
+- **"Open project" no longer waits for good** after you stop a chat that was asking to look in a folder. The next chat asks you again.
+- **The agent is told to leave other copies of a project,** such as worktrees, out of its searches, so they take less time.
+
 ## 0.1.27 · 2026-12-30
 
 - **A project that stops answering no longer keeps you waiting for good.** In about a minute TeaIDE says that it runs but does not answer. Long work that is still going is not cut.
