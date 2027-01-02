@@ -208,5 +208,33 @@ let () =
             hunks
           && List.length (List.concat_map (fun (_, body) -> List.filter (fun line -> line.[0] = '+') body) hunks) = added
           && List.length (List.concat_map (fun (_, body) -> List.filter (fun line -> line.[0] = '-') body) hunks) = removed
-          && applied before (List.map (fun ((old, old_count, _, _), body) -> (old, old_count, body)) hunks) = lines after);
+          && applied before (List.map (fun ((old, old_count, _, _), body) -> (old, old_count, body)) hunks) = lines after);      Test.make ~name:"a file that is new, gone, grown in one place or written anew is compared in a turn's work, whatever its length" ~count:(Pbt.count 12)
+        ~print:(fun (kept, size) -> Printf.sprintf "%d lines kept around %d" kept size)
+        Gen.(pair (int_range 0 20) (int_range 1000 3000))
+        (fun (kept, size) ->
+          let numbered name count = List.init count (fun at -> Printf.sprintf "%s %d" name at) in
+          let around body = String.concat "\n" (numbered "head" kept @ body @ numbered "tail" kept) in
+          let short = around [] and long = around (numbered "line" size) in
+          let anew = around (numbered "other" size) in
+          fst (hunked short long) = (size, 0) && fst (hunked long short) = (0, size) && fst (hunked long anew) = (size, size));
+      Test.make ~name:"a file's diff keeps as many lines as the longest common part of the two texts" ~count:(Pbt.count 300)
+        ~print:(fun (before, after) -> Printf.sprintf "%S -> %S" before after)
+        Gen.(pair words words)
+        (fun (before, after) ->
+          let common =
+            List.fold_left
+              (fun above line ->
+                let _, _, row =
+                  List.fold_left2
+                    (fun (corner, left, row) over other ->
+                      let here = if String.equal line other then corner + 1 else max left over in
+                      (over, here, here :: row))
+                    (0, 0, []) above (lines after)
+                in
+                List.rev row)
+              (List.map (fun _ -> 0) (lines after))
+              (lines before)
+          in
+          let kept = List.fold_left max 0 common in
+          fst (hunked before after) = (List.length (lines after) - kept, List.length (lines before) - kept));
     ]

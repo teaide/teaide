@@ -5,6 +5,7 @@ module Unified exposing (Counts, Hunk, Line(..), counts, hunks)
 
 import Array exposing (Array)
 import Dict exposing (Dict)
+import Set
 
 
 {-| One line of the change: kept on both sides, gone from the old file, or new in the new file.
@@ -128,11 +129,45 @@ lines before after =
             else
                 String.lines contents
 
+        common same left right =
+            case ( left, right ) of
+                ( old :: restOld, fresh :: restNew ) ->
+                    if old == fresh then
+                        common (old :: same) restOld restNew
+
+                    else
+                        ( same, left, right )
+
+                _ ->
+                    ( same, left, right )
+
+        ( headReversed, oldRest, newRest ) =
+            common [] (split before) (split after)
+
+        ( tail, oldReversed, newReversed ) =
+            common [] (List.reverse oldRest) (List.reverse newRest)
+
+        skipped =
+            List.length headReversed
+
+        olds =
+            List.reverse oldReversed
+
+        news =
+            List.reverse newReversed
+
+        shared others own =
+            let
+                known =
+                    Set.fromList others
+            in
+            Array.fromList (List.filter (\( _, line ) -> Set.member line known) (List.indexedMap Tuple.pair own))
+
         a =
-            Array.fromList (split before)
+            shared news olds
 
         b =
-            Array.fromList (split after)
+            shared olds news
 
         n =
             Array.length a
@@ -144,7 +179,7 @@ lines before after =
             Maybe.withDefault 0 (Dict.get k v)
 
         snake x y =
-            if x < n && y < m && Array.get x a == Array.get y b then
+            if x < n && y < m && Maybe.map Tuple.second (Array.get x a) == Maybe.map Tuple.second (Array.get y b) then
                 snake (x + 1) (y + 1)
 
             else
@@ -194,9 +229,6 @@ lines before after =
                     else
                         search (d + 1) after_ (v :: trace)
 
-        text array index =
-            Maybe.withDefault "" (Array.get index array)
-
         back trace x y acc =
             case trace of
                 [] ->
@@ -225,33 +257,46 @@ lines before after =
 
                         diagonal cx cy kept =
                             if cx > fromX && cy > fromY then
-                                diagonal (cx - 1) (cy - 1) (Same cx cy (text a (cx - 1)) :: kept)
+                                diagonal (cx - 1) (cy - 1) (( cx - 1, cy - 1 ) :: kept)
 
                             else
                                 kept
-
-                        kept_ =
-                            diagonal x y acc
-
-                        moved =
-                            if d == 0 then
-                                kept_
-
-                            else if previous == k + 1 then
-                                Came (fromY + 1) (text b fromY) :: kept_
-
-                            else
-                                Gone (fromX + 1) (text a fromX) :: kept_
                     in
-                    back rest fromX fromY moved
-    in
-    case search 0 (Dict.singleton 1 0) [] of
-        Just trace ->
-            back trace n m []
+                    back rest fromX fromY (diagonal x y acc)
 
-        Nothing ->
-            List.indexedMap (\index line -> Gone (index + 1) line) (Array.toList a)
-                ++ List.indexedMap (\index line -> Came (index + 1) line) (Array.toList b)
+        pairs =
+            if n == 0 || m == 0 then
+                []
+
+            else
+                Maybe.withDefault [] (Maybe.map (\trace -> back trace n m []) (search 0 (Dict.singleton 1 0) []))
+
+        met =
+            List.filterMap (\( x, y ) -> Maybe.map2 (\( old, _ ) ( new, _ ) -> ( old, new )) (Array.get x a) (Array.get y b)) pairs
+
+        apart make from =
+            List.indexedMap (\index line -> make (skipped + from + index + 1) line)
+
+        walked ( old, new ) ( ( oldAt, newAt ), ( oldLeft, newLeft ), found ) =
+            let
+                kept =
+                    List.map (Same (skipped + old + 1) (skipped + new + 1)) (List.take 1 (List.drop (old - oldAt) oldLeft))
+            in
+            ( ( old + 1, new + 1 )
+            , ( List.drop (old - oldAt + 1) oldLeft, List.drop (new - newAt + 1) newLeft )
+            , kept :: apart Came newAt (List.take (new - newAt) newLeft) :: apart Gone oldAt (List.take (old - oldAt) oldLeft) :: found
+            )
+
+        ( ( lastOld, lastNew ), ( restOlds, restNews ), walk ) =
+            List.foldl walked ( ( 0, 0 ), ( olds, news ), [] ) met
+    in
+    List.concat
+        [ List.indexedMap (\index line -> Same (index + 1) (index + 1) line) (List.reverse headReversed)
+        , List.concat (List.reverse walk)
+        , apart Gone lastOld restOlds
+        , apart Came lastNew restNews
+        , List.indexedMap (\index line -> Same (skipped + List.length olds + index + 1) (skipped + List.length news + index + 1) line) tail
+        ]
 
 
 {-| Whether the search for the shortest edit reached both ends yet.

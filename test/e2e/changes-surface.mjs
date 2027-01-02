@@ -510,6 +510,21 @@ try {
   }
   console.log("The dock's Editor is the surface without Back to chat: its place, five rail items, Files opens README.md in a tab, and closing it brings back Open a file with README.md under Recent files.");
 
+  mkdirSync(join(repo, "skills"));
+  [14000, ...Array.from({ length: 96 }, (_, at) => 100 + at * 5)].forEach((size, at) =>
+    writeFileSync(join(repo, "skills", `new${at}.md`), Array.from({ length: size }, (_, line) => `line ${at} ${line}`).join("\n") + "\n"));
+  await page.goto(url.href);
+  await page.locator('.hs-dock [data-dock="view:threads"]').click();
+  await page.locator("[data-chat]").filter({ hasText: request }).first().click();
+  await reveal(edited("lib/syntax.ml"));
+  await edited("lib/syntax.ml").click();
+  await page.locator('.ed-body[aria-label="Diff of lib/syntax.ml"]').waitFor();
+  await page.locator('.ed-rail [data-rail="Changes"]').click({ timeout: 5000 });
+  await page.locator('.ed-cf-row[data-file="skills/new96.md"]').waitFor({ timeout: 5000 });
+  await message.fill("");
+  await message.pressSequentially("The window still answers", { timeout: 5000 });
+  assert.equal(await message.inputValue(), "The window still answers");
+  console.log("Ninety-seven new files in the checkout, one of 14,000 lines, do not hold the window: Changes opens and the composer takes words.");
 } catch (error) {
   if (page) await shot(page, "failed-1440.png");
   if (phone && !phone.isClosed()) await shot(phone, "failed-390.png");
