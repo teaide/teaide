@@ -57,6 +57,20 @@ let holding path listed =
       | Some _, (Some _ | None) -> Some checkout)
     None listed
 
+let nested ~within listed =
+  let real path = match Unix.realpath path with real -> real | exception Unix.Unix_error _ -> path in
+  let root = real within in
+  let inside checkout =
+    let path = real checkout.path in
+    Option.map (fun _ -> String.sub path (String.length root + 1) (String.length path - String.length root - 1))
+      (match path = root with true -> None | false -> Scope.inside ~parent:root path)
+  in
+  let holder path =
+    let parent = Filename.dirname path in
+    if String.equal parent Filename.current_dir_name then path else parent
+  in
+  List.sort_uniq String.compare (List.map holder (List.filter_map inside listed))
+
 let called word checkouts =
   let same one = String.equal (String.lowercase_ascii one) (String.lowercase_ascii (String.trim word)) in
   let branch (checkout : Protocol.checkout) = match checkout.head with Head_branch { name } -> Some name | Head_detached _ | Head_unversioned -> None in

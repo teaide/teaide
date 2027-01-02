@@ -44,3 +44,12 @@
   ../../../core/node/.node.objs/byte/node__Hearing.cmt)
  (action
   (run ocaml-tla check .node_tla.objs/byte/waits_tla.cmt -I ../../../core/node/.node.objs/byte)))
+
+(rule
+ (alias tla)
+ (deps
+  .node_tla.objs/byte/approvals_tla.cmt
+  ../../../core/node/.node.objs/byte/node.cmt
+  ../../../core/node/.node.objs/byte/node__Approvals.cmt)
+ (action
+  (run ocaml-tla check .node_tla.objs/byte/approvals_tla.cmt -I ../../../core/node/.node.objs/byte)))

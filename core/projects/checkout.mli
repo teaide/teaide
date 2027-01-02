@@ -15,6 +15,10 @@ type error = Malformed of string  (** A block that is not what [git worktree lis
 
 val of_porcelain : string -> (t list, [> `Checkout of error ]) result
 val unversioned : string -> t
+
+(** The folders, relative to this one, that hold its other checkouts, when they lie inside it. *)
+val nested : within:string -> t list -> string list
+
 val listed : string -> (t list, [> `Checkout of error | `Git of string ]) result Lwt.t
 
 (** The checkout a path is in: the innermost one, as a worktree may lie inside the main folder. *)

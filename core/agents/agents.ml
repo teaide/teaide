@@ -1458,16 +1458,29 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                     (Machines.Registry.approached arguments)
               | Some ({ integration = "node"; tool; arguments; run = perform; _ } as bound) -> (
                   let call () =
-                    Node.Served.with_project_permission
-                      (fun folder ->
-                        let decision = Protocol.Decision_id (fresh t "q") in
-                        let question = "Allow TeaIDE to find and open projects under " ^ folder ^ " for this session?" in
-                        Lwt.map
-                          (function "Allow search" -> Protocol.Once | _ -> Protocol.Deny)
-                          (awaited
-                             (function Decision_answered { decision = answered; choice; _ } when answered = decision -> Some choice | _ -> None)
-                             (Decision_asked { decision; agent; question; options = [ "Allow search"; "Not now" ]; elsewhere = None; command = None })))
-                      perform
+                    let ask ~granted folder =
+                      let decision = Protocol.Decision_id (fresh t "q") in
+                      let question = "Allow TeaIDE to find and open projects under " ^ folder ^ " for this session?" in
+                      Lwt.pick
+                        [
+                          Lwt.map
+                            (function "Allow search" -> Protocol.Once | _ -> Protocol.Deny)
+                            (awaited
+                               (function Decision_answered { decision = answered; choice; _ } when answered = decision -> Some choice | _ -> None)
+                               (Decision_asked { decision; agent; question; options = [ "Allow search"; "Not now" ]; elsewhere = None; command = None }));
+                          Lwt.map
+                            (fun () ->
+                              append t (Decision_answered { decision; choice = "Allow search"; by = None });
+                              Protocol.Once)
+                            (Lwt.protected granted);
+                        ]
+                    in
+                    let left () =
+                      Log.awaited t.log ~from:(Log.last t.log) (function
+                        | Agent_finished { agent = over; _ } | Agent_failed { agent = over; _ } | Agent_stopped { agent = over; _ } | Agent_faulted { agent = over; _ } when over = agent -> Some ()
+                        | _ -> None)
+                    in
+                    Node.Served.with_project_permission { asker = Asked_by_agent { agent }; left; ask } perform
                   in
                   let lookup () =
                     let scope =
@@ -4320,18 +4333,27 @@ let rec turned t ~seat ~recalled ~context ?action text =
                       | None -> (
                           match bound with
                           | { access = Reads; run = call; _ } | { access = Changes; touches = Script _; run = call; _ } ->
-                              let permission folder =
+                              let asker = Protocol.Asked_by_question { question } in
+                              let permission ~granted folder =
                                 let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
-                                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder; command = None });
-                                Lwt.map
-                                  (function Protocol.Capability_once | Capability_always -> Protocol.Once | Capability_not_now -> Protocol.Deny)
-                                  (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))
+                                append t (Capability_asked { ask; asker; capability = Capability_projects { folder }; why = folder; command = None });
+                                Lwt.pick
+                                  [
+                                    Lwt.map
+                                      (function Protocol.Capability_once | Capability_always -> Protocol.Once | Capability_not_now -> Protocol.Deny)
+                                      (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None));
+                                    Lwt.map
+                                      (fun () ->
+                                        append t (Capability_answered { ask; answer = Capability_once });
+                                        Protocol.Once)
+                                      (Lwt.protected granted);
+                                  ]
                               in
                               Lwt.map
                                 (fun result ->
                                   append t (Question_acted { question; action = Acted.called name result });
                                   Handler.Performed (result, state))
-                                (Node.Served.with_project_permission permission call)
+                                (Node.Served.with_project_permission { asker; left = (fun () -> Lwt.map ignore (Lwt.protected (Job.ended job))); ask = permission } call)
                           | { access = Changes; integration; tool; arguments; run = call; _ } -> (
                               let refusal why = Lwt.return (Handler.Performed (Error (Device.refused ~name why), state)) in
                               let allowed () =
@@ -4918,9 +4940,20 @@ let rec turned t ~seat ~recalled ~context ?action text =
                 | None ->
                     progressed "Preparing project context";
                     let _, briefing = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text) ~caps:settings.tuning.caps in
+                    let* listed = Duration.timeout (Duration.of_seconds 2.) ~late:(Ok []) (Projects.Checkout.listed !here) in
                     let+ map = Duration.timeout (Duration.of_seconds 0.5) ~late:None (Lwt.protected (Lazy.force stable)) in
+                    let copies =
+                      match Projects.Checkout.nested ~within:!here (Result.value ~default:[] listed) with
+                      | [] -> ""
+                      | folders ->
+                          "Inside the project's folder lie other checkouts of the same project, whole copies that git keeps apart, under "
+                          ^ String.concat ", " folders
+                          ^ ". A command that walks the folder walks them too, which is slow and finds everything again: search the files \
+                             git tracks, or leave these folders out. "
+                    in
                     let by_hand =
-                      Option.fold hands
+                      copies
+                      ^ Option.fold hands
                                          ~some:(fun _ ->
                                            "A message that needs code changed or a command run: do it yourself in this turn, with your own \
                                             shell and file tools, as you work in a terminal, never with Node.startWork. They work in the project \

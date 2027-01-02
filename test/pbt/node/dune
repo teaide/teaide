@@ -26,3 +26,10 @@
  (action
   (system "ulimit -n 128 && ./%{test}"))
  (libraries pbt node stream_socket duration qcheck-core lwt lwt.unix unix))
+
+(test
+ (name pbt_approvals)
+ (modules pbt_approvals)
+ (libraries pbt node integration protocol duration unix yojson qcheck-core lwt lwt.unix)
+ (preprocess
+  (pps ppx_deriving.show)))

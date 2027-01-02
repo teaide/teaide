@@ -195,9 +195,17 @@ type threads_of = { worktree : string; state : string } [@@deriving to_json]
 type run_of = { run : string } [@@deriving to_json]
 type thread_of = { thread : string } [@@deriving to_json]
 
+type permission = {
+  asker : Protocol.capability_asker;
+  left : unit -> unit Lwt.t;
+  ask : granted:unit Lwt.t -> string -> Protocol.grant Lwt.t;
+}
+
+type settled = Opened | Kept_closed
+
 let project_permission = Lwt.new_key ()
 
-let with_project_permission ask run = Lwt.with_value project_permission (Some ask) run
+let with_project_permission permission run = Lwt.with_value project_permission (Some permission) run
 
 let integration = "node"
 
@@ -474,7 +482,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
          }
         :> Yojson.Safe.t)
   in
-  let project_approvals = Hashtbl.create 4 in
+  let approvals = Hashtbl.create 4 and waits = Hashtbl.create 4 in
   let rec looked tried asked ~given =
     let scope =
       match Projects.Lookup.reach asked with
@@ -496,20 +504,50 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     let allowed folder =
       let path = Projects.Scope.path folder in
       tried := folder :: !tried;
-      match Hashtbl.find_opt project_approvals path with
-      | Some pending -> Lwt.protected pending
-      | None ->
-          let pending = Lwt.map
-              (function
-                | Protocol.Once | Always ->
-                    Projects.Scope.approve folder;
-                    `Allowed
-                | Deny | Grant_revoked -> `Declined)
-              ((Option.value ~default:allow_projects (Lwt.get project_permission)) path)
-          in
-          Hashtbl.replace project_approvals path pending;
-          Lwt.on_any pending (fun _ -> Hashtbl.remove project_approvals path) (fun _ -> Hashtbl.remove project_approvals path);
-          Lwt.protected pending
+      let permission = Lwt.get project_permission in
+      let asker = Option.map (fun { asker; _ } -> asker) permission in
+      let settle answer asker =
+        Option.iter
+          (fun (_, settled) ->
+            Hashtbl.remove waits (path, asker);
+            Lwt.wakeup_later settled answer)
+          (Hashtbl.find_opt waits (path, asker))
+      in
+      let heard event =
+        let after, verdict = Approvals.step (Option.value ~default:Approvals.fresh (Hashtbl.find_opt approvals path)) event in
+        Hashtbl.replace approvals path after;
+        (match verdict with
+        | Approvals.Let_in askers -> List.iter (settle Opened) askers
+        | Turn_away asker -> settle Kept_closed asker
+        | Ask | Join | Nothing -> ());
+        verdict
+      in
+      let asked_person () =
+        let answer, settled = Lwt.wait () in
+        Hashtbl.replace waits (path, asker) (answer, settled);
+        let granted = Lwt.bind answer (function Opened -> Lwt.return_unit | Kept_closed -> fst (Lwt.wait ())) in
+        let replied =
+          Option.fold
+            ~none:(fun () -> allow_projects path)
+            ~some:(fun { left; ask; _ } () -> Lwt.pick [ ask ~granted path; Lwt.map (fun () -> Protocol.Deny) (Lwt.protected (left ())) ])
+            permission
+        in
+        Lwt.async (fun () ->
+            let+ grant = Lwt.catch replied (fun _ -> Lwt.return Protocol.Deny) in
+            match grant with
+            | Once | Always ->
+                Projects.Scope.approve folder;
+                ignore (heard Allowed)
+            | Deny | Grant_revoked -> ignore (heard (Declined asker)));
+        answer
+      in
+      let wanted () =
+        match heard (Wants asker) with
+        | Ask -> asked_person ()
+        | Join | Let_in _ | Turn_away _ | Nothing -> Option.fold ~none:(Lwt.return Kept_closed) ~some:fst (Hashtbl.find_opt waits (path, asker))
+      in
+      let answer = Option.fold ~none:wanted ~some:(fun _ () -> Lwt.return Opened) (Projects.Scope.permitted ~known:[] folder) () in
+      Lwt.map (function Opened -> `Allowed | Kept_closed -> `Declined) (Lwt.protected answer)
     in
     let only_agents code fix = refused (make_refusal ~code ~fix ()) in
     match Projects.Lookup.resolved scope ~projects:(Projects.Lookup.projects ()) asked with

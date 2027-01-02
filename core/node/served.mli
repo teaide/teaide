@@ -5,7 +5,14 @@
 (** Where a core runs: the launcher, with no project open, started in some folder; or a project. *)
 type room = Launcher of { started_in : string } | Project
 
-val with_project_permission : (string -> Protocol.grant Lwt.t) -> (unit -> 'a Lwt.t) -> 'a Lwt.t
+(** How one asker gets the person's leave to open a folder. *)
+type permission = {
+  asker : Protocol.capability_asker;
+  left : unit -> unit Lwt.t;  (** When the asker's turn ends, so nobody waits for it. *)
+  ask : granted:unit Lwt.t -> string -> Protocol.grant Lwt.t;  (** [granted] comes when the folder was opened from another place. *)
+}
+
+val with_project_permission : permission -> (unit -> 'a Lwt.t) -> 'a Lwt.t
 
 (** The name it is hosted by. *)
 val integration : string

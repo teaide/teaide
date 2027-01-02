@@ -741,6 +741,18 @@ let lookups =
               List.mem (Some words) [ present under; present name ] && Result.is_error (Projects.Ownership.Branch.of_string words)
           | _, (Ok _ | Error _) -> false))
 
+let nested =
+  Test.make ~name:"the checkouts inside a folder are told by the folders that hold them, and those elsewhere never" ~count:(Pbt.count 200)
+    ~print:Print.(list string)
+    Gen.(list_size (int_range 0 8) (oneof_list [ "main/.work/a"; "main/.work/b"; "main/deep/er/c"; "main/d"; "beside"; "main-two/e" ]))
+    (fun chosen ->
+      let given = List.sort_uniq String.compare chosen in
+      let text = String.concat "" (List.map (fun path -> Printf.sprintf "worktree /away/%s\nHEAD %s\ndetached\n\n" path (String.make 40 '1')) ("main" :: given)) in
+      let wanted = List.filter_map (fun path -> List.assoc_opt path [ ("main/.work/a", ".work"); ("main/.work/b", ".work"); ("main/deep/er/c", "deep/er"); ("main/d", "d") ]) given in
+      match Projects.Checkout.of_porcelain text with
+      | Ok listed -> Projects.Checkout.nested ~within:"/away/main" listed = List.sort_uniq String.compare wanted
+      | Error _ -> false)
+
 let planned =
   Test.make ~name:"a plan is read as its steps in order, or refused for a step without a title or in an unknown state" ~count:(Pbt.count 300)
     Gen.(list_size (int_range 0 6) (pair (oneof_list [ "Read the parser"; "Run the tests"; " "; "" ]) (oneof_list [ "todo"; "doing"; "done"; "finished" ])))
@@ -834,4 +846,4 @@ let called =
       Projects.Checkout.called (String.uppercase_ascii said ^ " ") checkouts
       = match List.filter whole checkouts with [] -> List.filter last checkouts | found -> found)
 
-let () = Pbt.run [ called; covered; porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; planned; scratch_clone ]
+let () = Pbt.run [ called; covered; porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; planned; nested; scratch_clone ]

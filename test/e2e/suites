@@ -34,6 +34,7 @@ run drawing-json
 run explorer-folders
 run failed-output
 run find-project
+run folder-permission
 run fresh-install release
 run goal-stop
 run grafana-widget
